@@ -1,0 +1,24 @@
+#!/bin/sh
+# Entry point of the server image: one image runs the API, the worker and the CLI.
+#
+#   kiwi api              the HTTP API (default)
+#   kiwi worker           the task worker
+#   kiwi cli <command>    migrate | seed | ingest | work | reindex | status ...
+#   kiwi healthcheck      exit 0 if the API in this container answers /api/health
+#   kiwi selfcheck        load every module once without touching the database
+#
+# The server is TypeScript run directly by Node. The sources use constructor parameter
+# properties, which plain type stripping rejects, hence --experimental-transform-types.
+set -eu
+cd /app/server
+run() { exec node --experimental-transform-types --disable-warning=ExperimentalWarning "$@"; }
+
+case "${1:-api}" in
+  api)       [ $# -gt 0 ] && shift; run src/main-api.ts "$@" ;;
+  worker)    shift; run src/main-worker.ts "$@" ;;
+  cli)       shift; run src/cli.ts "$@" ;;
+  selfcheck) shift; run /app/selfcheck.mjs "$@" ;;
+  healthcheck)
+    exec node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4100) + '/api/health', { signal: AbortSignal.timeout(4000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" ;;
+  *)         exec "$@" ;;
+esac

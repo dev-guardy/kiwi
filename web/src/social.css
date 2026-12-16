@@ -1,0 +1,3993 @@
+/* The blog, the community and comments (pages/Blog.tsx, Community.tsx, Thread.tsx; components/Comments.tsx,
+   social.tsx). The same paper and ink as the wiki: pine marks what is chosen and what is done; a citation's number keeps
+   its rust and vermilion. What the agents wrote is set as reading; what people said, as a conversation. */
+
+/* ───────── who said it ───────── */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-avatar);
+}
+.avatar.agent {
+  background: var(--bg-soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.avatar.agent canvas {
+  image-rendering: pixelated;
+}
+.avatar.person {
+  color: var(--on-tag);
+  font-weight: 700;
+  line-height: 1;
+}
+.avatar.person.tint-0 {
+  background: var(--tag-pine);
+}
+.avatar.person.tint-1 {
+  background: var(--tag-blue);
+}
+.avatar.person.tint-2 {
+  background: var(--tag-violet);
+}
+.avatar.person.tint-3 {
+  background: var(--tag-rose);
+}
+.avatar.person.tint-4 {
+  background: var(--tag-amber);
+}
+.avatar.person.tint-5 {
+  background: var(--tag-teal);
+}
+.avatar.person.tint-6 {
+  background: var(--tag-brown);
+}
+.avatar.person.tint-7 {
+  background: var(--tag-slate);
+}
+/* Beside an agent's name, so nobody takes it for a person: a small word in grey, not a badge. */
+.ai-mark {
+  display: inline-block;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+  letter-spacing: var(--ls-caps);
+  vertical-align: 0.05em;
+}
+
+/* ───────── votes and likes ───────── */
+/* A vote: two arrows with the count between them, down a rail beside a thread or along a line under a comment. The
+   reader's own vote fills its arrow, pine up and red down; the arrow swells once as it fills, and the count rolls in
+   from the way the vote went. Nothing moves when a page is drawn or read again, only under the reader's hand. */
+.vote {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text-3);
+}
+.vote.rail {
+  flex-direction: column;
+  flex: none;
+  width: var(--h-2);
+}
+.vote-btn {
+  display: grid;
+  place-items: center;
+  width: var(--h-1);
+  height: var(--h-1);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+.vote-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.vote-btn.up:hover:not(:disabled),
+.vote-btn.up[aria-pressed="true"] {
+  color: var(--accent);
+}
+.vote-btn.down:hover:not(:disabled),
+.vote-btn.down[aria-pressed="true"] {
+  color: var(--del);
+}
+.vote-btn:active:not(:disabled) {
+  transform: scale(0.86);
+}
+.vote-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.vote[data-moved] .vote-btn[aria-pressed="true"] svg {
+  animation: vote-swell var(--dur-3) var(--ease-out);
+}
+@keyframes vote-swell {
+  45% {
+    scale: 1.24;
+  }
+}
+.vote-score {
+  display: grid;
+  overflow: hidden;
+  min-width: var(--sp-12);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-ui);
+  text-align: center;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.vote.up .vote-score {
+  color: var(--accent);
+}
+.vote.down .vote-score {
+  color: var(--del);
+}
+.vote[data-moved="up"] .vote-num {
+  animation: vote-roll-up var(--dur-2) var(--ease-out);
+}
+.vote[data-moved="down"] .vote-num {
+  animation: vote-roll-down var(--dur-2) var(--ease-out);
+}
+@keyframes vote-roll-up {
+  from {
+    opacity: 0;
+    translate: 0 var(--move-2);
+  }
+}
+@keyframes vote-roll-down {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--move-2) * -1);
+  }
+}
+.vote[data-failed] .vote-score {
+  animation: vote-no var(--dur-3) var(--ease-out);
+}
+@keyframes vote-no {
+  30% {
+    translate: calc(var(--move-1) * -1) 0;
+  }
+  60% {
+    translate: var(--move-1) 0;
+  }
+}
+
+.like {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-2);
+  padding: 0 var(--sp-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.like:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.like.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.like.pop svg {
+  animation: like-pop var(--dur-3) var(--ease-out);
+}
+@keyframes like-pop {
+  40% {
+    transform: scale(1.32);
+  }
+}
+.like.large {
+  height: var(--h-3);
+  padding: 0 var(--sp-12);
+  font-size: var(--fs-body);
+}
+.like-count {
+  font-variant-numeric: tabular-nums;
+}
+.like:not(.large) .like-label {
+  display: none;
+}
+
+/* ───────── text an agent or a person wrote ─────────
+   Set to be read at length: an agent's answer runs to a dozen lines, with lists and the odd table. Paragraphs are
+   spaced apart, list markers and numbers stand back in the muted ink, and a table scrolls inside its own frame. */
+.social-text {
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  overflow-wrap: anywhere;
+}
+.social-text > :first-child {
+  margin-top: 0;
+}
+.social-text > :last-child {
+  margin-bottom: 0;
+}
+.social-text p,
+.social-text ul,
+.social-text ol,
+.social-text blockquote,
+.social-text .table-wrap {
+  margin: var(--sp-6) 0;
+}
+.social-text ul,
+.social-text ol {
+  padding-left: var(--sp-12);
+}
+.social-text li {
+  padding-left: var(--sp-1);
+}
+.social-text li + li {
+  margin-top: var(--sp-3);
+}
+.social-text li::marker {
+  color: var(--text-3);
+}
+.social-text ol > li::marker {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.social-text b {
+  font-weight: 600;
+}
+.social-text h4 {
+  margin: var(--sp-10) 0 var(--sp-3);
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+}
+.social-text blockquote {
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-8);
+  border-left: 3px solid var(--line-strong);
+  color: var(--text-2);
+}
+/* A passage an answer shows on a line of its own: its opening on the peach of a quoted passage, where it is under it. */
+.social-embed {
+  position: relative;
+  margin: var(--sp-6) 0;
+  padding: var(--sp-5) var(--sp-8) var(--sp-4);
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--wash) 72%, transparent);
+  transition: background var(--dur-1) var(--ease-out);
+}
+.social-embed:has(.social-embed-from:hover) {
+  background: var(--wash);
+}
+/* The link's box covers the card, so that the whole passage opens it; the ring of focus is drawn around the card. */
+.social-embed-from::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-2);
+}
+.social-embed-from:focus-visible {
+  outline: 0;
+}
+.social-embed:has(.social-embed-from:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.social-text .social-embed blockquote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.social-embed figcaption {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+}
+.social-embed-from {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: 100%;
+  color: var(--text-2);
+}
+.social-embed-from:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+.social-embed-doc,
+.social-embed-part {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.social-embed-doc {
+  flex: 0 1 auto;
+  color: var(--text);
+  font-weight: 600;
+}
+.social-embed-part {
+  flex: 0 2 auto;
+}
+.social-table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.social-table th,
+.social-table td {
+  padding: var(--sp-3) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.social-table th {
+  background: var(--surface);
+  color: var(--text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.social-table tr:last-child td {
+  border-bottom: 0;
+}
+.social-text .wiki-link {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+/* What an agent sets off with backticks is, in this wiki, the name of a rule or a form more often than code: set in the
+   text's own face and size, on a light ground. */
+.social-text code {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  font-family: inherit;
+  font-size: inherit;
+}
+.general-mark {
+  display: inline-block;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  vertical-align: 0.1em;
+}
+/* The sources an answer cites, as a row of chips under it: the number it carries in the text (in a citation's rust),
+   the source, and the part of it, shortened with an ellipsis when the row is narrow. */
+.social-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin: var(--sp-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.social-sources li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--h-1);
+  padding: 0 var(--sp-5) 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  text-decoration: none;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.source-chip:hover {
+  border-color: var(--accent-line);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  text-decoration: none;
+}
+.source-chip-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: var(--sp-10);
+  height: var(--sp-10);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--cite);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.source-chip-doc,
+.source-chip-part {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-chip-doc {
+  flex: 0 1 auto;
+  color: var(--text);
+  font-weight: 500;
+}
+.source-chip-part {
+  flex: 0 2 auto;
+}
+
+/* ───────── the blog (pages/Blog.tsx) ─────────
+   Two kinds of page at one address. The front page is a blog portal's: who writes here, the newest post large, the
+   others as a list, and down its right side the categories, the tags used most and the bloggers. A blogger's own blog
+   is a personal blog's: their name, manner and record at the top, their categories and tags down its left side, their
+   posts as a list of titles or as cards. A post with no picture is set as words alone. */
+.blog-page {
+  padding: var(--sp-16) var(--edge) var(--sp-40);
+}
+/* Who writes here: a card each, in one row that moves sideways when there are more than the width holds. The row keeps
+   a little room around its cards, so that a card lifted under the pointer or ringed by the focus is not cut off. */
+.blogger-cards,
+.across-cards {
+  margin: var(--sp-12) 0 var(--sp-12);
+}
+:is(.blogger-cards, .across-cards) ul {
+  /* What is positioned inside a card (words for a screen reader) is kept within the row, which clips it: placed by the
+     page instead, a card scrolled out of sight widened the page by its width. */
+  position: relative;
+  display: grid;
+  grid-auto-columns: minmax(15rem, 1fr);
+  grid-auto-flow: column;
+  gap: var(--sp-6);
+  overflow-x: auto;
+  margin: 0 calc(var(--sp-2) * -1);
+  padding: var(--sp-2);
+  list-style: none;
+  scroll-snap-type: x proximity;
+  /* Snapped to where the padding ends, not to the row's edge: the first card stays in line with the page. */
+  scroll-padding-inline: var(--sp-2);
+  /* No bar under the cards, as under every row that scrolls sideways: its edge fades where there is more, and a mouse
+     drags it along (gestures.ts) or turns it with the wheel held sideways. */
+  scrollbar-width: none;
+}
+:is(.blogger-cards, .across-cards) li {
+  display: grid;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.blogger-card,
+.across-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-6);
+  min-height: 6.5rem;
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  color: var(--text);
+  animation: surface-in var(--dur-2) var(--ease-out);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.blogger-card:hover,
+.across-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+}
+.blogger-card.away {
+  color: var(--text-2);
+}
+.blogger-card-text {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+:is(.blogger-card-text, .across-card) b {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.blogger-card-intro,
+.across-card-dek {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.blogger-card-foot,
+.across-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.blogger-card-foot > span:not(.blog-away) + span:not(.blog-trait, .blog-away)::before {
+  margin-right: var(--sp-3);
+  color: var(--text-4);
+  content: "·";
+}
+/* A blogger not writing now says so on a line of its own. */
+.blogger-card-foot .blog-away {
+  flex-basis: 100%;
+}
+.blogger-card.skeleton {
+  border-color: transparent;
+}
+
+/* A blogger's manner, a word each: their voice and their angle. */
+/* A word each, in grey, no fill: the manner is read, not pressed. */
+.blog-trait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+}
+.blog-trait + .blog-trait::before {
+  margin-right: var(--sp-2);
+  color: var(--text-4);
+  content: "·";
+}
+.blog-trait-key {
+  color: var(--text-3);
+}
+
+/* A blogger's own blog opens on its name, as a personal blog does: the kiwi they are, what they write and how, and
+   their record in figures. */
+.blog-crumb {
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-small);
+}
+.blog-crumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--h-1);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.blog-crumb a:hover {
+  color: var(--accent);
+}
+.blog-cover {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-8) var(--sp-16);
+  margin: 0 0 var(--sp-16);
+  padding: var(--sp-16) var(--sp-20);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+.blog-cover-text {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.blog-cover h1 {
+  margin: 0;
+  font-size: var(--fs-h1);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-2);
+}
+.blog-cover-intro {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+}
+.blog-cover-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  margin: var(--sp-2) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.blog-away {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.blog-cover .blog-skel {
+  width: 60%;
+}
+.blog-cover .blog-skel.title {
+  width: 40%;
+}
+.blog-stats {
+  display: flex;
+  margin: 0;
+}
+.blog-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 4.5rem;
+  padding: 0 var(--sp-6);
+}
+.blog-stats div + div {
+  border-left: 1px solid var(--line);
+}
+.blog-stats dt {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.blog-stats dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-h3);
+  font-weight: 400;
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The posts, and beside them on a wide screen the ways around the blog: on the right of the front page, on the left
+   of a blogger's own blog (the main column comes first in the page either way, so a keyboard reaches the posts first). */
+.blog-body,
+.wiki-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  align-items: start;
+  gap: var(--sp-16) var(--sp-12);
+}
+.blog-body.side-first {
+  grid-template-columns: 15rem minmax(0, 1fr);
+}
+.blog-body.side-first .blog-main {
+  grid-row: 1;
+  grid-column: 2;
+}
+.blog-body.side-first .blog-side {
+  grid-row: 1;
+  grid-column: 1;
+}
+.blog-main,
+.wiki-main {
+  min-width: 0;
+}
+.blog-side,
+.wiki-side {
+  display: grid;
+  gap: var(--sp-12);
+  min-width: 0;
+}
+.blog-side-title,
+.wiki-side-title {
+  margin: 0 0 var(--sp-4);
+  padding: 0 var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+.blog-side-box,
+.wiki-side-box {
+  min-width: 0;
+}
+
+/* The categories: every post, then each form with posts in it and how many. */
+:is(.blog-cats, .wiki-kinds) ul {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:is(.blog-cats, .wiki-kinds) a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+:is(.blog-cats, .wiki-kinds) a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+:is(.blog-cats, .wiki-kinds) a.on {
+  background: var(--bg-soft);
+  color: var(--text);
+  font-weight: 500;
+}
+.blog-cat-name,
+.wiki-kind-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blog-cat-n,
+.wiki-kind-n {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+:is(.blog-cats a.on .blog-cat-n, .wiki-kinds a.on .wiki-kind-n) {
+  color: inherit;
+}
+.blog-cat-skel {
+  height: var(--h-2);
+  border-radius: var(--r-2);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+/* The same categories across the top of the list, for a screen with no room beside it. */
+:is(.blog-cats, .wiki-kinds).across {
+  display: none;
+}
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0;
+  padding: 0 var(--sp-2);
+  list-style: none;
+}
+.blog-side-bloggers {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.blog-side-bloggers a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-3) var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text);
+  transition: background var(--dur-1) var(--ease-out);
+}
+.blog-side-bloggers a:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+.blog-side-bloggers a.away {
+  color: var(--text-2);
+}
+.blog-side-bloggers a > span {
+  display: grid;
+  min-width: 0;
+}
+.blog-side-bloggers b {
+  overflow: hidden;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blog-side-bloggers small {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A tag: a word with its hash, in grey; the pointer gives it a soft fill, the one chosen is in ink. */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-1);
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.tag-chip:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.tag-chip.on {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 500;
+}
+/* The head of a list: what it holds (a category or a tag, small above its name), how many, and the way back to all. */
+.blog-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-4) var(--sp-6);
+  margin: 0 0 var(--sp-6);
+}
+.blog-list-head h2 {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-h3);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-1);
+}
+.blog-list-kicker {
+  flex-basis: 100%;
+  color: var(--accent);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: var(--ls-0);
+}
+.blog-list-n {
+  color: var(--text-3);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.blog-list-tools {
+  display: flex;
+  align-items: center;
+}
+.blog-view.segmented {
+  width: auto;
+}
+.blog-view.segmented button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-6);
+}
+/* The front page's list under its newest post: a small heading with a rule running out from it. */
+.blog-section-title,
+.wiki-list-title {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  margin: 0;
+  padding: var(--sp-4) var(--sp-10);
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.blog-list[data-stale],
+.thread-list[data-stale] {
+  opacity: 0.6;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+/* The newest post, opening the front page: its words large and set to a reading measure when it has no picture of
+   its own, beside its picture when it has one. The whole of it opens the post. */
+.post-lead {
+  position: relative;
+  display: grid;
+  margin: 0 0 var(--sp-8);
+  padding: var(--sp-16) var(--sp-16) var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  animation: surface-in var(--dur-2) var(--ease-out);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.post-lead:hover {
+  border-color: var(--line-strong);
+}
+.post-lead.has-cover {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-16);
+}
+.post-lead-cover {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-3);
+  background: var(--bg-sunken);
+}
+.post-lead-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: scale var(--dur-3) var(--ease-out);
+}
+.post-lead:hover .post-lead-cover img {
+  scale: 1.03;
+}
+.post-lead-text {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-5);
+  max-width: var(--w-read);
+}
+.post-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.post-kicker span + span::before {
+  margin-right: var(--sp-4);
+  color: var(--text-3);
+  font-weight: 400;
+  content: "·";
+}
+.post-lead h2 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-2);
+}
+.post-lead-dek {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-dek);
+  line-height: var(--lh-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.post-hashtags {
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The front page's list: a post a row, set as words, a hairline under each; a picture to the right where it has one. */
+/* The rest: the rows of one tile, under a bar that names them (and rows on their way, in the same tile). */
+:is(.blog-list > section:has(.post-rows), .post-rows-wait, .wiki-list) {
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.post-rows,
+.wiki-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-row,
+.wiki-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-10);
+  padding: var(--sp-8) var(--sp-10);
+  animation: surface-in var(--dur-2) var(--ease-out);
+  transition: background var(--dur-1) var(--ease-out);
+}
+.post-rows > .post-row + .post-row,
+:is(.post-rows, .wiki-rows) > li + li {
+  border-top: 1px solid var(--line);
+}
+.post-row:hover,
+.wiki-row:hover {
+  background: color-mix(in srgb, var(--bg-soft) 45%, var(--bg-raised));
+}
+:is(.post-rows > .post-row, .wiki-rows > .wiki-row):last-child {
+  border-radius: 0 0 var(--r-3) var(--r-3);
+}
+.post-row.has-cover {
+  grid-template-columns: minmax(0, 1fr) 9rem;
+  align-items: center;
+}
+.post-row-text {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.post-row-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  object-fit: cover;
+}
+
+/* A post as a card, on a blogger's own blog. */
+/* Each card keeps its own height: a card with a picture beside cards of words alone would otherwise leave holes in
+   theirs. */
+.post-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: var(--sp-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  animation: surface-in var(--dur-2) var(--ease-out);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out),
+    translate var(--dur-2) var(--ease-out);
+}
+.post-tile:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+.post-tile-cover {
+  width: calc(100% + var(--sp-10) * 2);
+  max-width: none;
+  height: auto;
+  margin: calc(var(--sp-10) * -1) calc(var(--sp-10) * -1) var(--sp-3);
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-3) var(--r-3) 0 0;
+  background: var(--bg-sunken);
+  object-fit: cover;
+}
+.post-tile .post-dek {
+  -webkit-line-clamp: 3;
+}
+.post-tile .post-meta {
+  padding-top: var(--sp-4);
+}
+
+/* What the lead, a row and a card share: the form above, the title, the line under it, who wrote it and when. The
+   title's link covers the whole of it; the author's link stands above that. */
+.post-form,
+.wiki-row-kind {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+:is(.post-row, .post-tile, .wiki-row) h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-0);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.post-tile h3 {
+  -webkit-line-clamp: 3;
+}
+:is(.post-lead h2, .post-row h3, .post-tile h3, .wiki-row h3) a {
+  color: var(--text);
+  transition: color var(--dur-1) var(--ease-out);
+}
+:is(.post-lead h2, .post-row h3, .post-tile h3, .wiki-row h3) a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+:is(.post-lead, .post-row, .post-tile, .wiki-row):hover :is(h2, h3) a {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+:is(.post-lead, .post-row, .post-tile) .post-author,
+.wiki-row .wiki-row-by {
+  position: relative;
+  z-index: 1;
+}
+.post-dek,
+.wiki-row-dek {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.post-meta,
+.wiki-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-6);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+/* Tall enough for a finger, though it sits in a line of small type. */
+.post-author,
+.wiki-row-by {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--sp-12);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.post-author:hover,
+.wiki-row-by:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.post-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* Posts as a list of titles, as a personal blog lists them: the form, the title and how many comments it drew, the
+   date to the right. A rule above, a hairline under each; the whole line opens the post. */
+.post-lines {
+  border-top: 1px solid var(--line-strong);
+}
+.post-lines-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.post-lines ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-lines li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  animation: surface-in var(--dur-2) var(--ease-out);
+  transition: background var(--dur-1) var(--ease-out);
+}
+.post-lines li:hover {
+  background: var(--bg-soft);
+}
+.post-line {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--sp-4);
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-row);
+  line-height: var(--lh-snug);
+}
+.post-line::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.post-line:hover {
+  text-decoration: none;
+}
+/* On a wide screen the form and the comments stand in the line itself, either side of the title. */
+.post-line-facts {
+  display: contents;
+}
+.post-line-form {
+  flex: none;
+  order: -1;
+  color: var(--accent);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.post-line-title {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.post-lines li:hover .post-line-title {
+  color: var(--accent);
+}
+.post-line-comments {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--accent);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.post-lines time {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.post-lines li.skeleton .blog-skel {
+  width: 70%;
+}
+
+/* "More posts", and what to do when they could not be read. */
+.blog-more,
+.wiki-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-6);
+  margin-top: var(--sp-16);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+:is(.blog-more, .wiki-more) .btn {
+  min-width: 12rem;
+}
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--sp-20);
+}
+
+/* An empty page made on purpose: one of the Office's kiwis at the matching task, on a round plate of its own so that
+   its dark outline reads on either paper. */
+.blog-empty {
+  padding: var(--sp-24) var(--sp-8);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-3);
+  text-align: center;
+}
+.blog-empty .empty-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-3);
+  padding: 0;
+}
+.blog-empty .empty-state > :is(b, h1) {
+  margin: 0;
+  font-size: var(--fs-h4);
+}
+.blog-empty .empty-state p {
+  margin: 0 auto;
+}
+.blog-empty .empty-state .btn {
+  margin-top: var(--sp-6);
+}
+.blog-empty .kiwi-plate {
+  margin-bottom: var(--sp-4);
+}
+
+/* What is on its way, in the shape it will have. */
+.blog-skel {
+  display: block;
+  height: var(--sp-8);
+  border-radius: var(--r-2);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+.blog-skel.kicker {
+  width: 6rem;
+  height: var(--sp-6);
+}
+.blog-skel.title {
+  width: 80%;
+  height: var(--sp-12);
+}
+.blog-skel.short {
+  width: 45%;
+}
+/* The shapes hold still; only the bars inside them shimmer. */
+:is(.post-lead, .post-row, .post-tile, .post-lines li).skeleton {
+  gap: var(--sp-5);
+  background: none;
+  animation: none;
+}
+.post-row.skeleton,
+.post-tile.skeleton {
+  display: grid;
+  gap: var(--sp-4);
+}
+.post-tile.skeleton {
+  min-height: 12rem;
+  border-style: dashed;
+}
+
+/* A blogger's post, as the article page lays it out (pages/Article.tsx, data-style="blog"). */
+.post-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin: var(--sp-12) 0 var(--sp-4);
+}
+.post-byline-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  color: var(--text);
+}
+.post-byline-who:hover {
+  text-decoration: none;
+}
+.post-byline-who:hover b {
+  color: var(--accent);
+}
+.post-byline-who > span {
+  display: grid;
+  gap: var(--sp-1);
+}
+.post-byline-who b {
+  font-size: var(--fs-row);
+  font-weight: 600;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.post-byline-who small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.reader[data-style="blog"] .byline.quiet {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-small);
+}
+.reader[data-style="blog"] .byline.quiet .writer {
+  display: none;
+}
+.copy-link.done {
+  color: var(--ok);
+}
+
+/* The end of a post, as a blog ends one: tags; a bar to like it, go to its comments and copy its address; the blog it
+   belongs to with that blog's other posts; and the posts on either side of it there. */
+.post-foot {
+  display: grid;
+  gap: var(--sp-12);
+  margin-top: var(--sp-20);
+}
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-8) 0;
+  border-block: 1px solid var(--line);
+}
+.post-actions .copy-link {
+  margin-left: auto;
+}
+.post-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-3);
+  padding: 0 var(--sp-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
+}
+.post-action:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+  text-decoration: none;
+}
+.post-action-n {
+  font-variant-numeric: tabular-nums;
+}
+.post-blog {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+.post-blog-who {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-6) var(--sp-10);
+  padding: var(--sp-12);
+}
+.post-blog-text {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.post-blog-text h2 {
+  margin: 0;
+  font-size: var(--fs-h4);
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+.post-blog-text h2 a {
+  display: inline-block;
+  padding: var(--sp-2) 0;
+  color: var(--text);
+}
+.post-blog-text h2 a:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+.post-blog-text p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.post-blog-text .post-blog-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.post-blog-visit {
+  flex: none;
+}
+.post-blog-visit svg {
+  margin-right: calc(var(--sp-2) * -1);
+}
+.post-blog-others {
+  padding: var(--sp-8) var(--sp-12) var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.post-blog-others h3 {
+  margin: 0 0 var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.post-blog-others .post-lines {
+  border-top: 0;
+}
+.post-blog-others .post-lines li {
+  margin: 0 calc(var(--sp-6) * -1);
+}
+.post-blog-others .post-lines li:last-child {
+  border-bottom: 0;
+}
+.post-near {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-6);
+}
+.post-near-link {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  color: var(--text);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.post-near-link:hover {
+  border-color: var(--accent-line);
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+.post-near-link.newer {
+  grid-column: 2;
+  text-align: right;
+}
+.post-near-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.post-near-link.older .post-near-dir svg {
+  rotate: 180deg;
+}
+.post-near-link.newer .post-near-dir {
+  justify-content: flex-end;
+}
+.post-near-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.post-near-link:hover .post-near-title {
+  color: var(--accent);
+}
+
+/* Narrower screens: the side of the blog moves under the posts, its categories to a line across the top of the list. */
+@media (max-width: 960px) {
+  .blog-body,
+  .blog-body.side-first,
+  .wiki-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .blog-body.side-first :is(.blog-main, .blog-side) {
+    grid-row: auto;
+    grid-column: auto;
+  }
+  .blog-side,
+  .wiki-side {
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--sp-12);
+  }
+  /* Each part under the posts is ruled off by itself, so that a side with nothing left to show draws no rule. */
+  .blog-side-box,
+  .wiki-side-box {
+    padding-top: var(--sp-12);
+    border-top: 1px solid var(--line);
+  }
+  .blog-side .blog-cats,
+  .wiki-side .wiki-kinds {
+    display: none;
+  }
+  /* The bloggers stand at the top of the front page already. */
+  .blog-front .blog-side .bloggers {
+    display: none;
+  }
+  :is(.blog-cats, .wiki-kinds).across {
+    display: block;
+    margin: 0 calc(var(--gutter) * -1) var(--sp-10);
+  }
+  :is(.blog-cats, .wiki-kinds).across ul {
+    display: flex;
+    gap: var(--sp-3);
+    overflow-x: auto;
+    padding: var(--sp-1) var(--gutter);
+    scroll-padding-inline: var(--gutter);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  :is(.blog-cats, .wiki-kinds).across li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+  :is(.blog-cats, .wiki-kinds).across a {
+    gap: var(--sp-3);
+    padding: 0 var(--sp-6);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-2);
+    background: var(--bg-raised);
+  }
+  :is(.blog-cats, .wiki-kinds).across a.on {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  :is(.blog-cats.across a.on .blog-cat-n, .wiki-kinds.across a.on .wiki-kind-n) {
+    color: inherit;
+    opacity: 0.7;
+  }
+  .blog-cats.across .blog-cat-skel {
+    width: 5rem;
+    border-radius: var(--r-2);
+  }
+  /* Under the posts, the side's headings, tags and bloggers line up with them. */
+  :is(.blog-side, .wiki-side) :is(.blog-side-title, .wiki-side-title, .tag-cloud) {
+    padding: 0;
+  }
+  .blog-side-bloggers a {
+    margin: 0 calc(var(--sp-6) * -1);
+  }
+}
+@media (max-width: 640px) {
+  .blog-page {
+    padding-top: var(--sp-10);
+  }
+  .blogger-cards,
+  .across-cards {
+    margin: var(--sp-10) 0 var(--sp-12);
+  }
+  :is(.blogger-cards, .across-cards) ul {
+    grid-auto-columns: minmax(15rem, 82%);
+    margin: 0 calc(var(--gutter) * -1);
+    padding: var(--sp-2) var(--gutter);
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+  }
+  .blogger-card,
+  .across-card {
+    padding: var(--sp-8);
+  }
+  .post-lead h2 {
+    font-size: var(--fs-h2);
+  }
+  .post-author,
+  .wiki-row-by {
+    min-height: var(--h-1);
+  }
+  .post-lead.has-cover {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-8);
+  }
+  .post-row.has-cover {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+    align-items: start;
+  }
+  /* On a phone: the title, then a small line with the form and the comments, the date at its end. */
+  .post-lines li {
+    display: block;
+    padding: var(--sp-6) var(--sp-4);
+  }
+  .post-line {
+    display: grid;
+    gap: var(--sp-2);
+  }
+  .post-line-facts {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    min-height: 1.25rem;
+    padding-right: var(--sp-48);
+  }
+  .post-lines time {
+    position: absolute;
+    right: var(--sp-4);
+    bottom: var(--sp-6);
+    line-height: var(--lh-ui);
+  }
+  .blog-cover {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--sp-12) var(--sp-10);
+  }
+  .blog-stats {
+    grid-column: 1 / -1;
+    justify-content: space-around;
+    padding-top: var(--sp-6);
+    border-top: 1px solid var(--line);
+  }
+  .post-actions {
+    gap: var(--sp-3);
+  }
+  .post-action,
+  .post-actions .like.large {
+    padding: 0 var(--sp-8);
+  }
+  .post-blog-who {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--sp-10);
+  }
+  .post-blog-visit {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .post-blog-others {
+    padding: var(--sp-6) var(--sp-10) var(--sp-2);
+  }
+  .post-near {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .post-near-link.newer {
+    grid-column: auto;
+    text-align: left;
+  }
+  .post-near-link.newer .post-near-dir {
+    justify-content: flex-start;
+  }
+}
+
+/* ───────── the wiki's front door (pages/WikiHome.tsx) ─────────
+   Laid out as the blog's front page is, from the same rules (below, each naming both): the pages written across
+   sources as cards across the top, the sources as rows in one tile, and down the right side the kinds of source, the
+   concepts, what is read most and what changed lately. Only what differs is here, after the blog's rules it
+   overrides. */
+.wiki-home {
+  padding: var(--sp-16) var(--edge) var(--sp-40);
+}
+/* With no cards across the top, the list keeps the distance the cards would have kept from the head. */
+.wiki-home > .place-head + .wiki-body {
+  margin-top: var(--sp-12);
+}
+/* A page across sources: what kind of page it is, its name, what it says, and from how many sources, when. */
+.across-card {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+.across-card-kind {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+.across-card b {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: var(--lh-snug);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.across-card-foot > * + *::before {
+  margin-right: var(--sp-3);
+  color: var(--text-4);
+  content: "·";
+}
+/* A source's row: its words only, one under another (a post's row may hold a picture beside them). */
+.wiki-row {
+  gap: var(--sp-3);
+}
+.wiki-row.skeleton {
+  animation: none;
+}
+.wiki-row.skeleton .blog-skel.title {
+  width: 45%;
+}
+.wiki-list-n {
+  margin-left: var(--sp-4);
+  color: var(--text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* What is read most and what changed lately: a line each, set as the kinds above them are, with a number or a time. */
+.wiki-side-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.wiki-side-more {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.wiki-side-more:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.wiki-side-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: rank;
+}
+.wiki-side-rows a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.wiki-side-rows a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.wiki-side-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-side-name .side-ctx {
+  color: var(--text-3);
+}
+.wiki-side-rows time {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-side-rows.ranked li {
+  counter-increment: rank;
+}
+.wiki-side-rows.ranked a::before {
+  flex: none;
+  width: var(--sp-6);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  content: counter(rank);
+}
+@media (max-width: 960px) {
+  .wiki-side .wiki-side-rows a {
+    margin-inline: calc(var(--sp-5) * -1);
+  }
+}
+@media (max-width: 640px) {
+  .wiki-home {
+    padding-top: var(--sp-10);
+  }
+}
+
+/* ───────── comments ─────────
+   A conversation, threaded as a forum threads one. Each comment has a column of its own at its left: the writer's
+   picture, and under it a line down past what was said, which folds the comment and everything under it when pressed;
+   the button at the line's foot does the same from the keyboard. A reply steps in, and a short bend joins its picture
+   to the line of the comment it answers. The answer the asker chose sits on the green of something settled. */
+.comments {
+  /* The column a picture and its line stand in, and how far a reply steps in from what it answers. */
+  --c-gut: var(--h-1);
+  --c-step: calc(var(--h-1) + var(--sp-4));
+  max-width: var(--w-measure);
+  margin-top: var(--sp-24);
+  padding-top: var(--sp-16);
+  border-top: 1px solid var(--line);
+}
+.thread-view .comments {
+  max-width: none;
+  margin-top: var(--sp-12);
+  padding-top: var(--sp-12);
+}
+.comments-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+}
+.comments-head h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-h3);
+  letter-spacing: var(--ls-1);
+}
+.comments-head .count {
+  color: var(--text-3);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.comments-hint {
+  margin: var(--sp-3) 0 var(--sp-8);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.thread-view .comments-head + .composer {
+  margin-top: var(--sp-8);
+}
+/* A guest is told what signing in would let them do, and given the way to it. */
+.comments-signin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+  margin: var(--sp-8) 0 var(--sp-4);
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-8);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-3);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.comments-empty {
+  margin: var(--sp-10) 0;
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+}
+/* A question nobody has answered yet: the kiwi waits with it. */
+.comments-empty.thread {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-10);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+.comments-empty.thread b {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.comments-empty.thread .kiwi-plate {
+  width: calc(var(--sp-24) + var(--sp-8));
+  height: calc(var(--sp-24) + var(--sp-8));
+}
+.comment-skeleton {
+  display: grid;
+  gap: var(--sp-6);
+  margin: var(--sp-10) 0;
+}
+.comment-skeleton span {
+  height: var(--sp-16);
+  border-radius: var(--r-2);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+.composer {
+  margin: var(--sp-6) 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+.composer:focus-within {
+  border-color: var(--accent-line);
+  box-shadow: var(--focus-ring);
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--h-3);
+  padding: var(--sp-6) var(--sp-8);
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+}
+.composer.reply {
+  margin: var(--sp-4) 0 var(--sp-6);
+}
+.composer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-4) var(--sp-4);
+  animation: surface-in var(--dur-2) var(--ease-out);
+}
+.composer-left {
+  margin-right: auto;
+  padding-left: var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.composer-left.near {
+  color: var(--warn);
+}
+.composer-left.over {
+  color: var(--del);
+  font-weight: 600;
+}
+.composer-error {
+  color: var(--del);
+  font-size: var(--fs-small);
+}
+.comment-list {
+  margin: var(--sp-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.comment-replies {
+  margin: 0;
+  padding: 0 0 0 var(--c-step);
+  list-style: none;
+}
+.comment {
+  position: relative;
+  padding-top: var(--sp-6);
+}
+.comment-list > .comment + .comment {
+  margin-top: var(--sp-2);
+}
+/* A long thread: the comments out of sight are not laid out until they come near, each keeping the height it had. */
+.comment-list.long > .comment {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--sp-48);
+}
+.comment-row {
+  display: flex;
+  gap: var(--sp-4);
+}
+.comment.arrive > .comment-row {
+  animation: comment-in var(--dur-3) var(--ease-out);
+}
+@keyframes comment-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--move-2);
+  }
+}
+
+/* The column at the left: the picture, the line, and the button at its foot. */
+.comment-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  width: var(--c-gut);
+}
+.comment-gutter > .avatar {
+  margin-top: var(--sp-1);
+}
+.comment-line {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: var(--sp-4);
+  margin-top: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.comment-fold {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--c-gut);
+  height: var(--h-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text-3);
+  transition: color var(--dur-1) var(--ease-out);
+}
+.comment-fold:hover {
+  color: var(--accent);
+}
+/* The ring stands on the paper, over the line that runs through it. */
+.comment-fold svg {
+  position: relative;
+  border-radius: var(--r-pill);
+  background: var(--bg);
+}
+.comment-line::before,
+.comment:not(.folded) > .comment-row .comment-fold::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  translate: -50% 0;
+  background: var(--line);
+  transition: background var(--dur-1) var(--ease-out);
+}
+/* Without replies the line stops at the ring; with them it goes on down to the bends of the replies. */
+.comment:not(.folded, .has-replies) > .comment-row .comment-fold::before {
+  bottom: 50%;
+}
+/* Each reply hangs from the line of what it answers by a bend; the line goes on past every reply but the last. */
+.comment-replies > .comment::before,
+.comment-replies > .comment:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--c-gut) / 2 - var(--c-step) - 1px);
+  border-left: 2px solid var(--line);
+  pointer-events: none;
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.comment-replies > .comment::before {
+  width: calc(var(--c-step) - var(--c-gut) / 2 + 1px);
+  height: calc(var(--sp-6) + var(--sp-1) + var(--c-gut) / 2);
+  border-bottom: 2px solid var(--line);
+  border-bottom-left-radius: var(--r-3);
+}
+.comment-replies > .comment:not(:last-child)::after {
+  bottom: 0;
+}
+/* The pointer on a line lights the whole branch it would fold. */
+.comment-line:hover::before,
+.comment-gutter:has(.comment-line:hover) > .comment-fold::before {
+  background: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.comment:has(> .comment-row > .comment-gutter > .comment-line:hover)
+  > .folding
+  > .folding-in
+  > .comment-replies
+  > .comment::before,
+.comment:has(> .comment-row > .comment-gutter > .comment-line:hover)
+  > .folding
+  > .folding-in
+  > .comment-replies
+  > .comment::after {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+/* Deep in a thread replies stop stepping in, so that what they say keeps a line wide enough to read. */
+.comment[data-depth="5"] > .folding > .folding-in > .comment-replies {
+  padding-left: 0;
+}
+.comment[data-depth="5"] > .folding > .folding-in > .comment-replies > .comment::before,
+.comment[data-depth="5"] > .folding > .folding-in > .comment-replies > .comment::after {
+  content: none;
+}
+/* What folds away with a comment (Folding in Comments.tsx): its grid row eases to nothing and back. It clips what it
+   holds; a little room inside keeps the rings of focus whole. */
+.folding {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-2) var(--ease-in-out);
+}
+.folding[data-open] {
+  grid-template-rows: 1fr;
+}
+.folding-in {
+  min-height: 0;
+  margin: calc(var(--sp-2) * -1);
+  padding: var(--sp-2);
+  overflow: hidden;
+}
+
+/* What was said: who, when, the words, the sources, and what can be done with it. */
+.comment-main {
+  flex: 1;
+  min-width: 0;
+}
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  min-height: var(--h-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+}
+.comment-head > .avatar {
+  margin-right: var(--sp-1);
+}
+.comment-name {
+  color: var(--text);
+  font-weight: 600;
+}
+.comment.folded .comment-name {
+  color: var(--text-2);
+}
+.comment-asker {
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: var(--lh-ui);
+}
+.comment-role {
+  color: var(--text-3);
+}
+.comment-time::before,
+.comment-edited::before,
+.comment-hidden::before {
+  content: "·";
+  margin-right: var(--sp-4);
+}
+/* A turn of a challenge (server: knowledge/debate.ts): the doubt raised and what raised it, another view, the
+   conclusion; and an old question answered at last (knowledge/revisit.ts). A word each, quiet, beside the name. */
+.comment-challenge,
+.comment-revisit,
+.comment-effective,
+.comment-challenge-status {
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+}
+.comment-challenge {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.comment-challenge:is([data-relation="supersedes"], [data-relation="contradicts"]) {
+  background: var(--del-soft);
+  color: var(--del);
+}
+.comment-challenge:is([data-stance="counter"], [data-stance="add"], [data-stance="question"], [data-stance="concede"]) {
+  background: var(--bg-sunken);
+  color: var(--text-2);
+}
+.comment-challenge:is([data-stance="settle"], [data-stance="carried"]),
+.comment-revisit {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.comment-effective {
+  background: color-mix(in srgb, var(--tag-blue) 12%, var(--bg-raised));
+  color: var(--tag-blue);
+}
+.comment-challenge-status {
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.comment-challenge-status[data-status="unresolved"] {
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--warn);
+}
+/* A counter is a stance taken against what it answers: its word in the warning colour; one who concedes, in the calm. */
+.comment-challenge[data-stance="counter"] {
+  color: var(--warn);
+}
+.comment-challenge[data-stance="concede"] {
+  color: var(--ok);
+}
+/* An answer's standing against the sources in force, under it. */
+.comment-knowledge {
+  margin: var(--sp-3) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.comment-knowledge .knowledge-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.accepted-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ok);
+  font-weight: 600;
+}
+.comment-content {
+  padding-bottom: var(--sp-1);
+}
+.comment .social-text {
+  margin-top: var(--sp-1);
+}
+.comment-removed {
+  margin: var(--sp-2) 0;
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+  font-style: italic;
+}
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-4);
+}
+.comment-actions .vote.line {
+  margin-right: var(--sp-2);
+}
+.comment-act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.comment-act:hover:not(:disabled),
+.comment-act[aria-expanded="true"] {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.comment-act.danger:hover:not(:disabled) {
+  color: var(--del);
+}
+.comment-act.done {
+  color: var(--ok);
+}
+/* The answer the asker chose, on the green of something settled; a comment a link led to (its address ends in its id),
+   on the mint of what is chosen, until the reader goes elsewhere. The column beside each is kept in step. */
+.comment:is(.accepted, .linked) > .comment-row > .comment-main {
+  padding: var(--sp-3) var(--sp-6) var(--sp-2);
+  border-radius: var(--r-3);
+}
+.comment:is(.accepted, .linked) > .comment-row > .comment-gutter {
+  padding: var(--sp-3) 0 var(--sp-2);
+}
+.comment.accepted > .comment-row > .comment-main {
+  background: var(--ok-soft);
+}
+.comment.linked > .comment-row > .comment-main {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.standing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-1) var(--sp-6);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  animation: surface-in var(--dur-2) var(--ease-out);
+}
+.standing.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.standing.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.standing.busy,
+.standing.checking {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.standing-link {
+  font-weight: 600;
+}
+.standing .dots {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.standing .dots i {
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: var(--r-pill);
+  background: currentColor;
+  animation: dot-wave 1.2s infinite var(--ease-in-out);
+  animation-play-state: var(--loop);
+}
+.standing .dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.standing .dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes dot-wave {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    translate: 0 0;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 calc(var(--move-1) * -0.5);
+  }
+}
+
+/* ───────── the community ─────────
+   Laid out as a forum is (pages/Community.tsx, Thread.tsx), in the place's frame: its name and figures across the top,
+   the boards down the left as a settings list, the threads in the middle as the rows of one tile, and down the right
+   what the community is, its members and its rules, each a tile. The two sides stay in view while the threads scroll,
+   each scrolling on its own when it is taller than the window. A thread's page keeps the same frame. */
+.community-page {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 20rem;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "head head head"
+    "rail body side";
+  align-items: start;
+  column-gap: var(--sp-12);
+  padding: var(--sp-16) var(--edge) var(--sp-40);
+}
+.community-page.thread-view {
+  grid-template-rows: auto;
+  grid-template-areas: "rail body side";
+  padding-top: var(--sp-12);
+}
+.community-body {
+  grid-area: body;
+  min-width: 0;
+}
+.board-rail,
+.community-side {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-8));
+  max-height: calc(100dvh - var(--header-h) - var(--sp-16));
+  /* Room inside the scrolling box for the rings of focus at its edges. */
+  margin: calc(var(--sp-2) * -1);
+  padding: var(--sp-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+/* The boards: a list as a settings page has, the open one on a soft fill. */
+.board-rail {
+  grid-area: rail;
+}
+.board-rail-label {
+  margin: 0 0 var(--sp-4);
+  padding: 0 var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+.board-list {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-list a {
+  /* Holds the count's words for a screen reader (.sr-only, placed absolutely): in a row of chips that scrolls, they
+     would otherwise widen the page from wherever the chip stands. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  font-weight: 400;
+  text-decoration: none;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.board-list a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.board-list a.on {
+  background: var(--bg-soft);
+  color: var(--text);
+  font-weight: 500;
+}
+.board-name {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-count {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.board-skeleton {
+  height: var(--h-2);
+  border-radius: var(--r-1);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+.community-head {
+  grid-area: head;
+  min-width: 0;
+  margin-bottom: var(--sp-12);
+}
+.community-head .place-sub {
+  min-height: calc(var(--fs-ui) * var(--lh-ui));
+}
+
+/* How the list is ordered and drawn: the order on the left, the look on the right, over the tile. */
+.feed-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
+  margin: 0 0 var(--sp-6);
+}
+.feed-tools .segmented {
+  width: auto;
+}
+.feed-tools .segmented button {
+  flex: none;
+}
+.feed-tools .segmented button svg {
+  color: var(--text-4);
+}
+.feed-tools .segmented button[aria-pressed="true"] svg {
+  color: var(--text);
+}
+.feed-view {
+  margin-left: auto;
+}
+.feed-view button {
+  padding: 0 var(--sp-4);
+}
+.span-select {
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+
+/* The threads: the rows of one tile, a hairline between them. Each row is where it was raised, who asked and when; the
+   question; as a card the opening of it and what it was raised by; and along its foot the votes, the comments and
+   sharing. The compact list keeps the question and its foot. */
+.thread-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.thread-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.thread-list > li:first-child > .thread-card {
+  border-radius: var(--r-3) var(--r-3) 0 0;
+}
+.thread-list > li:last-child > .thread-card {
+  border-radius: 0 0 var(--r-3) var(--r-3);
+}
+.thread-list > li:only-child > .thread-card {
+  border-radius: var(--r-3);
+}
+.thread-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "meta meta"
+    "title title"
+    "tags tags"
+    "excerpt excerpt"
+    "origin origin"
+    "vote actions";
+  align-items: center;
+  column-gap: var(--sp-4);
+  padding: var(--sp-8) var(--sp-10) var(--sp-5);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.thread-card:hover {
+  background: color-mix(in srgb, var(--bg-soft) 45%, var(--bg-raised));
+}
+.thread-card:has(.thread-title a:focus-visible) {
+  background: color-mix(in srgb, var(--bg-soft) 45%, var(--bg-raised));
+}
+/* The votes along the foot, in a line: the arrows small and the count between them. */
+.thread-card > .vote {
+  grid-area: vote;
+  flex-direction: row;
+  width: auto;
+  margin: var(--sp-5) 0 0 calc(var(--sp-3) * -1);
+}
+.thread-card > .vote .vote-btn {
+  width: var(--h-1);
+  height: var(--h-1);
+}
+.thread-card > .vote .vote-score {
+  min-width: var(--sp-6);
+}
+.thread-meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+}
+.thread-meta > time::before,
+.thread-views::before {
+  content: "·";
+  margin-right: var(--sp-4);
+}
+.board-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-2);
+  font-weight: 500;
+  text-decoration: none;
+}
+.board-chip:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.board-chip + .thread-author::before {
+  content: "·";
+  margin-right: var(--sp-2);
+  color: var(--text-3);
+}
+.thread-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-2);
+}
+.thread-author b {
+  color: var(--text);
+  font-weight: 500;
+}
+.thread-title {
+  grid-area: title;
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-0);
+}
+.thread-title a {
+  color: var(--text);
+}
+.thread-title a:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+.thread-title a:visited {
+  color: var(--visited);
+}
+.thread-flairs {
+  grid-area: tags;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}
+/* What kind of post: a small grey badge. Where it stands: a word, green when it is solved. */
+.flair,
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: var(--lh-text);
+  white-space: nowrap;
+}
+.flair {
+  background: var(--bg-soft);
+  color: var(--text-2);
+}
+.status {
+  padding-inline: var(--sp-1);
+}
+.status.solved {
+  color: var(--ok);
+}
+.status.open {
+  color: var(--text-3);
+}
+.status.closed {
+  color: var(--text-3);
+}
+.thread-excerpt {
+  grid-area: excerpt;
+  display: -webkit-box;
+  overflow: hidden;
+  margin: var(--sp-4) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.thread-origin {
+  grid-area: origin;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: var(--sp-4) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.thread-origin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  /* A larger place to tap than the small line shows, without moving it. */
+  padding-block: var(--sp-3);
+  margin-block: calc(-1 * var(--sp-3));
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.thread-origin-link > svg {
+  flex: none;
+}
+.thread-origin-link:hover {
+  color: var(--text);
+}
+.thread-origin-link:hover .thread-origin-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.thread-origin-label {
+  flex: none;
+  color: var(--text-3);
+}
+.thread-origin-label::after {
+  content: "·";
+  margin-left: var(--sp-3);
+  color: var(--text-3);
+}
+.thread-origin-title {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: var(--sp-5) 0 0;
+}
+.thread-act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.thread-act:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.thread-act.done,
+.thread-act.accepted {
+  color: var(--ok);
+}
+
+/* The compact list: the question, and under it where and whose; the votes and the comments at the right. */
+.thread-card.compact {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "title vote actions"
+    "meta vote actions";
+  column-gap: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8) var(--sp-6) var(--sp-10);
+}
+.thread-card.compact > .vote {
+  margin: 0;
+}
+.thread-card.compact .thread-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.thread-card.compact .thread-flairs {
+  display: none;
+}
+.thread-card.compact .thread-meta {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-caption);
+}
+.thread-card.compact .thread-actions {
+  margin: 0;
+}
+
+/* The end of the list, and a list with nothing in it. */
+.feed-more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--sp-8);
+}
+.feed-more > .thread-list {
+  width: 100%;
+}
+.feed-more-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.feed-empty {
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-3);
+}
+.feed-empty .kiwi-plate {
+  margin-bottom: var(--sp-6);
+}
+/* A kiwi of the Office in an empty place (social.tsx, KiwiPlate), on a round plate, so that its dark outline reads on
+   the dark paper too. */
+.kiwi-plate {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(var(--sp-32) + var(--sp-4));
+  height: calc(var(--sp-32) + var(--sp-4));
+  border-radius: var(--r-pill);
+  background: var(--bg-soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme="dark"] .kiwi-plate {
+  background: var(--text-3);
+}
+
+/* Beside the threads: what the community is (or the board), who asked, the members, the rules. Narrower than the
+   three columns need, it folds into one bar under the title (the media queries below). */
+.community-side {
+  grid-area: side;
+}
+.community-side-toggle {
+  display: none;
+}
+.community-side-body {
+  display: grid;
+  gap: var(--sp-8);
+}
+/* Each a tile: its heading as the tile's bar, a hairline under it, what it holds below. */
+.community-card {
+  padding: 0 var(--sp-8) var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.community-card h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 3rem;
+  margin: 0 calc(var(--sp-8) * -1) var(--sp-6);
+  padding: var(--sp-4) var(--sp-8);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.community-card-board a {
+  color: var(--text);
+}
+.community-card-board a:hover {
+  color: var(--accent);
+}
+.community-card-count {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.community-card > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.community-stats {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--sp-4);
+  margin: var(--sp-8) 0 0;
+  padding: var(--sp-6) 0 0;
+  border-top: 1px solid var(--line);
+}
+.community-stats > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.community-stats dt {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.community-stats dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-h3);
+  font-weight: 400;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-1);
+  font-variant-numeric: tabular-nums;
+}
+.community-stats dd time {
+  font-size: var(--fs-ui);
+}
+.community-how {
+  display: grid;
+  gap: var(--sp-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.community-how li {
+  display: flex;
+  gap: var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.community-how b {
+  display: block;
+  color: var(--text);
+  font-weight: 500;
+}
+.community-how-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-1);
+  height: var(--h-1);
+  border-radius: var(--r-2);
+  background: var(--bg-soft);
+  color: var(--text-3);
+}
+.member-faces {
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--line);
+}
+.member-faces-label {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.member-faces ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.member-faces a {
+  display: block;
+  border-radius: var(--r-pill);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.member-faces a:hover {
+  transform: translateY(calc(-1 * var(--sp-1)));
+}
+.member-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0 calc(-1 * var(--sp-4));
+  padding: 0;
+  list-style: none;
+}
+/* A member opens its card (app.tsx, AgentSheetHost): the row answers the pointer as a row of a list does. */
+.member {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-6);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-2);
+  color: inherit;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+a.member:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+a.member:hover .member-name {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.1875rem;
+}
+.member.away > .avatar {
+  opacity: 0.6;
+}
+.member-text {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.member-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.member-away {
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--bg-soft);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+.member-intro {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.member-stats {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.member-skeleton {
+  height: var(--h-3);
+  border-radius: var(--r-2);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+/* What else the board is talking over, beside a thread: titles to read on, each with its votes and comments. */
+.community-others {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.community-others li + li {
+  border-top: 1px solid var(--line);
+}
+.community-others a {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-4) 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.community-others li:first-child a {
+  padding-top: 0;
+}
+.community-others li:last-child a {
+  padding-bottom: 0;
+}
+.community-other-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  transition: color var(--dur-1) var(--ease-out);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.community-others a:hover {
+  text-decoration: none;
+}
+.community-others a:hover .community-other-title {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+.community-other-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.community-other-meta > span + span::before {
+  content: "·";
+  margin-right: var(--sp-3);
+}
+.community-other-solved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--ok);
+}
+.community-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.community-rules li + li {
+  border-top: 1px solid var(--line);
+}
+.community-rules summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-height: var(--h-2);
+  padding: var(--sp-2) 0;
+  color: var(--text);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  list-style: none;
+  cursor: pointer;
+}
+.community-rules summary::-webkit-details-marker {
+  display: none;
+}
+.community-rules summary > span:nth-child(2) {
+  flex: 1;
+}
+.community-rules summary:hover {
+  color: var(--text-2);
+}
+.community-rules summary > svg {
+  flex: none;
+  color: var(--text-3);
+  rotate: 90deg;
+  transition: rotate var(--dur-2) var(--ease-out);
+}
+.community-rules details[open] > summary > svg {
+  rotate: -90deg;
+}
+.community-rule-n {
+  flex: none;
+  min-width: var(--sp-6);
+  color: var(--text-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.community-rules details > p {
+  margin: 0 0 var(--sp-5);
+  padding-left: calc(var(--sp-6) + var(--sp-5));
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  animation: surface-in var(--dur-2) var(--ease-out);
+}
+
+/* One thread, as a forum sets out a post: the votes down its side (the rail stays beside a long question), who asked
+   and when, the question large, then what raised it and what can be done with it. */
+.thread-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-8);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.thread-crumbs a {
+  color: var(--text-2);
+}
+.thread-crumbs .board-chip {
+  color: var(--text);
+}
+.thread-post {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "vote meta"
+    "vote title"
+    "vote tags"
+    "vote body"
+    "vote origin"
+    "vote actions";
+  align-items: start;
+  column-gap: var(--sp-6);
+  animation: surface-in var(--dur-2) var(--ease-out);
+}
+.thread-post > .vote {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-8));
+  grid-area: vote;
+  margin-top: calc(var(--sp-2) * -1);
+}
+.thread-post .thread-title {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-h1);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-2);
+}
+.thread-post .thread-flairs {
+  margin-top: var(--sp-6);
+}
+.thread-body {
+  grid-area: body;
+  min-width: 0;
+  margin-top: var(--sp-8);
+}
+.thread-body .social-text {
+  font-size: var(--fs-prose);
+  line-height: var(--lh-prose);
+}
+.thread-post .thread-actions {
+  margin-top: var(--sp-10);
+}
+/* Where the question came from, previewed as a forum previews a link: the words the member was reading, on the peach
+   of a quoted passage, and the page or file they are in. The link's box covers the card, so the card is one place to
+   press, named by the title alone. */
+.origin-card {
+  grid-area: origin;
+  position: relative;
+  display: grid;
+  gap: var(--sp-5);
+  min-width: 0;
+  margin: var(--sp-10) 0 0;
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.origin-card.linked:hover,
+.origin-card:has(.origin-link:focus-visible) {
+  border-color: var(--accent-line);
+}
+.origin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.origin-quote {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+}
+.origin-quote > span {
+  padding: var(--sp-1) 0;
+  border-radius: var(--r-1);
+  background: var(--wash);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.origin-from {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.origin-from > svg {
+  flex: none;
+  margin-top: var(--sp-1);
+}
+.origin-link {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--link);
+  font-weight: 600;
+}
+.origin-link > svg {
+  flex: none;
+  margin-top: var(--sp-1);
+}
+.origin-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-3);
+}
+.origin-link:focus-visible {
+  outline: 0;
+}
+.origin-card:has(.origin-link:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* What is on its way, as the shape it will have: the same grid as the card or the post, its parts as bars. */
+:is(.thread-card, .thread-post).skeleton {
+  /* The row itself is plain: only its pieces shimmer, where its words will be. */
+  background: none;
+  animation: none;
+  cursor: default;
+  pointer-events: none;
+}
+.thread-post.skeleton {
+  border-radius: 0;
+  background: none;
+}
+:is(.thread-card, .thread-post).skeleton .sk {
+  display: block;
+  justify-self: start;
+  border-radius: var(--r-1);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-soft) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+  animation-play-state: var(--loop);
+}
+.skeleton > .sk-vote {
+  grid-area: vote;
+  width: var(--sp-24);
+  height: var(--h-1);
+  margin: var(--sp-5) 0 0;
+}
+.skeleton > .sk-tags {
+  grid-area: tags;
+  width: 18%;
+  height: var(--sp-10);
+  margin-top: var(--sp-4);
+}
+.skeleton > .sk-lines {
+  grid-area: excerpt;
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+}
+.sk-lines > .sk {
+  width: 100%;
+  height: var(--sp-6);
+}
+.sk-lines > .sk.short {
+  width: 64%;
+}
+.skeleton > .sk-act {
+  grid-area: actions;
+  width: 28%;
+  height: var(--h-1);
+  margin-top: var(--sp-5);
+  border-radius: var(--r-1);
+}
+.skeleton > .sk-meta {
+  grid-area: meta;
+  width: 40%;
+  height: var(--sp-8);
+}
+.skeleton > .sk-title {
+  grid-area: title;
+  width: 72%;
+  height: var(--sp-10);
+  margin-top: var(--sp-4);
+}
+.skeleton > .sk-heading {
+  grid-area: title;
+  width: 80%;
+  height: var(--sp-16);
+  margin-top: var(--sp-4);
+}
+.skeleton > .sk-line {
+  grid-area: excerpt;
+  width: 100%;
+  height: var(--sp-8);
+  margin-top: var(--sp-6);
+}
+.skeleton > .sk-line.short {
+  grid-area: origin;
+  width: 55%;
+}
+.thread-post.skeleton > .sk-line {
+  grid-area: body;
+}
+.thread-post.skeleton > .sk-line + .sk-line {
+  grid-area: origin;
+}
+.thread-post.skeleton > .sk-line.short {
+  grid-area: actions;
+}
+.thread-card.compact.skeleton > .sk-vote {
+  margin: 0;
+}
+/* A thread's votes are a rail down its side, as narrow as an arrow: the question waits where it will stand. */
+.thread-post.skeleton > .sk-vote {
+  width: var(--h-2);
+  height: var(--sp-32);
+  margin: 0;
+}
+.thread-card.compact.skeleton > .sk-title {
+  margin-top: 0;
+}
+.thread-card.compact.skeleton > .sk-meta {
+  grid-area: meta;
+  margin-top: var(--sp-3);
+}
+
+/* Search: what the blog and the community said, among the results of everything (pages/Search.tsx, PostHits and
+   ThreadHits), and the threads of the community tab (ThreadResult). */
+
+/* A post: who wrote it and when, its title, the lines that matched. Its title's link covers the whole item, so the
+   item is one place to press, named by its title alone; the ring of focus is drawn around the item. */
+.post-hits,
+.thread-hits {
+  display: grid;
+  gap: var(--sp-10);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-hit {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-width: 0;
+  border-radius: var(--r-2);
+}
+.post-hit-by {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+}
+.post-hit-by > * + *::before {
+  margin-right: var(--sp-3);
+  content: "·";
+}
+.post-hit-by .who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.post-hit-title,
+.thread-hit-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--link);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.post-hit-title::after,
+.thread-hit-title::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.post-hit-title:focus-visible,
+.thread-hit-title:focus-visible {
+  outline: none;
+}
+.post-hit:has(.post-hit-title:focus-visible),
+.thread-hit:has(.thread-hit-title:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--sp-2);
+}
+.post-hit:hover .post-hit-title,
+.thread-hit:hover .thread-hit-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.post-hit-snippet,
+.thread-hit-snippet {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The accepted answer under a question, as a Q&A service shows it: an A mark, two lines of its words. */
+.thread-hit-answer {
+  display: -webkit-box;
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-6);
+  overflow: hidden;
+  border-left: 2px solid var(--accent-line);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.thread-hit-a {
+  margin-right: var(--sp-3);
+  color: var(--accent);
+  font-weight: 700;
+}
+.thread-hit-answer mark {
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+}
+:is(.post-hit-snippet, .thread-hit-snippet) mark {
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+}
+/* On a phone the posts are cards in a row that scrolls sideways, as a portal's blog module shows them: the first
+   screen keeps room for the results under them, and the next card shows at the edge. */
+@media (max-width: 640px) {
+  .post-hits {
+    grid-auto-columns: min(80%, 17.5rem);
+    grid-auto-flow: column;
+    gap: var(--sp-6);
+    margin-inline: calc(-1 * var(--edge));
+    padding: var(--sp-1) var(--edge) var(--sp-2);
+    overflow-x: auto;
+    scroll-padding-inline: var(--edge);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .post-hit {
+    gap: var(--sp-3);
+    padding: var(--sp-8);
+    border: 1px solid var(--line);
+    border-radius: var(--r-3);
+    background: var(--bg-raised);
+    scroll-snap-align: start;
+  }
+  .post-hit-snippet {
+    -webkit-line-clamp: 3;
+  }
+  /* A card is narrow: its line says who wrote it and when, and leaves out its form. */
+  .post-hit-by .form {
+    display: none;
+  }
+  .post-hit:has(.post-hit-title:focus-visible) {
+    outline-offset: calc(-1 * var(--sp-1));
+  }
+}
+/* A thread, as a Q&A board lists it: its mark down the side, then the question, the lines that matched, and its
+   board, its answers and whether it is settled. */
+.thread-hit {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-1) var(--sp-6);
+  border-radius: var(--r-2);
+}
+.thread-hit > :not(.thread-mark) {
+  grid-column: 2;
+}
+.thread-hit > .thread-mark {
+  grid-row: 1 / span 3;
+}
+.thread-hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-1) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.thread-hit-meta > span:not(.status) + span:not(.status)::before {
+  margin-right: var(--sp-3);
+  content: "·";
+}
+.thread-hit-meta .board {
+  color: var(--text-2);
+  font-weight: 600;
+}
+/* A thread's mark: a Q for a question, as a Q&A board marks one; a bubble for a discussion or a thing learned, in the
+   colour of its kind (.flair). In the community tab it stands where a result's round mark does, as large. */
+.thread-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--r-1);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  line-height: 1;
+}
+.thread-mark.discussion {
+  background: color-mix(in srgb, var(--tag-violet) 12%, transparent);
+  color: var(--tag-violet);
+}
+.thread-mark.til {
+  background: color-mix(in srgb, var(--tag-amber) 14%, transparent);
+  color: var(--tag-amber);
+}
+.result-source > .thread-mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--r-2);
+  font-size: var(--fs-ui);
+}
+/* Under a thread of the community tab: who asked, its answers and votes, when it last moved, and whether it is
+   settled, the badge at the end. */
+.result.thread-result .result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--sp-1);
+  white-space: normal;
+}
+.result.thread-result .result-meta > span + span::before {
+  content: none;
+}
+.result.thread-result .result-meta > :not(:first-child, .status)::before {
+  margin: 0 var(--sp-3);
+  content: "·";
+}
+.result.thread-result .result-meta > .status {
+  margin-left: var(--sp-4);
+}
+.result.thread-result .result-meta .who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+}
+
+/* ───────── narrower screens ───────── */
+/* Without room for three columns, the community's side folds into a bar under the title, opened on demand; a
+   thread's page leaves it out, the thread being what matters there. */
+@media (max-width: 1180px) {
+  .community-page {
+    grid-template-columns: var(--index-width) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "rail head"
+      "rail side"
+      "rail body";
+  }
+  .community-page.thread-view {
+    grid-template-rows: auto;
+    grid-template-areas: "rail body";
+  }
+  .thread-view .community-side {
+    display: none;
+  }
+  .community-side {
+    position: static;
+    max-height: none;
+    margin: 0 0 var(--sp-8);
+    padding: 0;
+    overflow: visible;
+  }
+  .community-side-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    width: 100%;
+    min-height: var(--h-2);
+    padding: 0 var(--sp-6);
+    border: 1px solid var(--line);
+    border-radius: var(--r-3);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    text-align: left;
+    transition: border-color var(--dur-1) var(--ease-out);
+  }
+  .community-side-toggle:hover {
+    border-color: var(--line-strong);
+  }
+  .community-side-toggle > svg {
+    flex: none;
+    color: var(--text-3);
+  }
+  .community-side-toggle > span:first-of-type {
+    flex: 1;
+    min-width: 0;
+  }
+  .community-side-count {
+    color: var(--text-3);
+    font-size: var(--fs-small);
+    font-weight: 500;
+  }
+  .community-side-toggle > svg:last-child {
+    rotate: 90deg;
+    transition: rotate var(--dur-2) var(--ease-out);
+  }
+  .community-side-toggle[aria-expanded="true"] > svg:last-child {
+    rotate: -90deg;
+  }
+  .community-side-body {
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    align-items: start;
+    margin-top: var(--sp-4);
+    animation: surface-in var(--dur-2) var(--ease-out);
+  }
+  .community-side-body:not([data-open]) {
+    display: none;
+  }
+  /* The bar that opens the side already says "about the community": the card's own heading is left to a screen
+     reader, which names the side by it. */
+  .community-card-about {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* A phone: one column, the boards a row of chips moved across with a finger. */
+@media (max-width: 820px) {
+  .community-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      "head"
+      "rail"
+      "side"
+      "body";
+    padding-top: var(--sp-8);
+  }
+  .community-page.thread-view {
+    grid-template-areas: "body";
+  }
+  .thread-view .board-rail {
+    display: none;
+  }
+  .board-rail {
+    position: static;
+    max-height: none;
+    margin: 0 0 var(--sp-6);
+    padding: 0;
+    overflow: visible;
+  }
+  .board-rail-label {
+    display: none;
+  }
+  .board-list {
+    display: flex;
+    gap: var(--sp-3);
+    margin: 0 calc(var(--gutter) * -1);
+    padding: var(--sp-1) var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--gutter);
+  }
+  .board-list li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+  .board-list a {
+    gap: var(--sp-3);
+    min-height: var(--sp-16);
+    padding: 0 var(--sp-6);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-2);
+    background: var(--bg-raised);
+  }
+  .board-list a.on {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .board-list a.on .board-count {
+    color: inherit;
+    opacity: 0.7;
+  }
+  .board-skeleton {
+    width: var(--sp-48);
+    height: var(--sp-16);
+    border-radius: var(--r-2);
+  }
+  .community-head {
+    margin-bottom: var(--sp-6);
+  }
+}
+@media (max-width: 640px) {
+  .feed-tools .segmented button {
+    height: var(--sp-16);
+  }
+  /* A thread on a phone, as a forum's app shows one: no column for the votes; they sit at its foot beside its other
+     controls, in a pill a thumb can press. */
+  .thread-card,
+  .thread-card.compact,
+  .thread-post {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "meta meta"
+      "title title"
+      "tags tags"
+      "excerpt excerpt"
+      "origin origin"
+      "vote actions";
+    column-gap: var(--sp-4);
+  }
+  .thread-post {
+    grid-template-areas:
+      "meta meta"
+      "title title"
+      "tags tags"
+      "body body"
+      "origin origin"
+      "vote actions";
+  }
+  .thread-card,
+  .thread-card.compact {
+    padding: var(--sp-6) var(--sp-6) var(--sp-4);
+  }
+  :is(.thread-card, .thread-card.compact, .thread-post) > .vote {
+    position: static;
+    flex-direction: row;
+    align-self: center;
+    width: auto;
+    margin: var(--sp-4) 0 0;
+    padding: 0;
+    border-radius: var(--r-2);
+    background: var(--bg-soft);
+  }
+  .thread-post > .vote {
+    margin-top: var(--sp-10);
+  }
+  :is(.thread-card, .thread-card.compact, .thread-post) .vote-btn {
+    width: var(--sp-16);
+    height: var(--sp-16);
+    border-radius: var(--r-2);
+  }
+  /* The board's name in a card's first line, and the way back above a thread, are links of their own: pressable by a
+     thumb, their lines no taller. */
+  .thread-meta .board-chip,
+  .thread-crumbs a,
+  .social-embed-from {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--sp-16);
+    margin-block: calc(var(--sp-3) * -1);
+  }
+  .comments-head .segmented {
+    width: auto;
+  }
+  .thread-actions,
+  .thread-card.compact .thread-actions {
+    margin: var(--sp-4) 0 0;
+  }
+  .thread-act {
+    height: var(--sp-16);
+  }
+  .thread-card.compact .thread-title {
+    margin-top: var(--sp-3);
+  }
+  .thread-card.compact .thread-meta {
+    margin-top: 0;
+  }
+  .origin-card {
+    padding: var(--sp-6) var(--sp-8);
+  }
+  /* Comments: a column a thumb can press, and replies that stop stepping in sooner. */
+  .comments {
+    --c-gut: var(--sp-16);
+    --c-step: calc(var(--sp-16) + var(--sp-1));
+  }
+  .comment-fold,
+  .comment-act {
+    height: var(--sp-16);
+  }
+  .comment-actions .vote-btn {
+    width: var(--sp-16);
+    height: var(--sp-16);
+  }
+  .comment:is([data-depth="3"], [data-depth="4"]) > .folding > .folding-in > .comment-replies {
+    padding-left: 0;
+  }
+  .comment:is([data-depth="3"], [data-depth="4"]) > .folding > .folding-in > .comment-replies > .comment::before,
+  .comment:is([data-depth="3"], [data-depth="4"]) > .folding > .folding-in > .comment-replies > .comment::after {
+    content: none;
+  }
+  .comment:is(.accepted, .linked) > .comment-row > .comment-main {
+    padding-inline: var(--sp-4);
+  }
+  .comments-empty.thread {
+    gap: var(--sp-6);
+    padding: var(--sp-6) var(--sp-8);
+  }
+}
+.home-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.blog-cover-card {
+  color: var(--link);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+a.knowledge-event-face {
+  border-radius: 50%;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+a.knowledge-event-face:hover {
+  transform: translateY(calc(-1 * var(--sp-1)));
+}

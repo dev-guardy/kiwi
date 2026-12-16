@@ -1,0 +1,196 @@
+/*
+ * What an administrator can do with an agent: rename it, give it work. These pieces are used
+ * on the office page and in the administrator console, so their styles travel with them.
+ */
+.office-error {
+  margin: 0 0 var(--sp-6);
+  padding: var(--sp-4) var(--sp-6);
+  border-radius: var(--r-2);
+  background: var(--del-soft);
+  color: var(--del);
+  font-size: var(--fs-ui);
+}
+.office-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.office-name .pencil {
+  display: inline-grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.office-name .pencil:hover,
+.office-name .pencil:focus-visible {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.office-rename {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-3);
+  align-items: center;
+}
+.office-rename input {
+  min-width: 0;
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.office-rename input:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.office-rename input[aria-invalid="true"] {
+  border-color: var(--del);
+}
+.office-rename .office-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.office-order {
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+}
+.office-order-box {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: auto;
+  margin: 0;
+  padding: var(--sp-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.office-order-kinds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.office-order-kinds button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--sp-4) var(--sp-5);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.office-order-kinds button:hover,
+.office-order-kinds button:focus-visible {
+  background: var(--accent-soft);
+}
+.office-order-kinds button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.office-order-kinds b {
+  font-size: var(--fs-ui);
+}
+.office-order-kinds span {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-snug);
+  color: var(--text-3);
+}
+.office-order-chosen {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-ui);
+}
+.office-order-chosen .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.office-pick {
+  display: grid;
+  gap: var(--sp-3);
+}
+.office-pick label {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.office-pick input {
+  height: var(--h-2);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+}
+.office-pick input:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.office-pick ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 13.125rem;
+  overflow: auto;
+}
+.office-pick li button {
+  width: 100%;
+  padding: var(--sp-4) var(--sp-4);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  text-align: left;
+  cursor: pointer;
+}
+.office-pick li button:hover,
+.office-pick li button:focus-visible {
+  background: var(--accent-soft);
+}
+.office-pick .none {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.office-said {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+
+/* The page a "rewrite anyway?" question is about. */
+dialog.confirm .office-order-target {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

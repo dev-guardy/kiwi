@@ -1,0 +1,378 @@
+/**
+ * What is kept of a model's reading of a document (ingest/profile.ts).
+ *
+ * The model is asked to leave out what it is unsure of and to name, for every value, the
+ * passages it read it from. That is advice; this is the rule. A value is kept only when
+ *
+ *   - it has the shape asked for (a date is a real date, a language a language code);
+ *   - it names passages the document has, and at least one;
+ *   - the model's own confidence in it is at least MIN_CONFIDENCE;
+ *   - and, for what is copied rather than described (a title, an issuer, a number, an author's
+ *     name, a date, a quoted statement), the passages it names hold it.
+ *
+ * Whatever is taken out is listed with the reason, for whoever tunes the prompt. Nothing here
+ * decides what a document is: that is the model's reading, only checked.
+ */
+import { z } from 'zod';
+import { normForHash } from '../util/text.ts';
+import { writtenIn } from './cover.ts';
+
+/** Below this the model says it is guessing, and a guess is not kept. */
+export const MIN_CONFIDENCE = 0.6;
+
+/** A value as stored: the passages are the edition's segment ordinals. */
+export interface StoredField<T> {
+  value: T;
+  segments: number[];
+  confidence: number;
+}
+
+export type Stance = 'rules' | 'facts' | 'opinions';
+export type StatedRelation =
+  'supersedes' | 'amends' | 'corrects' | 'retracts' | 'translates' | 'part_of_series' | 'refers_to';
+export const STATED_RELATIONS: readonly StatedRelation[] = [
+  'supersedes',
+  'amends',
+  'corrects',
+  'retracts',
+  'translates',
+  'part_of_series',
+  'refers_to',
+];
+
+export interface Scope {
+  text: string;
+  entities: string[];
+}
+
+export interface StoredProfile {
+  kinds: Array<StoredField<string>>;
+  title?: StoredField<string>;
+  /**
+   * The one subject the cover prints apart from the headline (a company with its code, a
+   * product, an organisation), as printed there; shown in front of the headline. Never inferred:
+   * kept only when a line of the cover holds it.
+   */
+  cover_subject?: StoredField<string>;
+  /** For a source that gives itself no title (a data file, an untitled note): what it holds, in the model's words. Never shown as printed. */
+  described_title?: StoredField<string>;
+  languages?: StoredField<string[]>;
+  issuer?: StoredField<string>;
+  authors?: StoredField<string[]>;
+  applies_to?: StoredField<Scope>;
+  excludes?: StoredField<Scope>;
+  subjects?: StoredField<string[]>;
+  /** The main things it is about, named in Latin letters by the model: only for finding sources in other languages on the same things. */
+  subject_keys?: StoredField<string[]>;
+  stance: Array<{ kind: Stance; whose: string | null; segments: number[]; confidence: number }>;
+  dates: {
+    issued?: StoredField<string>;
+    effective?: StoredField<string>;
+    as_of?: StoredField<string>;
+    valid_until?: StoredField<string>;
+    period_covered?: StoredField<{ from: string | null; to: string | null; text: string }>;
+  };
+  identifiers: {
+    rule_number?: StoredField<string>;
+    report_id?: StoredField<string>;
+    edition?: StoredField<string>;
+    series?: StoredField<{ name: string; number: string | null }>;
+  };
+  stated_relations: Array<{
+    kind: StatedRelation;
+    target: string;
+    passage: string;
+    segments: number[];
+    confidence: number;
+  }>;
+  type_specific: Record<string, StoredField<string | number | boolean | string[]>>;
+}
+
+export interface Dropped {
+  field: string;
+  /** not_rules: a date a document takes effect, given for a document that lays down no rules. */
+  reason: 'shape' | 'no_evidence' | 'unsure' | 'not_in_source' | 'not_rules';
+}
+
+export interface CheckInput {
+  /** Every segment of the edition: what the numbers the model was shown stand for. Shown as ordinal + 1. */
+  segments: Array<{ ordinal: number; text: string }>;
+  /** Lines of the cover, which a title may also be read from. */
+  cover: string[];
+}
+
+// ───────────────────────── the reply's shape ─────────────────────────
+
+const num = z.number().finite();
+const refs = z.array(num).max(40);
+/** One value with its confidence and passages: {"v": …, "c": 0.9, "s": [3]}. */
+const field = <T extends z.ZodType>(v: T) => z.object({ v, c: num, s: refs });
+const shortText = (max: number) => z.string().trim().min(1).max(max);
+const scope = z.object({ text: shortText(300), entities: z.array(shortText(80)).max(12).default([]) });
+const DAY = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+const shapes = {
+  kind: z.object({ label: shortText(60), c: num, s: refs }),
+  text: (max: number) => field(shortText(max)),
+  list: (item: number, n: number) => field(z.array(shortText(item)).min(1).max(n)),
+  scope: field(scope),
+  stance: z.object({
+    kind: z.enum(['rules', 'facts', 'opinions']),
+    whose: z.string().trim().max(120).nullable().optional(),
+    c: num,
+    s: refs,
+  }),
+  date: field(z.string().trim().regex(DAY)),
+  period: field(
+    z.object({
+      from: z.string().trim().regex(DAY).nullable().optional(),
+      to: z.string().trim().regex(DAY).nullable().optional(),
+      text: shortText(120),
+    }),
+  ),
+  series: field(z.object({ name: shortText(120), number: z.union([z.string(), num]).nullable().optional() })),
+  stated: z.object({
+    kind: z.enum(STATED_RELATIONS as [StatedRelation, ...StatedRelation[]]),
+    target: shortText(200),
+    passage: shortText(400),
+    c: num,
+    s: refs,
+  }),
+  typed: field(z.union([z.string().trim().min(1).max(200), num, z.boolean(), z.array(shortText(120)).min(1).max(12)])),
+};
+
+/** A real calendar date from 1900 to 2100, whole or as a year or a month. */
+export function realDate(d: string): boolean {
+  const m = DAY.exec(d);
+  if (!m) return false;
+  const y = Number(m[1]);
+  if (y < 1900 || y > 2100) return false;
+  if (!m[2]) return true;
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return false;
+  if (!m[3]) return true;
+  const day = Number(m[3]);
+  return day >= 1 && day <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/** The year of a date as a document may print it: in full, or as its last two digits ('26, 26.02.20, FY26). */
+function yearPrinted(date: string, text: string): boolean {
+  const y = date.slice(0, 4);
+  if (text.includes(y)) return true;
+  return new RegExp(`(?:^|[^0-9])${y.slice(2)}(?:[^0-9]|$)`).test(text);
+}
+
+// ───────────────────────── the check ─────────────────────────
+
+/** Whether a line of the cover holds a name, spacing and punctuation aside. */
+function onCover(name: string, cover: string[]): boolean {
+  const n = normForHash(name);
+  return n.length >= 2 && cover.some((l) => normForHash(l).includes(n));
+}
+
+export function checkProfile(reply: unknown, input: CheckInput): { profile: StoredProfile; dropped: Dropped[] } {
+  const dropped: Dropped[] = [];
+  const known = new Map(input.segments.map((s) => [s.ordinal + 1, s]));
+  const r = (reply && typeof reply === 'object' ? reply : {}) as Record<string, unknown>;
+
+  /** The passages a value names that exist, as ordinals; empty when none. */
+  const passages = (s: number[]): number[] =>
+    [...new Set(s.filter((n) => Number.isInteger(n) && known.has(n)))].map((n) => n - 1).sort((a, b) => a - b);
+  const textOf = (ordinals: number[]) => ordinals.map((o) => known.get(o + 1)!.text);
+
+  /** Parse one value, and keep it if it has passages and confidence; `holds` is the source check. */
+  function keep<S extends z.ZodType>(
+    name: string,
+    raw: unknown,
+    shape: S,
+    holds?: (v: z.infer<S>, texts: string[]) => boolean,
+  ): (z.infer<S> & { segments: number[] }) | undefined {
+    if (raw === undefined || raw === null) return undefined;
+    const parsed = shape.safeParse(raw);
+    if (!parsed.success) {
+      dropped.push({ field: name, reason: 'shape' });
+      return undefined;
+    }
+    const v = parsed.data as z.infer<S> & { s: number[]; c: number };
+    const segments = passages(v.s);
+    if (!segments.length) {
+      dropped.push({ field: name, reason: 'no_evidence' });
+      return undefined;
+    }
+    if (!(v.c >= MIN_CONFIDENCE)) {
+      dropped.push({ field: name, reason: 'unsure' });
+      return undefined;
+    }
+    if (holds && !holds(v, textOf(segments))) {
+      dropped.push({ field: name, reason: 'not_in_source' });
+      return undefined;
+    }
+    return { ...v, segments };
+  }
+  const asField = <T>(k: { v: T; c: number; segments: number[] } | undefined): StoredField<T> | undefined =>
+    k ? { value: k.v, segments: k.segments, confidence: round(k.c) } : undefined;
+
+  const copied = (v: { v: string }, texts: string[]) => writtenIn(v.v, texts);
+  const dated = (v: { v: string }, texts: string[]) => realDate(v.v) && yearPrinted(v.v, texts.join('\n'));
+
+  const profile: StoredProfile = {
+    kinds: [],
+    stance: [],
+    dates: {},
+    identifiers: {},
+    stated_relations: [],
+    type_specific: {},
+  };
+
+  for (const [i, k] of list(r.kinds).slice(0, 4).entries()) {
+    const kept = keep(`kinds.${i}`, k, shapes.kind);
+    if (kept)
+      profile.kinds.push({
+        value: kept.label.toLowerCase().replace(/\s+/g, ' '),
+        segments: kept.segments,
+        confidence: round(kept.c),
+      });
+  }
+  profile.kinds.sort((a, b) => b.confidence - a.confidence);
+
+  // A title is read off the cover as often as off a passage.
+  profile.title = asField(
+    keep('title', r.title, shapes.text(200), (v, texts) => writtenIn(v.v, [...texts, ...input.cover])),
+  );
+  // The subject goes in front of the headline only as the cover prints it: never from the passages, never a guess.
+  if (profile.title)
+    profile.cover_subject = asField(
+      keep('cover_subject', r.cover_subject, shapes.text(80), (v) => onCover(v.v, input.cover)),
+    );
+  // A description is the model's own words, so it is not looked for in the source; it stands only where no title does.
+  if (!profile.title) profile.described_title = asField(keep('described_title', r.described_title, shapes.text(80)));
+  const languages = keep('languages', r.languages, shapes.list(8, 6), (v) =>
+    v.v.every((l) => /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(l)),
+  );
+  profile.languages = asField(languages);
+  profile.issuer = asField(keep('issuer', r.issuer, shapes.text(160), copied));
+  // Each name must be printed in the passages given for it: a name a model completes is not a name.
+  const authors = keep('authors', r.authors, shapes.list(120, 20));
+  if (authors) {
+    const texts = textOf(authors.segments).join('\n');
+    const printed = authors.v.filter((a) => writtenIn(a, [texts], 1));
+    if (printed.length < authors.v.length) dropped.push({ field: 'authors', reason: 'not_in_source' });
+    if (printed.length) profile.authors = { value: printed, segments: authors.segments, confidence: round(authors.c) };
+  }
+  for (const name of ['applies_to', 'excludes'] as const) {
+    const s = keep(name, r[name], shapes.scope);
+    if (!s) continue;
+    // What a scope names must be in the passages; the sentence about it is the model's own words.
+    const texts = textOf(s.segments).join('\n');
+    const entities = s.v.entities.filter((e) => writtenIn(e, [texts], 0.9));
+    if (entities.length < s.v.entities.length) dropped.push({ field: `${name}.entities`, reason: 'not_in_source' });
+    profile[name] = { value: { text: s.v.text, entities }, segments: s.segments, confidence: round(s.c) };
+  }
+  profile.subjects = asField(keep('subjects', r.subjects, shapes.list(60, 8)));
+  // The model's own spelling of names, not a copy: kept in Latin letters only, and never shown as the source's words.
+  profile.subject_keys = asField(
+    keep('subject_keys', r.subject_keys, shapes.list(60, 6), (v) =>
+      v.v.every((k) => /^[\p{Script=Latin}\d\s.,&'()-]+$/u.test(k)),
+    ),
+  );
+  for (const [i, s] of list(r.stance).slice(0, 4).entries()) {
+    const kept = keep(`stance.${i}`, s, shapes.stance);
+    if (kept)
+      profile.stance.push({
+        kind: kept.kind,
+        whose: kept.whose?.trim() || null,
+        segments: kept.segments,
+        confidence: round(kept.c),
+      });
+  }
+
+  const dates = (r.dates && typeof r.dates === 'object' ? r.dates : {}) as Record<string, unknown>;
+  for (const name of ['issued', 'effective', 'as_of', 'valid_until'] as const) {
+    profile.dates[name] = asField(keep(`dates.${name}`, dates[name], shapes.date, dated));
+  }
+  // A date a document takes effect belongs to a document that lays down rules. A newsletter or a
+  // note that reports when a regulation takes effect gives that regulation's date, not its own.
+  if (profile.dates.effective && !profile.stance.some((s) => s.kind === 'rules')) {
+    dropped.push({ field: 'dates.effective', reason: 'not_rules' });
+    delete profile.dates.effective;
+  }
+  const period = keep('dates.period_covered', dates.period_covered, shapes.period, (v) =>
+    [v.v.from, v.v.to].every((d) => !d || realDate(d)),
+  );
+  if (period)
+    profile.dates.period_covered = {
+      value: { from: period.v.from ?? null, to: period.v.to ?? null, text: period.v.text },
+      segments: period.segments,
+      confidence: round(period.c),
+    };
+
+  const ids = (r.identifiers && typeof r.identifiers === 'object' ? r.identifiers : {}) as Record<string, unknown>;
+  for (const name of ['rule_number', 'report_id', 'edition'] as const) {
+    profile.identifiers[name] = asField(keep(`identifiers.${name}`, ids[name], shapes.text(120), copied));
+  }
+  const series = keep('identifiers.series', ids.series, shapes.series, (v, texts) => writtenIn(v.v.name, texts));
+  if (series)
+    profile.identifiers.series = {
+      value: {
+        name: series.v.name,
+        number: series.v.number === null || series.v.number === undefined ? null : String(series.v.number),
+      },
+      segments: series.segments,
+      confidence: round(series.c),
+    };
+
+  // A stated relation is a statement of the document: the passage quoted must be in it.
+  for (const [i, s] of list(r.stated_relations).slice(0, 12).entries()) {
+    const kept = keep(`stated_relations.${i}`, s, shapes.stated, (v, texts) => writtenIn(v.passage, texts, 0.85));
+    if (kept)
+      profile.stated_relations.push({
+        kind: kept.kind,
+        target: kept.target,
+        passage: kept.passage,
+        segments: kept.segments,
+        confidence: round(kept.c),
+      });
+  }
+
+  const typed = (
+    r.type_specific && typeof r.type_specific === 'object' && !Array.isArray(r.type_specific) ? r.type_specific : {}
+  ) as Record<string, unknown>;
+  for (const [key, raw] of Object.entries(typed).slice(0, 20)) {
+    const name = key
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 40);
+    if (!name) continue;
+    const kept = keep(`type_specific.${name}`, raw, shapes.typed);
+    if (kept) profile.type_specific[name] = { value: kept.v, segments: kept.segments, confidence: round(kept.c) };
+  }
+
+  return { profile: withoutEmpty(profile), dropped };
+}
+
+const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+const round = (c: number) => Math.round(Math.min(1, Math.max(0, c)) * 100) / 100;
+
+/** Keys whose value was not kept are left out, not set to undefined: the stored JSON holds only what is known. */
+function withoutEmpty(p: StoredProfile): StoredProfile {
+  const clean = <T extends object>(o: T): T =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  return clean({ ...p, dates: clean(p.dates), identifiers: clean(p.identifiers) });
+}
+
+/** The normalised terms a profile is found by when looking for related documents: issuer, series, entities, subjects. */
+export function profileTerms(p: StoredProfile): string[] {
+  const out = new Set<string>();
+  const add = (t: string | undefined | null) => {
+    const n = normForHash(t ?? '');
+    if (n.length >= 2 && n.length <= 60) out.add(n);
+  };
+  add(p.issuer?.value);
+  add(p.identifiers.series?.value.name);
+  for (const e of p.applies_to?.value.entities ?? []) add(e);
+  for (const s of p.subjects?.value ?? []) add(s);
+  for (const k of p.subject_keys?.value ?? []) add(k);
+  return [...out].sort();
+}

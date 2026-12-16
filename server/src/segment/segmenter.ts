@@ -1,0 +1,1141 @@
+import { isSlidePlace, words } from '../content/index.ts';
+import type { Figure, Line, ParsedFile } from '../parse/types.ts';
+import { shortHash } from '../util/ids.ts';
+import { headRows } from '../util/table.ts';
+import { cleanText, estimateTokens, normForHash } from '../util/text.ts';
+
+/**
+ * Turns the lines of a file into segments: the units that articles cite and that
+ * are compared between versions.
+ *
+ * What a document is does not decide how it is cut; its structure does. The headings a
+ * file marks (a styled heading, a slide, a sheet) and numbered headings divide it, and a
+ * long part is cut into paragraph groups of a readable size. A table is never cut from its
+ * caption, its units, its notes or its header row; a code block or a formula is kept whole;
+ * footnotes are kept apart from the text.
+ *
+ * Grammars of particular forms of writing apply where that form is found. The Korean statute
+ * grammar is one: where a document has articles (제12조), that part of it is cut at the
+ * article, the unit people cite and amendments are written against, with chapters and
+ * sections as the path and addenda (부칙) and appendices (별표, 별지) as units of their own.
+ * A report that carries a regulation as an annex is cut at its headings up to the regulation
+ * and at the articles from there on.
+ */
+
+export type SegmentKind = 'preamble' | 'article' | 'addendum' | 'appendix' | 'section' | 'figure';
+
+export interface SegmentDraft {
+  ordinal: number;
+  kind: SegmentKind;
+  /** Identity that survives edits to the text: "제12조", "별표 1", "부칙 2". */
+  key: string;
+  /** What a reader sees: "제12조(휴가)". */
+  label: string;
+  path: string[];
+  text: string;
+  tokens: number;
+  norm_hash: string;
+  page_start?: number;
+  page_end?: number;
+  /** False for units with nothing to write about: deleted articles, empty forms, pictures nobody has described. */
+  material: boolean;
+  /** For a figure: the picture this segment stands for. */
+  media?: { hash: string; mime: string; width: number; height: number };
+  /** Working field: pictures found inside this unit, turned into segments of their own before returning. */
+  figures?: Array<{ figure: Figure; page?: number }>;
+  /** Working field: the label names a place (a page), not a heading, and is no part of a path. */
+  untitled?: boolean;
+}
+
+export interface DocumentHeader {
+  title?: string;
+  issuer?: string;
+  rule_type?: string;
+  rule_no?: string;
+  effective_date?: string;
+  issued_date?: string;
+  revision_kind?: string;
+  valid_until?: string;
+  /** The enactment that identifies this regulation across all its versions. */
+  origin?: string;
+  history?: Array<{ rule_no: string; date?: string; kind?: string }>;
+}
+
+export interface Segmented {
+  header: DocumentHeader;
+  segments: SegmentDraft[];
+  tokens: number;
+  /** The first segment cut by the statute grammar (its ordinal), or null when the document has no articles. */
+  statuteFrom: number | null;
+}
+
+const ARTICLE = /^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?:[(（]\s*([^)）]{1,80})\s*[)）]|(?=\s*삭\s*제))/;
+const DIVISION = /^제\s*(\d+)\s*(편|장|절|관)(?:\s*의\s*\d+)?(?:\s+|$)(.{0,60})$/;
+const ADDENDUM = /^부\s*칙(?:\s*[<〈(（[].*)?$/;
+// The heading and its only sentence on one line, as short internal rules are often typed: "부칙 이 내규는 … 시행한다."
+const ADDENDUM_INLINE = /^부\s*칙\s+(?:[①1]\s*)?이\s+[가-힣]{2,6}[은는]\s.{4,}/;
+const APPENDIX =
+  /^[[［【<〈]?\s*(별표|별지|별첨|서식|붙임)\s*(?:제?\s*(\d+)\s*호?(?:\s*의\s*(\d+))?)?\s*(?:서식)?\s*[\]］】>〉]?/;
+const PARAGRAPH_START =
+  /^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}\.\s|\d{1,2}\)\s|[가나다라마바사아자차카타파하]\.\s|[가나다라마바사아자차카타파하]\)\s|[-•∙◦○●□■◆◇▶※*]\s?|<[^>]{2,40}>$)/;
+const DIVISION_RANK: Record<string, number> = { 편: 0, 장: 1, 절: 2, 관: 3 };
+
+const isHangulish = (ch: string | undefined) => !!ch && /[㄰-㆏가-힣一-鿿]/.test(ch);
+
+function ymd(y: string, m: string, d: string): string {
+  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}
+
+const DATE = /(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*[.일]?/;
+
+const RULE_TYPES = '훈령|예규|지시|고시|지침|규정|규칙|내규|세칙|준칙|공고|대통령령|총리령|부령|법률';
+const HISTORY = new RegExp(
+  `^(?:(제\\s*정|개\\s*정|일부\\s*개정|전부\\s*개정|전문\\s*개정|타법\\s*개정)\\s*)?([가-힣]{2,14}?)\\s*(${RULE_TYPES})\\s*제\\s*([\\d\\s\\-]+?)\\s*호\\s*[(（]\\s*(?:(제\\s*정|개\\s*정|일부\\s*개정|전부\\s*개정|전문\\s*개정|타법\\s*개정)\\s*)?([^)）]*)[)）]`,
+);
+// An entry after the first on the same line: named by what it did, wherever it stands.
+const HISTORY_MORE = new RegExp(
+  `(제\\s*정|개\\s*정|일부\\s*개정|전부\\s*개정|전문\\s*개정|타법\\s*개정)\\s*([가-힣]{2,14}?)\\s*(${RULE_TYPES})\\s*제\\s*([\\d\\s\\-]+?)\\s*호\\s*[(（]\\s*([^)）]*)[)）]`,
+  'g',
+);
+// The same list written date first, as internal guidelines often do: "개정 2026. 12. 1. 인사팀 내부지침 제9호".
+const HISTORY_DATED = new RegExp(
+  `^(제\\s*정|개\\s*정|일부\\s*개정|전부\\s*개정|전문\\s*개정|타법\\s*개정)\\s+(\\d{4}\\s*\\.\\s*\\d{1,2}\\s*\\.\\s*\\d{1,2}\\s*\\.?)\\s+([가-힣][가-힣 ]{1,18}?)\\s*(${RULE_TYPES})\\s*제\\s*([\\d\\-]+)\\s*호\\s*$`,
+);
+/**
+ * Who issued a rule named "<issuer> <type> 제N호". A word glued to the rule type after other words
+ * names the kind of rule, not who issued it: "인사팀 내부지침" is 인사팀's 내부지침, while
+ * "가람시훈령" is 가람시's 훈령. `printed` is the name as the source prints it.
+ */
+export function ruleIssuer(issuer: string, type: string, printed: string): string {
+  const words = issuer.trim().split(/\s+/);
+  return words.length > 1 && printed.includes(`${words[words.length - 1]}${type}`)
+    ? words.slice(0, -1).join(' ')
+    : issuer.trim();
+}
+
+const TITLE_END = /(훈령|예규|지시|고시|지침|규정|규칙|내규|준칙|요령|기준|세칙|계획|지침서|편람|교범|매뉴얼|안내서)$/;
+
+function parseDate(s: string): string | undefined {
+  const full = DATE.exec(s);
+  if (full) return ymd(full[1]!, full[2]!, full[3]!);
+  // Two-digit years as written in old headers: ’70. 8. 8
+  const short = /['’‘`]\s*(\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/.exec(s);
+  if (short)
+    return ymd(
+      String(Number(short[1]) >= 30 ? 1900 + Number(short[1]) : 2000 + Number(short[1])),
+      short[2]!,
+      short[3]!,
+    );
+  return undefined;
+}
+
+const squash = (s: string) => s.replace(/\s+/g, '');
+
+/**
+ * Reads the title block at the top of a regulation file. Two layouts are common:
+ * the national law database export ("[시행 …] [가람시훈령 제N호, …, 일부개정]") and the
+ * issuing ministry's own file, which lists every enactment and amendment
+ * ("제정 가람시 훈령 제N호(날짜)" … "개정 가람시 훈령 제M호(날짜)") above the title.
+ */
+/** A run of leader dots, as a table of contents sets between a name and its page. A title has none. */
+const LEADERS = /[·•.․‥…ㆍ･]{4,}/;
+
+/** The longest top-level heading taken for a document's title: a headline, not a paragraph set as a heading. */
+const TITLE_HEADING_MOST = 300;
+
+export function readHeader(lines: Line[], titleHint?: string): DocumentHeader {
+  const header: DocumentHeader = {};
+  const head = lines.slice(0, 60).map((l) => l.text.trim());
+  const joined = head.join('\n');
+
+  // Layout 1: national law database export.
+  const eff = /\[\s*시행\s*([^\]]+)\]/.exec(joined);
+  if (eff) header.effective_date = parseDate(eff[1] ?? '');
+  const prom = /\[\s*([^[\]\n,]{2,40}?)\s*제\s*([\d-]+)\s*호\s*,\s*([^,\]]+)(?:,\s*([^\]]+))?\]/.exec(joined);
+  if (prom) {
+    const who = (prom[1] ?? '').trim();
+    const type = new RegExp(`(${RULE_TYPES})$`).exec(who);
+    if (type) {
+      header.rule_type = type[1];
+      const issuer = who.slice(0, who.length - type[1]!.length).trim();
+      if (issuer) header.issuer = issuer;
+    } else header.issuer = who;
+    header.rule_no = `제${prom[2]}호`;
+    header.issued_date = parseDate(prom[3] ?? '');
+    const kind = (prom[4] ?? '').trim();
+    if (kind) header.revision_kind = kind;
+  }
+
+  // Layout 2: enactment/amendment list. The first entry identifies the regulation
+  // for its whole life; the last entry is this version. A line may hold several entries, and a
+  // cover set out as a table holds them in its cells, in whatever order its columns were read.
+  type Entry = { kind?: string; issuer: string; type: string; no: string; date?: string; printed?: string };
+  const entriesIn = (t: string): Entry[] => {
+    const m = HISTORY.exec(t);
+    if (!m) {
+      const d = HISTORY_DATED.exec(t);
+      if (!d) return [];
+      return [
+        {
+          kind: squash(d[1]!),
+          issuer: ruleIssuer(d[3]!, d[4]!, t),
+          type: d[4]!,
+          no: squash(d[5]!),
+          date: parseDate(d[2]!),
+          printed: d[3]!.trim(),
+        },
+      ];
+    }
+    const out: Entry[] = [
+      { kind: squash(m[1] ?? m[5] ?? ''), issuer: m[2]!, type: m[3]!, no: squash(m[4]!), date: parseDate(m[6] ?? '') },
+    ];
+    // The entries after the first, each named by what it did ("… 제1753호(2014. 12. 31.) 일부 개정 … 제1852호(…)").
+    for (const x of t.slice(m[0].length).matchAll(HISTORY_MORE))
+      out.push({ kind: squash(x[1]!), issuer: x[2]!, type: x[3]!, no: squash(x[4]!), date: parseDate(x[5] ?? '') });
+    return out;
+  };
+  const cellsOf = (t: string) => (t.startsWith('|') ? t.split('|').map((c) => c.trim()) : [t]);
+  const listed: Entry[] = [];
+  const consumed = new Set<number>();
+  head.forEach((t, i) => {
+    if (t.startsWith('|')) {
+      for (const c of cellsOf(t)) listed.push(...entriesIn(c));
+      return;
+    }
+    const found = entriesIn(t);
+    if (found.length) consumed.add(i);
+    listed.push(...found);
+  });
+  const history = listed.filter((h, i) => listed.findIndex((x) => x.type === h.type && x.no === h.no) === i);
+  // Dated throughout, the list is put in the order of its dates: columns read across mix it up.
+  if (history.every((h) => h.date)) history.sort((a, b) => a.date!.localeCompare(b.date!));
+  if (history.length && !header.rule_no) {
+    const first = history[0]!;
+    const last = history[history.length - 1]!;
+    header.issuer = last.issuer;
+    header.rule_type = last.type;
+    header.rule_no = `제${last.no}호`;
+    header.issued_date = last.date;
+    header.revision_kind = history.length === 1 ? first.kind || '제정' : last.kind || '개정';
+    header.origin = `${first.printed ?? first.issuer}${first.type} 제${first.no}호`;
+    header.history = history.map((h) => ({ rule_no: `제${h.no}호`, date: h.date, kind: h.kind || undefined }));
+  }
+
+  // Layout 3: "key : value" pairs used by directives (지시). A PDF may put two on a line.
+  const KEYS = '분류|발신|수신|발령일자|시행일자?|유효기간';
+  head.forEach((t, i) => {
+    const re = new RegExp(`(${KEYS})\\s*[:：]\\s*(.+?)(?=\\s+(?:${KEYS})\\s*[:：]|$)`, 'g');
+    let any = false;
+    for (const kv of t.matchAll(re)) {
+      any = true;
+      const k = kv[1]!;
+      const v = kv[2]!;
+      if (k === '분류' && !header.rule_no) {
+        const m = new RegExp(`([가-힣]{2,14}?)\\s*(${RULE_TYPES})\\s*제\\s*([\\d\\s\\-]+?)\\s*호`).exec(v);
+        if (m) {
+          header.issuer = m[1];
+          header.rule_type = m[2];
+          header.rule_no = `제${squash(m[3]!)}호`;
+        }
+      } else if (k === '발령일자' && !header.issued_date) header.issued_date = parseDate(v);
+      else if (k.startsWith('시행') && !header.effective_date) header.effective_date = parseDate(v);
+      else if (k === '유효기간') header.valid_until = parseDate(v);
+    }
+    if (any && /^(?:분류|발신|수신|발령일자|시행일자?|유효기간)\s*[:：]/.test(t)) consumed.add(i);
+  });
+
+  // Title: prefer a line that ends like a regulation name; otherwise the first
+  // substantial line that is not part of the header furniture. A cover set out as a table (a title
+  // box beside the enactment history and the contents) is read cell by cell.
+  const opensBody = (t: string) => /^목\s*차$/.test(t) || ARTICLE.test(t) || /^제\s*1\s*[장편]/.test(t);
+  const stop = head.findIndex((t) => cellsOf(t).some((c) => c && opensBody(c)));
+  const upto = stop === -1 ? head.length : stop;
+  const furniture = (t: string) =>
+    /^(국가법령정보센터|법제처)/.test(t) ||
+    (squash(t).length <= 5 && /^[가-힣]+$/.test(squash(t)) && /부$|처$|청$|원$/.test(squash(t))) || // "국 방 부"
+    /^[\d\-\s]+[가-힣]?\d*$/.test(t) ||
+    /^\d[\d-]*-[가-힣]\d+$/.test(t) || // filing codes
+    // An entry of a table of contents ("제 5 장 계약의 체결 및 이행 ······ 27") and a chapter's heading name a part.
+    LEADERS.test(t) ||
+    DIVISION.test(t);
+  const candidates: string[] = [];
+  const cells: string[] = [];
+  for (let i = 0; i < upto; i++) {
+    const t = head[i]!;
+    if (!t || consumed.has(i) || t.startsWith('[')) continue;
+    if (t.startsWith('|')) {
+      for (const c of cellsOf(t))
+        if (c.length >= 3 && c.length <= 80 && !furniture(c) && entriesIn(c).length === 0)
+          cells.push(c.replace(/\s+/g, ' '));
+      continue;
+    }
+    if (furniture(t)) continue;
+    // A line longer than a title is prose, unless the file itself says it is the title: its first top-level heading
+    // (a news article's headline runs past eighty characters, and the line under it, "Source: …", is no title).
+    const headline = lines[i]?.heading === 1 && t.length <= TITLE_HEADING_MOST;
+    if (t.length < 3 || (t.length > 80 && !headline)) continue;
+    candidates.push(t.replace(/\s+/g, ' '));
+  }
+  const named = (t: string) => TITLE_END.test(squash(t).replace(/[」』"'”’]+$/, ''));
+  // A cell is taken only for a name of a rule, and one longer than a label ("관련 규정" is no title).
+  const title =
+    candidates.find(named) ?? cells.find((c) => named(c) && squash(c).length >= 5) ?? candidates[0] ?? titleHint;
+  header.title = title?.replace(/^[「『"'“‘]+|[」』"'”’]+$/g, '').trim();
+
+  if (!header.effective_date) {
+    // On one line: a heading that ends in "시행" ("동부구 세칙 시행") over a line that opens with a date is not a date of effect.
+    const m = /시행일?[ \t]*[:：]?[ \t]*(\d{4})[ \t]*[.\-/년][ \t]*(\d{1,2})[ \t]*[.\-/월][ \t]*(\d{1,2})/.exec(joined);
+    if (m) header.effective_date = ymd(m[1]!, m[2]!, m[3]!);
+  }
+  return header;
+}
+
+/**
+ * Drops a table of contents. Its entries look like headings ("제 1 조 목적 5") and
+ * would otherwise be cut into empty segments. The body starts where the numbering
+ * restarts: the second "제1장", or the second "제1조" when there are no chapters.
+ */
+function stripContents(input: Line[]): Line[] {
+  // Entries with a page number or dot leaders are contents lines wherever they are.
+  const entry = (t: string) =>
+    /^(?:제\s*\d+\s*[조장절편관]|부\s*칙|별표|별지|[[［【<〈]\s*별[표지])/.test(t) &&
+    (/[·.…‥]{4,}\s*\d{0,4}$/.test(t) ||
+      /^제\s*\d+\s*조(?:\s*의\s*\d+)?\s*[(（][^)）]*[)）]\s+\d{1,3}$/.test(t) ||
+      /^제\s*\d+\s*조(?:\s*의\s*\d+)?\s+[^()（）]{1,40}\s\d{1,3}$/.test(t) ||
+      /^제\s*\d+\s*[장절편관]\s.{1,40}\s\d{1,3}$/.test(t));
+  const leader = /[·.…‥]{6,}\s*\d{1,4}$/; // the tail of a wrapped entry
+  const lines = input.filter((l) => {
+    const t = l.text.trim();
+    return !entry(t) && !leader.test(t);
+  });
+
+  // After an explicit "목 차" marker, entries may carry no page number at all
+  // ("제 1 조 목적"). The contents end where prose begins: the first article heading
+  // followed by text, or the first ordinary sentence.
+  const toc = lines.findIndex((l, i) => i < 150 && /^목\s*차$/.test(l.text.trim()));
+  if (toc === -1) return lines;
+  const headingLike = (t: string) =>
+    /^(?:제\s*\d+\s*(?:조|장|절|편|관)|부\s*칙|[[［【<〈]?\s*별[표지]|\d{1,4}$)/.test(t);
+  const prose = (t: string) => {
+    const m = ARTICLE.exec(t);
+    if (m) return t.length - m[0].length >= 8;
+    return !headingLike(t) && t.length >= 30;
+  };
+  let body = -1;
+  for (let i = toc + 1; i < lines.length; i++) {
+    if (prose(lines[i]!.text.trim())) {
+      body = i;
+      break;
+    }
+  }
+  if (body === -1) return lines.filter((_, i) => i !== toc);
+  // The headings that open the body ("제1장 총칙", "제1조(목적)") sit just above it.
+  while (body - 1 > toc && /^제\s*1\s*(?:조|장|절|편|관)(?!\s*의)/.test(lines[body - 1]!.text.trim())) body--;
+  return [...lines.slice(0, toc), ...lines.slice(body)];
+}
+
+const PARTICLE_START =
+  /^(?:은|는|이|가|을|를|의|에|와|과|도|로|으로|에서|에게|부터|까지|하여|한다|하고|하며|되는|된다)(?=[\s,.)」』]|$)/;
+const WORD_END = /[은는을를의에와과고며면여및,.;:)\]」』”"·]$/;
+
+/**
+ * How to join two visual lines of a wrapped paragraph. Korean is typeset without
+ * hyphenation and PDF text carries no reliable space at line ends, so whether the
+ * break fell inside a word has to be inferred: a following line that starts with a
+ * particle continues the word; a line that ends with a particle or punctuation
+ * ended a word; a number is followed directly by its counter ("제2" + "항"). A Latin
+ * word broken after its hyphen goes on without a space ("high-" + "level" is
+ * "high-level", never "high- level"): whether the hyphen was the word's own or the
+ * typesetter's, a space would split the word in two.
+ */
+export function wrapGlue(prev: string, next: string, trailingSpace?: boolean): '' | ' ' {
+  if (/\p{Script=Latin}-$/u.test(prev) && /^\p{Ll}/u.test(next)) return '';
+  if (trailingSpace) return ' ';
+  const a = prev[prev.length - 1];
+  const b = next[0];
+  if (!a || !b) return '';
+  if (isHangulish(b) && PARTICLE_START.test(next)) return '';
+  if (WORD_END.test(prev)) return ' ';
+  if (/\d/.test(a) && isHangulish(b)) return '';
+  if (isHangulish(a) && isHangulish(b)) return '';
+  if (/[([「『“"]/.test(a)) return '';
+  return ' ';
+}
+
+interface Para {
+  text: string;
+  page?: number;
+  heading?: number;
+  /** A row of a table, as "| a | b |". */
+  table?: boolean;
+  /** Printed this many times larger than the body text (PDF). */
+  scale?: number;
+  /** A picture at this place. `text` is its caption and is not part of the unit's text. */
+  figure?: Figure;
+}
+
+/**
+ * Rejoin visual lines into paragraphs. Only PDF needs this; other formats already
+ * give one line per paragraph. A line continues the previous one when the previous
+ * visual line reached the right margin and this one does not open a new unit.
+ */
+/** Whether a line ends in three figures or more, as a row of a table does. */
+function endsInFigures(text: string): boolean {
+  const words = text.trim().split(/\s+/);
+  let n = 0;
+  for (let i = words.length - 1; i >= 0 && FIGURE.test(words[i]!); i--) n++;
+  return n >= 3;
+}
+
+/** The caption a document gives a table or a figure: "표 1. 분기별 실적 추이", "그림 3 수출 비중", "Exhibit 2: Revenue by region". */
+const CAPTION =
+  /^(?:표|그림|도표|차트|Table|Figure|Fig\.|Exhibit|Chart)\s*\d{1,3}(?:[-.]\d{1,2})?\s*[.:：]?\s+\S.{0,70}$/i;
+/** A table's or a figure's source or note, printed under it: "자료: …", "주: …", "Source: …". */
+const SOURCE_NOTE = /^(?:자료|출처|주|Source|Sources|Note|Notes)\s*[:：]/i;
+
+/** Two runs of a line set far apart, as the PDF parser writes them (parse/pdf.ts). */
+const SPREAD = /\S {2,}\S/;
+
+/** The letters Korean documents number items with, in their order: "가.", "나.", … "하.". */
+const LETTERS = '가나다라마바사아자차카타파하';
+const LETTER_ITEM = /^([가나다라마바사아자차카타파하])[.)]\s/;
+
+function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySize = false): Para[] {
+  const out: Para[] = [];
+  let prev: Line | undefined;
+  let lastLetter = -1;
+  for (const line of lines) {
+    const text = line.text.trim();
+    if (line.figure) {
+      // A picture ends the paragraph before it and never joins the one after.
+      out.push({ text, page: line.page, figure: line.figure });
+      prev = undefined;
+      continue;
+    }
+    if (!text) continue;
+    const last = out[out.length - 1];
+    // A line printed at another size is not the rest of the line above it: a heading under a full line of text.
+    // (Not in the statute grammar, which finds its units by their numbers, and whose segments must stay as they were cut.)
+    const resized = bySize && Math.abs((line.scale ?? 1) - (prev?.scale ?? 1)) >= 0.25;
+    // A line that ends in a run of figures is a row of a table printed without rules ("매출액 1,462 1,503 1,720"):
+    // the line under it is the next row, not the rest of a sentence.
+    const row = bySize && !!prev && endsInFigures(prev.text);
+    // "다." opens an item only after "나.": a sentence wrapped after its stem ("상향 조정했" / "다. 도킹 …") is not a list.
+    const letter = LETTER_ITEM.exec(text);
+    const inTurn = !letter || LETTERS.indexOf(letter[1]!) === 0 || LETTERS.indexOf(letter[1]!) === lastLetter + 1;
+    const opens = PARAGRAPH_START.test(text) && inTurn;
+    // A line set as runs far apart ("COMPANY UPDATE    가람전자", a label and its value) reaches the margin without
+    // being wrapped: a wrapped line is one run. The PDF parser marks such a gap with two spaces.
+    const spread = !!prev && (SPREAD.test(prev.text) || SPREAD.test(text));
+    const continues =
+      !!last &&
+      !!prev?.full &&
+      !line.heading &&
+      !line.table &&
+      !resized &&
+      !row &&
+      !spread &&
+      !startsUnit(text) &&
+      !opens;
+    if (letter && inTurn) lastLetter = LETTERS.indexOf(letter[1]!);
+    if (continues && last) {
+      last.text += wrapGlue(last.text, text, prev?.trailingSpace) + text;
+    } else
+      out.push({
+        text,
+        page: line.page,
+        heading: line.heading,
+        ...(line.table ? { table: true } : {}),
+        ...(line.scale ? { scale: line.scale } : {}),
+      });
+    prev = line;
+  }
+  return out;
+}
+
+function make(
+  ordinal: number,
+  kind: SegmentKind,
+  key: string,
+  label: string,
+  path: string[],
+  paras: Para[],
+): SegmentDraft {
+  const text = cleanText(
+    paras
+      .filter((p) => !p.figure)
+      .map((p) => p.text)
+      .join('\n'),
+  );
+  const pages = paras.map((p) => p.page).filter((p): p is number => typeof p === 'number');
+  const figures = paras.flatMap((p) => (p.figure ? [{ figure: p.figure, page: p.page }] : []));
+  const body = normForHash(text);
+  const material = !(body.length < 40 && /삭제/.test(body)) && body.length >= 8;
+  return {
+    ordinal,
+    kind,
+    key,
+    label,
+    path: [...path],
+    text,
+    tokens: estimateTokens(text),
+    norm_hash: shortHash(body, 32),
+    page_start: pages.length ? Math.min(...pages) : undefined,
+    page_end: pages.length ? Math.max(...pages) : undefined,
+    material,
+    ...(figures.length ? { figures } : {}),
+  };
+}
+
+/**
+ * How a figure's text is stored: a marker and the caption on the first line, what was read in
+ * the picture below it, then the letters found in it under a line of their own. The markers
+ * are syntax, like {{원문:…}}: the same in every content language, and the client takes them
+ * off before showing the text.
+ */
+const FIGURE_MARK = '[그림]';
+const FIGURE_LETTERS = '그림 속 글자:';
+
+/** What a figure says, as text: the caption its document gives it and what a vision model read in it. */
+export function figureText(f: Figure): string {
+  const parts = [`${FIGURE_MARK}${f.caption ? ` ${f.caption}` : ''}`];
+  if (f.words) parts.push(f.words);
+  if (f.reading?.description) parts.push(f.reading.description);
+  if (f.reading?.text) parts.push(`${FIGURE_LETTERS}\n${f.reading.text}`);
+  return parts.join('\n');
+}
+
+export const isFigureText = (text: string): boolean => text.startsWith(FIGURE_MARK);
+
+export const withoutFigureMark = (text: string): string =>
+  isFigureText(text) ? text.slice(FIGURE_MARK.length).trimStart() : text;
+
+/** The caption and description of a stored figure text, without the letters read off the picture. */
+export const figureDescription = (text: string): string =>
+  withoutFigureMark(text).split(`\n${FIGURE_LETTERS}`)[0]!.trim();
+
+/** The words printed in a figure, as a vision model copied them, and those its description quotes ('제도개선'): what the picture says in letters. */
+export function figureWords(text: string): string[] {
+  if (!isFigureText(text)) return [];
+  const [description, letters = ''] = withoutFigureMark(text).split(`\n${FIGURE_LETTERS}`);
+  const quoted = [...description!.matchAll(/['‘"“「『]([^'’"”」』\n]{2,80})['’"”」』]/g)].map((m) => m[1]!);
+  return [...letters.split('\n'), ...quoted].map((w) => w.trim()).filter(Boolean);
+}
+
+/** A stored figure text as a model or an assistant reads it: the markers in the content language. */
+export const figureForReader = (text: string): string =>
+  isFigureText(text)
+    ? text.replace(FIGURE_MARK, words.figure.mark).replace(`\n${FIGURE_LETTERS}`, `\n${words.figure.letters}`)
+    : text;
+
+/** Turn the pictures found inside units into segments that follow the unit they were in. */
+function withFigures(segments: SegmentDraft[]): SegmentDraft[] {
+  const out: SegmentDraft[] = [];
+  for (const { figures, untitled, ...seg } of segments) {
+    // A unit that held nothing but pictures is only their anchor.
+    if (seg.text.trim() || !figures?.length) out.push(seg);
+    let n = 0;
+    for (const { figure, page } of figures ?? []) {
+      if (figure.reading?.kind === 'decoration') continue;
+      n++;
+      const text = figureText(figure);
+      const caption = figure.caption && figure.caption.length <= 60 ? figure.caption : undefined;
+      out.push({
+        ordinal: 0,
+        kind: 'figure',
+        key: `그림:${figure.hash.slice(0, 16)}`,
+        label: caption
+          ? words.segment.figure(caption)
+          : words.segment.figureOf(seg.label, (figures?.length ?? 0) > 1 ? n : undefined),
+        // A picture sits under the headings of its unit; a unit named by its page has none of its own.
+        path: (untitled ? seg.path : [...seg.path, seg.label]).slice(-4),
+        text,
+        tokens: estimateTokens(text),
+        // The picture is the identity: the same picture in the next edition is the same segment, whatever is said about it.
+        norm_hash: shortHash(`figure:${figure.hash}`, 32),
+        page_start: page,
+        page_end: page,
+        // Nothing can be written from a picture that has neither a caption nor a reading.
+        material: !!(figure.caption || figure.reading?.description || figure.reading?.text),
+        media: { hash: figure.hash, mime: figure.mime, width: figure.width, height: figure.height },
+      });
+    }
+  }
+  return out;
+}
+
+/** Split an oversized unit at clause (항) boundaries so no segment exceeds the budget. */
+function splitLong(seg: SegmentDraft, maxTokens: number): SegmentDraft[] {
+  if (seg.tokens <= maxTokens) return [seg];
+  const lines = seg.text.split('\n');
+  const groups: string[][] = [];
+  let cur: string[] = [];
+  let curTokens = 0;
+  // A table that is cut keeps its head in every part: its first row, and the row under one that names groups of columns (util/table.ts).
+  let tableHead: string[] = [];
+  let tableAt = 0;
+  let inTable = false;
+  const isRow = (line: string | undefined) => !!line && line.startsWith('| ');
+  lines.forEach((line, at) => {
+    const t = estimateTokens(line);
+    const row = isRow(line);
+    if (row && !inTable) {
+      let end = at;
+      while (isRow(lines[end])) end++;
+      tableHead = lines.slice(at, at + headRows(lines.slice(at, end)));
+      tableAt = at;
+    }
+    // A head is never cut in two: its rows say together what the columns are.
+    const inHead = row && at > tableAt && at - tableAt < tableHead.length;
+    const boundary = (row && !inHead) || /^(?:[①-⑳㉑-㉟]|\d{1,2}\.\s)/.test(line);
+    if (cur.length && curTokens + t > maxTokens && (boundary || (curTokens > maxTokens * 1.5 && !inHead))) {
+      // Cut under the head of a table that has only just begun: the head goes with its rows, not after what came before it.
+      const carried = row && at > tableAt ? tableHead : [];
+      const justBegun = carried.length > 0 && at - tableAt === carried.length && cur.length > carried.length;
+      if (justBegun) cur.splice(cur.length - carried.length);
+      groups.push(cur);
+      cur = [...carried];
+      curTokens = carried.reduce((n, h) => n + estimateTokens(h), 0);
+    }
+    cur.push(line);
+    curTokens += t;
+    inTable = row;
+  });
+  if (cur.length) groups.push(cur);
+  if (groups.length <= 1) return [seg];
+  return groups.map((g, i) => {
+    const text = (i === 0 ? '' : `${words.segment.continued(seg.label)}\n`) + g.join('\n');
+    return {
+      ...seg,
+      // Pictures stay with the last part: they follow the text they illustrate.
+      figures: i === groups.length - 1 ? seg.figures : undefined,
+      key: `${seg.key}#${i + 1}`,
+      label: `${seg.label} (${i + 1}/${groups.length})`,
+      text,
+      tokens: estimateTokens(text),
+      norm_hash: shortHash(normForHash(text), 32),
+    };
+  });
+}
+
+const REFERENCE =
+  /^제\s*\d+\s*조(?:\s*의\s*\d+)?\s*[(（][^)）]*[)）]\s*(?:에|의|을|를|과|와|및|제\s*\d+\s*항|부터|까지|,)/;
+
+/**
+ * Which lines are real article headings. Body text can begin a line with a
+ * reference ("제15조(휴가)에 따라"), and one misread number must not derail the
+ * rest. Real headings form the longest increasing run of article numbers, so we
+ * take the longest increasing subsequence of the candidates.
+ */
+function articleHeadings(paras: Para[], end: number): Map<number, { n: number; sub: number; title?: string }> {
+  const cands: Array<{ i: number; n: number; sub: number; title?: string }> = [];
+  for (let i = 0; i < end; i++) {
+    const t = paras[i]!.text;
+    const m = ARTICLE.exec(t);
+    if (!m || REFERENCE.test(t)) continue;
+    cands.push({ i, n: Number(m[1]), sub: m[2] ? Number(m[2]) : 0, title: m[3]?.trim() });
+  }
+  const value = (c: { n: number; sub: number }) => c.n * 1000 + c.sub;
+  const best = new Array<number>(cands.length).fill(1);
+  const prev = new Array<number>(cands.length).fill(-1);
+  let tail = -1;
+  for (let a = 0; a < cands.length; a++) {
+    for (let b = 0; b < a; b++) {
+      // Prefer the tightest predecessor on ties so the run stays consecutive.
+      if (
+        value(cands[b]!) < value(cands[a]!) &&
+        (best[b]! + 1 > best[a]! ||
+          (best[b]! + 1 === best[a]! && prev[a] !== -1 && value(cands[b]!) > value(cands[prev[a]!]!)))
+      ) {
+        best[a] = best[b]! + 1;
+        prev[a] = b;
+      }
+    }
+    if (tail === -1 || best[a]! > best[tail]!) tail = a;
+  }
+  const out = new Map<number, { n: number; sub: number; title?: string }>();
+  for (let k = tail; k !== -1; k = prev[k]!) {
+    const c = cands[k]!;
+    out.set(c.i, { n: c.n, sub: c.sub, title: c.title });
+  }
+  return out;
+}
+
+function segmentRegulation(paras: Para[], maxTokens: number): SegmentDraft[] {
+  const out: SegmentDraft[] = [];
+  let ordinal = 0;
+  const push = (seg: SegmentDraft) => {
+    for (const s of splitLong(seg, maxTokens)) out.push({ ...s, ordinal: ordinal++ });
+  };
+
+  const isAddendum = (t: string) => (ADDENDUM.test(t) && t.length <= 60) || ADDENDUM_INLINE.test(t);
+  const firstAddendum = paras.findIndex((p) => isAddendum(p.text));
+  const bodyEnd = firstAddendum === -1 ? paras.length : firstAddendum;
+  const headings = articleHeadings(paras, bodyEnd);
+  const lastHeading = headings.size ? Math.max(...headings.keys()) : -1;
+
+  const divisions: Array<{ rank: number; text: string }> = [];
+  let buf: Para[] = [];
+  let state: { kind: SegmentKind; key: string; label: string } = { kind: 'preamble', key: '머리', label: '머리말' };
+  let addenda = 0;
+  let tail = false; // inside addenda/appendices: no more article headings
+  const appendixSeen = new Map<string, number>();
+  const pathNow = () => divisions.map((d) => d.text);
+  let pathAtStart: string[] = [];
+  let preambles = 0;
+
+  const flush = () => {
+    if (buf.length) push(make(0, state.kind, state.key, state.label, pathAtStart, buf));
+    buf = [];
+  };
+  const start = (kind: SegmentKind, key: string, label: string, first: Para) => {
+    flush();
+    state = { kind, key, label };
+    pathAtStart = kind === 'article' ? pathNow() : [];
+    buf = [first];
+  };
+
+  paras.forEach((p, i) => {
+    const t = p.text;
+    // A caption is not a heading, whatever it looks like.
+    if (p.figure) {
+      buf.push(p);
+      return;
+    }
+
+    if (i >= bodyEnd && isAddendum(t)) {
+      addenda++;
+      tail = true;
+      const tag = ADDENDUM_INLINE.test(t) ? '' : t.replace(/^부\s*칙\s*/, '').trim();
+      start('addendum', `부칙 ${addenda}`, tag ? `부칙 ${tag}` : `부칙 ${addenda}`, p);
+      return;
+    }
+
+    // Appendices come after the articles. Before that, "별표 1" at a line start is a reference.
+    if (i > lastHeading) {
+      const ap = APPENDIX.exec(t);
+      if (ap && (/^[[［【<〈]/.test(t) || t.length <= 40)) {
+        tail = true;
+        const base = `${ap[1]}${ap[2] ? ` ${ap[2]}` : ''}${ap[3] ? `의${ap[3]}` : ''}`;
+        const n = (appendixSeen.get(base) ?? 0) + 1;
+        appendixSeen.set(base, n);
+        const key = n === 1 ? base : `${base} (${n})`;
+        start('appendix', key, t.length <= 80 ? t.replace(/\s+/g, ' ') : key, p);
+        return;
+      }
+    }
+
+    if (tail) {
+      buf.push(p);
+      return;
+    }
+
+    const dv = DIVISION.exec(t);
+    if (dv && t.length <= 70 && !/[.。]$/.test(t) && !headings.has(i)) {
+      const rank = DIVISION_RANK[dv[2]!] ?? 1;
+      flush();
+      while (divisions.length && divisions[divisions.length - 1]!.rank >= rank) divisions.pop();
+      divisions.push({ rank, text: t.replace(/\s+/g, ' ') });
+      preambles++;
+      state = { kind: 'preamble', key: `머리 ${preambles}`, label: divisions[divisions.length - 1]!.text };
+      pathAtStart = pathNow().slice(0, -1);
+      return;
+    }
+
+    const h = headings.get(i);
+    if (h) {
+      const key = `제${h.n}조${h.sub ? `의${h.sub}` : ''}`;
+      start('article', key, h.title ? `${key}(${h.title})` : key, p);
+      return;
+    }
+    buf.push(p);
+  });
+  flush();
+  return out;
+}
+
+// Numbering that opens a part of a document: "제2장 …", "Ⅱ. …", "3. …", "3.1 …", and the divisions English
+// rules are written in ("Chapter 2 …", "Article 3 (Leave)", "Section 4. …").
+const GENERIC_HEADING =
+  /^(?:제\s*\d+\s*[장절편]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|[IVX]{1,4}\.\s|\d{1,2}\.\s|\d{1,2}(?:\.\d{1,2}){1,3}\.?\s|[□■◆●]\s?|(?:Chapter|Part|Article|Section|Clause|Annex|Appendix|Schedule|CHAPTER|PART|ARTICLE|SECTION|ANNEX|APPENDIX|SCHEDULE)\s+(?=(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])(?:[\s.:(—–-]|$)))(.{1,60})$/;
+
+/** A figure standing alone, with at most a unit or a mark: "40", "2.2배", "500,000원", "403.9만", "-3.5%", "4.0%p", "2026F", "▲3.1". */
+const FIGURE = /^[-+(▲▼△▽]?\d[\d.,]*(?:%p?|배|x|bp|[만억조천]?원|[만억조천]|[FE])?\)?$/i;
+const figuresIn = (text: string) => text.split(/\s+/).filter((t) => FIGURE.test(t)).length;
+/** A line opening with a value, not a section number: no section is numbered from 0 or with a trailing zero ("0.9", "26.0", "3.00"). */
+const VALUE_FIRST = /^(?:0\.\d|\d+\.\d*0\s)/;
+
+/**
+ * A heading recognised by its numbering. What follows the number must hold words: a line of
+ * figures ("7.9 100", "0.50 0.32": the ticks of a chart's axis, a row of a table that lost its
+ * rules) is not a heading, however it begins.
+ */
+function numberedHeading(text: string): boolean {
+  const m = GENERIC_HEADING.exec(text);
+  // "2.5 P/B 2.2배 500,000원 40" opens with what looks like a section number, but is a chart's
+  // axis and its labels: a heading's words after its number hold a figure or none, not several.
+  return !!m && /\p{L}/u.test(m[1]!) && figuresIn(m[1]!) < 2 && !VALUE_FIRST.test(text);
+}
+
+/** How deep a heading recognised by its numbering lies: "3.1", a box bullet, an article or a section come under what is above them. */
+const numberedLevel = (t: string) =>
+  /^\d{1,2}\.\d/.test(t) || /^[□■◆●]/.test(t) || /^(?:article|section|clause)\s/i.test(t) ? 3 : 2;
+
+const SENTENCE_END = /(?:[.。!?]|다\.?)$/;
+/** What stands under a table: a note (주:, 주1)), its source (자료:, Source:), or a mark explained (*, ※, †, ¹). */
+const TABLE_NOTE =
+  /^(?:(?:주|註)\s*\d{0,2}\s*[:：)]|(?:자료|출처|비고|Source|Sources|Note|Notes)\s*[:：]|[*※†‡¹²³⁴⁵⁶⁷⁸⁹])/i;
+/** A fence that opens and closes a code block or a display formula. */
+const FENCE = /^(?:```|~~~|\$\$\s*$)/;
+/** A footnote's definition, as Markdown writes one: "[^1]: …". */
+const FOOTNOTE = /^\[\^[^\]\s]{1,20}\]:\s/;
+
+/**
+ * Paragraphs that go together whatever their length: a table with the caption and units above it
+ * and the notes below it, a code block or a formula from fence to fence. Everything else is a
+ * paragraph on its own. Footnote definitions are taken out and returned apart.
+ */
+function blocksOf(paras: Para[], isHeading: (p: Para) => boolean): { blocks: Para[][]; footnotes: Para[] } {
+  const blocks: Para[][] = [];
+  const footnotes: Para[] = [];
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i]!;
+    if (!p.figure && FOOTNOTE.test(p.text)) {
+      footnotes.push(p);
+      continue;
+    }
+    if (!p.figure && FENCE.test(p.text)) {
+      const open = p.text.slice(0, 3);
+      let end = i + 1;
+      while (end < paras.length && !paras[end]!.text.startsWith(open)) end++;
+      blocks.push(paras.slice(i, Math.min(end + 1, paras.length)));
+      i = end;
+      continue;
+    }
+    if (!p.table) {
+      blocks.push([p]);
+      continue;
+    }
+    let end = i;
+    while (end + 1 < paras.length && paras[end + 1]!.table && !paras[end + 1]!.figure) end++;
+    const block = paras.slice(i, end + 1);
+    // The caption and the units right above it: short lines that are neither a sentence nor a heading.
+    for (let k = 0; k < 2; k++) {
+      const prev = blocks[blocks.length - 1];
+      const q = prev?.length === 1 ? prev[0]! : undefined;
+      if (!q || q.figure || q.table || q.text.length > 80 || SENTENCE_END.test(q.text) || isHeading(q)) break;
+      blocks.pop();
+      block.unshift(q);
+    }
+    // The notes right under it.
+    while (
+      end + 1 < paras.length &&
+      block.length &&
+      TABLE_NOTE.test(paras[end + 1]!.text) &&
+      paras[end + 1]!.text.length <= 300 &&
+      !paras[end + 1]!.figure
+    ) {
+      block.push(paras[++end]!);
+    }
+    blocks.push(block);
+    i = end;
+  }
+  return { blocks, footnotes };
+}
+
+const letters = (text: string) => text.match(/\p{L}/gu)?.length ?? 0;
+
+/** A line of figures with a few words: a chart's axis and its caption run together ("2.5 P/B 2.2배 40 60 3.0"). */
+function mostlyFigures(text: string): boolean {
+  const figures = figuresIn(text);
+  return figures >= 3 || (figures >= 2 && figures * 2 > text.split(/\s+/).filter(Boolean).length);
+}
+
+/**
+ * Lines a PDF prints as headings without marking them: printed at least a fifth larger than the
+ * text that follows them on the page (which may be small print, as notes are), short, worded, not a sentence and not a run of figures, and followed by
+ * text (a chart's caption is followed by the figures on its axes, and names no passage). A heading
+ * printed over two lines is one heading ("이 리포트를" / "읽어야 하는 이유"). They name the passages
+ * under them; they do not cut the text, so that segments stay what they were before the reader
+ * knew the print size. Each is given with the words it names a passage by.
+ */
+function printedHeadings(paras: Para[]): Map<Para, string> {
+  const out = new Map<Para, string>();
+  const candidate = (p: Para | undefined): p is Para & { scale: number } =>
+    !!p &&
+    !!p.scale &&
+    p.scale >= 1.2 &&
+    !p.figure &&
+    !p.table &&
+    !p.heading &&
+    p.text.length <= 60 &&
+    /\p{L}/u.test(p.text) &&
+    !/^[•◼■□▪▶►◆◇●○∙·\-–—*※]/.test(p.text) &&
+    !SENTENCE_END.test(p.text) &&
+    !mostlyFigures(p.text) &&
+    !VALUE_FIRST.test(p.text);
+  paras.forEach((p, i) => {
+    if (!candidate(p)) return;
+    const after = paras.slice(i + 1, i + 7).filter((q) => q.page === p.page && !q.figure);
+    // Text under it: lines of words, or the rows of a table it is the title of ("포괄손익계산서" over "매출액 1,462 …").
+    if (after.filter((q) => q.table || letters(q.text) >= 15 || endsInFigures(q.text)).length < 2) return;
+    const sizes = after
+      .filter((q) => !q.table)
+      .map((q) => q.scale ?? 1)
+      .sort((a, b) => a - b);
+    const median = sizes[Math.floor(sizes.length / 2)] ?? 1;
+    // A fifth larger than the text under it: the usual step from a heading to its text. Sizes are known to a tenth.
+    if (p.scale < median * 1.2) return;
+    const text = p.text.replace(/\s+/g, ' ');
+    // The line right above in about the same print size on the same page is the heading's first line. A banner of
+    // two words may be printed around a small logo ("COMPANY" / [logo] / "UPDATE"): one word each, it is still one.
+    const skip =
+      paras[i - 1]?.figure &&
+      paras[i - 1]!.page === p.page &&
+      !/\s/.test(text) &&
+      !/\s/.test(paras[i - 2]?.text.trim() ?? ' ');
+    const above = paras[i - (skip ? 2 : 1)];
+    if (
+      candidate(above) &&
+      above.page === p.page &&
+      Math.abs(above.scale - p.scale) <= Math.max(above.scale, p.scale) * 0.15 &&
+      `${above.text} ${text}`.length <= 80
+    ) {
+      out.delete(above);
+      out.set(p, `${above.text.replace(/\s+/g, ' ')} ${text}`);
+      return;
+    }
+    out.set(p, text);
+  });
+  return out;
+}
+
+/** The label of a passage that no heading opens: the heading printed above it, if any, and its pages. */
+function placeLabel(printed: string | undefined, paras: Para[], part: number): string {
+  const pages = paras.map((p) => p.page).filter((n): n is number => typeof n === 'number');
+  const where = pages.length ? words.segment.pages(Math.min(...pages), Math.max(...pages)) : undefined;
+  if (printed && where) return words.segment.under(printed, where);
+  return printed ?? where ?? words.segment.body(part);
+}
+
+/**
+ * `slides`: the file is a deck. A slide is the unit a reader thinks in, so numbering inside one does
+ * not divide it; only its length can.
+ */
+function segmentGeneric(paras: Para[], maxTokens: number, slides = false): SegmentDraft[] {
+  const out: SegmentDraft[] = [];
+  let ordinal = 0;
+  const path: Array<{ level: number; text: string; given?: boolean }> = [];
+  let buf: Para[] = [];
+  let tokens = 0;
+  let part = 0;
+  const target = Math.min(maxTokens, 700);
+  const printed = printedHeadings(paras);
+  // A heading printed three times or more in the file is a banner over each of its parts ("COMPANY UPDATE" over every
+  // company's note), not the name of one. A passage it would name is named by the title printed on its first page.
+  const bannerKey = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  const timesPrinted = new Map<string, number>();
+  for (const h of printed.values()) timesPrinted.set(bannerKey(h), (timesPrinted.get(bannerKey(h)) ?? 0) + 1);
+  const banner = (h: string | undefined) => !!h && (timesPrinted.get(bannerKey(h)) ?? 0) >= 3;
+  const index = new Map(paras.map((p, i) => [p, i]));
+  /** The largest heading printed on the page a passage starts on, from where it starts, that is no banner. */
+  const pageTitle = (first: Para): string | undefined => {
+    let best: Para | undefined;
+    for (let i = index.get(first) ?? paras.length; i < paras.length && paras[i]!.page === first.page; i++) {
+      const p = paras[i]!;
+      if (printed.has(p) && !banner(printed.get(p)) && (!best || (p.scale ?? 0) > (best.scale ?? 0))) best = p;
+    }
+    return best && printed.get(best);
+  };
+  /** The last heading printed but not marked, and the one in force when the passage being gathered began. */
+  let lastPrinted: string | undefined;
+  let printedAtStart: string | undefined;
+
+  const push = (seg: SegmentDraft) => {
+    for (const s of splitLong(seg, maxTokens)) out.push({ ...s, ordinal: ordinal++ });
+  };
+  const flush = () => {
+    if (!buf.length) return;
+    part++;
+    const heading = path[path.length - 1]?.text;
+    // A passage is named by the heading it starts under, as a citation names where it begins: the heading printed
+    // at its top, before any of its text, or else the one in force from before it. Of the headings printed
+    // together, the largest: a report's title over the banner above it ("SECTOR UPDATE").
+    const largest = (ps: Para[]) =>
+      ps
+        .filter((p) => printed.has(p))
+        .reduce<Para | undefined>((a, p) => (!a || (p.scale ?? 0) > (a.scale ?? 0) ? p : a), undefined);
+    // A table's or a figure's caption at the top names it too ("표 1. 분기별 실적 추이"), and the source note
+    // left over from the one before ("자료: …") is not yet the passage's text.
+    const opening = (p: Para) => printed.has(p) || CAPTION.test(p.text) || SOURCE_NOTE.test(p.text);
+    const body = buf.findIndex(
+      (p) => !opening(p) && (!!p.figure || !!p.table || letters(p.text) >= 15 || endsInFigures(p.text)),
+    );
+    const top = body === -1 ? buf : buf.slice(0, body);
+    const lead = largest(top);
+    const caption = top.find((p) => !p.figure && CAPTION.test(p.text));
+    const found = lead
+      ? printed.get(lead)
+      : caption
+        ? caption.text.replace(/\s+/g, ' ')
+        : (printedAtStart ??
+          (() => {
+            const l = largest(buf);
+            return l && printed.get(l);
+          })());
+    const named = banner(found) ? (pageTitle(buf[0]!) ?? found) : found;
+    const label = heading ?? placeLabel(named, buf, part);
+    const seg = make(
+      0,
+      'section',
+      `${path.map((p) => p.text).join(' > ') || '본문'}#${part}`,
+      label,
+      path.slice(0, -1).map((p) => p.text),
+      buf,
+    );
+    push(heading ? seg : { ...seg, untitled: true });
+    buf = [];
+    tokens = 0;
+  };
+  const add = (block: Para[]) => {
+    if (!buf.length) printedAtStart = lastPrinted;
+    for (const p of block) {
+      buf.push(p);
+      tokens += p.figure ? 0 : estimateTokens(p.text);
+      if (printed.has(p)) lastPrinted = printed.get(p);
+    }
+  };
+  // A line numbered like a subsection ("2.7 북미 OEM") heads a passage only when text follows it:
+  // on a chart the same form is a value and its label, followed by more values.
+  const followedByText = new Set(
+    paras.filter((_, i) => paras.slice(i + 1, i + 4).some((q) => !q.figure && !q.table && letters(q.text) >= 15)),
+  );
+  const numberedLine = (p: Para) =>
+    p.text.length <= 60 &&
+    !/[.다]$/.test(p.text) &&
+    numberedHeading(p.text) &&
+    (!/^\d+\.\d+\s/.test(p.text) || followedByText.has(p));
+  const isHeading = (p: Para) => !!p.heading || numberedLine(p);
+  const { blocks, footnotes } = blocksOf(paras, isHeading);
+
+  // A slide with no title of its own is headed "슬라이드 N" by the parser: a place, not a name.
+  for (const block of blocks) {
+    const size = block.reduce((n, p) => n + (p.figure ? 0 : estimateTokens(p.text)), 0);
+    // The paragraph before ends with a colon: what follows is what it announces, and is not cut from it.
+    const announced = /[:：]$/.test(buf[buf.length - 1]?.text ?? '');
+    if (block.length > 1) {
+      if (tokens + size > target && buf.length > 1 && !announced) flush();
+      add(block);
+      continue;
+    }
+    const p = block[0]!;
+    if (p.figure) {
+      add(block);
+      continue;
+    }
+    const explicit = p.heading;
+    const numbered = !explicit && numberedLine(p);
+    if (explicit || numbered) {
+      const top = path[path.length - 1];
+      // The first line of an untitled slide that reads like a heading is that slide's title: "슬라이드 4 · Ⅰ. 서론".
+      if (numbered && top?.given && isSlidePlace(top.text) && buf.length === 1) {
+        top.text = `${top.text} · ${p.text.replace(/\s+/g, ' ')}`;
+        add(block);
+        continue;
+      }
+      if (numbered && slides && top) {
+        if (tokens + size > target && buf.length > 1) flush();
+        add(block);
+        continue;
+      }
+      flush();
+      // A heading the file itself marks (a slide, a styled heading) outranks one recognised by its numbering,
+      // which opens a part within it and does not end it.
+      const given = [...path].reverse().find((h) => h.given);
+      let level = explicit ?? numberedLevel(p.text);
+      if (!explicit && given) level = Math.max(level, given.level + 1);
+      while (path.length && path[path.length - 1]!.level >= level) path.pop();
+      path.push({ level, text: p.text.replace(/\s+/g, ' '), given: !!explicit });
+      part = 0;
+      add(block);
+      continue;
+    }
+    if (tokens + size > target && buf.length > 1 && !announced) flush();
+    add(block);
+  }
+  flush();
+  // Footnotes are read apart from the text they annotate, as one unit at the end.
+  if (footnotes.length) push(make(0, 'section', 'notes', words.segment.notes, [], footnotes));
+  return out;
+}
+
+/** Below this much prose before its first article, a document is a regulation from its first line (title block, history, chapters). */
+const PROSE_LINES = 6;
+const PROSE_CHARS = 600;
+
+/**
+ * Where the statute grammar applies: -1 when the document has no articles, 0 when it is a
+ * regulation from its first line, otherwise the line where the regulation inside it begins.
+ *
+ * A regulation opens with its title block, its amendment history and its chapter headings, and
+ * then its articles. A document whose first article comes after a body of prose of its own (a
+ * report with a regulation attached) is cut at its headings up to the title of that regulation
+ * and at the articles from there on. The regulation runs to the end of the document.
+ */
+function statuteStart(lines: Line[]): number {
+  const starts = lines.flatMap((l, i) => (ARTICLE.test(l.text.trim()) ? [i] : []));
+  if (starts.length < 3) return -1;
+  const first = starts.find((i) => !REFERENCE.test(lines[i]!.text.trim())) ?? starts[0]!;
+  let prose = 0;
+  let chars = 0;
+  for (let i = 0; i < first; i++) {
+    const l = lines[i]!;
+    const t = l.text.trim();
+    if (l.table || l.figure || t.length < 40 || HISTORY.test(t) || HISTORY_DATED.test(t) || DIVISION.test(t)) continue;
+    prose++;
+    chars += t.length;
+  }
+  if (prose < PROSE_LINES || chars < PROSE_CHARS) return 0;
+  // The regulation begins at its own title and chapter headings just above its first article.
+  let at = first;
+  while (at > 0 && at > first - 4) {
+    const l = lines[at - 1]!;
+    const t = l.text.trim();
+    if (l.table || l.figure || !t || t.length > 60 || SENTENCE_END.test(t)) break;
+    at--;
+  }
+  return at;
+}
+
+const statuteUnit = (t: string) =>
+  ARTICLE.test(t) || DIVISION.test(t) || ADDENDUM.test(t) || (APPENDIX.test(t) && /^[[［【<〈]/.test(t));
+const genericUnit = (t: string) => numberedHeading(t) && t.length <= 60;
+
+export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {}): Segmented {
+  const maxTokens = opts.maxTokens ?? 1800;
+  const header = readHeader(parsed.lines, parsed.titleHint);
+  const lines = stripContents(parsed.lines);
+  const slides = /^pptx?$/.test(parsed.format);
+  const from = statuteStart(lines);
+  const before = from === -1 ? lines : lines.slice(0, from);
+  const statute = from === -1 ? [] : lines.slice(from);
+  const generic = before.length ? segmentGeneric(toParagraphs(before, genericUnit, true), maxTokens, slides) : [];
+  const articles = statute.length ? segmentRegulation(toParagraphs(statute, statuteUnit), maxTokens) : [];
+  // Identical text can legitimately appear twice (two empty forms). Keep the first.
+  const seen = new Set<string>();
+  const unique = withFigures([...generic, ...articles.map((s) => ({ ...s, statute: true }))])
+    .filter((s) => {
+      if (seen.has(s.norm_hash)) return false;
+      seen.add(s.norm_hash);
+      return true;
+    })
+    .map((s, i) => ({ ...s, ordinal: i }));
+  const statuteFrom = unique.findIndex((s) => (s as { statute?: boolean }).statute);
+  const segments = unique.map(({ statute: _s, ...s }: SegmentDraft & { statute?: boolean }) => s);
+  return {
+    header,
+    segments,
+    tokens: segments.reduce((n, s) => n + s.tokens, 0),
+    statuteFrom: statuteFrom === -1 ? null : statuteFrom,
+  };
+}

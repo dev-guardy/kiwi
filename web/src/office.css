@@ -1,0 +1,1394 @@
+/* The office page ("작업실"). The room itself is drawn on a canvas; this is everything around it. The
+   pieces the first page shows too (the room's frame, what is being done now, the feed) are
+   office/now.css. */
+
+/* ───────── the heading, as the wiki, the blog and the community have theirs ───────── */
+.office-head {
+  align-items: center;
+}
+.page.office .office-title h1 {
+  margin: 0;
+}
+.office-tabs {
+  margin-top: var(--sp-10);
+}
+.office-tabs button {
+  min-width: var(--h-2);
+  font-size: var(--fs-row);
+}
+
+/* ───────── how the link to the server stands ───────── */
+.office-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+/* A dot and a word, no fill: live is green, gone quiet is a hollow amber ring. */
+.office-link .what {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--h-1);
+  color: var(--text-2);
+}
+.office-link .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--r-pill);
+  background: var(--ok);
+}
+.office-link.l-live .dot {
+  animation: office-pulse 1.8s ease-in-out infinite;
+  animation-play-state: var(--loop);
+}
+.office-link.l-polling .dot {
+  background: var(--accent);
+}
+/* Opening the channel: a grey dot that turns green when the first word comes. */
+.office-link.l-connecting .dot {
+  background: var(--text-4);
+}
+/* Hollow when nothing is heard: the shape says it as well as the colour. */
+.office-link.l-stale .dot,
+.office-link.l-lost .dot {
+  background: none;
+  box-shadow: inset 0 0 0 0.125rem var(--warn);
+}
+.office-link.l-lost .what {
+  color: var(--del);
+  font-weight: 600;
+}
+.office-link .as-of {
+  color: var(--text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ───────── notices: paused, not heard from, what was just done by a control ───────── */
+.office-paused {
+  margin-top: var(--sp-10);
+}
+.office-said:empty {
+  display: none;
+}
+.office > .office-said {
+  margin: var(--sp-6) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+/* Not heard from the server: the room stands still, and what it shows is marked as the last known state.
+   Said in words above it; the greying only repeats that. */
+.office-frozen {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: var(--sp-8) 0 0;
+  padding: var(--sp-5) var(--sp-8);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.office-frozen b {
+  color: var(--text);
+}
+.office.is-frozen .office-scroll canvas,
+.office.is-frozen .now-kiwi,
+.office.is-frozen .agent-card-kiwi {
+  filter: grayscale(1);
+  opacity: 0.62;
+}
+.office-view {
+  margin-top: var(--sp-12);
+}
+
+/* ───────── the room ───────── */
+.office-stage {
+  position: relative;
+}
+.office-pan {
+  display: flex;
+  justify-content: space-between;
+  position: absolute;
+  inset: 59% var(--sp-4) auto;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.office-pan button {
+  display: grid;
+  place-items: center;
+  width: var(--h-2);
+  height: var(--h-2);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--accent);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.office-pan button:first-child svg {
+  rotate: 180deg;
+}
+.office-pan button:hover {
+  background: var(--accent-soft);
+}
+.office-pan button:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ───────── the sections ───────── */
+.office-view h2 {
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+.office-view h2 > span {
+  margin-left: var(--sp-2);
+  color: var(--text-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* What is being done now, a line for each agent at work, the live ones on the accent's tint: the first thing the side
+   column says, above what was just done. */
+.office-now-sec .now-list {
+  gap: var(--sp-4);
+}
+.office-now-sec .now-line {
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+}
+.office-resting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  margin: 0;
+  padding: var(--sp-5) var(--sp-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+/* The words beside the sleeping kiwi, not under it, however narrow the column. */
+.office-resting > span:first-of-type {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.office-resting .pixel-motion {
+  border-radius: var(--r-3);
+  background: var(--kiwi-tile);
+}
+.office-resting b {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-row);
+}
+.office-resting-last {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.office-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(19rem, 26vw, 23rem);
+  align-items: start;
+  gap: var(--sp-16);
+  margin-top: var(--sp-20);
+}
+.office-main {
+  display: grid;
+  gap: var(--sp-20);
+  min-width: 0;
+}
+.office-none {
+  margin: 0;
+  padding: var(--sp-10) var(--sp-8);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-2);
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+  text-align: center;
+}
+
+/* ───────── the editor-in-chief ───────── */
+.chief {
+  min-width: 0;
+  padding: var(--sp-10);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-4);
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--bg-raised));
+}
+.chief-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+}
+.chief-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-3);
+  height: var(--h-3);
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--logo);
+}
+.chief-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.office-view .chief-head h2 {
+  margin: 0;
+}
+.chief-head p {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.chief-head .chief-at {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.chief-none {
+  margin: var(--sp-8) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+}
+.chief-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+  gap: var(--sp-6);
+  margin-top: var(--sp-10);
+}
+/* Two or four kinds of work lie two by two, not three and one. */
+.chief-board.even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Positioned, so that the words said only to a screen reader stay inside it when the board is scrolled sideways. */
+.chief-duty {
+  position: relative;
+  min-width: 0;
+  padding: var(--sp-6) var(--sp-6) var(--sp-5);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+}
+.chief-duty h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-4);
+  color: var(--accent);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.chief-duty ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.chief-duty li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.chief-line {
+  display: grid;
+  min-width: 0;
+}
+.chief-who {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.chief-name {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+}
+.chief-also {
+  flex: none;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.chief-why {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+}
+.chief-empty,
+.chief-free {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.chief-free {
+  margin-top: var(--sp-8);
+}
+.chief-free b {
+  margin-right: var(--sp-2);
+  color: var(--text-2);
+  font-weight: 600;
+}
+/* The kinds of work given to one agent, with why: on its own card. */
+.chief-says {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.chief-says li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+/* ───────── the agents ───────── */
+.roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: var(--sp-8);
+}
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-width: 0;
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.agent-card:has(.agent-card-name:hover) {
+  border-color: var(--line-strong);
+}
+.agent-card.on {
+  border-color: var(--text);
+  box-shadow: var(--shadow);
+}
+.agent-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+.agent-card-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-row);
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-0);
+}
+.agent-card-name {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+}
+.agent-card-name:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.1875rem;
+}
+.agent-card-intro {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.traits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.traits .chip {
+  background: var(--bg-soft);
+  color: var(--text-2);
+}
+/* What it is doing now: the kiwi the room shows for it, and the words. Work stands out in the accent. */
+/* Between hairlines, not in a box of its own: a card does not hold another card. */
+.agent-card-now {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-block: 1px solid var(--line);
+}
+.agent-card-now p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-snug);
+}
+.agent-card-now .state {
+  color: var(--text);
+  font-weight: 500;
+}
+.agent-card.busy .agent-card-now .state {
+  color: var(--accent);
+}
+.agent-card-now .since {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agent-card-now .on {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-card-now a.on:hover {
+  color: var(--accent);
+}
+.agent-card-now .on.muted svg {
+  vertical-align: -1.5px;
+  color: var(--warn);
+}
+.agent-card-facts {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-snug);
+}
+.agent-card-facts > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-4);
+}
+.agent-card-facts dt {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.agent-card-facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.agent-card-facts .muted {
+  color: var(--text-3);
+}
+.duty-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.agent-card-made h4 {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.agent-card.m-paused .agent-card-kiwi,
+.agent-card.m-resting .agent-card-kiwi {
+  opacity: 0.7;
+}
+.agent-card-made {
+  padding-top: var(--sp-6);
+  border-top: 1px solid var(--line);
+}
+
+/* What was done, a line each: on an agent's card, and in the card that opens. */
+.office-steps,
+.office-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.office-steps li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.office-steps li .text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.office-steps li a {
+  color: var(--text);
+}
+.office-steps li a:hover {
+  color: var(--accent);
+}
+.office-steps li .lock svg {
+  margin-right: var(--sp-2);
+  vertical-align: -1.5px;
+  color: var(--warn);
+}
+.office-steps li.failed {
+  color: var(--del);
+}
+.office-steps time {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
+/* ───────── beside the agents: what is being done, then what was just done ───────── */
+.office-side {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-8));
+  display: grid;
+  align-content: start;
+  gap: var(--sp-16);
+  max-height: calc(100dvh - var(--header-h) - var(--sp-16));
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-4);
+  background: var(--bg-raised);
+}
+.office-feed-sec {
+  min-width: 0;
+}
+.office-feed-sec > .btn {
+  margin-top: var(--sp-4);
+}
+
+/* Before the first snapshot: the room's shape and the cards', so nothing jumps when it arrives. */
+.office-wait {
+  display: grid;
+  gap: var(--sp-8);
+  margin-top: var(--sp-12);
+}
+.office-wait-stage {
+  aspect-ratio: 16 / 6;
+  border-radius: var(--r-4);
+}
+
+/* ───────── the chosen agent, in a sheet beside the page ───────── */
+.office-sheet {
+  --drawer-w: min(28rem, 94vw);
+}
+.office-sheet .sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+.office-card {
+  position: relative;
+  padding: var(--sp-10);
+  font-size: var(--fs-ui);
+}
+.office-card .top {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-5);
+  margin-bottom: var(--sp-5);
+}
+.office-card .top > div {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.office-card .name {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  letter-spacing: var(--ls-1);
+  overflow-wrap: anywhere;
+}
+.office-card .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.office-card p {
+  margin: 0 0 var(--sp-4);
+}
+.office-card h3 {
+  margin: var(--sp-12) 0 var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.office-card-now {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-6);
+}
+.office-card-now > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.office-card .state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  color: var(--text);
+  font-weight: 600;
+}
+.office-card .state span {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.office-card .state span::before {
+  content: "· ";
+}
+.office-card .what {
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.office-card .what b {
+  color: var(--text);
+}
+.office-card .what svg {
+  vertical-align: -1.5px;
+  margin-right: var(--sp-2);
+  color: var(--warn);
+}
+.office-card .note {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.office-card .note.ordered {
+  color: var(--accent);
+}
+.office-card .note.stops {
+  color: var(--warn);
+  font-weight: 500;
+}
+.office-card .muted {
+  color: var(--text-3);
+}
+.office-card .muted svg {
+  vertical-align: -1.5px;
+}
+.office-card .when {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.office-card .facts {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+}
+.office-card .facts div {
+  display: flex;
+  justify-content: flex-start;
+  gap: var(--sp-6);
+}
+.office-card .facts dt {
+  flex: none;
+  width: 6.5rem;
+  color: var(--text-3);
+}
+.office-card .facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.office-now {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-6);
+}
+.office-now > li + li {
+  padding-top: var(--sp-6);
+  border-top: 1px solid var(--line);
+}
+.office-tasks li {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.office-tasks .head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.office-tasks .head time {
+  margin-left: auto;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+.office-tasks .title {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.office-tasks .error {
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-1);
+  background: var(--del-soft);
+  color: var(--del);
+  overflow-wrap: anywhere;
+}
+.office-card .more {
+  display: inline-block;
+  margin-top: var(--sp-6);
+  font-size: var(--fs-small);
+}
+.office-card .intro {
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+.office-agent-pause {
+  margin-top: var(--sp-12);
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: var(--sp-4);
+}
+.office-agent-pause .btn {
+  justify-self: start;
+}
+.office-agent-pause .choices {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.office-agent-pause .ask {
+  margin: 0 0 var(--sp-2);
+  font-weight: 600;
+}
+.office-agent-pause .choices > button:not(.btn) {
+  display: grid;
+  gap: var(--sp-1);
+  width: 100%;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.office-agent-pause .choices > button:not(.btn):hover,
+.office-agent-pause .choices > button:not(.btn):focus-visible {
+  background: var(--accent-soft);
+}
+.office-agent-pause .choices span {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-snug);
+  color: var(--text-3);
+}
+.office-agent-pause .note,
+.office-agent-pause .office-error {
+  margin: 0;
+}
+
+/* ───────── operations: administrators only ───────── */
+.ops {
+  display: grid;
+  gap: var(--sp-12);
+}
+.ops-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-6) var(--sp-12);
+}
+.ops-tools {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+.ops-tools .office-order {
+  position: relative;
+  margin-top: 0;
+}
+.ops-tools .office-order-box {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--sp-3));
+  z-index: 20;
+  width: min(21.25rem, calc(100vw - 2 * var(--gutter)));
+  box-shadow: var(--shadow);
+}
+.ops-tools .office-order > .office-said,
+.ops-tools .office-order > .office-error {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--sp-3));
+  z-index: 19;
+  width: max-content;
+  max-width: min(21.25rem, calc(100vw - 2 * var(--gutter)));
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+}
+.ops-tools .btn svg {
+  vertical-align: -2px;
+}
+.ops-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4) var(--sp-10);
+  font-size: var(--fs-ui);
+}
+.ops-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ops-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: var(--sp-6);
+  margin: 0;
+}
+.ops-tiles > div {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.ops-tiles dt {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.ops-tiles dd {
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+.ops-tiles dd small {
+  margin-left: var(--sp-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.ops-tiles > .bad {
+  border-color: var(--del-soft);
+}
+.ops-tiles > .bad dd {
+  color: var(--del);
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sp-8);
+}
+.ops-sec {
+  min-width: 0;
+  padding: var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.ops-sec.wide {
+  grid-column: 1 / -1;
+}
+.office-view .ops-sec h2 {
+  font-size: var(--fs-row);
+}
+.ops-none,
+.ops-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.ops-note {
+  margin-top: var(--sp-6);
+}
+.ops-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.ops-bars li {
+  display: grid;
+  grid-template-columns: minmax(5rem, 9rem) minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-ui);
+}
+.ops-bars .name {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ops-bars b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+:is(.ops-bars, .ops-use) .bar {
+  display: block;
+  height: 0.375rem;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+:is(.ops-bars, .ops-use) .bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+.ops-use {
+  display: inline-grid;
+  justify-items: end;
+  gap: var(--sp-2);
+  min-width: 8rem;
+}
+.ops-use .bar {
+  width: 100%;
+}
+.ops-use small {
+  color: var(--text-3);
+}
+.ops-use.full .bar > span {
+  background: var(--warn);
+}
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+}
+.ops-table th,
+.ops-table td {
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.ops-table thead th {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.ops-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.ops-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ops-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+.ops-agent:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+}
+.ops-failures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.ops-failures li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1) var(--sp-4);
+  padding-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.ops-failures li > b {
+  color: var(--text);
+}
+.ops-failures li > span {
+  grid-column: 1 / -1;
+  color: var(--del);
+  overflow-wrap: anywhere;
+}
+.ops-failures li > span a {
+  color: inherit;
+}
+.ops-failures time {
+  grid-row: 1;
+  grid-column: 2;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.ops-more {
+  display: inline-block;
+  margin-top: var(--sp-6);
+  font-size: var(--fs-small);
+}
+.office-seats {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: auto;
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+  border: 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.office-seats .btn {
+  width: var(--h-1);
+  padding: 0;
+  font-size: var(--fs-body);
+}
+.office-seats output {
+  min-width: 2.75rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.office-seats output b {
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.office-seats .max {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.office-runners {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.office-runners li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+.office-runners li .pxi {
+  margin-top: var(--sp-2);
+}
+.ops-sec.wide .office-runners {
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+}
+.office-runners li.busy {
+  color: var(--text-2);
+}
+.office-runners li .body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.office-runners li b {
+  color: var(--text);
+  font-weight: 600;
+}
+.office-runners .lock svg {
+  vertical-align: -1.5px;
+  color: var(--warn);
+}
+.pxi {
+  flex: none;
+  display: inline-block;
+}
+
+/* ───────── the request, read before it is sent ───────── */
+.office-request h3 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-ui);
+}
+.office-request dl {
+  margin: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.office-request dl div {
+  display: grid;
+  gap: var(--sp-1);
+}
+.office-request dt {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.office-request dd {
+  margin: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+}
+.office-request dd b {
+  color: var(--text);
+}
+.office-request .target {
+  overflow-wrap: anywhere;
+}
+.office-request .pending {
+  color: var(--text-3);
+}
+.office-request .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+}
+
+/* ───────── narrower windows ───────── */
+@media (max-width: 1100px) {
+  .office-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* One column: the work in hand right under the room, what was just done after the agents, each a card of its own. */
+  .office-side {
+    display: contents;
+  }
+  .office-now-sec {
+    order: -1;
+  }
+  .office-feed-sec {
+    padding: var(--sp-10);
+    border: 1px solid var(--line);
+    border-radius: var(--r-4);
+    background: var(--bg-raised);
+  }
+  .office-now-sec .now-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  }
+}
+@media (max-width: 860px) {
+  .ops-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .page.office {
+    padding-left: var(--sp-8);
+    padding-right: var(--sp-8);
+  }
+  .office-head .office-link {
+    flex-basis: 100%;
+  }
+  .office-body {
+    margin-top: var(--sp-16);
+  }
+  .chief,
+  .office-side,
+  .office-feed-sec {
+    padding: var(--sp-8);
+  }
+  /* The layout in a row a finger moves along, one kind of work after another, not a column taller than the screen. */
+  .chief-board,
+  .chief-board.even {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(15rem, 80%);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--sp-8));
+    padding: 0 var(--sp-8) var(--sp-2);
+    scroll-padding-inline: var(--sp-8);
+  }
+  .chief-duty {
+    scroll-snap-align: start;
+  }
+  .agent-card {
+    padding: var(--sp-6) var(--sp-6) var(--sp-8);
+  }
+  /* What it made is in its card, a tap away: on a phone the list of agents stays a list of agents. */
+  .agent-card-made {
+    display: none;
+  }
+  /* Names a finger chooses by. */
+  :is(.agent-card-name, .chief-name) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--h-1);
+  }
+  .office-card {
+    padding: var(--sp-8);
+  }
+  .office-card .facts dt {
+    width: 5.5rem;
+  }
+  .office-seats .max {
+    display: none;
+  }
+}
+
+/* An agent's record in its card (office/Activity.tsx): four kinds in a segmented control, then a line for each thing
+   done, what it is leading to it, newest first. */
+.agent-activity h3 {
+  margin: var(--sp-12) 0 var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.agent-activity-kinds {
+  display: flex;
+  width: 100%;
+}
+.agent-activity-kinds button {
+  flex: 1;
+  justify-content: center;
+  padding: 0 var(--sp-3);
+}
+.agent-activity-kinds .n {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.agent-activity-list {
+  display: grid;
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-activity-list li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sp-4);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-snug);
+}
+.agent-activity-list li:last-child {
+  border-bottom: 0;
+}
+.agent-activity-list .verb {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.agent-activity-list .what {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-activity-list a.what:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+}
+.agent-activity-list .what.muted {
+  color: var(--text-3);
+}
+.agent-activity-list time {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+.agent-activity-list .agent-activity-wait {
+  display: block;
+  height: var(--h-1);
+  margin: var(--sp-3) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+}
+.agent-activity-none {
+  margin: var(--sp-6) 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.agent-activity-more {
+  margin-top: var(--sp-4);
+}

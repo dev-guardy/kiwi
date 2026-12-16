@@ -1,0 +1,1138 @@
+/**
+ * The query side of search.
+ *
+ * Three retrievers run in one round trip, each already filtered to what the
+ * viewer may read:
+ *   pages     BM25 over whole articles (title, names, questions, headings, body)
+ *   passages  BM25 over article sections and source segments
+ *   vectors   nearest neighbours over the same passages
+ * Their rankings are merged by reciprocal rank fusion at the level of the thing a
+ * person opens (an article or a source document), then adjusted by priors
+ * (authority of the source, links pointing at the article, kind of page, and what
+ * people read and open: see `habitLift`), and
+ * optionally re-ordered by a cross-encoder with a deadline. A title or alias that
+ * equals the query goes first: most intranet searches are for a known thing.
+ *
+ * Source documents are always searched next to the articles written from them. An
+ * article is a reading aid; the segment is the authority, and a query for an exact
+ * clause must be able to land on it.
+ */
+
+import { canSee, fullestOf, type Viewer } from '../auth/acl.ts';
+import { config } from '../config.ts';
+import { sql } from '../db.ts';
+import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
+import { embeddingsEnabled, rerank, rerankEnabled } from '../llm/client.ts';
+import { clicksFor, popularityOf } from '../popularity.ts';
+import { amendedNote, amendmentsOf } from '../segment/amended.ts';
+import { chosungKey, isChosungOnly, jamoKey, qwertyToHangul } from '../util/hangul.ts';
+import { errorMessage, log } from '../util/log.ts';
+import { normName, plainSnippet, withinEdits } from '../util/text.ts';
+import { aclFilters, viewerScope } from './acl-filter.ts';
+import { Breaker } from './breaker.ts';
+import { resultCache } from './cache.ts';
+import { lexicalFit } from './clauses.ts';
+import { excerptAround, matchAt } from './excerpt.ts';
+import { resultFacts } from './facts.ts';
+import { foldBySource } from './grouping.ts';
+import { plainText, topHeadings } from './indexer.ts';
+import { os } from './os.ts';
+import {
+  codeLike,
+  namedFilters,
+  namesSection,
+  narrowingFilters,
+  POOL,
+  pagesQuery,
+  passagesQuery,
+  phraseFilters,
+  phrasesOf,
+  vectorQuery,
+} from './queries.ts';
+import { logSearch } from './query-log.ts';
+import {
+  type Candidate,
+  figureHits,
+  habitLift,
+  joinMarks,
+  matchedFully,
+  openingOf,
+  passageOf,
+  passagesGiven,
+  reads,
+  relevanceOf,
+  sat,
+} from './ranking.ts';
+import type {
+  Degraded,
+  OsHit,
+  OsSearch,
+  PageSrc,
+  PassageHit,
+  PassageSrc,
+  Ranked,
+  SearchHit,
+  SearchRequest,
+  SearchResponse,
+  TopPage,
+  Vertical,
+} from './results.ts';
+import { INDEX } from './schema.ts';
+import { situationOf } from './situation.ts';
+import { vectorsFor } from './vectors.ts';
+
+/** Reciprocal rank fusion: a result at rank r of a retriever's list adds 1 / (RRF_K + r + 1) to its score. */
+const RRF_K = 60;
+
+// ───────────────────────── search ─────────────────────────
+
+/** How long a search waits for its query's vector before going on by words alone. */
+const QUERY_VECTOR_MS = 1500;
+/** The two model servers a search asks, each left alone for a while when it does not answer (search/breaker.ts). */
+const embedder = new Breaker();
+const crossEncoder = new Breaker();
+
+/**
+ * What the cross-encoder makes of each text against the query, in order; nothing when it is late, fails or is being
+ * left alone. A results page waits `RERANK_TIMEOUT_MS` for it; an assistant's search (`patient`) waits longer
+ * (`RERANK_ASSISTANT_TIMEOUT_MS`): measured on a loaded machine, one in eight such searches went on without it at
+ * the shorter wait, and gave an assistant passages in an order nobody had judged.
+ */
+export const judge = (q: string, texts: string[], patient = false): Promise<number[] | undefined> => {
+  const ms = patient ? config.rerank.assistantTimeoutMs : config.rerank.timeoutMs;
+  return crossEncoder.ask(() => rerank(q, texts, ms), ms);
+};
+
+/** Passages of one candidate shown to the reranker, beside the page's own summary. */
+const RERANK_PASSAGES = 2;
+/** Passages given with a result, and the most a caller may ask for. */
+const PASSAGES = 3;
+const MAX_PASSAGES = 12;
+/**
+ * Reading further into the first results (`deepen`): how many results, how many more passages each
+ * retriever is asked for within them, and how many passages of them the cross-encoder reads in all.
+ */
+const DEEPEN_RESULTS = 5;
+const DEEPEN_POOL = 40;
+const DEEPEN_JUDGED = 60;
+/** Results whose passages are all judged, so that none is given in an order nobody judged: as many as an assistant may ask for. */
+const DEEPEN_GIVEN = 10;
+/** How much of a passage the cross-encoder reads. */
+const RERANK_CHARS = 1500;
+/** How far an amendment's page stands back after reranking when the query does not ask what changed. */
+const CHANGES_ASIDE = 0.75;
+
+/**
+ * A query that asks what changed: pages about amendments rank up for it and down otherwise.
+ * "변경" alone is not enough: "변경 절차", "지정 변경 시" ask how to change something, which a
+ * section answers; "변경된", "변경 사항", "어떤 변경이" ask what an amendment changed.
+ */
+const WANTS_CHANGES =
+  /개정|변경(?:되|된|이|사항|\s?내용|점|\s?이력)|바뀐|바뀌|달라진|달라졌|신구|\b(?:amend|chang|revis|differ|updat)\w*/i;
+
+/**
+ * A query that describes what it wants rather than naming a page: three words or more, or a
+ * question word. For a name the page most linked to and the overview or concept page are the
+ * likely ones meant; for a question they are only broader, and the page that answers comes first.
+ */
+const QUESTION =
+  /[?？]|누가|누구|언제|어디|무엇|뭐|어떻게|어떤|왜|얼마|몇|나요|인가|는가|는지|려면|할 때|\b(?:who|when|where|what|how|why|which)\b/i;
+export function isQuestion(q: string): boolean {
+  return q.trim().split(/\s+/).length >= 3 || QUESTION.test(q);
+}
+
+/** Whether every word of a query is in a title (as normalized), in any order: "주차관리 규정". */
+export function wordsIn(query: string, titleNorm: string): boolean {
+  const words = query.split(/\s+/).map(normName).filter(Boolean);
+  return words.length > 0 && words.every((w) => titleNorm.includes(w));
+}
+
+export async function search(req: SearchRequest): Promise<SearchResponse> {
+  const started = Date.now();
+  const q = req.q.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const vertical = req.vertical ?? 'all';
+  const size = Math.max(1, Math.min(50, req.size ?? 10));
+  const page = Math.max(1, Math.min(20, req.page ?? 1));
+  const empty: SearchResponse = {
+    q,
+    vertical,
+    search_id: null,
+    total: 0,
+    took_ms: 0,
+    hits: [],
+    stages: { pages: 0, passages: 0, vectors: 0, reranked: false },
+  };
+  if (!q) return empty;
+
+  const useVectors = req.vectors !== false;
+  const locale = req.locale ?? defaultLocale();
+  const narrowing = narrowingFilters(req.filters);
+  const named = namedFilters(req.named);
+  const shape = {
+    deep: req.deep === true,
+    passages: Math.max(1, Math.min(MAX_PASSAGES, req.passages ?? PASSAGES)),
+    ...(named.length ? { named } : {}),
+  };
+  const cacheKey = `${viewerScope(req.viewer)}|${vertical}|${locale}|${useVectors ? '' : 'kw|'}${shape.deep ? 'deep|' : ''}${shape.passages}|${JSON.stringify(narrowing)}|${named.length ? `${JSON.stringify(named)}|` : ''}${q}`;
+  const retrieve = (text: string) =>
+    retrieveRanked(text, vertical, req.viewer, useVectors, translator(locale), narrowing, shape);
+  let ranked = resultCache.get(cacheKey);
+  if (!ranked) {
+    ranked = await retrieve(q);
+    // Words in quotes are asked for as written. Where nothing has them so, the same words are searched unquoted, and
+    // the answer says so (`searched_for`): a question an assistant passes on quotes what it read ("an "app store for
+    // AI""), and the source may say it otherwise. Left as asked, it found nothing at all (one question in a benchmark
+    // of 600, whose sources held the answer).
+    const unquoted = phrasesOf(q);
+    if (ranked.total === 0 && unquoted.phrases.length && unquoted.text) {
+      const plain = await retrieve(unquoted.text);
+      if (plain.total) ranked = { ...plain, q, searched_for: unquoted.text };
+    }
+    if (ranked.total === 0) {
+      // "tlrksdhlrmsan" finds nothing; "시간외근무", which is what those keys spell, might.
+      const meant = qwertyToHangul(q);
+      const alt = meant ? await retrieve(meant) : undefined;
+      if (alt?.total) ranked = { ...alt, q, searched_for: meant };
+    }
+    // Initial consonants match nothing as words; whatever a nearest-neighbour search returned for
+    // them is noise beside the name they spell.
+    if ((ranked.total === 0 || isChosungOnly(q)) && !ranked.searched_for) {
+      if (ranked.did_you_mean && plainlyMeant(q, ranked.did_you_mean)) {
+        // Nothing to lose by answering the question that was meant; the page still says what was searched.
+        const corrected = await retrieve(ranked.did_you_mean);
+        if (corrected.total) ranked = { ...corrected, q, searched_for: ranked.did_you_mean };
+      }
+    }
+    if (!ranked.stages.degraded) resultCache.set(cacheKey, ranked);
+  }
+  // What each result on this page says about itself (search/facts.ts); read for these only, after ranking.
+  // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
+  const fold = req.group === true && !shape.deep && (vertical === 'all' || vertical === 'wiki');
+  const listed = fold ? foldBySource(ranked.hits) : ranked.hits;
+  if (fold) ranked = { ...ranked, total: listed.length };
+  const shown = listed.slice((page - 1) * size, page * size);
+  const facts = await resultFacts(req.viewer, shown);
+  const hits = shown.map((h) => ({ ...h, ...facts.get(`${h.type}:${h.id}`) }));
+  // The named page introduces the results; it is not repeated above every further page of them.
+  if (page > 1 && ranked.top) ranked = { ...ranked, top: undefined };
+  else if (ranked.top) {
+    // Read now, like the results' own facts, so that the card and the result for the same page agree.
+    const key = `article:${ranked.top.id}`;
+    const own = facts.get(key) ?? (await resultFacts(req.viewer, [{ type: 'article', id: ranked.top.id }])).get(key);
+    ranked = {
+      ...ranked,
+      top: { ...ranked.top, as_of: own?.as_of ?? null, sources: own?.sources?.count ?? ranked.top.sources },
+    };
+  }
+  // No page among the results: say why, where that can be checked. The pages tab asks the sources only then.
+  const asked = ranked.searched_for ?? q;
+  const sourcesMatch = async () =>
+    (await retrieveRanked(asked, 'source', req.viewer, useVectors, translator(locale), narrowing)).total > 0;
+  const situation =
+    page === 1
+      ? await situationOf(req.viewer, asked, vertical, ranked.hits, sourcesMatch, ranked.figures?.length)
+      : undefined;
+  if (situation) ranked = { ...ranked, situation };
+  const took = Date.now() - started;
+  let searchId: string | null = null;
+  if (req.record === false) return { ...ranked, hits, search_id: null, took_ms: took };
+  try {
+    searchId = await logSearch({
+      userId: req.viewer.userId || null,
+      q,
+      vertical,
+      results: ranked.total,
+      topScore: ranked.hits[0]?.score ?? null,
+      tookMs: took,
+      via: req.via ?? 'web',
+    });
+  } catch (e) {
+    log.warn('search log failed', { error: errorMessage(e) });
+  }
+  return { ...ranked, hits, search_id: searchId, took_ms: took };
+}
+
+/**
+ * A passage as the cross-encoder reads it: whose it is and as of when, its page's or source's title, its own
+ * heading, and the part of it that matched. A question that names a firm and a date is about one report among
+ * ten on the same company: the cross-encoder can only tell them apart by what it is shown.
+ */
+export const passageForJudge = (
+  title: string,
+  p: Pick<PassageHit, 'heading' | 'text' | 'match_at' | 'source' | 'about'>,
+) =>
+  `${[p.source, title].filter(Boolean).join(' · ')}\n${[p.heading, p.about?.join(' · ')].filter(Boolean).join(' — ')}\n${excerptAround(p.text ?? '', p.match_at, RERANK_CHARS).text}`;
+
+/**
+ * Reads further into the first results, for a caller that answers from the passages themselves.
+ *
+ * The first round finds the right page or source far more often than the right place in it: a
+ * result comes with the few passages of it that happened to stand among the sixty best of the whole
+ * wiki, in the retrievers' order. Measured against plain RAG over the same text (docs/COMPARISON.md),
+ * the right source was among the first three results for nearly every question whose answer was
+ * missed; the passage that held the answer was not among those given. So the retrievers are asked
+ * again, within these results only, and the cross-encoder reads the passages one by one. Each
+ * result's passages then come best first, with what it made of each (`relevance`).
+ *
+ * One more round trip to the index and one more to the cross-encoder, under the same deadline: when
+ * either fails, the results stand as they were. `rest` are the results after those read into. False
+ * when the cross-encoder was asked and did not answer.
+ */
+/** A long passage is read whole, part by part, when it has at most this many parts; and at most this many parts are fetched and judged for it in one search. */
+const PARTS_READ = 6;
+const PARTS_FETCHED = 80;
+const PARTS_JUDGED = 40;
+
+/**
+ * The parts, not yet among the results' passages, of every long passage one of whose parts is: fetched by their ids,
+ * and every part of such a passage marked with how well the query's words match it beside its siblings (`words`).
+ *
+ * The retrievers bring the parts of a passage that stand among the best of the whole wiki; which half of a
+ * statement holds the row asked for is not what they or the cross-encoder are good at telling. With all parts in
+ * hand the choice of what to give is made within the passage (passagesGiven).
+ */
+async function otherParts(cands: Candidate[], q: string): Promise<Array<{ p: Ranked; c: Candidate }>> {
+  const have = new Map<string, { c: Candidate; n: number; ks: Set<number> }>();
+  for (const c of cands) {
+    for (const p of c.passages.values()) {
+      if (!p.part || p.part.n > PARTS_READ) continue;
+      const e = have.get(p.of) ?? { c, n: p.part.n, ks: new Set<number>() };
+      e.ks.add(p.part.k);
+      have.set(p.of, e);
+    }
+  }
+  const ids = [...have]
+    .flatMap(([of, e]) => Array.from({ length: e.n }, (_, i) => `${of}~${i + 1}`))
+    .slice(0, PARTS_FETCHED);
+  if (ids.length === 0) return [];
+  const fit = lexicalFit(
+    q,
+    ['text', 'heading^2', 'about^1.5', 'text.bigram^0.2', ...(codeLike(q) ? ['text.code^1.5'] : [])],
+    [],
+  );
+  const res = await os<OsSearch<PassageSrc>>('POST', `/${INDEX.passages}/_search`, {
+    size: ids.length,
+    _source: { excludes: ['embedding'] },
+    // Every part comes back, with the query's words counted where it has any.
+    query: {
+      bool: {
+        filter: [{ ids: { values: ids } }],
+        should: [{ multi_match: { query: fit.q, fields: fit.fields, type: 'most_fields', operator: 'or' } }],
+      },
+    },
+  }).catch((e) => {
+    log.warn('reading the other parts of long passages failed', { error: errorMessage(e) });
+    return undefined;
+  });
+  const out: Array<{ p: Ranked; c: Candidate }> = [];
+  for (const h of (res?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>) {
+    const e = h._source.part ? have.get(h._source.part.of) : undefined;
+    if (!e) continue;
+    let p = e.c.passages.get(h._id);
+    if (!p) {
+      // After every passage the retrievers brought, where the cross-encoder does not say otherwise.
+      p = passageOf(h, POOL * 4);
+      e.c.passages.set(h._id, p);
+    }
+    p.words = h._score;
+    out.push({ p, c: e.c });
+  }
+  return out;
+}
+
+async function deepen(
+  lead: Candidate[],
+  rest: Candidate[],
+  q: string,
+  vector: number[] | undefined,
+  worded: unknown[],
+  byMeaning: unknown[],
+  titleOf: (c: Candidate) => string,
+): Promise<boolean> {
+  if (lead.length === 0) return true;
+  const byParent = new Map(lead.map((c) => [c.id, c]));
+  const ofThese = { terms: { parent: [...byParent.keys()] } };
+  const searches: Array<Record<string, unknown>> = [passagesQuery(q, [...worded, ofThese], DEEPEN_POOL)];
+  if (vector) searches.push(vectorQuery(vector, [...byMeaning, ofThese], q, DEEPEN_POOL));
+  const ndjson = `${searches.map((body) => `${JSON.stringify({ index: INDEX.passages })}\n${JSON.stringify(body)}`).join('\n')}\n`;
+  const res = await os<{ responses: Array<OsSearch<unknown>> }>('POST', '/_msearch', ndjson, true).catch((e) => {
+    log.warn('reading further into the results failed', { error: errorMessage(e) });
+    return undefined;
+  });
+  // This round's two rankings, fused: how each passage stands among the passages of these results alone.
+  const within = new Map<string, number>();
+  for (const list of res?.responses ?? []) {
+    ((list.hits?.hits ?? []) as Array<OsHit<PassageSrc>>).forEach((h, i) => {
+      const c = byParent.get(h._source.parent);
+      if (!c) return;
+      within.set(h._id, (within.get(h._id) ?? 0) + 1 / (RRF_K + i + 1));
+      // Given after the passages of the first round where the cross-encoder does not say otherwise.
+      if (!c.passages.has(h._id)) c.passages.set(h._id, passageOf(h, POOL * 2 + i));
+    });
+  }
+  if (!rerankEnabled()) return true;
+  const everyPart = await otherParts([...lead, ...rest], q);
+  // The cross-encoder reads the passages that stand highest in this round, whichever of these results they are
+  // of: one source that holds every part of an answer is read as far into as five that each hold a little.
+  // The results after them are not read further into, but the passages they came with are judged as well: a
+  // passage nobody judged would be given after every passage somebody did, however good it is.
+  const unread = [
+    ...lead
+      .flatMap((c) => [...c.passages].map(([id, p]) => ({ p, c, stands: within.get(id) ?? 0 })))
+      .sort((x, y) => y.stands - x.stands || x.p.rank - y.p.rank)
+      .slice(0, DEEPEN_JUDGED),
+    ...rest.flatMap((c) =>
+      [...c.passages.values()]
+        .sort((x, y) => x.rank - y.rank)
+        .slice(0, MAX_PASSAGES)
+        .map((p) => ({ p, c })),
+    ),
+  ]
+    .filter((x) => x.p.relevance === undefined)
+    .map((x) => ({ p: x.p, text: passageForJudge(titleOf(x.c), x.p) }));
+  // With every part it reads of a long passage, the passage's other parts (otherParts): which part answers is then
+  // chosen among all of them, and not among those the retrievers happened to bring.
+  const reading = new Set(unread.map((u) => u.p));
+  const wholeOf = new Set(
+    [
+      ...unread.map((u) => u.p),
+      ...[...lead, ...rest].flatMap((c) => [...c.passages.values()].filter((p) => p.relevance !== undefined)),
+    ].flatMap((p) => (p.part ? [p.of] : [])),
+  );
+  for (const { p, c } of everyPart) {
+    if (unread.length >= DEEPEN_JUDGED + PARTS_JUDGED) break;
+    if (p.relevance !== undefined || reading.has(p) || !wholeOf.has(p.of)) continue;
+    reading.add(p);
+    unread.push({ p, text: passageForJudge(titleOf(c), p) });
+  }
+  if (unread.length === 0) return true;
+  // A passage the last amendment changed is read with what it said before, as it will be given (segment/amended.ts): to
+  // whoever asks what changed, that is what the passage says, and its text in force alone does not say it.
+  const amended = await amendmentsOf([...new Set(unread.flatMap((u) => (u.p.segment_id ? [u.p.segment_id] : [])))]);
+  for (const u of unread) {
+    const a = u.p.segment_id ? amended.get(u.p.segment_id) : undefined;
+    if (a) u.text = `${u.text}\n${amendedNote(a)}`;
+  }
+  const judged = await judge(
+    q,
+    unread.map((u) => u.text),
+    true,
+  );
+  if (judged) for (const [i, u] of unread.entries()) u.p.relevance = Number(judged[i]!.toFixed(4));
+  return judged !== undefined;
+}
+
+/** The page of its file each passage of a file stands on, as its edition in force has it, where the file has pages. */
+async function withPages(hits: SearchHit[]): Promise<void> {
+  const ids = [
+    ...new Set(
+      hits.flatMap((h) =>
+        h.type === 'document' ? h.passages.flatMap((p) => (p.segment_id ? [p.segment_id] : [])) : [],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return;
+  const rows = await sql<{ segment_id: string; page: number | null; page_label: string | null }[]>`
+    select vs.segment_id, vs.page_start as page, to_jsonb(vs) ->> 'page_label' as page_label
+    from version_segments vs join segments s on s.id = vs.segment_id
+    join documents d on d.id = s.document_id and d.current_version_id = vs.version_id
+    where vs.segment_id = any(${ids})`;
+  const by = new Map(rows.map((r) => [r.segment_id, r]));
+  for (const h of hits) {
+    if (h.type !== 'document') continue;
+    for (const p of h.passages) {
+      const r = p.segment_id ? by.get(p.segment_id) : undefined;
+      if (!r?.page) continue;
+      p.page = r.page;
+      if (r.page_label) p.page_label = r.page_label;
+    }
+  }
+}
+
+/** Pages of the wiki: of one source, its sections and amendments, concepts, and pages across sources. */
+const WIKI_KINDS = ['doc', 'section', 'concept', 'changes', 'synthesis'];
+/** What the agents of the blog and the community wrote: found under their own tabs, never among the wiki's results. */
+export const SOCIAL_KINDS = ['post', 'thread'];
+
+/** The pages (and their sections) a vertical keeps: the wiki's, the blog's posts, the community's threads; and for all, not the last two. */
+function pagesOf(vertical: Vertical): unknown[] {
+  if (vertical === 'wiki') return [{ terms: { kind: WIKI_KINDS } }];
+  if (vertical === 'blog') return [{ term: { kind: 'post' } }];
+  if (vertical === 'community') return [{ term: { kind: 'thread' } }];
+  return [{ bool: { must_not: [{ terms: { kind: SOCIAL_KINDS } }] } }];
+}
+
+async function retrieveRanked(
+  typed: string,
+  vertical: Vertical,
+  viewer: Viewer,
+  useVectors: boolean,
+  t: Translate,
+  narrowing: unknown[] = [],
+  shape: { deep?: boolean; passages?: number; named?: unknown[][] } = {},
+): Promise<Omit<SearchResponse, 'search_id' | 'took_ms'>> {
+  const q = typed;
+  const { text, phrases } = phrasesOf(typed);
+  const acl = [...aclFilters(viewer), ...narrowing];
+  const pageFilters = [
+    ...acl,
+    ...phraseFilters(phrases, ['title', 'aliases', 'headings', 'lead', 'body']),
+    ...pagesOf(vertical),
+  ];
+  const passageFilters = [
+    ...acl,
+    ...(vertical === 'wiki' || vertical === 'blog' || vertical === 'community'
+      ? [{ term: { type: 'section' } }, ...pagesOf(vertical)]
+      : vertical === 'all'
+        ? pagesOf(vertical)
+        : []),
+    ...(vertical === 'source' ? [{ term: { type: 'segment' } }] : []),
+    ...(vertical === 'figures' ? [{ term: { type: 'segment' } }, { term: { kind: 'figure' } }] : []),
+  ];
+  // The query vector is cached by text, so a repeated query costs nothing here.
+  const wantsVector = useVectors && embeddingsEnabled() && !!text;
+  const vector = wantsVector ? (await embedder.ask(() => vectorsFor([text]), QUERY_VECTOR_MS))?.[0] : undefined;
+  if (!text) return { q, vertical, total: 0, hits: [], stages: { pages: 0, passages: 0, vectors: 0, reranked: false } };
+
+  const searches: Array<[string, Record<string, unknown>]> = [];
+  const usePages = vertical !== 'source' && vertical !== 'figures';
+  // A quoted phrase must be in the passage itself (or the heading or title it sits under).
+  const wordedPassages = [...passageFilters, ...phraseFilters(phrases, ['text', 'heading', 'title'])];
+  if (usePages) searches.push([INDEX.pages, pagesQuery(text, pageFilters)]);
+  searches.push([INDEX.passages, passagesQuery(text, wordedPassages)]);
+  if (vector) searches.push([INDEX.passages, vectorQuery(vector, passageFilters, text)]);
+  // The same two searches again within the source the question names, once for each way of saying which it is (namedFilters).
+  for (const only of shape.named ?? []) {
+    searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only])]);
+    if (vector) searches.push([INDEX.passages, vectorQuery(vector, [...passageFilters, ...only], text)]);
+  }
+  const ndjson = `${searches.map(([index, body]) => `${JSON.stringify({ index })}\n${JSON.stringify(body)}`).join('\n')}\n`;
+  const res = await os<{ responses: Array<OsSearch<unknown>> }>('POST', '/_msearch', ndjson, true);
+  let i = 0;
+  const pages = usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [];
+  const lexical = (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>;
+  // Nearest neighbours always exist, however unrelated the query. Lucene scores cosine as (1 + cos) / 2.
+  const floor = (1 + config.embedding.minCosine) / 2;
+  const near = () =>
+    ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>).filter((h) => h._score >= floor);
+  const semantic = vector ? near() : [];
+  // Within the named source: what the strictest way of saying which it is found, or the next.
+  let ofNamed: { lexical: Array<OsHit<PassageSrc>>; semantic: Array<OsHit<PassageSrc>> } | undefined;
+  for (const _only of shape.named ?? []) {
+    const found = {
+      lexical: (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>,
+      semantic: vector ? near() : [],
+    };
+    if (!ofNamed && found.lexical.length + found.semantic.length > 0) ofNamed = found;
+  }
+  for (const r of res.responses)
+    if (r.error) log.warn('search stage failed', { error: JSON.stringify(r.error).slice(0, 300) });
+
+  const figures = await figureHits(
+    text,
+    lexical,
+    phrases.length ? [] : semantic,
+    viewer,
+    vertical === 'figures' ? 60 : 8,
+  );
+  if (vertical === 'figures') {
+    return {
+      q,
+      vertical,
+      total: figures.length,
+      hits: [],
+      figures,
+      stages: {
+        pages: 0,
+        passages: lexical.length,
+        vectors: semantic.length,
+        reranked: false,
+        ...(wantsVector && !vector ? { degraded: ['meaning' as const] } : {}),
+      },
+    };
+  }
+
+  // Reciprocal rank fusion over parents. A parent's rank in a passage list is the rank of its best passage.
+  const cands = new Map<string, Candidate>();
+  const get = (type: 'article' | 'document', id: string) => {
+    const key = `${type}:${id}`;
+    let c = cands.get(key);
+    if (!c) {
+      c = {
+        key,
+        type,
+        id,
+        rrf: 0,
+        score: 0,
+        passages: new Map(),
+        exact: false,
+        boost: 0,
+        grounded: false,
+        worded: false,
+      };
+      cands.set(key, c);
+    }
+    return c;
+  };
+  const norm = normName(text);
+  pages.forEach((h, rank) => {
+    const c = get('article', h._source.article_id);
+    c.rrf += 1 / (RRF_K + rank + 1);
+    c.grounded ||= matchedFully(h);
+    c.worded = true;
+    c.pageSnippet = joinMarks(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0]);
+    c.leadSnippet = joinMarks(h.highlight?.lead?.[0]);
+  });
+  const addPassages = (
+    list: Array<OsHit<PassageSrc>>,
+    weight: number,
+    grounds: (h: OsHit<PassageSrc>) => boolean,
+    worded: boolean,
+    named = false,
+  ) => {
+    const seen = new Set<string>();
+    let parentRank = 0;
+    list.forEach((h, rank) => {
+      const s = h._source;
+      const c =
+        s.type === 'section' ? get('article', s.article_id ?? s.parent) : get('document', s.document_id ?? s.parent);
+      if (!seen.has(c.key)) {
+        seen.add(c.key);
+        c.rrf += weight / (RRF_K + parentRank + 1);
+        parentRank++;
+      }
+      c.grounded ||= grounds(h);
+      c.worded ||= worded;
+      if (named) c.named = true;
+      const prev = c.passages.get(h._id);
+      if (!prev) c.passages.set(h._id, { ...passageOf(h, rank), ...(named ? { named: true as const } : {}) });
+      else {
+        if (named) prev.named = true;
+        if (h.highlight?.text?.[0]) {
+          prev.snippet = joinMarks(h.highlight.text[0])!;
+          prev.match_at ??= matchAt(h._source.text, h.highlight.text[0]);
+        }
+      }
+    });
+  };
+  addPassages(lexical, 1, matchedFully, true);
+  addPassages(semantic, 0.8, () => true, false);
+  // The named source's passages stand in lists of their own, so that it is among the results however many
+  // sources like it there are: ten firms' reports on one company share nearly every word of a question about it.
+  if (ofNamed) {
+    addPassages(ofNamed.lexical, 1, matchedFully, true, true);
+    addPassages(ofNamed.semantic, 0.8, () => true, false, true);
+  }
+  // A page that shares only some of the query's words and is not close to it in meaning is noise:
+  // "없는 말" would otherwise match every clause that says "없다". Without vectors there is no second
+  // opinion, so partial matches stay. Nor is there one for an assistant's search where nothing at all came near
+  // enough in meaning to count: the cross-encoder judges what the words found. The searches a model makes of a
+  // question's parts are vaguer than people's words ("individual who recruited a colleague from Jane Street to join his
+  // trading and development teams"), the nearest passage fell under the floor, and every word match went with it:
+  // one search in seventy of a multi-hop benchmark had come back with nothing (docs/COMPARISON.md).
+  if (vector && (semantic.length > 0 || !shape.deep))
+    for (const c of [...cands.values()]) if (!c.grounded) cands.delete(c.key);
+  // Asked for words in quotes: what has them, not what only means something like them.
+  if (phrases.length) for (const c of [...cands.values()]) if (!c.worded) cands.delete(c.key);
+
+  // Load what is needed to show and to rank the candidates, and test permissions again:
+  // the index may lag behind a permission change by a refresh.
+  const articleIds = [...cands.values()].filter((c) => c.type === 'article').map((c) => c.id);
+  const documentIds = [...cands.values()].filter((c) => c.type === 'document').map((c) => c.id);
+  const articles = articleIds.length
+    ? await sql<
+        {
+          id: string;
+          topic_id: string;
+          title: string;
+          title_norm: string;
+          summary: string;
+          status: string;
+          kind: string;
+          required_audiences: string[];
+          level: number;
+          inlinks: number;
+          updated_at: Date;
+          document_id: string | null;
+          doc_title: string | null;
+          authority: number | null;
+          names: string[] | null;
+          other_names: string[] | null;
+          topic_name: string;
+          page_kind: string | null;
+          created_at: Date;
+          post_by: string | null;
+          post_by_name: string | null;
+        }[]
+      >`
+        select a.id, a.topic_id, a.title, a.title_norm, a.summary, a.status, t.kind, a.required_audiences, a.level, a.inlinks, a.updated_at, t.name as topic_name,
+               t.document_id, d.title as doc_title, t.page_kind, a.created_at,
+               -- A post's blogger, named as its blog names it (the search's blog tab shows who wrote each).
+               (select r.meta->'post'->>'by' from revisions r where r.id = a.current_revision_id) as post_by,
+               (select p.name from revisions r join editor_profiles p on p.id = r.meta->'post'->>'by' where r.id = a.current_revision_id) as post_by_name,
+               (select max(dd.authority) from revisions r join documents dd on dd.id = any(r.evidence_document_ids) where r.id = a.current_revision_id) as authority,
+               (select array_agg(an.norm) from article_names an where an.article_id = a.id) as names,
+               -- Only an alias or a former title is another name: a section is also found under the concept it covers.
+               (select array_agg(an.norm) from article_names an where an.article_id = a.id and an.kind in ('alias', 'former')) as other_names
+        from articles a join topics t on t.id = a.topic_id left join documents d on d.id = t.document_id
+        where a.topic_id in (select x.topic_id from articles x where x.id = any(${articleIds})) and a.status <> 'retired' and a.current_revision_id is not null`
+    : [];
+  const documents = documentIds.length
+    ? await sql<
+        {
+          id: string;
+          title: string;
+          title_norm: string;
+          audience_id: string;
+          level: number;
+          authority: number;
+          rule_no: string | null;
+          issuer: string | null;
+          doc_type: string;
+          issued: string | null;
+          format: string | null;
+        }[]
+      >`
+        select d.id, d.title, d.title_norm, d.audience_id, d.level, d.authority, d.rule_no, d.issuer, d.doc_type,
+               (select coalesce(v.issued_date, v.effective_date)::text from document_versions v where v.id = d.current_version_id) as issued,
+               (select v.format from document_versions v where v.id = d.current_version_id) as format
+        from documents d where d.id = any(${documentIds})`
+    : [];
+  const aById = new Map(articles.filter((a) => canSee(viewer, a)).map((a) => [a.id, a]));
+  // A topic written once per audience set is one result: the variant from the most sources
+  // that this viewer may read. A match on a lesser variant counts for that one.
+  const byTopic = new Map<string, Array<(typeof articles)[number]>>();
+  for (const a of aById.values()) byTopic.set(a.topic_id, [...(byTopic.get(a.topic_id) ?? []), a]);
+  for (const c of [...cands.values()]) {
+    const a = c.type === 'article' ? aById.get(c.id) : undefined;
+    const best = a && fullestOf(byTopic.get(a.topic_id)!);
+    if (!a || !best || best.id === a.id) continue;
+    const target = get('article', best.id);
+    target.rrf = Math.max(target.rrf, c.rrf);
+    target.grounded = true;
+    target.worded ||= c.worded;
+    cands.delete(c.key);
+  }
+  const dById = new Map(
+    documents
+      .filter((d) => canSee(viewer, { required_audiences: [d.audience_id], level: d.level }))
+      .map((d) => [d.id, d]),
+  );
+  const wantsChanges = WANTS_CHANGES.test(text);
+  const asking = isQuestion(text);
+  const [readers, opened] = await Promise.all([popularityOf([...aById.keys()]), clicksFor(q)]);
+
+  const list: Candidate[] = [];
+  for (const c of cands.values()) {
+    if (c.type === 'article') {
+      const a = aById.get(c.id);
+      if (!a) continue;
+      const titled = a.title_norm === norm;
+      c.exact = titled || (a.names ?? []).includes(norm);
+      // "DOCK" is first the page called DOCK, then the pages that mention it under that name. A short
+      // query whose words are all in a whole page's title ("공유 킥보드 현황", "주차관리 규정") means
+      // that page before its sections. A part of a source found under a name it covers ("JADC2" for the section on
+      // JADC2's background) comes after the concept or the source that is called so.
+      const whole = a.kind === 'doc' || a.kind === 'concept';
+      c.boost = c.exact
+        ? titled
+          ? 1.5
+          : whole
+            ? 1
+            : 0.8
+        : whole && norm.length >= 4 && wordsIn(text, a.title_norm)
+          ? 0.4
+          : 0;
+      // A section asked for by its source's title and its own name is named as surely as by its title;
+      // with only a clear part of the source's title it still goes before any page that merely matches.
+      const section =
+        !c.exact && (a.kind === 'section' || a.kind === 'changes') && a.doc_title
+          ? namesSection(text, a.doc_title, a.topic_name)
+          : undefined;
+      if (section === 'full') [c.exact, c.boost] = [true, 1.5];
+      else if (section === 'part') c.boost = 1;
+      // Concept and overview pages, and pages many others link to, are favoured for a name, not for a question.
+      const kindPrior =
+        a.kind === 'concept'
+          ? asking
+            ? 1
+            : 1.1
+          : a.kind === 'doc'
+            ? asking
+              ? 1
+              : 1.05
+            : a.kind === 'changes'
+              ? wantsChanges
+                ? 1.3
+                : 0.75
+              : 1;
+      const linked = asking ? 1 : 1 + 0.25 * sat(a.inlinks, 5);
+      c.score =
+        c.rrf *
+        kindPrior *
+        (0.9 + 0.2 * ((a.authority ?? 50) / 100)) *
+        linked *
+        habitLift(readers.get(a.id) ?? 0, opened.get(c.key) ?? 0) *
+        (a.status === 'needs_review' ? 0.9 : 1);
+    } else {
+      const d = dById.get(c.id);
+      if (!d) continue;
+      c.exact = d.title_norm === norm;
+      c.boost = c.exact ? 1 : 0;
+      // In the combined view the article written from a document goes before the document itself.
+      c.score =
+        c.rrf *
+        (vertical === 'all' ? 0.85 : 1) *
+        (0.9 + 0.2 * (d.authority / 100)) *
+        habitLift(0, opened.get(c.key) ?? 0);
+    }
+    c.score += c.boost;
+    list.push(c);
+  }
+  // Ties are broken the same way every time, so that a list cut into pages is cut the same way.
+  const byScore = (a: Candidate, b: Candidate) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  list.sort(byScore);
+
+  // Cross-encoder over the head of the list, when one is configured and answers in time.
+  let reranked = false;
+  let unjudged = false;
+  // With a floor set even a single candidate is put to the reranker: it may be nothing but the nearest neighbour.
+  if (rerankEnabled() && list.length > (config.rerank.minScore > 0 ? 0 : 2)) {
+    const head = list.slice(0, config.rerank.topN);
+    // A candidate is judged by its best side: what the page says it is about, and the passages
+    // that brought it here. One passage alone is often not the one that answers the question.
+    const texts: string[] = [];
+    const owner: number[] = [];
+    const judgedPassage: Array<Ranked | undefined> = [];
+    const leadAt = new Map<number, Candidate>();
+    head.forEach((c, k) => {
+      const title = c.type === 'article' ? aById.get(c.id)!.title : dById.get(c.id)!.title;
+      const summary = c.type === 'article' ? aById.get(c.id)!.summary : '';
+      const passages = [...c.passages.values()].sort((x, y) => x.rank - y.rank).slice(0, RERANK_PASSAGES);
+      // A long passage is judged by the part of it that matched, not by its opening (search/excerpt.ts).
+      if (summary || passages.length === 0) {
+        texts.push(
+          `${[passages[0]?.source, title].filter(Boolean).join(' · ')}\n${plainText(summary)}`.slice(0, RERANK_CHARS),
+        );
+        owner.push(k);
+        judgedPassage.push(undefined);
+        leadAt.set(texts.length - 1, c);
+      }
+      for (const p of passages) {
+        texts.push(passageForJudge(title, p));
+        owner.push(k);
+        judgedPassage.push(p);
+      }
+    });
+    const judged = await judge(text, texts, shape.deep === true);
+    if (!judged) unjudged = true;
+    const scores = judged && head.map((_, k) => Math.max(...judged.filter((_s, i) => owner[i] === k)));
+    if (judged) {
+      for (const [i, p] of judgedPassage.entries()) if (p) p.relevance = Number(judged[i]!.toFixed(4));
+      for (const [i, c] of leadAt) c.lead = Number(judged[i]!.toFixed(4));
+    }
+    if (scores) {
+      const lo = Math.min(...scores);
+      const hi = Math.max(...scores);
+      const unit = lo >= 0 && hi <= 1;
+      const top = Math.max(...head.map((c) => c.score - c.boost)) || 1;
+      head.forEach((c, k) => {
+        // A reranker that answers in 0..1 is taken at its word: when it finds every candidate
+        // relevant, stretching 0.986 and 0.999 apart would let noise decide the order. Raw
+        // scores on some other scale can only be compared with each other.
+        const r = unit ? scores[k]! : hi > lo ? (scores[k]! - lo) / (hi - lo) : 0;
+        c.relevance = scores[k]!;
+        c.score = c.boost + 0.65 * r + 0.35 * Math.min(1, (c.score - c.boost) / top);
+        // An amendment's page quotes the text it changed, so the reranker finds it as relevant as the
+        // section itself; unless the query asks what changed, the section is the answer.
+        if (!wantsChanges && c.type === 'article' && aById.get(c.id)!.kind === 'changes')
+          c.score = c.boost + (c.score - c.boost) * CHANGES_ASIDE;
+      });
+      head.sort(byScore);
+      // The fused list always has a nearest neighbour; the cross-encoder can say that none of
+      // them answers the query. A page asked for by name stays whatever it says.
+      const kept = head.filter((c) => c.exact || c.relevance! >= config.rerank.minScore);
+      list.splice(0, head.length, ...kept);
+      reranked = true;
+    }
+  }
+
+  if (shape.deep) {
+    const title = (c: Candidate) => (c.type === 'article' ? aById.get(c.id)!.title : dById.get(c.id)!.title);
+    if (
+      !(await deepen(
+        list.slice(0, DEEPEN_RESULTS),
+        list.slice(DEEPEN_RESULTS, DEEPEN_GIVEN),
+        text,
+        vector,
+        wordedPassages,
+        passageFilters,
+        title,
+      ))
+    )
+      unjudged = true;
+  }
+
+  // Sub-pages under a document overview, the way site links sit under a home page.
+  const docHits = list.slice(0, 50).filter((c) => c.type === 'article' && aById.get(c.id)?.kind === 'doc');
+  const children = new Map<string, Array<{ id: string; title: string; name: string }>>();
+  if (docHits.length) {
+    const rows = await sql<
+      { document_id: string; id: string; title: string; name: string; required_audiences: string[]; level: number }[]
+    >`
+      select t.document_id, a.id, a.title, t.name, a.required_audiences, a.level
+      from topics t join articles a on a.topic_id = t.id and a.status <> 'retired'
+      where t.kind = 'section' and t.status = 'active' and t.document_id = any(${docHits.map((c) => aById.get(c.id)!.document_id!).filter(Boolean)})
+      order by t.created_at, t.id`;
+    for (const r of rows) {
+      if (!canSee(viewer, r)) continue;
+      const l = children.get(r.document_id) ?? [];
+      if (l.length < 6) l.push({ id: r.id, title: r.title, name: r.name });
+      children.set(r.document_id, l);
+    }
+  }
+
+  const hits: SearchHit[] = list.slice(0, 200).map((c) => {
+    // For a caller that answers from the passages, a page's lead is one of them: what the page says in sum, which is
+    // what a question about its whole subject asks for. It stands before the page's sections where nobody judged it.
+    const summary = shape.deep && c.type === 'article' ? plainText(aById.get(c.id)!.summary) : '';
+    const lead: Ranked[] = summary
+      ? [
+          {
+            anchor: '',
+            heading: '',
+            snippet: openingOf(summary, 200),
+            text: summary,
+            ...(c.lead === undefined ? {} : { relevance: c.lead }),
+            rank: -1,
+            of: '',
+          },
+        ]
+      : [];
+    const passages = passagesGiven([...lead, ...c.passages.values()], (shape.passages ?? PASSAGES) + lead.length);
+    // What a result shows of itself is the place that answered the query: the best passage that has the
+    // query's words in it, then the page's own best fragment, then the best passage at all. A page asked
+    // for by its name is shown by its summary, which says what it is.
+    // A sentence before a row of figures: a table's row matches a query's words and tells nothing on a results page.
+    const matching = passages.filter((p) => p.snippet.includes('<mark>')).map((p) => p.snippet);
+    const answering = matching.find(reads) ?? matching[0];
+    if (c.type === 'article') {
+      const a = aById.get(c.id)!;
+      const lead = c.exact
+        ? (c.leadSnippet ?? (a.summary ? openingOf(plainText(a.summary), 200) : undefined))
+        : undefined;
+      // A section's own name is its topic's; its full title also carries the source's, which may itself contain "/".
+      const short = a.kind === 'section' || a.kind === 'changes' ? a.topic_name : a.title;
+      const breadcrumb =
+        a.kind === 'concept'
+          ? [t('search.crumb.concept')]
+          : a.kind === 'post'
+            ? [t('search.crumb.blog'), POST_FORM_CRUMB[a.page_kind ?? ''] ? t(POST_FORM_CRUMB[a.page_kind!]!) : '']
+            : a.kind === 'synthesis'
+              ? // A page across sources is from no one source: it says what it is, and which kind where the kind has a name.
+                [
+                  t('search.crumb.synthesis'),
+                  PAGE_KIND_CRUMB[a.page_kind ?? ''] ? t(PAGE_KIND_CRUMB[a.page_kind!]!) : '',
+                ]
+              : a.kind === 'doc'
+                ? [t('search.crumb.document')]
+                : a.kind === 'changes'
+                  ? [a.doc_title ?? '', t('search.crumb.changes')]
+                  : [a.doc_title ?? ''];
+      return {
+        type: 'article',
+        id: a.id,
+        kind: a.kind,
+        ...(a.page_kind ? { page_kind: a.page_kind } : {}),
+        title: a.title,
+        short_title: short,
+        breadcrumb: breadcrumb.filter(Boolean),
+        snippet: shownOf(
+          [lead, answering, c.pageSnippet, passages[0]?.snippet],
+          a.summary ? openingOf(plainText(a.summary), 200) : undefined,
+        ),
+        passages,
+        children: a.kind === 'doc' && a.document_id ? children.get(a.document_id) : undefined,
+        updated_at: a.updated_at.toISOString(),
+        status: a.status,
+        score: Number(c.score.toFixed(5)),
+        exact: c.exact || undefined,
+        relevance: relevanceOf(c),
+        ...(c.exact && (a.other_names ?? []).includes(norm) ? { named_as: text } : {}),
+        ...((a.kind === 'section' || a.kind === 'changes') && a.doc_title ? { part_of: a.doc_title } : {}),
+        ...(a.kind === 'post'
+          ? {
+              post: {
+                author: a.post_by && a.post_by_name ? { id: a.post_by, name: a.post_by_name } : null,
+                created_at: a.created_at.toISOString(),
+              },
+            }
+          : {}),
+        ...(a.document_id ? { document_id: a.document_id } : {}),
+        ...(c.named ? { named: true as const } : {}),
+      };
+    }
+    const d = dById.get(c.id)!;
+    return {
+      type: 'document',
+      id: d.id,
+      kind: 'source',
+      ...(d.format ? { format: d.format } : {}),
+      title: d.title,
+      short_title: d.title,
+      breadcrumb: [t('search.crumb.source'), [d.issuer, d.rule_no].filter(Boolean).join(' ')].filter(Boolean),
+      snippet: shownOf([answering, passages[0]?.snippet], undefined),
+      passages,
+      updated_at: d.issued,
+      score: Number(c.score.toFixed(5)),
+      exact: c.exact || undefined,
+      relevance: relevanceOf(c),
+      ...(c.named ? { named: true as const } : {}),
+    };
+  });
+
+  // The page whose title or name is the query itself, as a search engine sets out the thing searched for: one titled
+  // so before one that only answers to the name, a concept (what a name is) before a source, and either before a part
+  // of something that covers the name; the best-placed of those. It was loaded and tested against the viewer with the
+  // other candidates; only its text is still to be read.
+  const nameRank = (id: string) => {
+    const a = aById.get(id)!;
+    return a.title_norm === norm ? 0 : a.kind === 'concept' ? 1 : a.kind === 'doc' ? 2 : 3;
+  };
+  const byName = list
+    .filter((c) => c.type === 'article' && c.exact)
+    .reduce<(typeof list)[number] | undefined>(
+      (best, c) => (!best || nameRank(c.id) < nameRank(best.id) ? c : best),
+      undefined,
+    );
+  const top = byName ? await topPage(aById.get(byName.id)!) : undefined;
+
+  // What the search went without: a vector for the query, the cross-encoder's order.
+  const degraded: Degraded[] = [
+    ...(wantsVector && !vector ? ['meaning' as const] : []),
+    ...(unjudged ? ['order' as const] : []),
+  ];
+  // A file's passages say which page of it they are on: a reader is taken there (web: the original's viewer).
+  await withPages(hits);
+  const out: Omit<SearchResponse, 'search_id' | 'took_ms'> = {
+    q,
+    vertical,
+    total: hits.length,
+    hits,
+    ...(top ? { top } : {}),
+    // Beside a search that found nothing, pictures that only resemble the query are noise, and
+    // "no results" next to them contradicts itself. The figures tab still shows them.
+    ...(figures.length && hits.length && vertical === 'all' ? { figures } : {}),
+    stages: {
+      pages: pages.length,
+      passages: lexical.length,
+      vectors: semantic.length,
+      reranked,
+      ...(degraded.length ? { degraded } : {}),
+    },
+  };
+  // Words in quotes were asked for as written: another spelling is offered only when they found nothing.
+  if (phrases.length ? hits.length === 0 : hits.length < 3 || isChosungOnly(q)) {
+    const alt = await didYouMean(q, viewer);
+    if (alt) out.did_you_mean = alt;
+  }
+  return out;
+}
+
+/** The kinds of page across sources that have a name of their own (i18n, page.article.pageKind.*). */
+/** A post's form as its result says it (social/blog.ts, agents/params.ts POST_FORMS). */
+const POST_FORM_CRUMB: Record<string, Parameters<Translate>[0]> = {
+  explainer: 'page.post.form.explainer',
+  howto: 'page.post.form.howto',
+  checklist: 'page.post.form.checklist',
+  case: 'page.post.form.case',
+  compare: 'page.post.form.compare',
+  faq: 'page.post.form.faq',
+  background: 'page.post.form.background',
+};
+
+const PAGE_KIND_CRUMB: Record<string, Parameters<Translate>[0]> = {
+  outlook_over_time: 'page.article.pageKind.outlook_over_time',
+  comparison: 'page.article.pageKind.comparison',
+  concept_across_sources: 'page.article.pageKind.concept_across_sources',
+  change_history: 'page.article.pageKind.change_history',
+  findings_across_studies: 'page.article.pageKind.findings_across_studies',
+  briefing: 'page.article.pageKind.briefing',
+  explainer: 'page.article.pageKind.explainer',
+  roundup: 'page.article.pageKind.roundup',
+};
+
+/**
+ * What a result shows of itself: the first of its fragments, in the order given, that reads as words; failing
+ * that the page's own summary, which is prose; failing that the first fragment there is, figures or not.
+ */
+function shownOf(fragments: Array<string | undefined>, summary: string | undefined): string {
+  const have = fragments.filter((f): f is string => !!f);
+  // A fragment of a page's Markdown is shown as the words it is: a list's dashes and a heading's hashes taken off.
+  return plainSnippet(have.find(reads) ?? summary ?? have[0] ?? '');
+}
+
+/** What `top` says about a page the viewer has already been found able to read. */
+async function topPage(a: {
+  id: string;
+  title: string;
+  kind: string;
+  summary: string;
+  updated_at: Date;
+  topic_name: string;
+}): Promise<TopPage | undefined> {
+  const [text] = await sql<{ body: string; sources: number }[]>`
+    select r.body, cardinality(r.evidence_document_ids) as sources
+    from articles x join revisions r on r.id = x.current_revision_id where x.id = ${a.id}`;
+  if (!text) return undefined;
+  return {
+    id: a.id,
+    title: a.title,
+    short_title: a.kind === 'section' || a.kind === 'changes' ? a.topic_name : a.title,
+    kind: a.kind,
+    lead: plainText(a.summary),
+    sections: topHeadings(text.body),
+    sources: text.sources,
+    updated_at: a.updated_at.toISOString(),
+  };
+}
+
+/**
+ * Whether a suggestion is close enough to search for without asking: the name the initial
+ * consonants spell, or a name one or two keystrokes away. Anything looser stays a suggestion.
+ */
+function plainlyMeant(q: string, suggestion: string): boolean {
+  if (isChosungOnly(q)) return chosungKey(q).length >= 2 && chosungKey(suggestion).startsWith(chosungKey(q));
+  const typed = jamoKey(q);
+  return typed.length >= 4 && withinEdits(typed, jamoKey(suggestion), typed.length >= 9 ? 2 : 1);
+}
+
+/** A visible title or alias that is close to the query, when the query itself finds little. */
+async function didYouMean(q: string, viewer: Viewer): Promise<string | undefined> {
+  try {
+    const res = await os<OsSearch<{ display: string }>>('POST', `/${INDEX.suggest}/_search`, {
+      size: 1,
+      _source: ['display'],
+      query: {
+        bool: {
+          filter: aclFilters(viewer),
+          should: [
+            { match: { text: { query: q, fuzziness: 'AUTO', operator: 'and' } } },
+            { match: { 'text.bigram': { query: q, minimum_should_match: '70%' } } },
+            // One or two keystrokes off a name ("당직근뮤"), or only its initial consonants ("ㄷㅈㄱㅁ").
+            { fuzzy: { key_jamo: { value: jamoKey(q), fuzziness: 'AUTO', prefix_length: 2, boost: 2 } } },
+            ...(isChosungOnly(q) && chosungKey(q).length >= 2
+              ? [{ prefix: { key_chosung: { value: chosungKey(q) } } }]
+              : []),
+          ],
+          minimum_should_match: 1,
+        },
+      },
+    });
+    // A section is offered by its own name (indexer.ts keeps it apart from the source's title).
+    const display = res.hits?.hits[0]?._source.display.trim();
+    return display && normName(display) !== normName(q) ? display : undefined;
+  } catch {
+    return undefined;
+  }
+}

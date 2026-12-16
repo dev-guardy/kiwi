@@ -1,0 +1,271 @@
+/**
+ * Whether a page carries its passages: how much of each the lines that cite it hold (linesCarried), which
+ * passages it still owes (findGaps), and the patch that writes in what was left out.
+ */
+
+import { prompts, words } from '../../content/index.ts';
+import { chat } from '../../llm/client.ts';
+import { bigrams, normName, scriptOf } from '../../util/text.ts';
+import { citedIds, joinSections, localizeCitations, numberHaystack, resolveCitations, sections } from '../markup.ts';
+import type { Gap } from './calls.ts';
+import { CITE, hardNumbers, inText, isTableRow, isTableRule } from './lines.ts';
+import type { Ev } from './types.ts';
+
+/**
+ * Line-level coverage of the required segments.
+ *
+ * Citing a segment once does not mean its content was carried over: a writer can
+ * cite 제6조 and leave out the deadline in its first paragraph. So each line of a
+ * source segment (a paragraph, an item, a table row) is compared with the article
+ * lines that cite the segment. A line counts as reflected when most of its
+ * character pairs occur there and none of its figures is absent.
+ */
+/**
+ * A passage that is its own heading and nothing else ("5. Site requirements", whose clauses are passages of their
+ * own): there is nothing in it for a page to carry, and nothing to show of it word for word.
+ */
+export const onlyItsName = (e: Pick<Ev, 'text' | 'label'>): boolean => {
+  const lines = e.text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.length === 0 || (lines.length === 1 && normName(lines[0]!) === normName(e.label));
+};
+
+export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
+  const said = new Map<string, string>();
+  const quoted = new Set<string>();
+  for (const line of `${summary}\n${body}`.split('\n')) {
+    for (const m of line.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)) quoted.add(m[1]!);
+    for (const m of line.matchAll(/\[@([a-z0-9_]+)\]/g)) said.set(m[1]!, `${said.get(m[1]!) ?? ''}\n${line}`);
+  }
+  const gaps: Gap[] = [];
+  for (const e of required) {
+    if (quoted.has(e.id) || onlyItsName(e)) continue;
+    const text = said.get(e.id);
+    if (!text) {
+      gaps.push({ ev: e, lines: [], covered: 0 });
+      continue;
+    }
+    const c = linesCarried(e.text, text);
+    if (c.missing.length) gaps.push({ ev: e, lines: c.missing, covered: c.total ? 1 - c.lost / c.total : 1 });
+  }
+  return gaps;
+}
+
+/**
+ * Of the lines of the passages a page owes (`required`), how many it carries: what the page is measured by
+ * when it is published (stats.carried), and what a rewrite made to carry more is held to (publishTask).
+ */
+export function carriedBy(
+  body: string,
+  summary: string,
+  required: Array<Pick<Ev, 'id' | 'text'>>,
+): { lines: number; carried: number } {
+  const said = new Map<string, string>();
+  const quoted = new Set<string>();
+  for (const line of `${summary}\n${body}`.split('\n')) {
+    for (const m of line.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)) quoted.add(m[1]!);
+    for (const m of line.matchAll(/\[@([a-z0-9_]+)\]/g)) said.set(m[1]!, `${said.get(m[1]!) ?? ''}\n${line}`);
+  }
+  let lines = 0;
+  let carried = 0;
+  for (const e of required) {
+    // A passage shown whole is carried word for word.
+    const c = linesCarried(e.text, quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''));
+    lines += c.lines;
+    carried += c.carried;
+  }
+  return { lines, carried };
+}
+
+/**
+ * How many times what a page leaves out is asked for. A second request is made only when the first brought
+ * some of it in and left some out. What two requests do not bring in is not asked for a third time: a passage
+ * still mostly left out is shown word for word under the page instead.
+ */
+export const COVER_ROUNDS = 2;
+
+/** How much the gaps of a page come to: each passage counts for the share of it left out. */
+export const lostIn = (gaps: Gap[]): number => gaps.reduce((n, g) => n + (1 - g.covered), 0);
+
+/** A line of a source shorter than this, without spacing and punctuation, says too little to be looked for. */
+const CARRIED_LINE_MIN = 12;
+/** The share of a source line's pairs of characters the lines citing it must hold for it to count as carried. */
+const CARRIED_PAIRS = 0.5;
+
+export interface Carried {
+  /** Lines of the source long enough to be looked for, and how many of them are carried. */
+  lines: number;
+  carried: number;
+  /** The same by length (characters without spacing and punctuation): all, and what is not carried. */
+  total: number;
+  lost: number;
+  /** The lines not carried, as the source writes them. */
+  missing: string[];
+  /** Of those lines, the rows of a table: all, and those carried. */
+  rows: number;
+  rowsCarried: number;
+  /** The source's figures a reader acts on (hardNumbers), and those found in the citing lines. */
+  figures: number;
+  figuresCarried: number;
+}
+
+/**
+ * How much of a passage the lines that cite it carry: a line of the passage (a paragraph, an item, a table
+ * row) is carried when most of its pairs of characters occur in those lines and none of its figures is
+ * absent from them. `citing` is the text of every line that cites the passage.
+ *
+ * A line written in another script than the page (a Korean rule on an English page, an English table on a
+ * Korean one) shares no pairs of characters with it however faithfully it was carried over, so it is looked
+ * for by its figures alone, and one without a figure is not looked for at all: before, every line of a
+ * source in another language counted as left out, and the page ended by showing all its sources whole. Pure.
+ */
+export function linesCarried(source: string, citing: string): Carried {
+  const said = citing.replace(CITE, '');
+  const have = bigrams(normName(said));
+  const plain = numberHaystack([said]);
+  const written = scriptOf(said);
+  const out: Carried = {
+    lines: 0,
+    carried: 0,
+    total: 0,
+    lost: 0,
+    missing: [],
+    rows: 0,
+    rowsCarried: 0,
+    figures: 0,
+    figuresCarried: 0,
+  };
+  const figures = new Set<string>();
+  for (const line of source.split('\n')) {
+    if (isTableRule(line)) continue;
+    const norm = normName(line.replace(/〃/g, ''));
+    if (norm.length < CARRIED_LINE_MIN) continue;
+    const numbers = hardNumbers(line, false);
+    for (const n of numbers) figures.add(n);
+    const script = scriptOf(line);
+    const sameScript = !written || !script || script === written;
+    if (!sameScript && numbers.length === 0) continue;
+    const row = isTableRow(line);
+    out.lines++;
+    out.total += norm.length;
+    if (row) out.rows++;
+    let hit = 0;
+    let all = 0;
+    if (sameScript) {
+      for (const [g, n] of bigrams(norm)) {
+        all += n;
+        if (have.has(g)) hit += n;
+      }
+    }
+    const worded = !sameScript || all === 0 || hit / all >= CARRIED_PAIRS;
+    if (worded && numbers.every((n) => inText(n, plain))) {
+      out.carried++;
+      if (row) out.rowsCarried++;
+      continue;
+    }
+    out.missing.push(line);
+    out.lost += norm.length;
+  }
+  out.figures = figures.size;
+  out.figuresCarried = [...figures].filter((n) => inText(n, plain)).length;
+  return out;
+}
+
+/**
+ * Add `extra` to a section. Where the addition comes under a sub-heading the
+ * section already has, its lines join that sub-section instead of opening a
+ * second one with the same name at the end.
+ */
+function mergeUnderSubheadings(text: string, extra: string): string {
+  const split = (t: string) => {
+    const blocks: Array<{ heading: string; lines: string[] }> = [{ heading: '', lines: [] }];
+    for (const line of t.split('\n')) {
+      const m = /^#{3,4}\s+(.*)$/.exec(line);
+      if (m) blocks.push({ heading: line, lines: [] });
+      else blocks[blocks.length - 1]!.lines.push(line);
+    }
+    return blocks;
+  };
+  const key = (h: string) => normName(h.replace(/^#+\s*/, '').replace(CITE, ''));
+  const have = split(text);
+  for (const b of split(extra)) {
+    const body = b.lines.join('\n').trim();
+    if (!body) continue;
+    const target = b.heading ? have.find((h) => h.heading && key(h.heading) === key(b.heading)) : undefined;
+    if (target) target.lines = [...target.lines.join('\n').trimEnd().split('\n'), '', body, ''];
+    else if (b.heading) have.push({ heading: b.heading, lines: ['', body] });
+    else have.push({ heading: '', lines: ['', body] });
+  }
+  return have
+    .map((b) => (b.heading ? `${b.heading}\n${b.lines.join('\n')}` : b.lines.join('\n')))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Whether a line names the subject of its page: the name or another name of it, or a word of a name of several words
+ * (four letters or more: "Wang" for Gary Wang). A line added to a page on one subject says something of it, and names
+ * it (editorial rule 6); one that names nothing of it was added for its source's other matters. Pure.
+ */
+export function namesSubject(line: string, names: string[]): boolean {
+  const text = normName(line.replace(CITE, ''));
+  return names.some((name) => {
+    const whole = normName(name);
+    if (whole && text.includes(whole)) return true;
+    const parts = name.split(/[\s\-–·,()]+/).filter((w) => w.length >= 4 && /\p{Lu}/u.test(w[0]!));
+    return parts.length > 1 && parts.some((w) => text.includes(normName(w)));
+  });
+}
+
+/** Ask for lines covering what the article left out, and place them. Returns the lines that were added. */
+export async function patchCoverage(
+  body: string,
+  gaps: Gap[],
+  ev: Ev[],
+  taskId: string,
+  subject?: { name: string; aliases: string[] },
+): Promise<{ body: string; added: Set<string> }> {
+  const numberOf = new Map(ev.map((e, i) => [e.id, i + 1]));
+  const secs = sections(body);
+  const wanted = gaps.map((g) => {
+    const head = `[S${numberOf.get(g.ev.id)}] ${g.ev.label}`;
+    if (g.lines.length) return `${head} — ${prompts.patch.linesMissing}\n${g.lines.map((l) => `  · ${l}`).join('\n')}`;
+    // On a page on one subject a source is owed what it says of the subject, if anything: not all of it.
+    return `${head} — ${subject ? prompts.patch.ofSubject(subject.name) : prompts.patch.allMissing}\n${g.ev.shown}`;
+  });
+  const res = await chat({
+    purpose: 'compile.patch',
+    taskId,
+    system: prompts.patch.system,
+    maxTokens: 6000,
+    temperature: 0.2,
+    user: prompts.patch.user(
+      secs.map((s) => s.heading),
+      localizeCitations(body, (id) => numberOf.get(id)),
+      wanted.join('\n\n'),
+      subject?.name,
+    ),
+  });
+  const names = subject ? [subject.name, ...subject.aliases] : [];
+  const added = new Set<string>();
+  for (const m of res.text.matchAll(/<add\s+section="([^"]*)"\s*>([\s\S]*?)<\/add>/g)) {
+    let text = resolveCitations(m[2]!.trim(), (n) => ev[n - 1]?.id).text.trim();
+    // On a page on one subject, a line that names nothing of it was written for its source's other matters (namesSubject).
+    if (subject)
+      text = text
+        .split('\n')
+        .filter((l) => !l.trim() || /^\s*\|/.test(l) || namesSubject(l, names))
+        .join('\n')
+        .trim();
+    if (!text || citedIds(text).length === 0) continue;
+    const heading = m[1]!.trim().replace(/^#+\s*/, '');
+    const target = secs.find((s) => s.heading && normName(s.heading) === normName(heading));
+    if (target) target.text = mergeUnderSubheadings(target.text, text);
+    else secs.push({ heading: heading || words.heading.otherMatters, text });
+    for (const l of text.split('\n')) if (l.trim()) added.add(l);
+  }
+  return { body: added.size ? joinSections(secs) : body, added };
+}

@@ -1,0 +1,3175 @@
+/* The administrator console, on the tokens and controls of styles.css. One anatomy for every place:
+   the head (where it is, the title, one short line, the actions), the bar of views and tools on
+   the list's rule, then rows or a table in its own frame. Lines, not boxes; numbers in columns.
+   The Review page and the agents' place (admin/editors) use the forms and dialogs below. */
+
+:root {
+  --adm-scrim: rgba(25, 35, 31, 0.42);
+  /* A table's frame is never taller than what is left of the window under the header. */
+  --adm-frame-h: calc(100dvh - var(--header-h) - var(--sp-24));
+}
+:root[data-theme="dark"] {
+  --adm-scrim: rgba(0, 0, 0, 0.62);
+}
+
+/* ───────── the places ───────── */
+/* A list down the side where the screen is wide, grouped as an administrator looks for them, like
+   the choices beside the list of sources; the phone's own picker where it is narrow. */
+.adm-nav {
+  display: none;
+}
+.adm-menu {
+  margin: 0 0 var(--sp-12);
+}
+.adm-menu select {
+  width: 100%;
+  max-width: 24rem;
+  height: var(--h-3);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+.adm-menu select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.adm-panel {
+  min-width: 0;
+}
+.adm-panel:focus {
+  outline: 0;
+}
+@media (min-width: 960px) {
+  .page.adm {
+    display: grid;
+    grid-template-columns: var(--index-width) minmax(0, 1fr);
+    column-gap: var(--page-gap);
+    align-items: start;
+  }
+  .adm-menu {
+    display: none;
+  }
+  .adm-nav {
+    display: block;
+    position: sticky;
+    top: calc(var(--header-h) + var(--sp-8));
+    max-height: calc(100dvh - var(--header-h) - var(--sp-16));
+    padding: var(--sp-1) var(--sp-6) var(--sp-2) 0;
+    border-inline-end: 1px solid var(--line);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+.adm-nav-group + .adm-nav-group {
+  margin-top: var(--sp-6);
+}
+.adm-nav-group:last-child {
+  border-block-start: 1px solid var(--line);
+  padding-top: var(--sp-4);
+}
+.adm-nav a > svg {
+  flex: none;
+}
+@media (max-height: 810px) {
+  .adm-nav-group + .adm-nav-group {
+    margin-top: var(--sp-3);
+  }
+  .adm-nav ul a {
+    min-height: var(--h-1);
+  }
+}
+.adm-nav-label {
+  margin: 0 var(--sp-5) var(--sp-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.adm-nav ul {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-nav a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 2.125rem;
+  padding: var(--sp-2) var(--sp-5);
+  border-radius: var(--r-3);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-snug);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.adm-nav a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.adm-nav a[aria-current="page"] {
+  background: var(--bg-soft);
+  color: var(--text);
+  font-weight: 500;
+}
+.adm-nav a:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ───────── the head of a place ───────── */
+/* Where it is; the title with its actions at the right; one short line under the title. On a
+   phone the actions come last, under the line. */
+.adm-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "crumb crumb"
+    "title actions"
+    "sub sub";
+  align-items: center;
+  column-gap: var(--sp-10);
+  margin-bottom: var(--sp-12);
+}
+.adm-head > .adm-crumb {
+  grid-area: crumb;
+}
+.adm-head > h1 {
+  grid-area: title;
+  text-wrap: balance;
+}
+.adm-head > .adm-head-actions {
+  grid-area: actions;
+}
+.adm-head > .adm-head-sub {
+  grid-area: sub;
+}
+.adm-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-crumb a {
+  color: var(--text-3);
+}
+.adm-crumb a:hover {
+  color: var(--text);
+}
+.adm-crumb svg {
+  flex: none;
+}
+.page .adm-head h1 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.adm-head h1:focus {
+  outline: 0;
+}
+/* How many, beside the title, as on the list of sources. */
+.adm-head-n {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.adm-head-sub {
+  max-width: 72ch;
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.adm-updated {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-updated .stale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--warn);
+}
+.btn.adm-refresh {
+  width: var(--h-1);
+  padding: 0;
+}
+.adm-turning {
+  display: inline-flex;
+  animation: spin 0.9s linear infinite;
+  animation-play-state: var(--loop);
+}
+
+/* ───────── parts of a place ───────── */
+/* A part with its own heading: what follows the head is a list, a table or a group of settings. */
+.adm-section {
+  margin-top: var(--sp-16);
+}
+.adm-head + .adm-section,
+.adm-section:first-child {
+  margin-top: 0;
+}
+.adm-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-8);
+  margin-bottom: var(--sp-6);
+}
+.adm-section-head h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+.adm-section-head h2 .adm-head-n {
+  font-size: var(--fs-ui);
+}
+.adm-section-note {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-section-head .adm-link,
+.adm-section-head > a {
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+/* The older heading of a part, still used by the agents' place. */
+.adm-h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-16) 0 var(--sp-5);
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+/* A line under a part's heading that says what its control changes. */
+.adm-hint.adm-lead {
+  margin: calc(var(--sp-4) * -1) 0 var(--sp-8);
+}
+.adm-hint {
+  max-width: 88ch;
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+.adm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 0.1875rem;
+}
+.adm-link:hover {
+  text-decoration-color: currentColor;
+}
+.adm-muted {
+  color: var(--text-3);
+}
+.adm-nowrap {
+  white-space: nowrap;
+}
+/* A count beside a heading: how many wait. Red only where something failed. */
+.adm-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.adm-count.alert {
+  background: var(--del-soft);
+  color: var(--del);
+}
+.adm-count.quiet {
+  background: var(--bg-sunken);
+  color: var(--text-2);
+}
+
+/* ───────── the bar over a list: its views on the left, its tools on the right ───────── */
+.adm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-10);
+  margin-bottom: var(--sp-6);
+  border-bottom: 1px solid var(--line);
+}
+/* Tools without views: no rule of their own, the list's rule is under them. */
+.adm-bar.plain {
+  align-items: center;
+  border-bottom: 0;
+}
+.adm-bar .tabs {
+  min-width: 0;
+  margin-bottom: -1px;
+  border-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.adm-bar .tabs::-webkit-scrollbar {
+  display: none;
+}
+.adm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
+  margin-bottom: var(--sp-4);
+  min-width: 0;
+}
+.adm-bar.plain .adm-tools {
+  flex: 1;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+.adm-bar:not(.plain) .adm-tools {
+  flex: 0 1 28rem;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+.adm-bar:not(.plain) .adm-tools .adm-filter {
+  flex: 1 1 15rem;
+  min-width: 10rem;
+}
+/* The bar's rule is the top of the table or list under it. */
+.adm-bar:not(.plain) + .adm-frame .adm-table thead th,
+.adm-bar:not(.plain) + .adm-list {
+  border-top: 0;
+}
+.adm-ftabs button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+.adm-ftab-n {
+  min-width: 1ch;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.tabs .active .adm-ftab-n {
+  color: var(--accent);
+}
+.adm-ftab-n.accent {
+  color: var(--accent);
+  font-weight: 600;
+}
+.adm-ftab-n.del {
+  color: var(--del);
+  font-weight: 600;
+}
+/* A segmented control on the bar keeps the height of the other tools. */
+.adm-tools .segmented,
+.adm-head-actions .segmented {
+  width: auto;
+}
+
+/* The box a list is found in. */
+.adm-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: var(--h-2);
+  padding: 0 var(--sp-3) 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-3);
+}
+.adm-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.adm-search svg {
+  flex: none;
+}
+.adm-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.adm-search input::placeholder {
+  color: var(--text-3);
+}
+.adm-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.adm-search-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-1);
+  height: var(--h-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+}
+.adm-search-clear:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.adm-filter {
+  flex: 1 1 16rem;
+  max-width: 22rem;
+}
+.adm-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-select > span {
+  flex: none;
+}
+.adm-select select,
+.adm-tools > select {
+  min-width: 0;
+  max-width: 100%;
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.adm-select select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.adm-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--h-2);
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.adm-check-inline input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ───────── rows ───────── */
+/* A list of things one can act on: rows divided by a rule, the row's one action at its right end. */
+.adm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-row {
+  align-items: flex-start;
+  gap: var(--sp-6);
+  min-height: 4.25rem;
+}
+.adm-row:hover {
+  background: var(--bg-soft);
+  box-shadow: var(--row-hover);
+}
+.adm-row .main {
+  align-self: center;
+}
+.adm-row .main b {
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+}
+.adm-row .main .meta {
+  margin-top: var(--sp-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-row.off .main b,
+.adm-row.off .main .meta {
+  color: var(--text-3);
+}
+.adm-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+.adm-row-actions,
+.adm-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.adm-row-actions {
+  align-self: center;
+}
+.adm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-chips-label {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.chip.adm-quiet {
+  background: none;
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+}
+.adm-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.adm-avatar.square {
+  border-radius: var(--r-2);
+}
+.adm-avatar.muted {
+  background: var(--bg-sunken);
+  color: var(--text-3);
+}
+
+/* ───────── buttons ───────── */
+.adm-icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-2);
+  height: var(--h-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text-3);
+}
+.adm-icon-btn:hover,
+.adm-icon-btn[aria-expanded="true"] {
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+.adm-icon-btn:disabled {
+  opacity: 0.45;
+}
+.btn.adm-danger {
+  background: var(--del);
+  border-color: var(--del);
+  color: var(--bg);
+}
+.btn.adm-danger:hover {
+  background: var(--del);
+  filter: brightness(1.08);
+}
+.btn.adm-danger-ghost {
+  color: var(--del);
+}
+.btn.adm-danger-ghost:hover {
+  background: var(--del-soft);
+  border-color: var(--del);
+}
+.btn.adm-danger-ghost:disabled {
+  color: var(--text-3);
+  background: var(--bg-raised);
+  border-color: var(--line-strong);
+}
+/* A button that opens something under its row: its chevron turns. */
+.btn.adm-disclose svg {
+  rotate: 90deg;
+  transition: rotate var(--dur-1) var(--ease-out);
+}
+.btn.adm-disclose[aria-expanded="true"] {
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+.btn.adm-disclose[aria-expanded="true"] svg {
+  rotate: -90deg;
+}
+/* A row's main action: a quiet button that reads as part of the row. */
+.btn.small.adm-row-btn {
+  min-width: 3.5rem;
+}
+
+/* ───────── the menu behind a row's other actions ───────── */
+.adm-menu-pop {
+  position: fixed;
+  inset: auto;
+  min-width: 11rem;
+  max-width: min(18rem, calc(100vw - var(--sp-8)));
+  margin: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    translate var(--dur-1) var(--ease-out),
+    display var(--dur-1) allow-discrete,
+    overlay var(--dur-1) allow-discrete;
+  opacity: 0;
+  translate: 0 calc(-1 * var(--move-1));
+}
+.adm-menu-pop:popover-open {
+  opacity: 1;
+  translate: none;
+}
+@starting-style {
+  .adm-menu-pop:popover-open {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--move-1));
+  }
+}
+.adm-menu-pop button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+.adm-menu-pop button:hover:not(:disabled),
+.adm-menu-pop button:focus-visible {
+  background: var(--bg-soft);
+  outline: 0;
+}
+.adm-menu-pop button.danger {
+  color: var(--del);
+}
+.adm-menu-pop button.danger:hover:not(:disabled),
+.adm-menu-pop button.danger:focus-visible {
+  background: var(--del-soft);
+}
+.adm-menu-pop button:disabled {
+  color: var(--text-3);
+}
+
+/* A panel of choices that stay open while they change (the columns a table shows). */
+.adm-pop-panel {
+  min-width: 13rem;
+  padding: var(--sp-3) var(--sp-6);
+}
+.adm-pop-panel fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adm-pop-panel legend {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.adm-pop-panel .adm-check-inline {
+  display: flex;
+  color: var(--text);
+}
+
+/* ───────── tables ───────── */
+/* A frame a table scrolls in, both ways, with its head kept on top and its first column kept at
+   the left; never the page. The frame lets the hover reach past the text on both sides. */
+.adm-frame,
+.adm-table-wrap {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.adm-frame {
+  overflow: clip;
+}
+.adm-frame-in {
+  max-height: var(--adm-frame-h);
+  scrollbar-width: thin;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+.adm-frame-in:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.adm-table-wrap {
+  scrollbar-width: thin;
+  overflow-x: auto;
+}
+.adm-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--sp-16);
+  background: linear-gradient(to right, transparent, var(--bg));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.adm-frame.more-right::after {
+  opacity: 1;
+}
+/* Rows below the frame's edge: the last ones fade, so the frame is seen to scroll. */
+.adm-frame::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  height: var(--sp-12);
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.adm-frame.more-down::before {
+  opacity: 1;
+}
+.adm-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-ui);
+}
+.adm-table th,
+.adm-table td {
+  padding: var(--sp-5) var(--sp-8);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.adm-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: var(--sp-4);
+  background: var(--bg-soft);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-2);
+  vertical-align: bottom;
+}
+.adm-frame.scrolled .adm-table thead th {
+  box-shadow: 0 1px 0 var(--line-strong);
+}
+.adm-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.adm-table tbody tr {
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.adm-table tbody tr:hover > * {
+  background: var(--bg-soft);
+}
+.adm-table tbody th {
+  font-weight: 500;
+}
+.adm-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adm-table td.zero,
+.adm-table td .zero {
+  color: var(--text-3);
+}
+.adm-table td.bad {
+  color: var(--del);
+  font-weight: 600;
+}
+/* Under the coverage target: a share the patrol is to raise, not a failure. */
+.adm-table td.short {
+  color: var(--warn);
+  font-weight: 600;
+}
+.adm-table td.strong,
+.adm-rows td.strong {
+  font-weight: 600;
+}
+/* A name in a table: the title of its row, as in a list. */
+.adm-table .name {
+  min-width: 13rem;
+  max-width: 32rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-table .name a,
+.adm-rows tbody th a {
+  font-weight: 500;
+  color: var(--text);
+}
+.adm-table .name a:hover,
+.adm-rows tbody th a:hover {
+  color: var(--link);
+}
+.adm-table .wrap {
+  min-width: 12rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-cell-sub,
+.adm-usage-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: normal;
+}
+/* Under a figure, the line under it keeps to the figure's right edge. */
+.num .adm-cell-sub {
+  justify-content: flex-end;
+}
+a.adm-cell-sub {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+a.adm-cell-sub:hover {
+  color: var(--link);
+}
+.adm-rows tbody th {
+  min-width: 13rem;
+  max-width: 30rem;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-rows tr.idle th,
+.adm-rows tr.idle th a {
+  color: var(--text-2);
+}
+/* The buttons that act on a row keep to its right edge and never wrap. */
+.adm-cell-action {
+  width: 1%;
+  text-align: right;
+}
+.adm-cell-action > * + * {
+  margin-left: var(--sp-3);
+}
+.adm-cell-action .adm-row-actions {
+  justify-content: flex-end;
+}
+.adm-inline-badge {
+  margin-left: var(--sp-3);
+  vertical-align: middle;
+}
+.adm-bad-note {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--del);
+}
+/* Kept left while the rest scrolls, and on the paper's colour, so nothing shows through. */
+.adm-frame .adm-table tbody th:first-child,
+.adm-frame .adm-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-raised);
+}
+.adm-frame .adm-table thead th:first-child {
+  z-index: 3;
+  background: var(--bg-soft);
+}
+.adm-frame .adm-table tbody tr:hover > th:first-child {
+  background: var(--bg-soft);
+}
+.adm-frame.more-left .adm-table tbody th:first-child,
+.adm-frame.more-left .adm-table thead th:first-child {
+  box-shadow: 1px 0 0 var(--line-strong);
+}
+/* Sorting by a column: its heading is a button. */
+.adm-sort {
+  display: inline-flex;
+  align-items: center;
+  justify-content: inherit;
+  gap: var(--sp-1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  white-space: nowrap;
+}
+.num .adm-sort {
+  justify-content: flex-end;
+}
+.adm-sort:hover,
+th[aria-sort] .adm-sort {
+  color: var(--text);
+}
+.adm-sort:focus-visible {
+  outline-offset: 2px;
+}
+.adm-sort .arrow {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+.num .adm-sort .arrow {
+  order: -1;
+}
+
+/* ───────── figures ───────── */
+/* Figures in a row, divided by rules, not boxes: the label, the figure, what it is of. */
+.adm-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+}
+.adm-stat {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: var(--sp-6) var(--sp-8);
+  border-left: 1px solid var(--line);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.adm-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+a.adm-stat,
+button.adm-stat {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: none;
+  text-decoration: none;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+a.adm-stat:hover,
+button.adm-stat:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+a.adm-stat:first-child:hover,
+button.adm-stat:first-child:hover {
+  box-shadow: calc(var(--sp-4) * -1) 0 0 var(--bg-soft);
+}
+.adm-stat:focus-visible {
+  outline-offset: -2px;
+}
+.adm-stat-label {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.adm-stat-value {
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-1);
+  font-variant-numeric: tabular-nums;
+}
+.adm-stat-note {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-stat-note.alert {
+  color: var(--del);
+}
+/* The older tiles, still drawn by the agents' place: the same figures, in the same type. */
+.adm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-height: 5.5rem;
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  color: var(--text);
+  text-align: left;
+}
+.adm-tile-label {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.adm-tile-note {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+/* ───────── settings ───────── */
+/* A setting is a row: what it is and what it changes on the left, its control on the right. */
+.adm-settings {
+  margin: 0;
+  padding: 0 var(--sp-10);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-4);
+  background: var(--bg-raised);
+}
+.adm-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: var(--sp-4) var(--sp-16);
+  align-items: start;
+  padding: var(--sp-10) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-setting:last-child {
+  border-bottom: 0;
+}
+.adm-setting-text h3 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+}
+.adm-setting-text p {
+  max-width: 46ch;
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+.adm-setting-control {
+  min-width: 0;
+}
+.adm-setting-control > .adm-field:last-child,
+.adm-setting-control > :last-child {
+  margin-bottom: 0;
+}
+.adm-setting-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-6);
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.adm-setting-now b {
+  color: var(--text);
+  font-weight: 600;
+}
+.adm-setting-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
+  margin-top: var(--sp-6);
+}
+.adm-setting-foot .adm-hint {
+  margin: 0;
+}
+/* One choice per thing (a collection's publishing): its name on the left, the choice on the right. */
+.adm-per {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.adm-per li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-per-name {
+  min-width: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm-per-name small {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.adm-per select {
+  flex: 0 1 15rem;
+  min-width: 0;
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.adm-setting-control .adm-checklist {
+  margin-top: var(--sp-4);
+}
+/* Read from the server's environment: a fact and its note. */
+.adm-facts {
+  margin: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-facts > div {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-16);
+  padding: var(--sp-6) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.adm-facts > div:last-child {
+  border-bottom: 0;
+}
+.adm-facts dt {
+  font-weight: 500;
+}
+.adm-facts dd {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.adm-facts small {
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+
+/* ───────── choosing one of a few ───────── */
+/* Options as quiet rows: the radio, the name, one line under it. The chosen one is told by its
+   radio and its weight, not by a box. */
+.adm-radios {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+}
+.adm-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-5);
+  margin-inline: calc(var(--sp-4) * -1);
+  padding: var(--sp-4);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.adm-radio:hover {
+  background: var(--bg-soft);
+}
+.adm-radio input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: var(--sp-1) 0 0;
+  accent-color: var(--accent);
+}
+.adm-radio:has(input:disabled) {
+  cursor: default;
+}
+.adm-radio b {
+  display: block;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.adm-radio.on {
+  background: var(--accent-soft);
+}
+.adm-radio.on b {
+  color: var(--accent);
+  font-weight: 600;
+}
+.adm-radio.on small {
+  color: var(--ink-soft);
+}
+.adm-radio:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.adm-radio small {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+/* A control's line under the options, and the old card around a group of them. */
+.adm-card {
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.adm-card-lead {
+  max-width: 68ch;
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-warn {
+  display: flex;
+  gap: var(--sp-4);
+  margin: var(--sp-6) 0 0;
+  padding: var(--sp-5) var(--sp-6);
+  border: 1px solid var(--warn-soft);
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.adm-warn svg {
+  flex: none;
+  margin-top: var(--sp-1);
+}
+
+/* ───────── checklists ───────── */
+.adm-checklist {
+  max-height: 14.5rem;
+  margin-top: var(--sp-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+}
+.adm-checklist.short {
+  max-height: 10.5rem;
+  margin-top: 0;
+}
+.adm-checklist.tall {
+  max-height: min(20rem, 42dvh);
+}
+fieldset.adm-checklist {
+  min-width: auto;
+  margin-inline: 0;
+  padding: 0;
+}
+.adm-checklist fieldset {
+  min-width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adm-checklist-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--sp-3) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-raised);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.adm-checklist fieldset + fieldset .adm-checklist-head {
+  border-top: 1px solid var(--line);
+}
+.adm-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  min-height: var(--h-2);
+  padding: var(--sp-3) var(--sp-6);
+  cursor: pointer;
+}
+.adm-check + .adm-check {
+  border-top: 1px solid var(--line);
+}
+.adm-check:hover {
+  background: var(--bg-soft);
+}
+.adm-check input,
+.adm-toggle input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.adm-check-name {
+  min-width: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm-check-meta {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  text-align: right;
+}
+.adm-checklist-none {
+  margin: 0;
+  padding: var(--sp-10) var(--sp-6);
+  font-size: var(--fs-ui);
+  color: var(--text-3);
+}
+.adm-check-wait {
+  cursor: default;
+}
+.adm-check-wait:hover {
+  background: none;
+}
+
+/* ───────── forms ───────── */
+.adm-field {
+  margin-bottom: var(--sp-8);
+}
+.adm-field > label,
+.adm-fieldset > legend,
+.adm-readers > legend {
+  display: block;
+  margin-bottom: var(--sp-3);
+  padding: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.adm-field input:not([type="checkbox"], [type="radio"]),
+.adm-field select,
+.adm-field textarea {
+  width: 100%;
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.adm-field textarea {
+  height: auto;
+  padding: var(--sp-4) var(--sp-6);
+  line-height: var(--lh-ui);
+  resize: vertical;
+}
+.adm-field select {
+  width: auto;
+  min-width: 8rem;
+}
+.adm-field input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.adm-field input:not([type="checkbox"], [type="radio"]):focus,
+.adm-field select:focus,
+.adm-field textarea:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.adm-field input:disabled,
+.adm-field select:disabled {
+  background: var(--bg-sunken);
+  color: var(--text-3);
+}
+.adm-field input[aria-invalid="true"] {
+  border-color: var(--del);
+}
+.adm-field input[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 0.1875rem var(--del-soft);
+}
+.adm-field-error {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--del);
+}
+.adm-field .adm-hint,
+.adm-field-error + .adm-hint {
+  margin-top: var(--sp-2);
+}
+.adm-fieldset,
+.adm-readers {
+  min-width: 0;
+  margin: 0 0 var(--sp-8);
+  padding: 0;
+  border: 0;
+}
+.adm-field > label.adm-toggle,
+.adm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+}
+/* A number with its unit, and the button that saves it, on one line. */
+.adm-inline-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-4) var(--sp-6);
+}
+.adm-inline-field .adm-field {
+  flex: 0 1 10rem;
+  margin: 0;
+}
+.adm-inline-field > .btn {
+  margin-top: calc(var(--fs-small) * 1.55 + var(--sp-3));
+}
+.adm-ident {
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-ui);
+  color: var(--text-3);
+}
+.adm-ident b {
+  margin-left: var(--sp-2);
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.adm-error {
+  display: flex;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-8);
+  padding: var(--sp-5) var(--sp-6);
+  border-radius: var(--r-2);
+  background: var(--del-soft);
+  color: var(--del);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.adm-error svg {
+  flex: none;
+  margin-top: var(--sp-1);
+}
+.adm-confirm + .adm-error {
+  margin: var(--sp-8) 0 0;
+}
+
+/* ───────── who may read (the readers picker) ───────── */
+.adm-readers-modes {
+  display: grid;
+  gap: var(--sp-1);
+}
+.adm-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-5);
+  margin-inline: calc(var(--sp-4) * -1);
+  padding: var(--sp-4);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.adm-mode:hover {
+  background: var(--bg-soft);
+}
+.adm-mode input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: var(--sp-1) 0 0;
+  accent-color: var(--accent);
+}
+.adm-mode-icon {
+  flex: none;
+  margin-top: var(--sp-1);
+  color: var(--text-3);
+}
+.adm-mode.on .adm-mode-icon {
+  color: var(--accent);
+}
+.adm-mode-text {
+  min-width: 0;
+}
+.adm-mode-text b {
+  display: block;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.adm-mode.on .adm-mode-text b {
+  font-weight: 600;
+}
+.adm-mode-text span {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+.adm-pick {
+  margin-top: var(--sp-5);
+}
+.adm-picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+/* A picked reader is a pill (something chosen, with its own way out), not a state badge. */
+.adm-picked .chip {
+  min-height: var(--h-1);
+  padding: 0 var(--sp-2) 0 var(--sp-5);
+  border-radius: var(--r-2);
+  font-size: var(--fs-ui);
+}
+.adm-picked .chip button {
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+.adm-picked .chip button:hover {
+  background: var(--accent-line);
+}
+.adm-search.adm-find-in {
+  margin-bottom: var(--sp-4);
+}
+.adm-fieldset .adm-checklist.short + .adm-hint,
+.adm-pick > .adm-hint {
+  margin-top: var(--sp-3);
+}
+/* Whose names the members dialog lists. */
+.adm-among {
+  display: flex;
+  width: 100%;
+  margin-bottom: var(--sp-5);
+}
+.adm-among button {
+  flex: 1;
+}
+
+/* ───────── dialogs ───────── */
+.adm-dialog {
+  width: min(30rem, calc(100vw - var(--sp-16)));
+  max-height: min(47.5rem, calc(100dvh - var(--sp-16)));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.adm-dialog.wide {
+  width: min(37.5rem, calc(100vw - var(--sp-16)));
+}
+.adm-dialog[open] {
+  display: flex;
+}
+.adm-dialog::backdrop {
+  background: var(--adm-scrim);
+}
+.adm-dialog-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.adm-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-6) var(--sp-6) var(--sp-12);
+}
+.adm-dialog-head h2 {
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+  overflow-wrap: anywhere;
+}
+.adm-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-12) var(--sp-10);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.adm-dialog-body > :last-child {
+  margin-bottom: 0;
+}
+.adm-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-4);
+  padding: var(--sp-8) var(--sp-12);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.adm-foot-note {
+  margin-right: auto;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-confirm p {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-confirm p b {
+  color: var(--text);
+}
+.adm-confirm > :last-child {
+  margin-bottom: 0;
+}
+.adm-change,
+.adm-result {
+  margin: 0 0 var(--sp-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+.adm-change > div {
+  display: flex;
+  gap: var(--sp-6);
+  padding: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.adm-change > div:last-child {
+  border-bottom: 0;
+}
+.adm-change dt {
+  flex: none;
+  width: 3.5rem;
+  color: var(--text-3);
+}
+.adm-change dd {
+  margin: 0;
+  font-weight: 600;
+}
+.adm-result {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.adm-result > div {
+  padding: var(--sp-5) var(--sp-6);
+  border-right: 1px solid var(--line);
+}
+.adm-result > div:last-child {
+  border-right: 0;
+}
+.adm-result dt {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-result dd {
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm-confirm p.adm-done {
+  display: flex;
+  gap: var(--sp-5);
+  color: var(--text);
+}
+.adm-done-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+/* A record shown in a dialog: what it is, and its value. */
+.adm-kv {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.adm-kv > div {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-8);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.adm-kv dt {
+  color: var(--text-3);
+}
+.adm-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ───────── notices ───────── */
+.adm-toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--sp-12);
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--sp-8);
+  pointer-events: none;
+}
+.adm-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  max-width: 35rem;
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-8);
+  border: 1px solid var(--island-line);
+  border-radius: var(--r-pill);
+  background: var(--island);
+  color: var(--island-text);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+}
+.adm-toast.error {
+  background: var(--del);
+}
+.adm-toast svg {
+  flex: none;
+}
+.adm-toast button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-1);
+  height: var(--h-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  opacity: 0.7;
+}
+.adm-toast button:hover {
+  opacity: 1;
+}
+
+/* ───────── states ───────── */
+.adm-stale {
+  opacity: 0.55;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.adm-failed > b {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--del);
+}
+.adm-failed > .btn {
+  margin-top: var(--sp-6);
+}
+/* Empty under a part's own heading: the part's content, not a second heading. */
+.adm-section .empty-state,
+.adm-h3 + .empty-state {
+  padding: var(--sp-6) 0;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-section .empty-state > b,
+.adm-h3 + .empty-state > b {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.adm-section .empty-state p,
+.adm-h3 + .empty-state p {
+  color: var(--text-3);
+}
+/* Under the bar of a list, an empty or failed list has the bar's rule above it, and no other. */
+.adm-section .adm-bar + .empty-state,
+.adm-bar + .empty-state {
+  border-top: 0;
+}
+.adm-wait {
+  display: block;
+  height: 0.875rem;
+}
+.adm-wait.thin {
+  height: 0.75rem;
+  margin-top: var(--sp-3);
+}
+.adm-wait.short {
+  width: 2.5rem;
+  margin-left: auto;
+}
+.adm-wait.box {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--r-1);
+}
+.adm-stat .adm-wait.label {
+  width: 45%;
+  height: 0.75rem;
+}
+.adm-stat .adm-wait.value {
+  width: 35%;
+  height: 1.5rem;
+  margin-top: var(--sp-3);
+}
+.adm-wait-row td {
+  height: 3.5rem;
+}
+.adm-wait-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+.adm-wait-lead {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+}
+.adm-wait-lines {
+  flex: 1;
+  min-width: 8rem;
+}
+.adm-wait-list {
+  border-top: 1px solid var(--line-strong);
+}
+.adm-wait-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-wait-list:not(.wide) {
+  max-width: var(--w-read);
+}
+.adm-pending .adm-stats + .adm-wait-list {
+  margin-top: var(--sp-16);
+}
+.adm-slow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  margin: var(--sp-8) 0 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+/* Under a paged list: which rows of how many, and the way to the other pages. */
+.adm-usage-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-8);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.adm-usage-pages .pages {
+  margin: 0;
+}
+.adm-dialog .adm-usage-pages {
+  margin-top: var(--sp-4);
+  border-top: 0;
+}
+
+/* ───────── overview ───────── */
+.adm-overview {
+  display: grid;
+  gap: var(--sp-20);
+}
+.adm-overview > .adm-head {
+  margin-bottom: 0;
+}
+.adm-overview .adm-section {
+  margin-top: 0;
+}
+/* What needs a person: each a row with a mark, what it is, and the way to it. */
+.adm-att {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-att-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  min-height: 3.75rem;
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-att-item:last-child {
+  border-bottom: 0;
+}
+.adm-att-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+}
+.adm-att-item.del .adm-att-mark {
+  background: var(--del-soft);
+  color: var(--del);
+}
+.adm-att-item.warn .adm-att-mark {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.adm-att-item.accent .adm-att-mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.adm-att-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-ui);
+}
+.adm-att-text b {
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.adm-att-text small {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-att-item .btn {
+  flex: none;
+}
+.adm-allgood {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  margin: 0;
+  padding: var(--sp-6) 0;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-row);
+  font-weight: 500;
+}
+.adm-allgood .adm-att-mark {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.adm-restricted-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.adm-health {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--sp-16);
+  align-items: start;
+}
+.adm-health-card {
+  min-width: 0;
+}
+.adm-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin: 0 0 var(--sp-4);
+}
+.adm-subhead h3 {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.adm-subhead .adm-link {
+  font-size: var(--fs-small);
+}
+.adm-services {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-service {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.adm-service:last-child {
+  border-bottom: 0;
+}
+.adm-service-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm-service .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.adm-service small {
+  grid-column: 1 / -1;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-20) var(--sp-16);
+}
+.adm-recent {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-recent li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.adm-recent li:last-child {
+  border-bottom: 0;
+}
+.adm-recent a {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adm-recent a:hover {
+  color: var(--link);
+}
+.adm-recent-meta {
+  display: flex;
+  flex: none;
+  gap: var(--sp-5);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.adm-cost small {
+  display: block;
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.adm-cost.zero {
+  color: var(--text-3);
+}
+.adm-cost.unknown {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.1875rem;
+}
+.adm-est {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+/* A new wiki: what to do first, each step ticked once it is done. */
+.adm-first {
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+}
+.adm-first h2 {
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: 600;
+}
+.adm-first ol {
+  display: grid;
+  margin: var(--sp-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-first li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-top: 1px solid var(--line);
+}
+.adm-first-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg-raised);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm-first li.done .adm-first-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--bg);
+}
+.adm-first-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-ui);
+}
+.adm-first-text b {
+  font-weight: 500;
+}
+.adm-first-text small {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-first li.done .adm-first-text b {
+  color: var(--text-3);
+}
+
+/* ───────── usage ───────── */
+.adm-usage .name {
+  min-width: 12.5rem;
+}
+.adm-usage thead tr:first-child > :first-child,
+.adm-usage thead tr:first-child > :last-child {
+  vertical-align: bottom;
+}
+/* The groups of columns: their heading spans their columns, a rule on their left. */
+.adm-usage thead th[scope="colgroup"] {
+  padding: var(--sp-3) var(--sp-4) var(--sp-2);
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.adm-usage thead tr + tr th {
+  top: calc(var(--fs-caption) * 1.55 + var(--sp-5) + 2px);
+  border-top: 0;
+}
+.adm-usage td.num,
+.adm-usage thead th.num {
+  padding-inline: var(--sp-4);
+}
+.adm-usage thead th.num {
+  white-space: normal;
+  word-break: keep-all;
+  text-align: right;
+}
+.adm-usage .adm-group-start {
+  border-left: 1px solid var(--line);
+}
+.adm-usage tr.idle th a {
+  color: var(--text-2);
+}
+
+/* ───────── AI editing ───────── */
+/* The agents stopped: why, by whom, since when, and the way to start them again. */
+.adm-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  margin: 0 0 var(--sp-12);
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--warn-soft);
+  border-radius: var(--r-3);
+  background: var(--warn-soft);
+  color: var(--text);
+}
+.adm-paused > svg {
+  flex: none;
+  color: var(--warn);
+}
+.adm-paused-text {
+  flex: 1 1 20rem;
+  min-width: 0;
+  font-size: var(--fs-ui);
+}
+.adm-paused-text b {
+  display: block;
+  font-weight: 600;
+}
+.adm-paused-text span {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--text-2);
+}
+/* What the agents work on: the page, its state, why, when. */
+.adm-work .name {
+  min-width: 14rem;
+}
+.adm-work .why {
+  min-width: 14rem;
+  max-width: 26rem;
+  white-space: normal;
+}
+.adm-work .why .ai-reasons {
+  margin: 0;
+}
+/* The editors' decisions: each a row, its action, its page, one reason, its sources. */
+.adm-decisions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-bar:not(.plain) + .adm-decisions {
+  border-top: 0;
+}
+.adm-decision {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  gap: var(--sp-2) var(--sp-8);
+  padding: var(--sp-6) 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: calc(var(--header-h) + var(--sp-10));
+}
+.adm-decision:last-child {
+  border-bottom: 0;
+}
+.adm-decision[data-target] {
+  background: var(--accent-soft);
+  box-shadow:
+    calc(var(--sp-4) * -1) 0 0 var(--accent-soft),
+    var(--sp-4) 0 0 var(--accent-soft);
+}
+.adm-decision-what {
+  padding-top: var(--sp-1);
+}
+.adm-decision-what .chip {
+  max-width: 100%;
+}
+.adm-decision-main {
+  min-width: 0;
+}
+.adm-decision-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+}
+.adm-decision-title a {
+  color: var(--text);
+}
+.adm-decision-title a:hover {
+  color: var(--link);
+}
+.adm-decision-title .from {
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.adm-decision-why {
+  display: -webkit-box;
+  margin: var(--sp-2) 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-decision.open .adm-decision-why {
+  display: none;
+}
+.adm-decision-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-decision-sources a {
+  display: inline-block;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--text-2);
+}
+.adm-decision-sources a:hover {
+  color: var(--link);
+}
+.adm-decision-sources li + li::before {
+  content: "·";
+  margin-right: var(--sp-4);
+  color: var(--text-3);
+}
+.adm-decision-side {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.adm-decision-detail {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-decision-detail p {
+  margin: 0 0 var(--sp-4);
+}
+.adm-decision-detail dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-8);
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.adm-decision-detail dt {
+  color: var(--text-3);
+}
+.adm-decision-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.adm-decision-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-6);
+  margin-top: var(--sp-4);
+}
+.adm-toggle-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.adm-toggle-more:hover {
+  color: var(--text);
+}
+.adm-toggle-more svg {
+  rotate: 90deg;
+  transition: rotate var(--dur-1) var(--ease-out);
+}
+.adm-toggle-more[aria-expanded="true"] svg {
+  rotate: -90deg;
+}
+/* Section pages to fold into their source's overview, a source at a time. */
+.adm-folds {
+  margin: 0 0 var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+}
+.adm-folds-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--line);
+}
+.adm-folds-head h3 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+}
+.adm-folds ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-fold + .adm-fold {
+  border-top: 1px solid var(--line);
+}
+.adm-fold-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-3) var(--sp-8) var(--sp-3) var(--sp-4);
+}
+.adm-fold-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+  min-height: var(--h-2);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-align: left;
+}
+.adm-fold-toggle:hover {
+  background: var(--bg-soft);
+}
+.adm-fold-toggle svg {
+  flex: none;
+  color: var(--text-3);
+  transition: rotate var(--dur-1) var(--ease-out);
+}
+.adm-fold-toggle[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+.adm-fold-toggle span {
+  overflow-wrap: anywhere;
+}
+.adm-fold-count {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-fold-panel {
+  padding: 0 var(--sp-8) var(--sp-8) var(--sp-20);
+}
+.adm-fold-panel ul {
+  display: grid;
+  gap: var(--sp-3);
+  font-size: var(--fs-ui);
+}
+.adm-fold-panel li {
+  display: grid;
+  gap: var(--sp-1);
+}
+.adm-fold-into {
+  margin: var(--sp-6) 0 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.adm-fold-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+}
+.adm-folds-more {
+  margin: var(--sp-4) var(--sp-8) var(--sp-6);
+}
+
+/* ───────── relations to confirm ───────── */
+.adm-rel-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-rel {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-rel:last-child {
+  border-bottom: 0;
+}
+.adm-rel p {
+  margin: 0;
+}
+.adm-rel-docs {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-rel-docs li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  min-width: 0;
+  font-size: var(--fs-row);
+  line-height: var(--lh-snug);
+}
+.adm-rel-docs a {
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.adm-rel-docs a:hover {
+  color: var(--link);
+}
+/* A or B, as the reason names the two sources. */
+.adm-ab {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  font-family: var(--mono);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.adm-rel-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-rel-why {
+  max-width: 88ch;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-rel-why.clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.adm-rel .rel-actions {
+  margin-top: var(--sp-2);
+}
+
+/* ───────── sources that disagree ───────── */
+.adm-dis-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-strong);
+}
+.adm-bar:not(.plain) + .adm-dis-list,
+.adm-bar:not(.plain) + .adm-rel-list {
+  border-top: 0;
+}
+.adm-dis {
+  display: grid;
+  gap: var(--sp-5);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-dis:last-child {
+  border-bottom: 0;
+}
+.adm-dis-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-6);
+}
+.adm-dis-head h2 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+}
+.adm-dis-head .chip {
+  flex: none;
+}
+.adm-dis-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16.25rem, 1fr));
+  gap: var(--sp-6);
+}
+/* A quotation: the passage's words, ruled on the left as a quoted block is, then where it is from. */
+.adm-dis-side {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0 var(--sp-1) var(--sp-6);
+  border-left: 2px solid var(--line-strong);
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.adm-dis-side:hover {
+  border-left-color: var(--accent);
+  text-decoration: none;
+}
+.adm-dis-side .q {
+  color: var(--text);
+}
+.adm-dis-side .src {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-dis-meta {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-dis-meta a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.adm-dis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.adm-dis-form {
+  display: grid;
+  gap: var(--sp-5);
+  max-width: var(--w-read);
+  padding-top: var(--sp-2);
+}
+.adm-dis-form .adm-field input {
+  max-width: none;
+}
+
+/* ───────── tasks ───────── */
+.adm-tasks .name {
+  min-width: 16rem;
+  max-width: 28rem;
+}
+.adm-task-subject {
+  display: block;
+  font-size: var(--fs-row);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm-task-subject a {
+  color: var(--text);
+}
+.adm-task-subject a:hover {
+  color: var(--link);
+}
+.adm-task-error-line {
+  display: -webkit-box;
+  max-width: 22rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--del);
+}
+.adm-task-detail .adm-subhead {
+  margin-top: var(--sp-12);
+}
+.adm-task-times {
+  display: grid;
+  gap: var(--sp-1);
+}
+.adm-task-inputs ul,
+.adm-task-variants {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 var(--sp-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+}
+.adm-task-error {
+  margin: var(--sp-3) 0 var(--sp-2);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-2);
+  background: var(--del-soft);
+  color: var(--del);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ───────── runners, the work waiting, the day's budget ───────── */
+.adm-seat {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+.adm-seat .agent-face {
+  flex: none;
+}
+.adm-seat .office-rename {
+  max-width: 14.375rem;
+}
+.adm-seat-state {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.adm-table td.adm-seat-now {
+  min-width: 11.25rem;
+  max-width: 23.75rem;
+  white-space: normal;
+}
+/* The seats table gives up its least-needed columns before it has to scroll sideways: first how
+   long the runner has been at it, then the day's count. The name, the work and the button stay. */
+.adm-frame-in {
+  container-type: inline-size;
+}
+@container (max-width: 44rem) {
+  .adm-seats tr > :nth-child(3) {
+    display: none;
+  }
+}
+@container (max-width: 34rem) {
+  .adm-seats tr > :nth-child(4) {
+    display: none;
+  }
+}
+@container (max-width: 28rem) {
+  .adm-seats tr > :nth-child(5) {
+    display: none;
+  }
+}
+/* On a narrow frame a list of work keeps what it is, its state and its one action; the rest is in the row's own page. */
+@container (max-width: 40rem) {
+  .adm-table .c-opt {
+    display: none;
+  }
+}
+@container (max-width: 30rem) {
+  .adm-table .c-opt2 {
+    display: none;
+  }
+}
+/* How many runners work at once: the number, and the way to change it. */
+.adm-count-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6) var(--sp-12);
+}
+.adm-count-figure {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 9rem;
+}
+.adm-count-figure b {
+  min-width: 2ch;
+  font-size: var(--fs-h2);
+  font-weight: 400;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-2);
+  font-variant-numeric: tabular-nums;
+}
+.adm-count-figure span {
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.adm-stepper {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  gap: var(--sp-5);
+  min-width: auto;
+  max-width: 26rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adm-stepper .btn {
+  flex: none;
+  width: var(--h-2);
+  padding: 0;
+  justify-content: center;
+  font-size: var(--fs-h4);
+  line-height: 1;
+}
+.adm-stepper input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 1.5rem;
+  margin: 0;
+  background: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.adm-backlog .name {
+  min-width: 12rem;
+  max-width: 26rem;
+}
+.adm-backlog th small {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  line-height: var(--lh-snug);
+  color: var(--text-3);
+}
+/* Why a lane's ready work has not started: said where the lane's description otherwise is. */
+.adm-backlog th small.waits {
+  color: var(--warn);
+}
+.adm-backlog tfoot th,
+.adm-backlog tfoot td {
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 0;
+  font-weight: 600;
+}
+.adm-budget-now {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-8);
+}
+.adm-budget-now p {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-variant-numeric: tabular-nums;
+}
+.adm-budget-now b {
+  font-size: var(--fs-row);
+  font-weight: 600;
+}
+.adm-budget-now .adm-hint {
+  margin: 0;
+}
+.adm-budget-now.held .adm-hint {
+  color: var(--warn);
+}
+.adm-budget-bar {
+  position: relative;
+  height: 0.375rem;
+  max-width: 26rem;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.adm-budget-bar i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+.adm-budget-now.held .adm-budget-bar i {
+  background: var(--warn);
+}
+/* Where the share kept for corrections and orders begins. */
+.adm-budget-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text-3);
+}
+/* Two by two: what may be spent a day, then how fast the patrol works within it. */
+.adm-budget-form {
+  display: grid;
+  gap: 0 var(--sp-12);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  max-width: 44rem;
+}
+.adm-budget-form > .adm-actions,
+.adm-budget-form > .adm-error {
+  grid-column: 1 / -1;
+}
+.adm-orders .name {
+  min-width: 14rem;
+}
+
+/* ───────── operations ───────── */
+.adm-history .wrap,
+.adm-audit .wrap {
+  min-width: 14rem;
+  max-width: 34rem;
+}
+.adm-setting-change .before {
+  color: var(--text-3);
+}
+
+/* ───────── narrow windows ───────── */
+@media (max-width: 1024px) {
+  .adm-health,
+  .adm-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-setting {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-6);
+  }
+}
+@media (max-width: 640px) {
+  .adm-head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "crumb"
+      "title"
+      "sub"
+      "actions";
+    margin-bottom: var(--sp-10);
+  }
+  .adm-head-actions {
+    width: 100%;
+    margin-top: var(--sp-6);
+  }
+  .adm-head-actions > .btn.primary {
+    flex: 1;
+  }
+  .adm-overview {
+    gap: var(--sp-16);
+  }
+  .adm-section {
+    margin-top: var(--sp-16);
+  }
+  .adm-bar {
+    gap: var(--sp-4);
+  }
+  .adm-bar .tabs {
+    flex: 1 1 100%;
+    gap: var(--sp-8);
+  }
+  .adm-tools,
+  .adm-bar:not(.plain) .adm-tools {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .adm-bar.plain .adm-tools > * {
+    flex: 1 1 100%;
+  }
+  .adm-filter {
+    max-width: none;
+  }
+  .adm-tools .segmented,
+  .adm-head-actions .segmented {
+    width: 100%;
+  }
+  .adm-tools .segmented button,
+  .adm-head-actions .segmented button {
+    flex: 1;
+  }
+  .adm-tools .adm-select,
+  .adm-tools .adm-select select {
+    width: 100%;
+  }
+  /* A row's text takes the width; its actions stay at its right end. */
+  .adm-row {
+    gap: var(--sp-5);
+  }
+  .adm-row .adm-avatar {
+    width: 2rem;
+    height: 2rem;
+  }
+  .adm-table th,
+  .adm-table td {
+    padding-inline: var(--sp-5);
+  }
+  .adm-table .name,
+  .adm-rows tbody th {
+    min-width: 10.5rem;
+    max-width: 14rem;
+  }
+  .adm-usage .name {
+    min-width: 10.5rem;
+  }
+  .adm-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm-stat:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .adm-stat:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .adm-facts > div,
+  .adm-kv > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
+  }
+  .adm-decision {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .adm-decision-what {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+  .adm-decision-sources a {
+    max-width: 14rem;
+  }
+  .adm-recent li {
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-6);
+  }
+  .adm-recent a {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  .adm-fold-panel {
+    padding-left: var(--sp-8);
+  }
+  .adm-budget-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-first {
+    padding: var(--sp-8);
+  }
+  .adm-first li > .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .adm-dialog,
+  .adm-dialog.wide {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--r-5) var(--r-5) 0 0;
+  }
+  .adm-dialog-head {
+    padding-left: var(--sp-10);
+  }
+  .adm-dialog-body {
+    padding: var(--sp-2) var(--sp-10) var(--sp-10);
+  }
+  .adm-dialog-foot {
+    padding: var(--sp-6) var(--sp-10) calc(var(--sp-6) + env(safe-area-inset-bottom));
+  }
+  .adm-dialog-foot .btn {
+    flex: 1;
+    height: var(--h-3);
+  }
+  .adm-foot-note {
+    flex-basis: 100%;
+  }
+  /* iOS zooms the page when a focused field's text is under 1rem. */
+  .adm-field input:not([type="checkbox"], [type="radio"]),
+  .adm-field select,
+  .adm-field textarea,
+  .adm-search input,
+  .adm-select select {
+    font-size: var(--fs-body);
+  }
+  .adm-toasts {
+    bottom: var(--sp-8);
+  }
+}
+/* A finger needs more than a pointer: the controls of a row and of a bar grow to the least it needs. */
+@media (pointer: coarse) {
+  .adm-icon-btn,
+  .btn.adm-refresh {
+    width: var(--h-3);
+    height: var(--h-3);
+  }
+  .adm-row-actions .btn.small,
+  .adm-cell-action .btn.small,
+  .adm-dis-actions .btn.small,
+  .adm-decision-foot .btn.small {
+    height: var(--h-3);
+    padding-inline: var(--sp-8);
+  }
+  .adm-ftabs button {
+    min-height: var(--h-3);
+  }
+  .adm-nav a,
+  .adm-menu-pop button {
+    min-height: var(--h-3);
+  }
+}

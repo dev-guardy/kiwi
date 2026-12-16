@@ -1,0 +1,41 @@
+# Development infrastructure only. The API, worker and web run on the host.
+name: kiwi-dev
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: kiwi
+      POSTGRES_USER: kiwi
+      POSTGRES_PASSWORD: kiwi
+    # Parallel hash joins on a large wiki need more than Docker's 64 MB of shared memory.
+    shm_size: 1g
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U kiwi -d kiwi"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  opensearch:
+    build:
+      context: ./docker/opensearch
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+      bootstrap.memory_lock: "false"
+    ports:
+      - "127.0.0.1:9209:9200"
+    volumes:
+      - os:/usr/share/opensearch/data
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+volumes:
+  pg:
+  os:

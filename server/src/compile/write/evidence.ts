@@ -1,0 +1,442 @@
+/**
+ * The passages a page is written from, its evidence: chosen by the kind of page (a document's own passages, one
+ * section's, a concept's across documents, an amendment's changes) and rendered as the numbered sources that the
+ * writer and the verifier read.
+ */
+
+import { config } from '../../config.ts';
+import { prompts } from '../../content/index.ts';
+import { sql } from '../../db.ts';
+import { profileLines } from '../../ingest/profile.ts';
+import { looseSlideText } from '../../parse/office.ts';
+import { formatSpec } from '../../parse/registry.ts';
+import { rewordings } from '../../segment/reworded.ts';
+import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
+import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
+import { normName } from '../../util/text.ts';
+import { overviewEvidence, pagePassage } from '../context.ts';
+import type { Memo } from '../memo.ts';
+import { asideSegments, heldBlocks } from '../page-rule.ts';
+import { OVERSIZED } from '../plan.ts';
+import { untrustedNumbers } from '../trust.ts';
+import { isTableRow } from './lines.ts';
+import type { DocInfo, Ev, Topic } from './types.ts';
+
+/** What may be said of a document beside its passages: its title, number and date. Numbers a line takes from these were not made up. */
+export const docFacts = (d: DocInfo): string[] => [d.title, d.issued ?? '', d.rule_no ?? ''].filter(Boolean);
+
+/** A deck, by what its reading found, or for a version read before that was kept, by its format's family. */
+const isDeck = (d: Pick<DocInfo, 'format' | 'unit'> | undefined): boolean =>
+  d?.unit ? d.unit === 'slide' : formatSpec(d?.format ?? '')?.reads.pages === 'slides';
+
+/**
+ * A passage as the numbers on a page are looked up in it: its text, and the label it is shown
+ * under, which is the document's own heading ("부칙 <제117호 2026.9.1.>", "제4조(당직 편성)").
+ * Numbers the system adds to a label (the piece of a long clause, "(2/3)") are left out; so is
+ * the label of a picture, whose caption is already the first line of its text.
+ */
+export const numberSource = (e: { label: string; text: string }): string =>
+  isFigureText(e.text) ? e.text : `${e.label.replace(/\s\(\d+\/\d+\)$/, '')}\n${e.text}`;
+
+export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
+  if (ids.length === 0) return new Map();
+  const rows = await sql<DocInfo[]>`
+    select d.id, d.title, d.audience_id, d.level, d.rule_no, d.issuer,
+           coalesce(v.issued_date, v.effective_date)::text as issued, v.revision_kind, v.format, v.extraction->>'unit' as unit
+    from documents d left join document_versions v on v.id = d.current_version_id
+    where d.id = any(${ids})`;
+  const profiles = await profileLines(ids);
+  return new Map(rows.map((r) => [r.id, { ...r, ...(profiles.has(r.id) ? { profile: profiles.get(r.id) } : {}) }]));
+}
+
+export interface SegRow {
+  id: string;
+  document_id: string;
+  kind: string;
+  label: string;
+  path: string[];
+  text: string;
+  tokens: number;
+  material: boolean;
+  ordinal: number;
+  origin?: string;
+}
+
+/** Evidence of a topic that is part of the current version of its document; of these documents only, when given. */
+async function topicEvidence(topicId: string, documentIds?: string[]): Promise<SegRow[]> {
+  const rows = await sql<SegRow[]>`
+    select s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal, te.origin
+    from topic_evidence te
+    join segments s on s.id = te.segment_id
+    join documents d on d.id = s.document_id
+    join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
+    where te.topic_id = ${topicId} ${documentIds ? sql`and te.document_id = any(${documentIds})` : sql``}
+    order by s.document_id, vs.ordinal`;
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (seen.has(r.id)) return false;
+    seen.add(r.id);
+    return true;
+  });
+}
+
+/** The coverage group of a passage that stands for a page in its source's overview: the overview owes the page a mention. */
+export const PAGE_GROUP = 'page:';
+
+export const asEv = (r: SegRow, group?: string): Ev => ({
+  id: r.id,
+  document_id: r.document_id,
+  label: r.label,
+  path: r.path,
+  text: r.text,
+  shown: figureForReader(r.text),
+  tokens: r.tokens,
+  role: 'current',
+  group,
+  kind: r.kind,
+});
+
+/** The kinds of passage that are the text of a rule: a clause, an addendum, an annex. */
+const RULE_KINDS = new Set(['article', 'addendum', 'appendix']);
+
+/**
+ * Whether a passage is to be written out rather than shown whole (editorial rule 4): it is not a picture, not the
+ * text of a rule, and not mostly a table. A writer told to carry everything a passage says may show a long passage
+ * word for word instead of writing it: on 64 Korean sources, 322 passages of explanation (175,000 tokens) stood on
+ * topic pages so, a third of all they carried. Showing the wording is right for a clause, a definition or a table,
+ * and is no way to carry an explanation. Pure.
+ */
+export function writtenOut(e: { kind?: string; text: string }): boolean {
+  if (e.kind === 'figure' || isFigureText(e.text)) return false;
+  if (e.kind && RULE_KINDS.has(e.kind)) return false;
+  const lines = e.text.split('\n').filter((l) => l.trim());
+  const rows = lines.filter((l) => isTableRow(l)).length;
+  return !(lines.length > 0 && rows / lines.length >= 0.5);
+}
+
+/**
+ * Passages by id, as the writer and the verifier read them, with their documents: for another
+ * agent's review of a proposal (review/task.ts), which checks and fixes lines with the same
+ * verifier. A passage is read in the edition of its document where it stands now, else in any.
+ */
+export async function passagesAsEvidence(ids: string[]): Promise<{ ev: Ev[]; docs: Map<string, DocInfo> }> {
+  if (ids.length === 0) return { ev: [], docs: new Map() };
+  const rows = await sql<SegRow[]>`
+    select distinct on (s.id) s.id, s.document_id, s.kind, coalesce(vs.label, '') as label, coalesce(vs.path, '{}') as path, s.text, s.tokens, s.material, coalesce(vs.ordinal, 0) as ordinal
+    from segments s join documents d on d.id = s.document_id
+    left join version_segments vs on vs.segment_id = s.id
+    where s.id = any(${ids})
+    order by s.id, (vs.version_id = d.current_version_id) desc nulls last, vs.ordinal`;
+  const byId = new Map(rows.map((r) => [r.id, asEv(r)]));
+  const ev = ids.map((id) => byId.get(id)).filter((e): e is Ev => !!e);
+  return { ev, docs: await docInfos([...new Set(ev.map((e) => e.document_id))]) };
+}
+
+/**
+ * A section's own passages, each owed coverage, and the passages they rely on elsewhere in the
+ * document (origin 'context'), which are not.
+ */
+export async function sectionEvidence(topic: Topic): Promise<Ev[]> {
+  return (await topicEvidence(topic.id)).map((r) =>
+    r.origin === 'context' ? { ...asEv(r), context: true } : asEv(r, r.material ? r.id : undefined),
+  );
+}
+
+/** What one document has to say about a concept, without its text. */
+export interface ConceptDocument {
+  document_id: string;
+  /** Passages the planner chose for the concept when it read the document: where it is defined or governed. */
+  planned: number;
+  /** All its passages on the concept, those a name search found included. */
+  passages: number;
+}
+
+/** The documents that speak of a concept in their current edition. Counts only: a concept ten thousand documents mention is not loaded to be weighed. */
+export async function conceptDocuments(topicId: string): Promise<ConceptDocument[]> {
+  return sql<ConceptDocument[]>`
+    select s.document_id, count(distinct s.id) filter (where te.origin <> 'retrieval')::int as planned, count(distinct s.id)::int as passages
+    from topic_evidence te
+    join segments s on s.id = te.segment_id
+    join documents d on d.id = s.document_id
+    join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
+    where te.topic_id = ${topicId} and s.material
+    group by s.document_id`;
+}
+
+/**
+ * The documents a concept's page is written from, when more speak of it than a page can
+ * draw on: those where the planner found the concept defined before those that only mention
+ * it, the ones with more to say first. The id settles the rest, so the same documents are
+ * chosen on every pass and a page whose sources did not change is not written again.
+ */
+export function chooseConceptDocuments(documents: ConceptDocument[], max = CONCEPT_MAX_DOCUMENTS): string[] {
+  return [...documents]
+    .sort((a, b) => b.planned - a.planned || b.passages - a.passages || (a.document_id < b.document_id ? -1 : 1))
+    .slice(0, max)
+    .map((d) => d.document_id)
+    .sort();
+}
+
+/**
+ * A concept draws on several documents; each gets a fair share of the budget. `speaking` is
+ * how many documents speak of the concept in all: the share is what it would be with that
+ * many, down to the share at `CONCEPT_MAX_DOCUMENTS`, the most a page is written from.
+ */
+export async function conceptEvidence(topic: Topic, documentIds: string[], speaking: number): Promise<Ev[]> {
+  const rows = await topicEvidence(topic.id, documentIds);
+  const byDoc = new Map<string, SegRow[]>();
+  for (const r of rows) {
+    if (!r.material) continue;
+    const list = byDoc.get(r.document_id) ?? [];
+    list.push(r);
+    byDoc.set(r.document_id, list);
+  }
+  const share = Math.max(
+    1500,
+    Math.floor(config.compile.conceptEvidenceTokens / Math.max(1, Math.min(speaking, CONCEPT_MAX_DOCUMENTS))),
+  );
+  const out: Ev[] = [];
+  for (const [documentId, list] of byDoc) {
+    // What the planner chose comes before what a name search found.
+    const ranked = [...list].sort(
+      (a, b) => Number(a.origin === 'retrieval') - Number(b.origin === 'retrieval') || a.ordinal - b.ordinal,
+    );
+    let used = 0;
+    const kept: SegRow[] = [];
+    for (const r of ranked) {
+      if (kept.length && used + r.tokens > share) continue;
+      kept.push(r);
+      used += r.tokens;
+    }
+    kept.sort((a, b) => a.ordinal - b.ordinal);
+    // Each document must be cited at least once, or it should not have been shown.
+    for (const r of kept) out.push(asEv(r, `doc:${documentId}`));
+  }
+  return out;
+}
+
+/**
+ * The passages an overview is written from: those the document's memo names for what the document
+ * is, covers and concludes, and a passage of each of its parts (compile/context.ts). `parts` is
+ * how many passages the document has in all, so that the writer knows what it was not shown (a deck
+ * of forty slides is not "two slides"); `read` is whether a memo chose them.
+ */
+export async function docEvidence(
+  topic: Topic,
+  memo: Memo | undefined,
+): Promise<{
+  ev: Ev[];
+  parts: number;
+  read: boolean;
+  blocks: Array<{ title: string; labels: string[] }>;
+  loose: string[];
+  full: boolean;
+  pages: Array<{ title: string; labels: string[] }>;
+}> {
+  const rows = await sql<SegRow[]>`
+    select s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal
+    from documents d join version_segments vs on vs.version_id = d.current_version_id
+    join segments s on s.id = vs.segment_id
+    where d.id = ${topic.document_id} order by vs.ordinal`;
+  // What the planner left to the overview has no page of its own (plan.ts): the overview reads it first.
+  const held = (
+    await sql<
+      { segment_id: string }[]
+    >`select segment_id from topic_evidence where topic_id = ${topic.id} and origin <> 'context'`
+  ).map((r) => r.segment_id);
+  // The pages written from the document, in its order, each with the passage that stands for it (context.ts).
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const unsure = await untrustedNumbers(rows.filter((r) => r.material).map((r) => r.id));
+  const written = (
+    await sql<{ id: string; name: string; segments: string[] }[]>`
+      select t.id, t.name, array_agg(te.segment_id order by vs.ordinal) as segments
+      from topics t join documents d on d.id = t.document_id
+      join topic_evidence te on te.topic_id = t.id and te.origin <> 'context'
+      join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = te.segment_id
+      where t.kind = 'section' and t.status = 'active' and t.document_id = ${topic.document_id}
+      group by t.id, t.name order by min(vs.ordinal), t.id`
+  ).flatMap((p) => {
+    const passage = pagePassage(
+      p.segments.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+      unsure,
+    );
+    return passage ? [{ id: p.id, name: p.name, passage }] : [];
+  });
+  const chosen = new Set(
+    overviewEvidence(
+      rows,
+      memo,
+      config.compile.articleEvidenceTokens,
+      held,
+      written.map((p) => p.passage),
+    ),
+  );
+  const ev = rows.filter((r) => chosen.has(r.id));
+  // The blocks the planner left to the overview (page-rule.ts), each to be a part of it under its own title.
+  const label = new Map(ev.map((r) => [r.id, r.label]));
+  const blocks = (
+    await heldBlocks(
+      topic.document_id ?? '',
+      ev.map((r) => r.id),
+    )
+  ).map((b) => ({
+    title: b.title,
+    segments: b.segments,
+    labels: [...new Set(b.segments.map((id) => label.get(id) ?? ''))].filter(Boolean),
+  }));
+  // What the overview holds is on no other page, so it owes every line of it, as a section owes its own (findGaps):
+  // all but what is about the document itself, which is owed a mention at most.
+  const aside = new Set([
+    ...(memo?.aside ?? []).flatMap((i) => i.segments),
+    ...(await asideSegments(topic.document_id ?? '')),
+  ]);
+  const holds = held.filter((id) => chosen.has(id) && byId.get(id)?.material && !aside.has(id));
+  // An overview planned under an earlier rule may hold far more than one page carries. Asked to carry all of it,
+  // it would run to several pages; it is written as before, from those passages, until the document is planned
+  // again (replan.ts), which the coverage duty sees to.
+  const full =
+    holds.reduce((n, id) => n + (byId.get(id)?.tokens ?? 0), 0) <= config.compile.pageCarryTokens * OVERSIZED;
+  const owed = new Set(full ? holds : []);
+  // Held passages the planner put in no block have no name of their own: the writer is told of them all the same.
+  const inBlock = new Set(blocks.flatMap((b) => b.segments));
+  const loose = [...new Set(ev.filter((r) => owed.has(r.id) && !inBlock.has(r.id)).map((r) => r.label))].filter(
+    Boolean,
+  );
+  // The overview owes each page a mention, resting on that page's passage (a coverage group of its own).
+  const shownPages = written.filter((p) => chosen.has(p.passage));
+  const groupOf = new Map(shownPages.map((p) => [p.passage, `${PAGE_GROUP}${p.id}`]));
+  return {
+    ev: ev.map((r) => asEv(r, groupOf.get(r.id) ?? (owed.has(r.id) ? r.id : undefined))),
+    parts: rows.filter((r) => r.material).length,
+    read: !!memo,
+    blocks: blocks.map((b) => ({ title: b.title, labels: b.labels })),
+    loose,
+    full,
+    pages: shownPages.map((p) => ({ title: p.name, labels: [label.get(p.passage) ?? ''].filter(Boolean) })),
+  };
+}
+
+/** Lines of `a` that do not occur in `b`, compared without spacing and punctuation. */
+export function linesOnlyIn(a: string, b: string): string[] {
+  const other = new Set(b.split('\n').map(normName));
+  return a.split('\n').filter((l) => l.trim() && !other.has(normName(l)));
+}
+
+/** Places of one clause a writer is told word for word: past these, the clause was reworked throughout and its two texts say it better. */
+const PLACES_TOLD = 16;
+
+/** What an amendment took out of a clause and put in, word for word, as the writer is told it; nothing for a clause written anew. */
+export function wordsChanged(before: string, after: string): string[] {
+  const places = rewordings(before, after) ?? [];
+  return places.length > PLACES_TOLD ? [] : places.map((w) => prompts.evidence.reworded(w.out, w.in));
+}
+
+/** Old and new text of every clause a revision touched. */
+export async function changesEvidence(topic: Topic): Promise<{ ev: Ev[]; omitted: number; prevLabel: string }> {
+  const [ver] = await sql<
+    { id: string; version_seq: number }[]
+  >`select id, version_seq from document_versions where id = ${topic.version_id}`;
+  if (!ver) return { ev: [], omitted: 0, prevLabel: '' };
+  const [prev] = await sql<{ id: string; issued: string | null; rule_no: string | null }[]>`
+    select id, coalesce(issued_date, effective_date)::text as issued, meta->'header'->>'rule_no' as rule_no
+    from document_versions where document_id = ${topic.document_id} and status = 'linked' and version_seq < ${ver.version_seq}
+    order by version_seq desc limit 1`;
+  if (!prev) return { ev: [], omitted: 0, prevLabel: '' };
+  const changed = await sql<(SegRow & { change: string; similarity: number | null; prev_segment_id: string | null })[]>`
+    select s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal, vs.change, vs.similarity, vs.prev_segment_id
+    from version_segments vs join segments s on s.id = vs.segment_id
+    where vs.version_id = ${ver.id} and vs.change in ('modified', 'added') order by vs.ordinal`;
+  const oldRows = await sql<SegRow[]>`
+    select distinct on (s.id) s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal
+    from version_segments vs join segments s on s.id = vs.segment_id
+    where vs.version_id = ${prev.id}
+      and (s.id = any(${changed.map((c) => c.prev_segment_id).filter((x): x is string => !!x)})
+           or s.id in (select segment_id from version_removed where version_id = ${ver.id}))
+    order by s.id, vs.ordinal`;
+  const oldById = new Map(oldRows.map((r) => [r.id, r]));
+  const used = new Set<string>();
+  const pairs: Ev[][] = [];
+  for (const c of changed) {
+    const group = `chg:${c.id}`;
+    const old = c.change === 'modified' && c.prev_segment_id ? oldById.get(c.prev_segment_id) : undefined;
+    if (old) {
+      used.add(old.id);
+      const o: Ev = { ...asEv(old, group), role: 'old', change: 'modified' };
+      const n: Ev = { ...asEv(c, group), role: 'new', change: 'modified' };
+      // Word for word, what the amendment took out and put in: the writer says what changed from this, not from reading two long clauses against each other.
+      const differs = wordsChanged(old.text, c.text);
+      if (differs.length) n.differs = differs;
+      // A long clause with a small amendment: show the lines that differ.
+      if (old.tokens + c.tokens > 1200 && (c.similarity ?? 0) >= 0.5) {
+        const was = linesOnlyIn(old.text, c.text);
+        const now = linesOnlyIn(c.text, old.text);
+        if (was.length + now.length > 0) {
+          o.shown = prompts.evidence.onlyChanged(was);
+          n.shown = prompts.evidence.onlyChanged(now);
+        }
+      }
+      pairs.push([o, n]);
+    } else {
+      pairs.push([{ ...asEv(c, group), role: 'new', change: 'added' }]);
+    }
+  }
+  for (const r of oldRows.sort((a, b) => a.ordinal - b.ordinal)) {
+    if (!used.has(r.id)) pairs.push([{ ...asEv(r, `chg:${r.id}`), role: 'old', change: 'removed' }]);
+  }
+  // A full rewrite of a regulation does not fit one article: the article describes
+  // what fits, the rest is listed by rule below and shown in the comparison view.
+  let budget = Math.floor(config.compile.conceptEvidenceTokens * 1.5);
+  const ev: Ev[] = [];
+  let omitted = 0;
+  for (const pair of pairs) {
+    for (const e of pair) if (e.shown.length > 2400) e.shown = `${e.shown.slice(0, 2400)}\n${prompts.evidence.cut}`;
+    const cost = pair.reduce((n, e) => n + Math.ceil((e.shown.length + (e.differs?.join('').length ?? 0)) / 1.6), 0);
+    if (budget - cost < 0 && ev.length) {
+      omitted++;
+      continue;
+    }
+    budget -= cost;
+    ev.push(...pair);
+  }
+  return { ev, omitted, prevLabel: [prev.issued, prev.rule_no].filter(Boolean).join(' ') };
+}
+
+export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
+  const { before, beforeRemoved, after, afterAdded, loose: looseNote } = prompts.evidence;
+  const out: string[] = [];
+  let last = '';
+  ev.forEach((e, i) => {
+    if (e.document_id !== last) {
+      const d = docs.get(e.document_id);
+      const info = [d?.issuer, d?.rule_no, d?.issued ? `${d.issued} ${d.revision_kind ?? ''}`.trim() : '']
+        .filter(Boolean)
+        .join(', ');
+      out.push(prompts.evidence.document(d?.title ?? '', info, d?.profile ?? ''));
+      last = e.document_id;
+    }
+    const clause = e.restates ? ev.findIndex((x) => x.id === e.restates!.clause) + 1 : 0;
+    const tag =
+      e.role === 'old'
+        ? ` ${e.change === 'removed' ? beforeRemoved : before}`
+        : e.role === 'new'
+          ? ` ${e.change === 'added' ? afterAdded : after}`
+          : e.context
+            ? ` ${prompts.evidence.elsewhere}`
+            : e.corrects
+              ? ` ${prompts.evidence.correcting(e.corrects)}`
+              : e.restates && clause > 0
+                ? ` ${prompts.evidence.restating(e.restates.name, e.restates.date, `S${clause}`)}`
+                : '';
+    const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
+    // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
+    const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
+    const notes = [loose ? looseNote : '', e.untrusted ? prompts.evidence.untrusted : '']
+      .filter(Boolean)
+      .map((n) => `${n}\n`)
+      .join('');
+    out.push(
+      `[S${i + 1}]${tag} ${e.label}${where}\n${notes}${e.shown}${e.differs?.length ? `\n${prompts.evidence.differs(e.differs)}` : ''}`,
+    );
+  });
+  return out.join('\n\n');
+}

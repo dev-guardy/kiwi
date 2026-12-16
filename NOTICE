@@ -1,0 +1,12 @@
+KiWi
+Copyright 2026 The KiWi Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is built on open-source packages, container images, models and fonts that keep their own licences.
+docs/THIRD_PARTY.md lists each of them with its licence and the conditions it carries.
+
+jszip, which mammoth depends on, is offered under MIT or GPL-3.0-or-later; KiWi uses it under MIT.
+
+The server image draws pages with @napi-rs/canvas, which includes FreeType. Portions of this software are
+copyright (c) The FreeType Project (https://freetype.org). All rights reserved.

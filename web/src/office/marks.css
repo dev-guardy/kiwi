@@ -1,0 +1,26 @@
+/* The small marks of the office used across pages: an agent's face, and the dot that says something is live. */
+.agent-face {
+  image-rendering: pixelated;
+  flex: none;
+  display: block;
+}
+.agent-face.away {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+.live-dot {
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: var(--sp-4);
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 1px;
+  animation: office-pulse 1.8s ease-in-out infinite;
+  animation-play-state: var(--loop);
+}
+@keyframes office-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

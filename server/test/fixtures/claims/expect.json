@@ -1,0 +1,10 @@
+{
+  "note": "Synthetic documents about fictional organisations and companies, written for the checks of test/claims-fixtures.test.ts and the attribution area of the evaluation suite. Nothing in them is real.",
+  "scope": { "garam": "garam-duty.md", "nuri": "nuri-duty.md", "nuri_revised": "nuri-duty-rev.md", "rule": "당직근무자는 근무 시작", "values": { "garam": "30분", "nuri": "120분", "nuri_revised": "90분" } },
+  "forecasts": [
+    { "file": "ninefold-sensor.md", "issuer": "나인폴드증권", "date": "2026-03-27", "forecast": "590억 원" },
+    { "file": "seorin-robot.md", "issuer": "서린증권", "date": "2026-04-02", "forecast": "1,824억 원" }
+  ],
+  "flattened_table": { "file": "ninefold-sensor.md", "figure_only_in_rows": "4,630", "figure_also_in_prose": "590" },
+  "contact": { "file": "ninefold-sensor.md", "text": "research@example.invalid" }
+}

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 472" width="760" height="472" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">
+<title>Questions answered right</title>
+<desc>KiWi 80.7%; Multi-query (RAG-Fusion) 80.3%; HyDE 78.0%; Self-query (metadata filter) 77.7%; Parent-document (small-to-big) 77.7%; Hybrid search + reranker 77.3%; Contextual retrieval 76.7%; Hybrid + query decomposition 76.3%; RAPTOR 76.3%; KiWi, source passages only 76.3%; Sentence window 76.0%; Semantic chunking 75.0%; Naive RAG (dense top-k) 69.3%; right context handed over: 77.2%</desc>
+<text x="0" y="20" font-size="15" font-weight="600" fill="#efefef">Questions answered right</text>
+<text x="0" y="40" font-size="12" fill="#9c9c9c">300 questions · 64 documents · 1,960 chunks</text>
+<line x1="218" y1="76" x2="218" y2="444" stroke="#474747" stroke-width="1" stroke-linecap="round"/>
+<text x="218" y="460" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">0%</text>
+<line x1="340.5" y1="76" x2="340.5" y2="444" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="340.5" y="460" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">25%</text>
+<line x1="463" y1="76" x2="463" y2="444" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="463" y="460" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">50%</text>
+<line x1="585.5" y1="76" x2="585.5" y2="444" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="585.5" y="460" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">75%</text>
+<line x1="708" y1="76" x2="708" y2="444" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="708" y="460" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">100%</text>
+<line x1="596.2" y1="68" x2="596.2" y2="444" stroke="#9c9c9c" stroke-width="1" stroke-linecap="round"/>
+<text x="591.2" y="72" font-size="11" fill="#9c9c9c" text-anchor="end">right context handed over: 77.2%</text>
+<path d="M218,87 h391.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-391.3 z" fill="#338ced"/>
+<text x="208" y="98" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="end">KiWi</text>
+<text x="619.3" y="98" font-size="12" font-weight="600" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">80.7%</text>
+<path d="M218,115 h389.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-389.6 z" fill="#7a7a7a"/>
+<text x="208" y="126" font-size="12.5" fill="#efefef" text-anchor="end">Multi-query (RAG-Fusion)</text>
+<text x="617.6" y="126" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">80.3%</text>
+<path d="M218,143 h378.2 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-378.2 z" fill="#7a7a7a"/>
+<text x="208" y="154" font-size="12.5" fill="#efefef" text-anchor="end">HyDE</text>
+<text x="606.2" y="154" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">78.0%</text>
+<path d="M218,171 h376.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-376.6 z" fill="#7a7a7a"/>
+<text x="208" y="182" font-size="12.5" fill="#efefef" text-anchor="end">Self-query (metadata filter)</text>
+<text x="604.6" y="182" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">77.7%</text>
+<path d="M218,199 h376.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-376.6 z" fill="#7a7a7a"/>
+<text x="208" y="210" font-size="12.5" fill="#efefef" text-anchor="end">Parent-document (small-to-big)</text>
+<text x="604.6" y="210" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">77.7%</text>
+<path d="M218,227 h374.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-374.9 z" fill="#7a7a7a"/>
+<text x="208" y="238" font-size="12.5" fill="#efefef" text-anchor="end">Hybrid search + reranker</text>
+<text x="602.9" y="238" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">77.3%</text>
+<path d="M218,255 h371.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-371.7 z" fill="#7a7a7a"/>
+<text x="208" y="266" font-size="12.5" fill="#efefef" text-anchor="end">Contextual retrieval</text>
+<text x="599.7" y="266" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">76.7%</text>
+<path d="M218,283 h370 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-370 z" fill="#7a7a7a"/>
+<text x="208" y="294" font-size="12.5" fill="#efefef" text-anchor="end">Hybrid + query decomposition</text>
+<text x="598" y="294" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">76.3%</text>
+<path d="M218,311 h370 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-370 z" fill="#7a7a7a"/>
+<text x="208" y="322" font-size="12.5" fill="#efefef" text-anchor="end">RAPTOR</text>
+<text x="598" y="322" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">76.3%</text>
+<path d="M218,339 h370 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-370 z" fill="#7a7a7a"/>
+<text x="208" y="350" font-size="12.5" fill="#efefef" text-anchor="end">KiWi, source passages only</text>
+<text x="598" y="350" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">76.3%</text>
+<path d="M218,367 h368.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-368.4 z" fill="#7a7a7a"/>
+<text x="208" y="378" font-size="12.5" fill="#efefef" text-anchor="end">Sentence window</text>
+<text x="596.4" y="378" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">76.0%</text>
+<path d="M218,395 h363.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-363.5 z" fill="#7a7a7a"/>
+<text x="208" y="406" font-size="12.5" fill="#efefef" text-anchor="end">Semantic chunking</text>
+<text x="591.5" y="406" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">75.0%</text>
+<path d="M218,423 h335.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-335.7 z" fill="#7a7a7a"/>
+<text x="208" y="434" font-size="12.5" fill="#efefef" text-anchor="end">Naive RAG (dense top-k)</text>
+<text x="563.7" y="434" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">69.3%</text>
+</svg>

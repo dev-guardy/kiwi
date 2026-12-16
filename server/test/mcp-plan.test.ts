@@ -1,0 +1,56 @@
+/**
+ * The MCP search tool's `plan` switch: a caller that has already split and phrased its queries
+ * (an assistant's own planner does) asks for them to be searched as given, skipping the search's own reading
+ * of the query, which costs a model call (search/plan.ts).
+ */
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+const agent = vi.hoisted(() => ({
+  agentSearch: vi.fn(async () => ({ results: [{ ref: 'passage:1' }] })),
+  agentSearchText: vi.fn(async () => 'Search: 당직 근무 변경 절차'),
+}));
+vi.mock('../src/api/agent.ts', async (original) => ({ ...(await original<object>()), ...agent }));
+
+const { mcpPost } = await import('../src/api/mcp.ts');
+const viewer = { kind: 'guest' } as unknown as Parameters<typeof mcpPost>[1];
+const app = new Hono();
+app.post('/mcp', (c) => mcpPost(c, viewer));
+
+const call = (method: string, params: Record<string, unknown> = {}) =>
+  app.request('/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+
+describe('MCP search plan switch', () => {
+  it('describes plan as an optional boolean of the search tool', async () => {
+    const body = (await (await call('tools/list')).json()) as {
+      result: { tools: Array<{ name: string; inputSchema: { properties: Record<string, { type: string }> } }> };
+    };
+    const search = body.result.tools.find((tool) => tool.name === 'search')!;
+    expect(search.inputSchema.properties.plan?.type).toBe('boolean');
+  });
+
+  it('searches the query as given when plan is false, and reads it first otherwise', async () => {
+    await call('tools/call', { name: 'search', arguments: { query: '당직 근무 변경 절차', plan: false } });
+    expect(agent.agentSearchText).toHaveBeenLastCalledWith(
+      viewer,
+      '당직 근무 변경 절차',
+      10,
+      expect.any(String),
+      undefined,
+      { plan: false },
+    );
+    await call('tools/call', { name: 'search', arguments: { query: '당직 근무 변경 절차', format: 'json' } });
+    expect(agent.agentSearch).toHaveBeenLastCalledWith(
+      viewer,
+      '당직 근무 변경 절차',
+      10,
+      expect.any(String),
+      undefined,
+      { plan: true },
+    );
+  });
+});

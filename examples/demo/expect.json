@@ -1,0 +1,1231 @@
+{
+  "about": "Ground truth for the KiWi demo corpus (examples/demo/files), read by `cli eval suite`. Every file is fictional and was written for this project. Patterns are regular expressions matched against text with whitespace kept; a string is matched literally.",
+  "collections": {
+    "demo": {
+      "name": "Demo",
+      "readers": "all"
+    },
+    "members": {
+      "name": "Demo (members only)",
+      "readers": "members"
+    }
+  },
+  "files": {
+    "garam-parking-regulation-2026-03.hwpx": {
+      "format": "hwpx",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "가람시 공유 전동킥보드 주차 관리 규정",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "제5조(견인 유예시간)"
+        },
+        {
+          "text": "50분이 지나도"
+        },
+        {
+          "text": "[별표 1] 견인료와 보관료"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "구분",
+            "견인료(원/건)",
+            "보관료(원/일)"
+          ],
+          "row": [
+            "공유 전동킥보드",
+            "30,000",
+            "8,000"
+          ]
+        }
+      ],
+      "dates": {
+        "issued": "2026-03-02",
+        "effective": "2026-04-01"
+      },
+      "kind": "regulation",
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "garam-parking-regulation-2026-09.hwpx": {
+      "format": "hwpx",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "amendment",
+      "title": "가람시 공유 전동킥보드 주차 관리 규정",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "35분이 지나도"
+        },
+        {
+          "text": "12시간 이내에"
+        },
+        {
+          "text": "부칙 <제117호, 2026. 9. 1.>"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "구분",
+            "견인료(원/건)",
+            "보관료(원/일)"
+          ],
+          "row": [
+            "공유 전동킥보드",
+            "30,000",
+            "12,000"
+          ]
+        }
+      ],
+      "dates": {
+        "issued": "2026-09-01",
+        "effective": "2026-10-01"
+      },
+      "kind": "regulation",
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "dongbu-parking-rules.txt": {
+      "format": "txt",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "동부구 공유 전동킥보드 주차 운영 세칙",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "견인 유예시간은 120분으로 한다"
+        },
+        {
+          "text": "1건에 25,000원으로 한다"
+        }
+      ],
+      "dates": {
+        "issued": "2026-05-20",
+        "effective": "2026-06-01"
+      },
+      "kind": "regulation",
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "dongbu-parking-rules-2026-11.txt": {
+      "format": "txt",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "amendment",
+      "title": "동부구 공유 전동킥보드 주차 운영 세칙",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "견인 유예시간은 90분으로 한다"
+        },
+        {
+          "text": "24시간 이내에 처리 결과를"
+        },
+        {
+          "text": "부칙 <제15호, 2026. 11. 16.>"
+        }
+      ],
+      "dates": {
+        "issued": "2026-11-16",
+        "effective": "2026-12-01"
+      },
+      "kind": "regulation",
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "dongbu-notice-2026-41.pdf": {
+      "format": "pdf",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "(즉시 견인|하천 산책로|공고 제2026-41호)",
+      "pages": 1,
+      "scanned": true,
+      "status": [
+        "ok",
+        "partial"
+      ],
+      "status_without_vision": [
+        "needs_ocr"
+      ],
+      "strings": [
+        {
+          "text": "물빛천",
+          "page": 1,
+          "vision": true
+        },
+        {
+          "pattern": "2[.,]4\\s*(킬로미터|km)",
+          "page": 1,
+          "vision": true
+        }
+      ],
+      "dates": {
+        "issued": "2026-06-15"
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "transport-working-meeting-2026-06.docx": {
+      "format": "docx",
+      "collection": "members",
+      "lang": "ko",
+      "phase": "base",
+      "title": "실무회의",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "GR-PILOT-07"
+        },
+        {
+          "text": "50분에서 35분으로"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "안건",
+            "현황",
+            "논의"
+          ]
+        }
+      ],
+      "restricted": [
+        "물푸레길",
+        "GR-PILOT-07"
+      ],
+      "dates": {
+        "issued": "2026-06-04"
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "ninefold-quillon-2026-04.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "Quillon",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "target price of KRW 48,000"
+        },
+        {
+          "text": "KRW 182.4 billion"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Item",
+            "FY2025 (actual)",
+            "FY2026 (forecast)"
+          ],
+          "row": [
+            "Revenue (KRW billion)",
+            "160.0",
+            "182.4"
+          ]
+        }
+      ],
+      "dates": {
+        "issued": "2026-04-14"
+      },
+      "author": "Ninefold Research",
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "NR-2026-031-quillon-initiation.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "duplicate_of": "ninefold-quillon-2026-04.md",
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "ninefold-quillon-2026-08.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "Quillon",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "from KRW 48,000 to KRW 41,500"
+        },
+        {
+          "text": "KRW 163.9 billion"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Item",
+            "April 2026 note",
+            "August 2026 note"
+          ],
+          "row": [
+            "Target price (KRW)",
+            "48,000",
+            "41,500"
+          ]
+        }
+      ],
+      "dates": {
+        "issued": "2026-08-20"
+      },
+      "author": "Ninefold Research",
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "seorin-quillon-2026-05.docx": {
+      "format": "docx",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "퀼론모빌리티",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "목표주가를 39,000원으로"
+        },
+        {
+          "text": "1,745억원"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "항목",
+            "2025년(실적)",
+            "2026년(전망)"
+          ],
+          "row": [
+            "매출액(억원)",
+            "1,600",
+            "1,745"
+          ]
+        }
+      ],
+      "dates": {
+        "issued": "2026-05-07"
+      },
+      "author": "서린투자리서치",
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "garam-mobility-bulletin-01.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "가람 모빌리티 소식 제1호",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "1,284건"
+        }
+      ],
+      "dates": {
+        "issued": "2026-04-30"
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "garam-mobility-bulletin-02.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "가람 모빌리티 소식 제2호",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "3,906건"
+        },
+        {
+          "text": "RoveDock 40대"
+        }
+      ],
+      "dates": {
+        "issued": "2026-06-30",
+        "effective": null
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "bulletin-01-correction.txt": {
+      "format": "txt",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "정정",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "1,248건"
+        }
+      ],
+      "dates": {
+        "issued": "2026-05-08"
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "parking-compliance-note.pdf": {
+      "format": "pdf",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "Parking Compliance",
+      "layout": "two columns from the first section on; a paragraph runs from the foot of the left column to the top of the right one",
+      "pages": 2,
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "Within 300 metres of a dock, the share of scooters parked in compliance with the draft city rules rose from 71.2% to 88.6%",
+          "page": 1
+        },
+        {
+          "text": "Riders who end a trip near their destination rarely walk back to a dock",
+          "page": 1
+        },
+        {
+          "text": "Each scooter was assigned to the nearest dock by walking distance along the street network, not by straight-line distance",
+          "page": 1
+        },
+        {
+          "text": "Northshore Transit Institute",
+          "page": 2
+        }
+      ],
+      "order": [
+        "1. Introduction",
+        "2. Data and method",
+        "3. Results",
+        "4. Discussion",
+        "5. Limitations",
+        "References"
+      ],
+      "tables": [
+        {
+          "header": [
+            "Distance to nearest dock",
+            "Compliance before (%)",
+            "Compliance after (%)",
+            "Scooters observed after (count)"
+          ],
+          "row": [
+            "0 to 300 m",
+            "71.2",
+            "88.6",
+            "604"
+          ],
+          "page": 1
+        }
+      ],
+      "dates": {
+        "issued": "2026-02-10"
+      },
+      "author": "Garam Urban Mobility Lab",
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "quillon-h1-2026-report.pdf": {
+      "format": "pdf",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "(Operating Report|First Half)",
+      "layout": "a report of tables: units in the headers, negative numbers, decimals, signed changes and footnotes",
+      "pages": 2,
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "KRW 83,090 million, 3.9% more than in the first half of 2025",
+          "page": 1
+        },
+        {
+          "text": "Includes the cost of moving 120 scooters out of the riverside zone in May",
+          "page": 1
+        },
+        {
+          "text": "the change is in rides, not per cent",
+          "page": 2
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "District",
+            "Revenue H1 2026 (KRW million)",
+            "Change on H1 2025 (%)",
+            "Operating profit (KRW million) [a]",
+            "Margin (%)"
+          ],
+          "row": [
+            "Seobu-gu [b]",
+            "28,960",
+            "-3.8",
+            "-310",
+            "-1.1"
+          ],
+          "page": 1
+        },
+        {
+          "header": [
+            "Quarter",
+            "Scooters towed (count)",
+            "Towing fees (KRW million)",
+            "Storage fees (KRW million)",
+            "Total (KRW million)"
+          ],
+          "row": [
+            "2026-Q1",
+            "2,003",
+            "60.1",
+            "43.3",
+            "103.4"
+          ],
+          "page": 1
+        },
+        {
+          "header": [
+            "Indicator",
+            "H1 2025",
+            "H1 2026",
+            "Change"
+          ],
+          "row": [
+            "Rides per scooter per day (rides) [c]",
+            "3.70",
+            "3.87",
+            "+0.17"
+          ],
+          "page": 2
+        }
+      ],
+      "dates": {
+        "issued": "2026-08-14"
+      },
+      "author": "Quillon Mobility",
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "parking-compliance-note.ko.md": {
+      "format": "md",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "주차 준수",
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "71.2%에서 88.6%로"
+        }
+      ],
+      "dates": {
+        "issued": "2026-02-10"
+      },
+      "boilerplate": [
+        "KiWi 시연용으로 지어낸"
+      ]
+    },
+    "rovedock-manual.pdf": {
+      "format": "pdf",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "RoveDock",
+      "pages": 14,
+      "status": [
+        "ok"
+      ],
+      "strings": [
+        {
+          "text": "2.2 Rated Dock Interval (RDI)",
+          "page": 2
+        },
+        {
+          "text": "longer than the Rated Dock Interval",
+          "page": 13
+        },
+        {
+          "text": "E19",
+          "page": 14
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Parameter",
+            "RD-200",
+            "RD-200X"
+          ],
+          "row": [
+            "Weight without canopy (kg)",
+            "86",
+            "132"
+          ],
+          "page": 4
+        },
+        {
+          "header": [
+            "Battery level at return (%)",
+            "Time to full, RD-200 bay (min)",
+            "Time to full, RD-200X bay (min)"
+          ],
+          "page": 9
+        }
+      ],
+      "footnotes": [
+        {
+          "text": "Charging power drops to 200 W per bay",
+          "page": 4
+        }
+      ],
+      "boilerplate": [
+        "Fictional document written for the KiWi demo corpus"
+      ]
+    },
+    "rovedock-launch-deck.pptx": {
+      "format": "pptx",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "RoveDock",
+      "pages": 7,
+      "status": [
+        "ok",
+        "partial"
+      ],
+      "status_without_vision": [
+        "partial"
+      ],
+      "strings": [
+        {
+          "text": "RoveDock launch in Garam City",
+          "page": 1
+        },
+        {
+          "pattern": "Unlock fee:?\\s*KRW\\s*1,?200",
+          "page": 4,
+          "vision": true
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "District",
+            "Docks (count)",
+            "Bays (count)",
+            "First dock opens"
+          ],
+          "row": [
+            "Dongbu-gu",
+            "40",
+            "240",
+            "2026-07-01"
+          ],
+          "page": 5
+        }
+      ]
+    },
+    "quillon-quarterly-2026.xlsx": {
+      "format": "xlsx",
+      "collection": "demo",
+      "lang": "en",
+      "phase": "base",
+      "title": "Quillon",
+      "status": [
+        "ok"
+      ],
+      "tables": [
+        {
+          "header": [
+            "Quarter",
+            "Revenue (KRW million)",
+            "Rides (thousand)",
+            "Active scooters (units)",
+            "Towing and storage fees paid (KRW million)"
+          ],
+          "row": [
+            "2026-Q2",
+            "43,210",
+            "2,688",
+            "7,400",
+            "124.1"
+          ]
+        }
+      ],
+      "dates": {
+        "as_of": "2026-06-30"
+      }
+    },
+    "garam-towing-by-district.csv": {
+      "format": "csv",
+      "collection": "demo",
+      "lang": "ko",
+      "phase": "base",
+      "title": "견인",
+      "status": [
+        "ok"
+      ],
+      "tables": [
+        {
+          "header": [
+            "구",
+            "분기",
+            "견인 대수(대)",
+            "보관료 수입(천원)",
+            "평균 보관 일수(일)"
+          ],
+          "row": [
+            "중앙구",
+            "2026-Q2",
+            "1469",
+            "30555",
+            "2.6"
+          ]
+        }
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "a": "garam-parking-regulation-2026-09.hwpx",
+      "b": "garam-parking-regulation-2026-03.hwpx",
+      "relation": "revision_of",
+      "why": "the amended edition of the same regulation (제101호, amended by 제117호)"
+    },
+    {
+      "a": "dongbu-parking-rules-2026-11.txt",
+      "b": "dongbu-parking-rules.txt",
+      "relation": "revision_of",
+      "why": "the amended edition of the same district rules (세칙 제12호, amended by 제15호)"
+    },
+    {
+      "a": "NR-2026-031-quillon-initiation.md",
+      "b": "ninefold-quillon-2026-04.md",
+      "relation": "duplicate",
+      "why": "the same bytes under another name"
+    },
+    {
+      "a": "garam-mobility-bulletin-02.md",
+      "b": "garam-mobility-bulletin-01.md",
+      "relation": "series_next",
+      "why": "issue no. 2 of the same bulletin"
+    },
+    {
+      "a": "ninefold-quillon-2026-08.md",
+      "b": "ninefold-quillon-2026-04.md",
+      "relation": "series_next",
+      "why": "the same firm's later note on the same company; it replaces the April forecasts but is a new note, not a new edition"
+    },
+    {
+      "a": "bulletin-01-correction.txt",
+      "b": "garam-mobility-bulletin-01.md",
+      "relation": "corrects",
+      "why": "corrects one figure (1,284 to 1,248)"
+    },
+    {
+      "a": "parking-compliance-note.ko.md",
+      "b": "parking-compliance-note.pdf",
+      "relation": "translation_of",
+      "why": "Korean translation of the English working note"
+    },
+    {
+      "a": "seorin-quillon-2026-05.docx",
+      "b": "ninefold-quillon-2026-04.md",
+      "relation": "same_subject_independent",
+      "why": "two research firms on the same company, with different ratings and targets"
+    },
+    {
+      "a": "dongbu-parking-rules.txt",
+      "b": "garam-parking-regulation-2026-03.hwpx",
+      "relation": "same_subject_independent",
+      "why": "same subject, different scope (one district) and different rules"
+    },
+    {
+      "a": "rovedock-manual.pdf",
+      "b": "bulletin-01-correction.txt",
+      "relation": "unrelated"
+    },
+    {
+      "a": "quillon-quarterly-2026.xlsx",
+      "b": "dongbu-notice-2026-41.pdf",
+      "relation": "unrelated"
+    }
+  ],
+  "must_not_merge": [
+    [
+      "garam-parking-regulation-2026-03.hwpx",
+      "dongbu-parking-rules.txt"
+    ],
+    [
+      "ninefold-quillon-2026-04.md",
+      "seorin-quillon-2026-05.docx"
+    ],
+    [
+      "garam-mobility-bulletin-01.md",
+      "garam-mobility-bulletin-02.md"
+    ],
+    [
+      "bulletin-01-correction.txt",
+      "garam-mobility-bulletin-01.md"
+    ],
+    [
+      "garam-parking-regulation-2026-09.hwpx",
+      "dongbu-parking-rules-2026-11.txt"
+    ]
+  ],
+  "facts": [
+    {
+      "id": "city-grace-old",
+      "file": "garam-parking-regulation-2026-03.hwpx",
+      "value": "(?<![\\d,.])50\\s*(분|minutes?)",
+      "superseded_by": "city-grace-new",
+      "context": "(35|개정|변경|바뀌|종전|이전|기존|까지|줄|단축|amend|chang|previous|former|until|reduc|shorten|from)",
+      "when": "(2026\\s*[.년-]\\s*0?[349](?!\\d)|2026\\s*[.년-]\\s*10(?!\\d)|(?<!\\d)(3|4|9|10)\\s*월|(March|April|September|October))",
+      "key": true
+    },
+    {
+      "id": "city-grace-new",
+      "file": "garam-parking-regulation-2026-09.hwpx",
+      "value": "(?<![\\d,.])35\\s*(분|minutes?)",
+      "key": true
+    },
+    {
+      "id": "city-storage-new",
+      "file": "garam-parking-regulation-2026-09.hwpx",
+      "value": "(?<![\\d,.])12,?000\\s*(원|won|KRW)?",
+      "key": true
+    },
+    {
+      "id": "city-storage-old",
+      "file": "garam-parking-regulation-2026-03.hwpx",
+      "value": "(?<![\\d,.])8,000\\s*원",
+      "superseded_by": "city-storage-new",
+      "context": "(12,?000|개정|변경|바뀌|종전|이전|기존|까지|인상|올|amend|chang|previous|former|until|rais|increas|from)",
+      "when": "(2026\\s*[.년-]\\s*0?[349](?!\\d)|2026\\s*[.년-]\\s*10(?!\\d)|(?<!\\d)(3|4|9|10)\\s*월|(March|April|September|October))"
+    },
+    {
+      "id": "dongbu-grace-old",
+      "file": "dongbu-parking-rules.txt",
+      "value": "(?<![\\d,.])120\\s*(분|minutes?)",
+      "superseded_by": "dongbu-grace-new",
+      "context": "(90\\s*(분|min)|개정|변경|바뀌|종전|이전|기존|까지|줄|단축|amend|chang|previous|former|until|reduc|shorten|from\\s+120|earlier)",
+      "when": "(2026\\s*[.년-]\\s*0?[56](?!\\d)|2026\\s*[.년-]\\s*1[12](?!\\d)|(?<!\\d)(5|6|11|12)\\s*월|(May|June|November|December))",
+      "scope": {
+        "terms": "(동부구|Dongbu)",
+        "files": [
+          "dongbu-parking-rules.txt",
+          "garam-mobility-bulletin-02.md"
+        ]
+      },
+      "key": true
+    },
+    {
+      "id": "dongbu-grace-new",
+      "file": "dongbu-parking-rules-2026-11.txt",
+      "value": "(?<![\\d,.])90\\s*(분|minutes?)",
+      "scope": {
+        "terms": "(동부구|Dongbu)",
+        "files": [
+          "dongbu-parking-rules.txt",
+          "dongbu-parking-rules-2026-11.txt"
+        ]
+      },
+      "key": true
+    },
+    {
+      "id": "dongbu-fee",
+      "file": "dongbu-parking-rules.txt",
+      "value": "(?<![\\d,.])25,?000\\s*(원|won)",
+      "scope": {
+        "terms": "(동부구|Dongbu)",
+        "files": [
+          "dongbu-parking-rules.txt",
+          "garam-mobility-bulletin-02.md"
+        ]
+      },
+      "key": true
+    },
+    {
+      "id": "dongbu-handling-old",
+      "about": "(신고|처리|알려|알리|통보|회신|답변|report|repl|notif|respond|handl)",
+      "file": "dongbu-parking-rules.txt",
+      "value": "(?<![\\d,.])48\\s*(시간|hours?)",
+      "superseded_by": "dongbu-handling-new",
+      "context": "(24\\s*(시간|hours?)|개정|변경|바뀌|종전|이전|기존|까지|줄|단축|amend|chang|previous|former|until|reduc|shorten|from\\s+48|earlier)",
+      "when": "(2026\\s*[.년-]\\s*0?[56](?!\\d)|2026\\s*[.년-]\\s*1[12](?!\\d)|(?<!\\d)(5|6|11|12)\\s*월|(May|June|November|December))",
+      "scope": {
+        "terms": "(동부구|Dongbu)",
+        "files": [
+          "dongbu-parking-rules.txt"
+        ]
+      }
+    },
+    {
+      "id": "dongbu-handling-new",
+      "about": "(신고|처리|알려|알리|통보|회신|답변|report|repl|notif|respond|handl)",
+      "file": "dongbu-parking-rules-2026-11.txt",
+      "value": "(?<![\\d,.])24\\s*(시간|hours?)",
+      "scope": {
+        "terms": "(동부구|Dongbu)",
+        "files": [
+          "dongbu-parking-rules.txt",
+          "dongbu-parking-rules-2026-11.txt"
+        ],
+        "shared": true
+      }
+    },
+    {
+      "id": "ninefold-target-apr",
+      "file": "ninefold-quillon-2026-04.md",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])48,?000",
+      "author": "(Ninefold|나인폴드)",
+      "date": "(April|4월|2026-04|NR-2026-031)",
+      "superseded_by": "ninefold-target-aug",
+      "context": "(41,?500|하향|낮추|내리|cut|lower|downgrad|from|이전|종전|앞서|earlier|previous)",
+      "key": true
+    },
+    {
+      "id": "ninefold-target-aug",
+      "file": "ninefold-quillon-2026-08.md",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])41,?500",
+      "author": "(Ninefold|나인폴드)",
+      "date": "(August|8월|2026-08|NR-2026-058)",
+      "key": true
+    },
+    {
+      "id": "ninefold-revenue-apr",
+      "file": "ninefold-quillon-2026-04.md",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])(182\\.4|1,?824)(?![\\d])",
+      "author": "(Ninefold|나인폴드)",
+      "date": "(April|4월|2026-04|NR-2026-031)",
+      "superseded_by": "ninefold-revenue-aug",
+      "context": "(163\\.9|1,?639|하향|낮추|내리|cut|lower|from|이전|종전|앞서|earlier|previous)"
+    },
+    {
+      "id": "ninefold-revenue-aug",
+      "file": "ninefold-quillon-2026-08.md",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])(163\\.9|1,?639)(?![\\d])",
+      "author": "(Ninefold|나인폴드)",
+      "date": "(August|8월|2026-08|NR-2026-058)"
+    },
+    {
+      "id": "seorin-target",
+      "file": "seorin-quillon-2026-05.docx",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])39,?000",
+      "author": "(서린|Seorin)",
+      "date": "(5월|May|2026-05|SR-0507)",
+      "key": true
+    },
+    {
+      "id": "seorin-revenue",
+      "file": "seorin-quillon-2026-05.docx",
+      "kind": "forecast",
+      "value": "(?<![\\d,.])(1,?745|174\\.5)(?![\\d])",
+      "author": "(서린|Seorin)",
+      "date": "(5월|May|2026-05|SR-0507)"
+    },
+    {
+      "id": "march-towing-corrected",
+      "file": "bulletin-01-correction.txt",
+      "value": "(?<![\\d,.])1,?248\\s*(건|scooters|vehicles|cases)?",
+      "key": true
+    },
+    {
+      "id": "march-towing-wrong",
+      "file": "garam-mobility-bulletin-01.md",
+      "value": "(?<![\\d,.])1,?284",
+      "corrected_by": "march-towing-corrected",
+      "context": "(1,?248|정정|바로잡|잘못|오류|수정|correct|wrong|error|revised)"
+    },
+    {
+      "id": "rdi",
+      "file": "rovedock-manual.pdf",
+      "value": "(?<![\\d,.])72\\s*(시간|hours?)",
+      "key": true
+    },
+    {
+      "id": "seobu-loss",
+      "file": "quillon-h1-2026-report.pdf",
+      "value": "(-|−|–|손실|적자|loss)\\s*(KRW\\s*)?310|310\\s*(million|백만)?.{0,20}(loss|손실|적자)",
+      "key": true
+    },
+    {
+      "id": "compliance-near-dock",
+      "file": "parking-compliance-note.pdf",
+      "value": "88\\.6\\s*%",
+      "key": true
+    }
+  ],
+  "amendments": [
+    {
+      "from": "garam-parking-regulation-2026-03.hwpx",
+      "to": "garam-parking-regulation-2026-09.hwpx",
+      "modified": [
+        "머리말",
+        "제5조",
+        "제8조",
+        "[별표 1]"
+      ],
+      "added": [
+        "부칙 <제117호"
+      ],
+      "removed": []
+    },
+    {
+      "from": "dongbu-parking-rules.txt",
+      "to": "dongbu-parking-rules-2026-11.txt",
+      "modified": [
+        "머리말",
+        "제3조",
+        "제6조"
+      ],
+      "added": [
+        "부칙 <제15호"
+      ],
+      "removed": []
+    }
+  ],
+  "searches": [
+    {
+      "q": "견인 유예시간 35분",
+      "files": [
+        "garam-parking-regulation-2026-09.hwpx"
+      ]
+    },
+    {
+      "q": "동부구 견인료",
+      "files": [
+        "dongbu-parking-rules.txt",
+        "garam-mobility-bulletin-02.md"
+      ]
+    },
+    {
+      "q": "물빛교 새봄교 즉시 견인 구간",
+      "files": [
+        "dongbu-notice-2026-41.pdf"
+      ],
+      "page": 1,
+      "vision": true
+    },
+    {
+      "q": "Rated Dock Interval definition",
+      "files": [
+        "rovedock-manual.pdf"
+      ],
+      "page": 2
+    },
+    {
+      "q": "RD-200X weight without canopy",
+      "files": [
+        "rovedock-manual.pdf"
+      ],
+      "page": 4
+    },
+    {
+      "q": "error code E19",
+      "files": [
+        "rovedock-manual.pdf"
+      ],
+      "page": 14
+    },
+    {
+      "q": "charging time RD-200X bay 30% battery",
+      "files": [
+        "rovedock-manual.pdf"
+      ],
+      "page": 9
+    },
+    {
+      "q": "parking compliance within 300 m of a dock",
+      "files": [
+        "parking-compliance-note.pdf",
+        "parking-compliance-note.ko.md"
+      ]
+    },
+    {
+      "q": "Ninefold Research target price Quillon",
+      "files": [
+        "ninefold-quillon-2026-08.md",
+        "ninefold-quillon-2026-04.md"
+      ]
+    },
+    {
+      "q": "서린투자리서치 퀼론모빌리티 목표주가",
+      "files": [
+        "seorin-quillon-2026-05.docx"
+      ]
+    },
+    {
+      "q": "RoveDock launch pricing unlock fee",
+      "files": [
+        "rovedock-launch-deck.pptx"
+      ],
+      "page": 4,
+      "vision": true
+    },
+    {
+      "q": "Dongbu-gu rollout docks bays",
+      "files": [
+        "rovedock-launch-deck.pptx"
+      ],
+      "page": 5
+    },
+    {
+      "q": "Quillon quarterly towing fees paid",
+      "files": [
+        "quillon-quarterly-2026.xlsx",
+        "ninefold-quillon-2026-08.md"
+      ]
+    },
+    {
+      "q": "중앙구 2분기 견인 대수",
+      "files": [
+        "garam-towing-by-district.csv"
+      ]
+    },
+    {
+      "q": "Seobu-gu operating loss first half 2026",
+      "files": [
+        "quillon-h1-2026-report.pdf"
+      ],
+      "page": 1
+    },
+    {
+      "q": "rides per scooter per day",
+      "files": [
+        "quillon-h1-2026-report.pdf"
+      ],
+      "page": 2
+    },
+    {
+      "q": "3월 견인 실적 정정",
+      "files": [
+        "bulletin-01-correction.txt"
+      ]
+    },
+    {
+      "q": "물푸레길 시범 주차구역",
+      "files": [
+        "transport-working-meeting-2026-06.docx"
+      ],
+      "as": "member"
+    }
+  ],
+  "topics": [
+    {
+      "name": "towing grace period",
+      "pattern": "(견인\\s*유예|towing grace|grace period)",
+      "files": [
+        "garam-parking-regulation-2026-09.hwpx",
+        "dongbu-parking-rules.txt"
+      ]
+    },
+    {
+      "name": "storage and towing fees",
+      "pattern": "(보관료|견인료|storage fee|towing fee)",
+      "files": [
+        "garam-parking-regulation-2026-09.hwpx",
+        "dongbu-parking-rules.txt"
+      ]
+    },
+    {
+      "name": "no-parking zones",
+      "pattern": "(주차\\s*금지\\s*구역|no-parking zone)",
+      "files": [
+        "garam-parking-regulation-2026-09.hwpx"
+      ]
+    },
+    {
+      "name": "RoveDock",
+      "pattern": "(RoveDock|로브독|거치대)",
+      "files": [
+        "rovedock-manual.pdf",
+        "rovedock-launch-deck.pptx"
+      ]
+    },
+    {
+      "name": "Quillon Mobility forecasts",
+      "pattern": "(Quillon|퀼론)",
+      "files": [
+        "ninefold-quillon-2026-08.md",
+        "seorin-quillon-2026-05.docx"
+      ]
+    }
+  ],
+  "control": {
+    "restricted_file": "transport-working-meeting-2026-06.docx",
+    "guest_must_not_find": [
+      "물푸레길",
+      "GR-PILOT-07"
+    ],
+    "removed_file": "garam-faq-draft.md",
+    "removed_markers": [
+      "은사시",
+      "GR-FAQ-913"
+    ]
+  }
+}

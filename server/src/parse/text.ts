@@ -1,0 +1,96 @@
+import { decodeText, splitLines } from './encoding.ts';
+import { FigureSink } from './figures.ts';
+import type { Line, ParsedFile } from './types.ts';
+
+export function parsePlain(data: Uint8Array, format: 'txt' | 'md'): ParsedFile {
+  const lines: Line[] = [];
+  let titleHint: string | undefined;
+  for (const raw of splitLines(decodeText(data).replace(/^﻿/, ''))) {
+    const t = raw.replace(/\s+$/g, '');
+    if (!t.trim()) continue;
+    const h = format === 'md' ? /^(#{1,6})\s+(.*)$/.exec(t) : null;
+    if (h) {
+      const text = (h[2] ?? '').trim();
+      if (h[1]!.length === 1 && !titleHint) titleHint = text;
+      lines.push({ text, heading: h[1]!.length });
+    } else lines.push({ text: t.trim() });
+  }
+  return { format, lines, titleHint, warnings: [] };
+}
+
+export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
+  const mammoth = (await import('mammoth')).default;
+  // Markdown keeps headings and table rows as recognisable lines.
+  // Pictures are taken out as they are met and leave a numbered mark where they stood.
+  const pictures: Uint8Array[] = [];
+  const res = await mammoth.convertToHtml(
+    { buffer: Buffer.from(data) },
+    {
+      convertImage: mammoth.images.imgElement(async (image) => {
+        pictures.push(new Uint8Array(await image.readAsBuffer()));
+        return { src: `figure:${pictures.length - 1}` };
+      }),
+    },
+  );
+  const sink = new FigureSink();
+  const figureLines: Array<Line | undefined> = [];
+  const lines: Line[] = [];
+  /** Lines for the pictures marked inside a piece of HTML, in order. */
+  const figuresIn = async (html: string): Promise<Line[]> => {
+    const out: Line[] = [];
+    for (const m of html.matchAll(/<img\b[^>]*>/g)) {
+      const n = Number(/\bsrc="figure:(\d+)"/.exec(m[0])?.[1] ?? -1);
+      if (!pictures[n]) continue;
+      const alt = /\balt="([^"]*)"/.exec(m[0])?.[1];
+      figureLines[n] ??= await sink.add(pictures[n]!, {
+        caption:
+          alt &&
+          !/^(?:그림|picture|image)\s*\d*$/i.test(alt.trim()) &&
+          !/\.(?:png|jpe?g|gif|bmp|emf|wmf)$/i.test(alt.trim())
+            ? strip(alt)
+            : undefined,
+      });
+      if (figureLines[n]) out.push(figureLines[n]!);
+    }
+    return out;
+  };
+  let titleHint: string | undefined;
+  const strip = (s: string) =>
+    s
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const re = /<(h[1-6]|p|tr|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
+  for (const m of res.value.matchAll(re)) {
+    const tag = m[1]!;
+    if (tag === 'tr') {
+      const cells = [...m[2]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => strip(c[1]!));
+      if (cells.some(Boolean)) lines.push({ text: cells.join(' | '), table: true });
+      lines.push(...(await figuresIn(m[2]!)));
+      continue;
+    }
+    const text = strip(m[2]!);
+    if (!text) {
+      lines.push(...(await figuresIn(m[2]!)));
+      continue;
+    }
+    if (tag.startsWith('h')) {
+      const level = Number(tag[1]);
+      if (level === 1 && !titleHint) titleHint = text;
+      lines.push({ text, heading: level });
+    } else lines.push({ text });
+    lines.push(...(await figuresIn(m[2]!)));
+  }
+  return {
+    format: 'docx',
+    lines,
+    titleHint,
+    warnings: [...res.messages.filter((x) => x.type === 'error').map((x) => x.message), ...sink.warnings()],
+    media: sink.media,
+  };
+}

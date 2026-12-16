@@ -1,0 +1,210 @@
+# Continuous integration.
+#
+# Nothing here needs a secret or a model: the compile pipeline is exercised against
+# in-process model stubs (server/test/e2e/stubs.ts), and every database is a throwaway one
+# made on the job's own PostgreSQL (server/test/helpers/testdb.ts). Images are built to
+# prove they build, and are never pushed.
+#
+# Third-party actions are pinned to full commit SHAs; the comment names the release.
+# Dependabot (.github/dependabot.yml) proposes new ones.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Explicitly bash, so that a failing command inside a pipe fails the step (-o pipefail).
+    shell: bash
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  check:
+    name: Lint, typecheck, web build, publication checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      # No source material, stored data, secret or personal address in the repository, and
+      # .gitignore keeps them out before they exist (scripts/check-publish.mjs).
+      - run: node scripts/check-publish.mjs
+      - run: pnpm install --frozen-lockfile
+      # Formatting and lint rules (biome.jsonc), then files, exports and dependencies nothing uses (knip.jsonc).
+      - run: pnpm lint
+      - run: pnpm knip
+      # Server, web and the demo scripts: tsc --noEmit; the web's also checks that every style value is on the scale.
+      - run: pnpm typecheck
+      - run: pnpm --filter @kiwi/web build
+      # docs/THIRD_PARTY.md lists the licences of what is shipped. A dependency added or changed
+      # without updating that list fails here, so a new licence is read before it is merged.
+      - run: node scripts/third-party.mjs --check
+
+  server-tests:
+    name: Server unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kiwi
+          POSTGRES_PASSWORD: kiwi
+          POSTGRES_DB: kiwi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kiwi -d kiwi"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Tests that need a database make their own here and drop it.
+      TEST_DATABASE_SERVER_URL: postgres://kiwi:kiwi@127.0.0.1:5432/postgres
+      # No unit test searches. An address where nothing answers makes one that tried fail at once.
+      OPENSEARCH_URL: http://127.0.0.1:1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Tests that need PostgreSQL skip themselves when none answers. Here one must answer, so a
+      # skip is a failure of the job, not a pass with less tested.
+      - name: pnpm --filter @kiwi/server test
+        run: |
+          pnpm --filter @kiwi/server test 2>&1 | tee unit.log
+          if grep -q '\[skip\] tests that need a database' unit.log; then
+            echo '::error::tests that need PostgreSQL were skipped'
+            exit 1
+          fi
+
+  e2e:
+    name: End-to-end pipeline (stub model, real search)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kiwi
+          POSTGRES_PASSWORD: kiwi
+          POSTGRES_DB: kiwi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kiwi -d kiwi"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_SERVER_URL: postgres://kiwi:kiwi@127.0.0.1:5432/postgres
+      # With a real OpenSearch the scenario also checks that search, suggestions and removal
+      # keep a restricted document from those who may not read it. Its indices carry a prefix
+      # of their own and are dropped at the end.
+      E2E_OPENSEARCH_URL: http://127.0.0.1:9200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The search engine as deployed: OpenSearch with the Korean analyser (nori), which the
+      # index mapping needs. A service container cannot be built from a Dockerfile, so it is
+      # built and started here.
+      - name: Build the OpenSearch image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/opensearch
+          file: docker/opensearch/Dockerfile
+          load: true
+          push: false
+          tags: kiwi/opensearch:ci
+          cache-from: type=gha,scope=opensearch
+          cache-to: type=gha,scope=opensearch,mode=max
+      - name: Start OpenSearch
+        run: |
+          docker run -d --name opensearch -p 127.0.0.1:9200:9200 \
+            -e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true \
+            -e OPENSEARCH_JAVA_OPTS='-Xms1g -Xmx1g' kiwi/opensearch:ci
+          for _ in $(seq 1 90); do
+            if curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s' >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          docker logs opensearch
+          exit 1
+      - name: pnpm --filter @kiwi/server test:e2e
+        run: |
+          pnpm --filter @kiwi/server test:e2e 2>&1 | tee e2e.log
+          if grep -q '\[skip\] tests that need a database' e2e.log; then
+            echo '::error::the end-to-end test was skipped'
+            exit 1
+          fi
+      - name: OpenSearch log
+        if: failure()
+        run: docker logs opensearch 2>&1 | tail -n 200
+
+  images:
+    name: Image ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The server image's build ends with a self-check that loads every module and native parser.
+          - image: server
+            context: .
+            file: docker/server/Dockerfile
+          - image: web
+            context: .
+            file: docker/web/Dockerfile
+          - image: postgres
+            context: docker/postgres
+            file: docker/postgres/Dockerfile
+          - image: opensearch
+            context: docker/opensearch
+            file: docker/opensearch/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build (not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          tags: kiwi/${{ matrix.image }}:ci
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max

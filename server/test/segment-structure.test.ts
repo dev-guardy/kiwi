@@ -1,0 +1,393 @@
+/**
+ * Cutting a document into passages by the structure the parser found and the grammar of the
+ * text, whatever kind of document it is (segment/segmenter.ts): tables with what explains them,
+ * articles inside a report, footnotes apart, figures that are no headings, labels from pages and
+ * printed headings. No model and no database.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Line, ParsedFile } from '../src/parse/types.ts';
+import { segmentFile, wrapGlue } from '../src/segment/segmenter.ts';
+
+const file = (lines: Line[], format = 'pdf'): ParsedFile => ({ format, lines, warnings: [] }) as unknown as ParsedFile;
+const prose = (n: number, page = 1): Line[] =>
+  Array.from({ length: n }, (_, i) => ({
+    text: `${i + 1}분기 실적은 메모리 가격 상승과 출하 증가에 힘입어 시장 기대를 크게 웃돌았으며 하반기에도 이어질 것으로 본다.`,
+    page,
+  }));
+
+describe('tables', () => {
+  it('keeps a table with its caption, its units and its notes, apart from the prose around it', () => {
+    const lines: Line[] = [
+      ...prose(3),
+      { text: '표 1. 분기별 실적 전망', page: 1 },
+      { text: '(단위: 백만원)', page: 1 },
+      { text: '| 구분 | 1Q26 | 2Q26 | 3Q26 |', table: true, page: 1 },
+      { text: '| 매출액 | 39,880 | 43,210 | 44,600 |', table: true, page: 1 },
+      { text: '| 영업이익 | 3,412 | 4,105 | 4,480 |', table: true, page: 1 },
+      { text: '주: 2Q26부터 추정치', page: 1 },
+      { text: '자료: 회사 자료, 증권사 추정', page: 1 },
+      ...prose(2),
+    ];
+    const seg = segmentFile(file(lines), { maxTokens: 120 });
+    const holder = seg.segments.filter((s) => s.text.includes('| 매출액 |'));
+    expect(holder).toHaveLength(1);
+    for (const part of [
+      '표 1. 분기별 실적 전망',
+      '(단위: 백만원)',
+      '| 구분 |',
+      '| 영업이익 |',
+      '주: 2Q26부터 추정치',
+      '자료: 회사 자료',
+    ])
+      expect(holder[0]!.text).toContain(part);
+  });
+});
+
+describe('a table too long for one passage', () => {
+  it('is cut between rows, and every piece opens with the whole head: the row of groups and the row under it', () => {
+    const group = '| 위법·부당 유형별 지적사항 | 처분 양정기준 | 처분 양정기준 | 처분 양정기준 | 처분 양정기준 |';
+    const columns = '| 위법·부당 유형별 지적사항 | 징계 | 경고 | 주의 | 개선 |';
+    const marks = Array.from(
+      { length: 60 },
+      (_, i) => `| ㅇ 지적사항 ${i + 1} | ${['◉ | | |', '| ◉ | |', '| | ◉ |', '| | | ◉'][i % 4]} |`,
+    );
+    const lines: Line[] = [
+      { text: '별지 처분 양정기준', page: 1 },
+      ...[group, columns, ...marks].map((text) => ({ text, table: true, page: 1 })),
+    ];
+    const pieces = segmentFile(file(lines), { maxTokens: 200 }).segments.filter((s) => s.text.includes('◉'));
+    expect(pieces.length).toBeGreaterThan(2);
+    for (const p of pieces) {
+      const rows = p.text.split('\n').filter((l) => l.startsWith('| '));
+      expect(rows.slice(0, 2)).toEqual([group, columns]);
+      // The head stands once in a piece.
+      expect(rows.filter((r) => r === columns)).toHaveLength(1);
+    }
+    for (const m of marks) expect(pieces.filter((p) => p.text.split('\n').includes(m))).toHaveLength(1);
+  });
+
+  it('never cuts a head in two, nor leaves one at the foot of the piece before its rows', () => {
+    const group = '| 유형 | 처분 양정기준 | 처분 양정기준 |';
+    const columns = '| 유형 | 경고 | 주의 |';
+    const marks = Array.from({ length: 30 }, (_, i) => `| ㅇ 지적사항 ${i + 1} | ${i % 2 ? '◉ |' : '| ◉'} |`);
+    // Prose of every length before the table, so that the size limit falls on each row of the head in turn.
+    for (let before = 1; before <= 12; before++) {
+      const lines: Line[] = [
+        ...Array.from({ length: before }, (_, i) => ({
+          text: `${i + 1}. 감사 결과 처분은 다음 기준에 따라 정한다는 것을 밝혀 둔다.`,
+          page: 1,
+        })),
+        ...[group, columns, ...marks].map((text) => ({ text, table: true, page: 1 })),
+      ];
+      const pieces = segmentFile(file(lines), { maxTokens: 110 }).segments;
+      for (const p of pieces) {
+        const all = p.text.split('\n');
+        const rows = all.filter((l) => l.startsWith('| '));
+        if (rows.length === 0) continue;
+        expect(rows.slice(0, 2)).toEqual([group, columns]);
+        // A head is followed by a row it is the head of.
+        expect(all[all.length - 1]).not.toBe(columns);
+        expect(all[all.length - 1]).not.toBe(group);
+      }
+      for (const m of marks) expect(pieces.filter((p) => p.text.split('\n').includes(m))).toHaveLength(1);
+    }
+  });
+
+  it('carries one row where the first row names the columns itself', () => {
+    const head = '| 구분 | 2024 | 2025 | 2026E |';
+    const rows = Array.from({ length: 60 }, (_, i) => `| 항목 ${i + 1} | ${100 + i} | ${200 + i} | ${300 + i} |`);
+    const lines: Line[] = [
+      { text: '재무상태표', page: 1 },
+      ...[head, ...rows].map((text) => ({ text, table: true, page: 1 })),
+    ];
+    const pieces = segmentFile(file(lines), { maxTokens: 200 }).segments.filter((s) => s.text.includes('| 항목'));
+    expect(pieces.length).toBeGreaterThan(2);
+    for (const p of pieces) expect(p.text.split('\n').filter((l) => l.startsWith('| '))[0]).toBe(head);
+    for (const p of pieces.slice(1)) expect(p.text.split('\n').filter((l) => l.startsWith('| '))[1]).not.toBe(rows[0]);
+  });
+});
+
+describe('articles inside another kind of document', () => {
+  it('applies the statute grammar from the regulation attached to a report, and only there', () => {
+    const lines: Line[] = [
+      { text: '1. 추진 배경', page: 1 },
+      ...prose(5),
+      { text: '2. 개선 방향', page: 1 },
+      ...prose(5),
+      { text: '붙임 1', page: 2 },
+      { text: '시험부대 보안점검 규정', page: 2 },
+      { text: '제1조(목적) 이 규정은 시험부대의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
+      { text: '제2조(정의) 이 규정에서 사용하는 용어의 뜻은 다음과 같다.', page: 2 },
+      { text: '제3조(점검) 부대장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.statuteFrom).not.toBeNull();
+    const before = seg.segments.slice(0, seg.statuteFrom!);
+    const after = seg.segments.slice(seg.statuteFrom!);
+    expect(before.map((s) => s.label)).toEqual(['1. 추진 배경', '2. 개선 방향']);
+    expect(after.filter((s) => s.kind === 'article').map((s) => s.label)).toEqual([
+      '제1조(목적)',
+      '제2조(정의)',
+      '제3조(점검)',
+    ]);
+    // A regulation from its first line is cut by the statute grammar throughout.
+    const regulation = segmentFile(
+      file(lines.slice(lines.findIndex((l) => l.text === '시험부대 보안점검 규정')), 'txt'),
+    );
+    expect(regulation.statuteFrom).toBe(0);
+  });
+
+  it('does not take a document that only mentions articles for a regulation', () => {
+    const lines: Line[] = [
+      ...prose(3),
+      { text: '제3조(점검)에 따라 실시한 결과는 다음과 같다.', page: 1 },
+      ...prose(3),
+    ];
+    expect(segmentFile(file(lines)).statuteFrom).toBeNull();
+  });
+});
+
+describe('labels', () => {
+  it('never takes a line of figures for a heading', () => {
+    const lines: Line[] = [
+      { text: '7.9 100', page: 3 },
+      ...prose(2, 3),
+      { text: '91.9 88.4 102.2', page: 3 },
+      { text: '1.5 2.0 2.5 3.0', page: 3 },
+      ...prose(2, 3),
+    ];
+    const seg = segmentFile(file(lines));
+    for (const s of seg.segments) {
+      expect(s.label).not.toMatch(/^[\d.\s]+$/);
+      expect(s.path.join(' ')).not.toMatch(/\d\.\d \d/);
+    }
+  });
+
+  it('names an untitled passage by its pages, and by a heading printed larger above it', () => {
+    const lines: Line[] = [
+      { text: '수주 사이클의 Re-rating은 이제 시작', page: 3, scale: 1.8 },
+      ...prose(4, 3),
+      ...prose(3, 4),
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.segments[0]!.label).toBe('수주 사이클의 Re-rating은 이제 시작 (3–4쪽)');
+    expect(seg.segments[0]!.page_start).toBe(3);
+    // Without a printed heading: the pages alone.
+    const plain = segmentFile(file(prose(4, 7)));
+    expect(plain.segments[0]!.label).toBe('7쪽');
+  });
+
+  it('takes no sentence and no axis with a caption for a printed heading, and joins a heading printed over two lines', () => {
+    const sentence = segmentFile(file([{ text: '매수를 추천한다.', page: 2, scale: 1.8 }, ...prose(4, 2)]));
+    expect(sentence.segments[0]!.label).toBe('2쪽');
+    for (const text of [
+      '2.5 P/B 2.2배 목표주가 40 60 3.0',
+      '2.0 미드텀 평균 P/B 2.1배 52,000원',
+      '1.5 미드텀 평균, 2026년 하방 25 2.0',
+      '26.0 동부구, 47% 40.3만 대',
+      '0.9 -1SD',
+      '3.00 Total $ 2.9조',
+    ]) {
+      expect(segmentFile(file([{ text, page: 5, scale: 1.6 }, ...prose(4, 5)])).segments[0]!.label, text).toBe('5쪽');
+    }
+    // On a chart, a value and its label look like a numbered subsection; text does not follow them.
+    const chart = segmentFile(
+      file([
+        ...prose(3, 6),
+        { text: '35.6 서부구, 6%', page: 6 },
+        { text: '12.1', page: 6 },
+        { text: '2.7 서부 운영사', page: 6 },
+        { text: '8.8 9.1', page: 6 },
+      ]),
+    );
+    for (const seg of chart.segments) expect(seg.label).not.toMatch(/서부구|운영사/);
+    // A numbered subsection followed by its text is a heading.
+    expect(segmentFile(file([{ text: '2.1 추진 배경', page: 5 }, ...prose(4, 5)])).segments[0]!.label).toBe(
+      '2.1 추진 배경',
+    );
+    // A numbered heading with a figure in its words is still one.
+    expect(
+      segmentFile(file([{ text: '3. 2026년 매출 2.5% 증가 요인', page: 5 }, ...prose(4, 5)])).segments[0]!.label,
+    ).toBe('3. 2026년 매출 2.5% 증가 요인');
+    const twoLines = segmentFile(
+      file([
+        { text: '이 리포트를', page: 1, scale: 1.6 },
+        { text: '읽어야 하는 이유', page: 1, scale: 1.8 },
+        ...prose(4, 1),
+      ]),
+    );
+    expect(twoLines.segments[0]!.label).toBe('이 리포트를 읽어야 하는 이유 (1쪽)');
+  });
+
+  it('keeps the rows of a table printed without rules apart, and names a table by the title over it', () => {
+    const rows: Line[] = [
+      { text: '포괄손익계산서', page: 5, scale: 1.3 },
+      { text: '(억원) 2024 2025 2026F', page: 5, full: true },
+      { text: '매출액 1,462 1,503 1,720', page: 5, full: true },
+      { text: '영업이익 129 152 248', page: 5, full: true },
+      { text: '영업이익률(%) 8.8 10.1 14.4', page: 5 },
+    ];
+    const statement = segmentFile(file(rows)).segments[0]!;
+    expect(statement.label).toBe('포괄손익계산서 (5쪽)');
+    expect(statement.text.split('\n')).toEqual([
+      '포괄손익계산서',
+      '(억원) 2024 2025 2026F',
+      '매출액 1,462 1,503 1,720',
+      '영업이익 129 152 248',
+      '영업이익률(%) 8.8 10.1 14.4',
+    ]);
+    // A caption at the top names the passage, past the source note of the table before it.
+    const captioned = segmentFile(
+      file([{ text: '자료: 회사 자료', page: 2 }, { text: '표 1. 분기별 실적 추이 및 전망', page: 2 }, ...prose(4, 2)]),
+    );
+    expect(captioned.segments[0]!.label).toBe('표 1. 분기별 실적 추이 및 전망 (2쪽)');
+  });
+
+  it('names the parts under a banner printed over each by the title on their page', () => {
+    // Each company's note opens with a banner ("COMPANY" / [logo] / "UPDATE"), the analyst's box, then the company and the note's title.
+    const note = (page: number, company: string, title: string): Line[] => [
+      { text: 'COMPANY', page, scale: 2 },
+      ...(page === 9
+        ? [{ text: '', page, figure: { hash: 'f'.repeat(64), mime: 'image/png', width: 40, height: 12 } }]
+        : []),
+      { text: 'UPDATE', page, scale: 2 },
+      { text: '목표주가 48,000원 현재주가 36,250원 시가총액 4,350억원 주식수 12,000,000주', page, scale: 0.8 },
+      { text: '투자의견 BUY BUY 2026E EPS 2,175 2,367 -8.1% 2027E EPS 2,984 3,146', page, scale: 0.8 },
+      ...prose(14, page).map((l) => ({ ...l, scale: 0.8 })),
+      { text: company, page, scale: 2.4 },
+      { text: title, page, scale: 1.4 },
+      ...prose(4, page),
+    ];
+    const segs = segmentFile(
+      file([
+        ...note(3, '한빛타이어 (900210)', '1Q26 Review: 견조한 실적'),
+        ...note(6, '누리부품 (900230)', '도크 냉각 설계의 핵심'),
+        ...note(9, '세온전자 (900250)', 'NDR take-aways'),
+      ]),
+    ).segments;
+    const labels = segs.map((s) => s.label);
+    expect(labels.some((l) => /UPDATE/.test(l))).toBe(false);
+    for (const [page, company] of [
+      [3, '한빛타이어 (900210)'],
+      [6, '누리부품 (900230)'],
+      [9, '세온전자 (900250)'],
+    ] as const) {
+      expect(segs.find((s) => s.page_start === page && s.kind !== 'figure')!.label).toContain(company);
+    }
+    // Printed once, a banner still names what it is over.
+    const once = segmentFile(file(note(3, '한빛타이어 (900210)', '1Q26 Review: 견조한 실적'))).segments;
+    expect(once[0]!.label).toMatch(/^COMPANY UPDATE/);
+  });
+
+  it('names a passage by the heading it starts under, not one printed further down it', () => {
+    const lines: Line[] = [
+      { text: '메모리 업황 점검', page: 1, scale: 1.6 },
+      ...prose(24, 1),
+      { text: '투자의견과 목표주가', page: 2, scale: 1.6 },
+      ...prose(3, 2),
+    ];
+    const segs = segmentFile(file(lines)).segments;
+    expect(segs.length).toBeGreaterThan(1);
+    expect(segs[0]!.label).toMatch(/^메모리 업황 점검 \(/);
+    const later = segs.find((s) => s.text.includes('투자의견과 목표주가'))!;
+    expect(later.label).toBe(
+      later.text.startsWith('투자의견과 목표주가')
+        ? '투자의견과 목표주가 (2쪽)'
+        : `메모리 업황 점검 (${later.page_start === later.page_end ? `${later.page_start}쪽` : `${later.page_start}–${later.page_end}쪽`})`,
+    );
+  });
+
+  it('keeps footnotes together, apart from the text they annotate', () => {
+    const lines: Line[] = [
+      { text: '# 개요', heading: 1 },
+      { text: '메모리 가격은 2분기에 다시 올랐다.[^1] 수요는 서버에서 나왔다.[^2]' },
+      { text: '[^1]: 시장조사기관 집계, 2026년 6월.' },
+      { text: '[^2]: 회사 발표.' },
+    ];
+    const seg = segmentFile(file(lines, 'md'));
+    const notes = seg.segments.find((s) => s.key === 'notes');
+    expect(notes?.label).toBe('각주');
+    expect(notes?.text).toContain('[^1]: 시장조사기관 집계');
+    expect(notes?.text).toContain('[^2]: 회사 발표.');
+    expect(seg.segments.find((s) => s.key !== 'notes')!.text).not.toContain('[^1]:');
+  });
+});
+
+describe('lists', () => {
+  it('takes "다." at the start of a line for the end of a wrapped word, unless it follows "가." and "나."', () => {
+    const lines: Line[] = [
+      { text: '회사는 올해 영업이익 전망을 시장 예상보다 낮게 조정했', page: 1, full: true },
+      { text: '다. 이에 따라 목표주가도 함께 내렸으며 투자의견은 유지했다.', page: 1 },
+      { text: '조정의 근거는 다음과 같다.', page: 1 },
+      { text: '가. 메모리 가격 상승세가 둔화될 것으로 본다.', page: 1 },
+      { text: '나. 출하 증가율이 낮아질 것으로 본다.', page: 1 },
+      { text: '다. 비용 부담이 커질 것으로 본다.', page: 1 },
+    ];
+    expect(
+      segmentFile(file(lines))
+        .segments.map((s) => s.text)
+        .join('\n')
+        .split('\n'),
+    ).toEqual([
+      '회사는 올해 영업이익 전망을 시장 예상보다 낮게 조정했다. 이에 따라 목표주가도 함께 내렸으며 투자의견은 유지했다.',
+      '조정의 근거는 다음과 같다.',
+      '가. 메모리 가격 상승세가 둔화될 것으로 본다.',
+      '나. 출하 증가율이 낮아질 것으로 본다.',
+      '다. 비용 부담이 커질 것으로 본다.',
+    ]);
+  });
+});
+
+describe('wrapped lines', () => {
+  it('does not run a line set as runs far apart into the line under it', () => {
+    const lines: Line[] = [
+      // A section banner reaching the margin only because its two runs are set at either side.
+      { text: 'COMPANY UPDATE  가람전자', page: 1, full: true },
+      { text: '포괄손익계산서  재무상태표', page: 1, full: true },
+      {
+        text: '도킹 스테이션에서 커패시터 업체의 역할은 순간 전력 부족을 막아 주는 완충 장치이며 그 수요는 계속 늘어날 것으로',
+        page: 1,
+        full: true,
+        trailingSpace: true,
+      },
+      { text: '본다.', page: 1 },
+    ];
+    expect(
+      segmentFile(file(lines))
+        .segments.map((s) => s.text)
+        .join('\n')
+        .split('\n'),
+    ).toEqual([
+      'COMPANY UPDATE 가람전자',
+      '포괄손익계산서 재무상태표',
+      '도킹 스테이션에서 커패시터 업체의 역할은 순간 전력 부족을 막아 주는 완충 장치이며 그 수요는 계속 늘어날 것으로 본다.',
+    ]);
+  });
+});
+
+describe('slides', () => {
+  it('keeps each slide whole in a deck', () => {
+    const lines: Line[] = [
+      { text: '슬라이드 1', heading: 2, page: 1 },
+      { text: 'Micro mobility 재편', page: 1 },
+      { text: '추진 전략', heading: 2, page: 2 },
+      { text: '1. 도킹 플랫폼', page: 2 },
+      { text: '현장 적용을 넓힌다', page: 2 },
+      { text: '2. 데이터', page: 2 },
+      { text: '주행 기록을 모은다', page: 2 },
+    ];
+    const seg = segmentFile(file(lines, 'pptx'));
+    expect(seg.segments.map((s) => s.label)).toEqual(['슬라이드 1', '추진 전략']);
+    expect(seg.segments[1]!.text).toContain('2. 데이터');
+  });
+});
+
+describe('lines of a wrapped paragraph joined again', () => {
+  it('goes on without a space after a Latin word broken at its hyphen', () => {
+    expect(`taxonomy of high-${wrapGlue('taxonomy of high-', 'level outcomes')}level outcomes`).toBe(
+      'taxonomy of high-level outcomes',
+    );
+    expect(wrapGlue('the zero trust', 'architecture')).toBe(' ');
+    expect(wrapGlue('Section 3 -', 'the scope')).toBe(' ');
+  });
+});

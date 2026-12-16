@@ -1,0 +1,40 @@
+{
+  "name": "kiwi",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The self-writing wiki for your documents: AI agents write pages with a citation on every line, keep them current and answer people and AI assistants from them.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dev-guardy/kiwi.git"
+  },
+  "homepage": "https://github.com/dev-guardy/kiwi#readme",
+  "bugs": {
+    "url": "https://github.com/dev-guardy/kiwi/issues"
+  },
+  "packageManager": "pnpm@10.28.1",
+  "scripts": {
+    "infra:up": "docker compose -f compose.dev.yaml up -d --build",
+    "infra:down": "docker compose -f compose.dev.yaml down",
+    "dev:api": "pnpm --filter @kiwi/server dev:api",
+    "dev:worker": "pnpm --filter @kiwi/server dev:worker",
+    "dev:web": "pnpm --filter @kiwi/web dev",
+    "migrate": "pnpm --filter @kiwi/server migrate",
+    "test": "pnpm --filter @kiwi/server test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "knip": "knip",
+    "typecheck": "pnpm -r typecheck && server/node_modules/.bin/tsc -p scripts/demo",
+    "demo": "server/node_modules/.bin/tsx scripts/demo/run.mts",
+    "demo:down": "server/node_modules/.bin/tsx scripts/demo/down.mts",
+    "demo:eval": "server/node_modules/.bin/tsx scripts/demo/eval.mts",
+    "demo:corpus": "server/node_modules/.bin/tsx scripts/demo/build-corpus.mts",
+    "demo:snapshot": "server/node_modules/.bin/tsx scripts/demo/snapshot.mts",
+    "demo:sample": "server/node_modules/.bin/tsx scripts/demo/sample.mts",
+    "demo:agents": "server/node_modules/.bin/tsx scripts/demo/agents.mts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "knip": "6.56.0"
+  }
+}

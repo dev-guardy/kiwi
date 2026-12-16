@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" width="760" height="500" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">
+<title>맞게 답한 질문</title>
+<desc>KiWi 71.0%; 셀프 쿼리 (메타데이터 필터) 70.8%; 하이브리드 + 질의 분해 66.0%; KiWi (원문 구간만) 65.8%; 다중 질의 (RAG-Fusion) 61.3%; 시맨틱 청킹 60.3%; HyDE 59.8%; 부모 문서 검색 (small-to-big) 58.5%; 하이브리드 검색 + 리랭커 57.7%; 문장 창 검색 57.7%; RAPTOR 57.3%; 컨텍스추얼 리트리벌 56.2%; 단순 RAG (임베딩 상위 k) 50.7%; LightRAG 40.2%; 정답 문맥을 그대로 준 경우: 74.3%</desc>
+<text x="0" y="20" font-size="15" font-weight="600" fill="#efefef">맞게 답한 질문</text>
+<text x="0" y="40" font-size="12" fill="#9c9c9c">질문 600개 · 문서 609건 · 청크 4,416개</text>
+<line x1="204" y1="76" x2="204" y2="472" stroke="#474747" stroke-width="1" stroke-linecap="round"/>
+<text x="204" y="488" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">0%</text>
+<line x1="330" y1="76" x2="330" y2="472" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="330" y="488" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">25%</text>
+<line x1="456" y1="76" x2="456" y2="472" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="456" y="488" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">50%</text>
+<line x1="582" y1="76" x2="582" y2="472" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="582" y="488" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">75%</text>
+<line x1="708" y1="76" x2="708" y2="472" stroke="#303030" stroke-width="1" stroke-linecap="round"/>
+<text x="708" y="488" font-size="11" fill="#9c9c9c" text-anchor="middle" style="font-variant-numeric: tabular-nums">100%</text>
+<line x1="578.6" y1="68" x2="578.6" y2="472" stroke="#9c9c9c" stroke-width="1" stroke-linecap="round"/>
+<text x="573.6" y="72" font-size="11" fill="#9c9c9c" text-anchor="end">정답 문맥을 그대로 준 경우: 74.3%</text>
+<path d="M204,87 h353.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-353.8 z" fill="#338ced"/>
+<text x="194" y="98" font-size="12.5" font-weight="600" fill="#efefef" text-anchor="end">KiWi</text>
+<text x="567.8" y="98" font-size="12" font-weight="600" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">71.0%</text>
+<path d="M204,115 h353 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-353 z" fill="#7a7a7a"/>
+<text x="194" y="126" font-size="12.5" fill="#efefef" text-anchor="end">셀프 쿼리 (메타데이터 필터)</text>
+<text x="567" y="126" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">70.8%</text>
+<path d="M204,143 h328.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-328.6 z" fill="#7a7a7a"/>
+<text x="194" y="154" font-size="12.5" fill="#efefef" text-anchor="end">하이브리드 + 질의 분해</text>
+<text x="542.6" y="154" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">66.0%</text>
+<path d="M204,171 h327.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-327.8 z" fill="#7a7a7a"/>
+<text x="194" y="182" font-size="12.5" fill="#efefef" text-anchor="end">KiWi (원문 구간만)</text>
+<text x="541.8" y="182" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">65.8%</text>
+<path d="M204,199 h305.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-305.1 z" fill="#7a7a7a"/>
+<text x="194" y="210" font-size="12.5" fill="#efefef" text-anchor="end">다중 질의 (RAG-Fusion)</text>
+<text x="519.1" y="210" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">61.3%</text>
+<path d="M204,227 h300.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-300.1 z" fill="#7a7a7a"/>
+<text x="194" y="238" font-size="12.5" fill="#efefef" text-anchor="end">시맨틱 청킹</text>
+<text x="514.1" y="238" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">60.3%</text>
+<path d="M204,255 h297.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-297.6 z" fill="#7a7a7a"/>
+<text x="194" y="266" font-size="12.5" fill="#efefef" text-anchor="end">HyDE</text>
+<text x="511.6" y="266" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">59.8%</text>
+<path d="M204,283 h290.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-290.8 z" fill="#7a7a7a"/>
+<text x="194" y="294" font-size="12.5" fill="#efefef" text-anchor="end">부모 문서 검색 (small-to-big)</text>
+<text x="504.8" y="294" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">58.5%</text>
+<path d="M204,311 h286.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-286.6 z" fill="#7a7a7a"/>
+<text x="194" y="322" font-size="12.5" fill="#efefef" text-anchor="end">하이브리드 검색 + 리랭커</text>
+<text x="500.6" y="322" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">57.7%</text>
+<path d="M204,339 h286.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-286.6 z" fill="#7a7a7a"/>
+<text x="194" y="350" font-size="12.5" fill="#efefef" text-anchor="end">문장 창 검색</text>
+<text x="500.6" y="350" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">57.7%</text>
+<path d="M204,367 h285 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-285 z" fill="#7a7a7a"/>
+<text x="194" y="378" font-size="12.5" fill="#efefef" text-anchor="end">RAPTOR</text>
+<text x="499" y="378" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">57.3%</text>
+<path d="M204,395 h279.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-279.1 z" fill="#7a7a7a"/>
+<text x="194" y="406" font-size="12.5" fill="#efefef" text-anchor="end">컨텍스추얼 리트리벌</text>
+<text x="493.1" y="406" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">56.2%</text>
+<path d="M204,423 h251.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-251.4 z" fill="#7a7a7a"/>
+<text x="194" y="434" font-size="12.5" fill="#efefef" text-anchor="end">단순 RAG (임베딩 상위 k)</text>
+<text x="465.4" y="434" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">50.7%</text>
+<path d="M204,451 h198.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-198.4 z" fill="#7a7a7a"/>
+<text x="194" y="462" font-size="12.5" fill="#efefef" text-anchor="end">LightRAG</text>
+<text x="412.4" y="462" font-size="12" fill="#efefef" stroke="#0d1117" stroke-width="5" stroke-linejoin="round" style="font-variant-numeric: tabular-nums; paint-order: stroke">40.2%</text>
+</svg>

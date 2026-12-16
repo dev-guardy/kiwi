@@ -1,0 +1,195 @@
+/* Web sources of a collection (admin/WebSources.tsx), opened under the collection's row. On the
+   tokens of styles.css and the console's rows, tables and forms in admin.css. */
+
+/* The panel hangs under its collection: a line round it, no fill, the row above it marked open. */
+.web-panel {
+  padding: 0 0 var(--sp-8);
+  border-bottom: 1px solid var(--line);
+}
+.adm-row.open {
+  border-bottom-color: transparent;
+}
+.web-sources {
+  padding: var(--sp-8) var(--sp-10) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.web-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding-bottom: var(--sp-6);
+}
+.web-head h3 {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+}
+.web-head .adm-hint {
+  margin: var(--sp-2) 0 0;
+  max-width: 64ch;
+}
+.web-sources .empty-state {
+  padding: var(--sp-6) 0 var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.web-list {
+  border-top: 1px solid var(--line);
+}
+.web-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-6) 0;
+}
+.web-source + .web-source {
+  border-top: 1px solid var(--line);
+}
+.web-source-main {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.web-source-main b {
+  font-size: var(--fs-row);
+  font-weight: 500;
+}
+.web-source.off .web-source-main b,
+.web-source.off .web-meta {
+  color: var(--text-3);
+}
+.web-meta {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.web-url {
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+a.web-url {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  color: var(--text);
+  font-weight: 400;
+}
+a.web-url:hover {
+  color: var(--accent);
+}
+.web-run {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.web-run p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+}
+.web-reasons {
+  margin: var(--sp-3) 0 0;
+  padding-left: var(--sp-8);
+  color: var(--text-2);
+}
+.web-pages {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: var(--sp-4);
+}
+.web-pages-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.web-pages-bar select {
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.web-table .name {
+  min-width: 16rem;
+  font-weight: 400;
+}
+
+/* The form */
+.adm-field textarea.web-lines {
+  display: block;
+  width: 100%;
+  padding: var(--sp-4) var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  resize: vertical;
+}
+.adm-field textarea.web-lines:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.adm-field textarea.web-lines[aria-invalid="true"] {
+  border-color: var(--del);
+}
+.web-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0 var(--sp-8);
+}
+.web-limits .adm-field {
+  margin-bottom: var(--sp-4);
+}
+.web-foot-gap {
+  flex: 1;
+}
+.web-preview {
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.web-preview .adm-h3 {
+  margin-top: 0;
+}
+.web-preview-list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+  list-style: none;
+}
+.web-preview-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+}
+.web-why {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+@media (max-width: 640px) {
+  .web-sources {
+    padding: var(--sp-6) var(--sp-6) var(--sp-2);
+  }
+  .web-head {
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+}

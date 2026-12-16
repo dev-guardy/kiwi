@@ -1,0 +1,10 @@
+{
+  "extends": "../../server/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "typeRoots": ["../../server/node_modules/@types"],
+    "paths": { "@napi-rs/canvas": ["../../server/node_modules/@napi-rs/canvas/index.d.ts"] }
+  },
+  "include": ["**/*.mts"]
+}

@@ -1,0 +1,317 @@
+/**
+ * The check of every line against the passages it cites, in a model call of its own (the verifier).
+ */
+
+import { report } from '../../agents/activity.ts';
+import { prompts, unlabel } from '../../content/index.ts';
+import { chat } from '../../llm/client.ts';
+import { errorMessage, log } from '../../util/log.ts';
+import { estimateTokens } from '../../util/text.ts';
+import {
+  type ClaimStats,
+  emptyStats,
+  type Held,
+  type LineSupport,
+  numbersNote,
+  type Quote,
+  rowSupport,
+  type Shown,
+  tally,
+  type Verdict,
+  validQuotes,
+  verdictsIn,
+} from '../claims.ts';
+import { lineKey } from '../human.ts';
+import { citationAsWord, citedIds, localizeCitations, marksOf, resolveCitations, setMark, units } from '../markup.ts';
+import { type CitedPassage, missingFigures } from '../numbers.ts';
+import { sharedSystem } from '../prompts.ts';
+import { verifierMessage } from './calls.ts';
+import { numberSource, renderEvidence } from './evidence.ts';
+import { CITE, exempt, isTableRow, setCites } from './lines.ts';
+import type { DocInfo, Ev } from './types.ts';
+
+/**
+ * The most a verifier's reply to these lines can need: every line given back corrected in full,
+ * with a quote about as long as the line, its verdict, kind and reason. A reply cut at this length
+ * was not a long list of verdicts but a model repeating itself, and is stopped here rather than at
+ * the general limit. (Measured on 1,246 verify calls: 20 ran to 6,000 tokens, taking 39 s each
+ * against 5 s, and checked again in halves the same lines needed 300 to 3,800 tokens in all.)
+ */
+export const VERIFY_REPLY_MAX = 6000;
+
+/**
+ * How much of a sentence at the opening of a page the lead must already say for the sentence to
+ * be left to the lead (support, compile/amend.ts). Measured on the sentence of a folded "개요"
+ * the lead restated: 0.85; the same sentence with one fact more: 0.78.
+ */
+export const LEFT_TO_LEAD = 0.8;
+export function verifyReplyCap(shown: string[]): number {
+  // A verdict is the line again at most (a fix), a quote of up to 150 characters, and its fields.
+  // A quote of a table is mostly digits, which cost a token for every two or three characters:
+  // measured on a broker's valuation table, a short line's verdict ran past 200 tokens.
+  const worst = shown.reduce((n, l) => n + 2 * estimateTokens(l) + 250, 200);
+  return Math.min(VERIFY_REPLY_MAX, Math.max(2048, Math.ceil(worst * 1.2)));
+}
+
+/** Lines asked about in one call: twenty verdicts with their quotes fit under the cap with room to spare. */
+const VERIFY_CHUNK = 20;
+
+export interface VerifyNote {
+  verdict: string;
+  problem?: string;
+  why: string;
+  line: string;
+}
+
+export interface Verified {
+  lines: Array<string | null>;
+  summary: string | null;
+  stats: ClaimStats;
+  notes: VerifyNote[];
+  /** What supports each line the verifier passed, re-cited or fixed, by the line's wording as it now stands. */
+  support: Map<string, LineSupport>;
+  /** Lines taken out for want of a verdict or of a quote that stands in their passages. */
+  held: Held[];
+}
+
+/**
+ * Check every line against the segments it cites and apply the verdicts (compile/claims.ts).
+ * A wrong citation is repaired before a line is given up: most unsupported sentences are
+ * supported by a different segment than the one cited. A line stands only with words quoted from
+ * a passage it cites, found there by code; a citation nothing was quoted from is taken off.
+ */
+export async function verify(
+  lines: string[],
+  summary: string,
+  ev: Ev[],
+  docs: Map<string, DocInfo>,
+  skip: Set<number>,
+  taskId: string,
+  checkSummary = true,
+): Promise<Verified> {
+  const notes: VerifyNote[] = [];
+  const held: Held[] = [];
+  const support = new Map<string, LineSupport>();
+  const numberOf = new Map(ev.map((e, i) => [e.id, i + 1]));
+  const byId = new Map(ev.map((e) => [e.id, e]));
+  const local = (t: string) => localizeCitations(t, (id) => numberOf.get(id));
+  const all = units(lines.join('\n')).filter((u) => !skip.has(u.line));
+  const targets = all.filter((u) => u.cites.length > 0 || !exempt(u.text, lines[u.line + 1]));
+  const out: Array<string | null> = [...lines];
+  let outSummary: string | null = summary;
+  const stats = emptyStats();
+  stats.checked = targets.length + (checkSummary ? 1 : 0);
+  if (targets.length === 0 && !checkSummary) return { lines: out, summary: outSummary, stats, notes, support, held };
+  const evidence = renderEvidence(ev, docs);
+  const passage = (n: number): Shown | undefined => {
+    const e = ev[n - 1];
+    return e && { id: e.id, label: e.label, text: e.text, shown: e.shown };
+  };
+  const idsOf = (ns: number[]) => ns.map((n) => ev[n - 1]?.id).filter((x): x is string => !!x);
+  // What code says of a line's numbers before the model reads it: the model is not asked to compare digits.
+  const docFacts = (id: string) => {
+    const d = docs.get(id);
+    return d ? [d.title, d.issued ?? '', d.rule_no ?? ''].filter(Boolean) : [];
+  };
+  const numbersOf = (text: string, ids: string[]) => {
+    const cited = ids.flatMap((id) => {
+      const e = byId.get(id);
+      return e ? [{ id, document_id: e.document_id, text: numberSource(e), untrusted: e.untrusted }] : [];
+    });
+    // And of its citations: one standing as a word of the sentence is to be put right by naming the source in words.
+    return `${numbersNote(text, cited, [...new Set(cited.map((p) => p.document_id))].flatMap(docFacts))}${citationAsWord(text) ? ` ${prompts.verify.citationAsWord}` : ''}`;
+  };
+
+  /** The line with the citations words were quoted from, and those words; null when none was quoted from. */
+  const quoted = (text: string, v: Verdict): { text: string; quotes: Quote[] } | null => {
+    const cites = citedIds(text);
+    let quotes = validQuotes(
+      v.quotes,
+      new Set(cites),
+      passage,
+      cites.flatMap((id) => (numberOf.has(id) ? [passage(numberOf.get(id)!)!] : [])),
+    );
+    // A table row stands on its cells, found in the passages it cites, where no quote does (claims.ts, rowSupport).
+    if (quotes.length === 0 && isTableRow(text))
+      quotes =
+        rowSupport(
+          text,
+          cites.flatMap((id) => (byId.get(id) ? [{ id, text: byId.get(id)!.text }] : [])),
+        ) ?? [];
+    const kept = cites.filter((id) => quotes.some((q) => q.segment_id === id));
+    if (kept.length === 0) return null;
+    // A citation the verifier quoted nothing from still stands for a figure of the line that only it
+    // holds: code found the figure there. Taking it off left the figure cited to nothing, and the
+    // line was dropped for it (a manual's lines citing three passages, quoted from one).
+    const asPassages = (ids: string[]): CitedPassage[] =>
+      ids.flatMap((id) => {
+        const e = byId.get(id);
+        return e ? [{ id, document_id: e.document_id, text: numberSource(e) }] : [];
+      });
+    const unheld = (ids: string[]) => {
+      const p = asPassages(ids);
+      return missingFigures(text, p, [...new Set(p.map((x) => x.document_id))].flatMap(docFacts)).length;
+    };
+    let left = unheld(kept);
+    for (const id of cites) {
+      if (left === 0) break;
+      if (kept.includes(id)) continue;
+      const after = unheld([...kept, id]);
+      if (after < left) {
+        kept.push(id);
+        left = after;
+      }
+    }
+    kept.sort((a, b) => cites.indexOf(a) - cites.indexOf(b));
+    stats.cites_unquoted += cites.length - kept.length;
+    return { text: kept.length === cites.length ? text : setCites(text, kept), quotes };
+  };
+  const keep = (text: string, v: Verdict, quotes: Quote[]) => {
+    const key = lineKey(text);
+    if (key && v.verdict !== 'drop') support.set(key, { key, kind: v.kind, verdict: v.verdict, quotes });
+  };
+  const note = (v: Verdict, line: string) => {
+    if (v.verdict !== 'ok' && notes.length < 40)
+      notes.push({
+        verdict: v.verdict,
+        ...(v.problem ? { problem: v.problem } : {}),
+        why: v.why,
+        line: line.replace(CITE, '').slice(0, 160),
+      });
+  };
+  // A line that could not be verified is not left out in silence: where it stood, the passage it
+  // cites is shown in its own words ({{원문:…}}), which cannot misstate it. Once per passage, and
+  // not in a table, whose rows a passage would break.
+  // (Nor one the draft shows already: an amendment shows a clause in place of a line it struck, compile/amend.ts.)
+  const shownWhole = new Set(lines.flatMap((l) => [...l.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => m[1]!)));
+  const hold = (why: Held['why'], line: string, lead = false): string | null => {
+    stats[why === 'unverified' ? 'unverified' : 'unquoted']++;
+    if (held.length < 30) held.push({ why, line: line.replace(CITE, '').slice(0, 200) });
+    const id = lead || isTableRow(line) ? undefined : citedIds(line).find((x) => byId.has(x) && !shownWhole.has(x));
+    if (!id) return null;
+    shownWhole.add(id);
+    return `{{원문:${id}}}`;
+  };
+
+  /** A fixed line as it may stand, or null: a table row stays a row with as many cells, and some passage is cited. */
+  const fixedLine = (original: string, v: Verdict, fallback: string[]): string | null => {
+    const fixed = resolveCitations(unlabel(v.text), (n) => ev[n - 1]?.id);
+    let text = fixed.text.trim();
+    if (fixed.used.length === 0) text = setCites(text, idsOf(v.cites).length ? idsOf(v.cites) : fallback);
+    const row = isTableRow(original);
+    if (
+      !text ||
+      citedIds(text).length === 0 ||
+      (row && (!isTableRow(text) || text.split('|').length !== original.replace(CITE, '').split('|').length))
+    )
+      return null;
+    const marker = /^(\s*(?:[-*+]|\d{1,2}[.)])\s+)/.exec(original)?.[1] ?? '';
+    let line = row ? text : marker + text.replace(/^(?:[-*+]|\d{1,2}[.)])\s+/, '');
+    // An amendment mark belongs to the line, not to its wording.
+    const mark = marksOf(original)[0];
+    if (mark) line = setMark(line, mark);
+    return line;
+  };
+
+  /** A fixed lead, or null when it cites nothing. */
+  const fixedLead = (v: Verdict): string | null => {
+    const fixed = resolveCitations(unlabel(v.text), (n) => ev[n - 1]?.id);
+    return fixed.used.length ? fixed.text.replace(/\s+/g, ' ') : null;
+  };
+
+  /** One line's verdict applied: the line as it stands after it, or null when it goes. */
+  const settle = (original: string, v: Verdict | undefined, lead: boolean): string | null => {
+    if (!v) return hold('unverified', original, lead);
+    note(v, original);
+    // A line that cites nothing is left to the rules that hold whatever the models say (build).
+    if (!lead && v.verdict === 'ok' && citedIds(original).length === 0) {
+      tally(stats, v);
+      return original;
+    }
+    let text: string | null = original;
+    if (v.verdict === 'cite') text = idsOf(v.cites).length ? setCites(original, idsOf(v.cites)) : null;
+    else if (v.verdict === 'fix')
+      text = v.text.trim() ? (lead ? fixedLead(v) : fixedLine(original, v, citedIds(original))) : null;
+    else if (v.verdict === 'drop') text = null;
+    tally(stats, text === null ? { ...v, verdict: 'drop' } : v);
+    if (text === null) return null;
+    const q = quoted(text, v);
+    if (!q) return hold('unquoted', text, lead);
+    keep(q.text, v, q.quotes);
+    return q.text;
+  };
+
+  // A reply cut short, or broken off, has still judged the lines before the break: those verdicts
+  // stand and the rest is asked again, in halves when nothing at all came back. A line that has
+  // no verdict after that is not published as if it had passed: it is held back (`hold`), and a
+  // page that loses many lines that way waits for a person (claimsHeld). A call that fails
+  // outright changes no line and fails the check, which holds the page the same way.
+  const check = async (chunk: typeof targets, withSummary: boolean, depth: number): Promise<void> => {
+    // Line 0 is the summary.
+    const shown: string[] = [];
+    if (withSummary) shown.push(`L0 (${prompts.verify.lead}): ${local(summary)}`);
+    chunk.forEach((u, k) => {
+      const remark = u.cites.length === 0 ? ` ${prompts.verify.uncited}` : numbersOf(u.text, u.cites);
+      shown.push(`L${k + 1}: ${local(u.text)}${remark}`);
+    });
+    let verdicts: Map<number, Verdict>;
+    try {
+      const res = await chat({
+        purpose: 'compile.verify',
+        taskId,
+        system: sharedSystem(),
+        maxTokens: verifyReplyCap(shown),
+        user: verifierMessage(evidence, shown.join('\n')),
+        json: true,
+        stopWhenRepeating: true,
+      });
+      verdicts = verdictsIn(res.text);
+      stats.completion_tokens += res.completionTokens;
+      const answered = chunk.filter((_, k) => verdicts.has(k + 1)).length;
+      // How often a reply leaves lines out, and why (cut off, or entries that did not read), is what the reply cap and the parser are tuned by.
+      if (answered < chunk.length)
+        log.warn('verification reply incomplete', {
+          lines: chunk.length,
+          answered,
+          truncated: res.truncated,
+          completion: res.completionTokens,
+          depth,
+        });
+    } catch (e) {
+      log.warn('verification call failed', { error: errorMessage(e) });
+      stats.failed = true;
+      stats.unverified += chunk.length + (withSummary ? 1 : 0);
+      return;
+    }
+    const missing = chunk.filter((_, k) => !verdicts.has(k + 1));
+    const leadMissing = withSummary && !verdicts.has(0);
+    const again = (missing.length > 0 || leadMissing) && depth < 3;
+    if (withSummary && !(again && leadMissing)) outSummary = settle(summary, verdicts.get(0), true);
+    chunk.forEach((u, k) => {
+      const v = verdicts.get(k + 1);
+      if (v || !again) out[u.line] = settle(lines[u.line]!, v, false);
+    });
+    if (!again) return;
+    const half = Math.ceil(missing.length / 2);
+    const parts =
+      missing.length === chunk.length && missing.length > 1 ? [missing.slice(0, half), missing.slice(half)] : [missing];
+    await Promise.all(parts.map((part, i) => check(part, i === 0 && leadMissing, depth + 1)));
+  };
+  let checkedUnits = 0;
+  report('verifying', { progress: { done: 0, total: targets.length } });
+  const chunks: Array<typeof targets> = [];
+  for (let i = 0; i < targets.length; i += VERIFY_CHUNK) chunks.push(targets.slice(i, i + VERIFY_CHUNK));
+  if (chunks.length === 0) chunks.push([]);
+  const run = async (chunk: typeof targets, c: number) => {
+    await check(chunk, c === 0 && checkSummary, 0);
+    checkedUnits += chunk.length;
+    report('verifying', { progress: { done: checkedUnits, total: targets.length } });
+  };
+  // The first chunk goes alone. Every chunk begins with the same instructions and the same
+  // evidence, and a model server that keeps what it has just read (most do; llm_calls records
+  // how much) reads it once and charges the others a fraction. Started together, none of them
+  // finds anything kept: on the pages long enough to need chunks, the evidence is most of the bill.
+  await run(chunks[0]!, 0);
+  await Promise.all(chunks.slice(1).map((chunk, c) => run(chunk, c + 1)));
+  return { lines: out, summary: outSummary, stats, notes, support, held };
+}

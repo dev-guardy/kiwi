@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Markdown from 'react-markdown';
+import { Link } from 'react-router-dom';
+import { useT } from '../i18n';
+import { usePresence } from '../motion';
+import { type AnswerSource, answerLink } from '../pages/Search';
+import { rehypeKeepDots, rehypeKeepMarks } from '../typeset';
+
+/** The answer's numbers, each with the word it follows (typeset.tsx). */
+const KEEP_MARKS = rehypeKeepMarks((href) => href.startsWith('ans:'));
+
+/** The written answer above the results: a few paragraphs, with "[n]" turned into marks that show what each was written from. */
+export function AnswerText({ body, sources }: { body: string; sources: AnswerSource[] }) {
+  return (
+    <Markdown
+      urlTransform={(url) => url}
+      // A word and the middle dot after it on one line: no line starts with the dot (typeset.tsx). Its spans are the
+      // only ones: Markdown's own HTML is not read.
+      rehypePlugins={[KEEP_MARKS, rehypeKeepDots]}
+      allowedElements={['p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'span']}
+      unwrapDisallowed
+      components={{
+        a({ href, children }) {
+          const s = href?.startsWith('ans:') ? sources.find((x) => x.n === Number(href.slice(4))) : undefined;
+          return s ? <Mark s={s} after={String(children).startsWith('+')} /> : children;
+        },
+      }}
+    >
+      {body}
+    </Markdown>
+  );
+}
+
+/** Before a pointer that rests on a mark opens it, and before one that left it closes it: passing over is not asking. */
+const OPEN_AFTER_MS = 220;
+const CLOSE_AFTER_MS = 160;
+const GAP = 6;
+const EDGE = 8;
+
+/**
+ * A number of the answer. Pointed at, it shows where that line comes from: the source, the opening
+ * of what was read, and the way there; pressed (or tapped, or Enter), it stays until Escape or a
+ * press elsewhere. The reader can check a line without leaving the results.
+ */
+function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [place, setPlace] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const { shown, leaving } = usePresence(open);
+  const button = useRef<HTMLButtonElement>(null);
+  const peek = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
+  const id = useId();
+
+  const later = (then: () => void, ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(then, ms);
+  };
+  const close = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setOpen(false);
+    setPinned(false);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // Under the number where there is room, over it where there is not; never past the window's edges.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const fit = () => {
+      const b = button.current?.getBoundingClientRect();
+      const p = peek.current;
+      if (!b || !p) return;
+      const w = p.offsetWidth;
+      const h = p.offsetHeight;
+      const above = b.bottom + GAP + h > window.innerHeight - EDGE && b.top - GAP - h >= EDGE;
+      setPlace({
+        left: Math.min(Math.max(EDGE, b.left + b.width / 2 - w / 2), window.innerWidth - w - EDGE),
+        top: above ? b.top - GAP - h : b.bottom + GAP,
+        above,
+      });
+    };
+    fit();
+    window.addEventListener('scroll', fit, true);
+    window.addEventListener('resize', fit);
+    return () => {
+      window.removeEventListener('scroll', fit, true);
+      window.removeEventListener('resize', fit);
+    };
+  }, [shown]);
+
+  // A press anywhere else closes it; Escape closes it and gives the focus back to the number.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      const at = e.target as Node;
+      if (!button.current?.contains(at) && !peek.current?.contains(at)) close();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      close();
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open, close]);
+
+  const where = `${s.title}${s.heading ? ` › ${s.heading}` : ''}`;
+  return (
+    <>
+      {after && (
+        <span className="cite-sep" aria-hidden="true">
+          {'⁠,⁠'}
+        </span>
+      )}
+      {'⁠'}
+      <button
+        ref={button}
+        type="button"
+        className={open ? 'n on' : 'n'}
+        aria-expanded={open}
+        aria-controls={shown ? id : undefined}
+        aria-label={t('search.answer.mark', { n: s.n, where })}
+        onClick={() => {
+          // Shown by the pointer resting on it: pressing keeps it. Kept: pressing puts it away.
+          if (open && pinned) close();
+          else {
+            window.clearTimeout(timer.current);
+            setOpen(true);
+            setPinned(true);
+          }
+        }}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse' && !open) later(() => setOpen(true), OPEN_AFTER_MS);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), open ? CLOSE_AFTER_MS : 0);
+        }}
+      >
+        {s.n}
+      </button>
+      {shown &&
+        createPortal(
+          // The number's own content, shown and hidden by it (aria-controls): it needs no role or name of its own.
+          <div
+            ref={peek}
+            id={id}
+            className={`peek${leaving ? ' leaving' : ''}${place?.above ? ' above' : ''}`}
+            style={place ? { left: place.left, top: place.top } : { visibility: 'hidden', left: 0, top: 0 }}
+            onPointerEnter={() => window.clearTimeout(timer.current)}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), CLOSE_AFTER_MS);
+            }}
+          >
+            <p className="peek-from">
+              <b>{s.n}</b> {where}
+            </p>
+            {s.excerpt && <p className="peek-text">{s.excerpt}</p>}
+            <Link className="peek-open" to={answerLink(s)} onClick={close}>
+              {t(s.type === 'article' ? 'search.answer.openPage' : 'search.answer.openSource')}
+            </Link>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

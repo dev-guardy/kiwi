@@ -1,0 +1,20 @@
+{
+  "note": "Synthetic documents about fictional organisations, written for the checks of eval/understanding.ts. Nothing in them is real. Passages are found by a piece of their text.",
+  "files": {
+    "facility-access.md": {
+      "what": "a long guideline whose late rule rests on a definition at the front and an annex table at the end",
+      "dependent": "출입 등급 이상의 출입증을 가진 사람만",
+      "relies_on": [
+        { "passage": "이란 연구동 3층 시험실", "what": "the definition of the protected area" },
+        { "passage": "허용하지 않음", "what": "the annex table of access grades" }
+      ]
+    },
+    "sensor-outlook.md": {
+      "what": "a short analyst report whose headline forecast rests on a table near its end",
+      "claim": "462억 원으로 예상한다",
+      "support": "영업이익(억 원)",
+      "boilerplate": ["투자 판단을 돕기 위한 참고 자료", "research@example.invalid"],
+      "max_sections": 2
+    }
+  }
+}

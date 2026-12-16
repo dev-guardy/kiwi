@@ -1,0 +1,35 @@
+{
+  "name": "@kiwi/server",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev:api": "tsx watch --env-file-if-exists=../.env src/main-api.ts",
+    "dev:worker": "tsx watch --env-file-if-exists=../.env src/main-worker.ts",
+    "api": "tsx --env-file-if-exists=../.env src/main-api.ts",
+    "worker": "tsx --env-file-if-exists=../.env src/main-worker.ts",
+    "cli": "tsx --env-file-if-exists=../.env src/cli.ts",
+    "migrate": "tsx --env-file-if-exists=../.env src/cli.ts migrate",
+    "bench": "tsx --env-file-if-exists=../.env bench/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.0.0",
+    "@napi-rs/canvas": "1.2.1",
+    "@rhwp/core": "0.9.2",
+    "hono": "^4.13.23",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "postgres": "^4.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

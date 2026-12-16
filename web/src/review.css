@@ -1,0 +1,829 @@
+/* The agents as people meet them (components/ai.tsx, pages/Review.tsx, pages/History.tsx,
+   admin/AiWork.tsx): why something was written, the quiet lines under a page's header, the
+   controls at its foot, the edit proposals in its history, and the review of one proposal.
+   States are said in words and marks as well as in tint: a check or a warning sign, a plus or a
+   minus, a dashed frame for a change left out. */
+
+/* ───────── reasons ───────── */
+.ai-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.ai-reason-head {
+  color: var(--text);
+}
+.ai-reason-where {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ai-reason-where::before {
+  content: " · " / "";
+  color: var(--text-3);
+}
+.ai-reason-where.restricted {
+  color: var(--text-3);
+}
+.ai-reason-where.restricted svg {
+  vertical-align: -1px;
+}
+.ai-quiet {
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-3);
+}
+/* A button that reads as a link: an action inside a sentence (undo, take all). */
+.ai-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 0.1875rem;
+  cursor: pointer;
+  transition: text-decoration-color var(--dur-1) var(--ease-out);
+}
+.ai-link:hover {
+  text-decoration-color: currentColor;
+}
+.ai-link:disabled {
+  color: var(--text-3);
+  text-decoration-color: transparent;
+  cursor: default;
+}
+
+/* ───────── under a page's header ───────── */
+.ai-lines {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-6);
+}
+.ai-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+/* An icon as tall as the first line, so it sits on that line however many follow. */
+.ai-line svg,
+.ai-pending svg,
+.review-checks svg,
+.review-warn svg,
+.review-banners .banner > svg {
+  flex: none;
+  height: 1lh;
+}
+.ai-line svg {
+  color: var(--text-3);
+}
+/* A link inside a line of text is underlined: its colour alone is too close to the line's. */
+.ai-line a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* ───────── at a page's foot ───────── */
+.ai-section .ai-modes {
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-bottom: var(--sp-5);
+}
+.ai-modes button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ai-mode-note {
+  max-width: var(--w-read);
+  margin: 0;
+  line-height: var(--lh-ui);
+}
+.ai-mode-note b {
+  font-weight: 600;
+  color: var(--text);
+}
+.ai-mode-note .ai-quiet {
+  font-size: inherit;
+}
+.ai-status {
+  margin: var(--sp-4) 0 0;
+  line-height: var(--lh-ui);
+  color: var(--text);
+}
+/* Kept in the page while empty, so what it says next is announced. */
+.ai-status:empty {
+  margin: 0;
+}
+.ai-error {
+  margin: var(--sp-4) 0 0;
+  font-weight: 500;
+  color: var(--del);
+}
+.ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  margin-top: var(--sp-6);
+}
+.ai-pending {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text);
+}
+.ai-pending svg {
+  color: var(--accent);
+}
+.ai-pending .btn {
+  margin-left: var(--sp-2);
+}
+
+/* ───────── proposals in a page's history ───────── */
+.hist-proposals {
+  margin: 0 0 var(--sp-16);
+}
+.hist-proposals ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+  font-size: var(--fs-ui);
+}
+/* One set of columns for every row, as wide as the widest state and time. */
+@media (min-width: 901px) {
+  .hist-proposals ul {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(0, 1fr) auto;
+    column-gap: var(--sp-8);
+  }
+  .hist-proposals li {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+}
+.hist-proposals li {
+  align-items: baseline;
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+}
+.hist-proposals li > .chip {
+  justify-self: start;
+}
+.hist-prop-main {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.hist-prop-by {
+  overflow-wrap: anywhere;
+}
+.hist-prop-base {
+  margin-left: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.hist-prop-note {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.hist-prop-why {
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.hist-prop-why q {
+  margin-left: var(--sp-3);
+}
+/* Who approved an agent's revision: under the writer, as long as the cell allows, all of it in the title. */
+.hist-approved {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+@media (max-width: 900px) {
+  .hist-proposals li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "badge time actions" "main main main";
+    gap: var(--sp-3) var(--sp-5);
+  }
+  .hist-proposals li > .chip {
+    grid-area: badge;
+  }
+  .hist-proposals li > .hist-time {
+    grid-area: time;
+  }
+  .hist-proposals li > .hist-prop-main {
+    grid-area: main;
+  }
+  .hist-proposals li > .hist-actions {
+    grid-area: actions;
+  }
+}
+
+/* ───────── the review of a proposal ───────── */
+.review-head {
+  margin: 0 0 var(--sp-8);
+}
+.review-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.review-kind {
+  color: var(--text-3);
+}
+.review-kind::before {
+  content: "· " / "";
+}
+.review-head h1 {
+  overflow-wrap: anywhere;
+}
+.review-head .sub {
+  margin: 0;
+  line-height: var(--lh-ui);
+}
+.review-banners {
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-8);
+}
+.review-banners .banner {
+  margin: 0;
+  line-height: var(--lh-ui);
+}
+.review-banners .banner b {
+  font-weight: 600;
+}
+.banner.review-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+/* What can be done, kept in reach while the changes are read. */
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: auto;
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-6) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+@media (min-width: 641px) {
+  .review-actions {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 5;
+  }
+}
+.review-taken {
+  margin-left: auto;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.review-choose-hint {
+  margin: 0 0 var(--sp-4);
+}
+.review-page > .form-error {
+  margin: 0 0 var(--sp-4);
+}
+
+.review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  gap: var(--page-gap);
+  align-items: start;
+  margin-top: var(--sp-10);
+}
+.review-main {
+  min-width: 0;
+}
+.review-main > .adm-hint {
+  margin: 0 0 var(--sp-6);
+}
+.review-views {
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-bottom: var(--sp-8);
+}
+.review-rail {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-12);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.review-rail > section {
+  min-width: 0;
+  padding: var(--sp-10);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+}
+.review-rail > section h3 {
+  color: var(--text);
+  font-size: var(--fs-row);
+  font-weight: 600;
+}
+.review-page .review-rail {
+  gap: var(--sp-8);
+}
+.review-main .review-hunk {
+  padding: var(--sp-8);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  margin-bottom: var(--sp-6);
+}
+.review-page .review-actions {
+  padding-inline: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+@media (min-width: 981px) {
+  .review-page .review-rail {
+    position: sticky;
+    top: calc(var(--header-h) + var(--sp-48));
+    max-height: calc(100dvh - var(--header-h) - 8rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+.review-rail h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.review-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 980px) {
+  .review-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-12);
+  }
+  .review-rail {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--sp-10) var(--sp-12);
+    padding-top: var(--sp-10);
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* The changes, one by one. A change left out keeps its place, dimmed in a dashed frame, its addition struck through. */
+.review-pick-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-8);
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-small);
+}
+.review-hunk {
+  padding: var(--sp-4) var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  white-space: normal;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.review-hunk .diff-line {
+  white-space: pre-wrap;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.review-hunk .diff-line + .diff-line {
+  margin-top: var(--sp-2);
+}
+.review-hunk.left-out {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: var(--bg-soft);
+}
+.review-hunk.left-out .diff-line {
+  opacity: 0.5;
+}
+.review-hunk.left-out .diff-line.add {
+  text-decoration: line-through;
+}
+.review-hunk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-6);
+  margin: 0 0 var(--sp-3);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+}
+.review-take {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-weight: 600;
+  color: var(--text);
+}
+label.review-take {
+  min-height: var(--h-1);
+  cursor: pointer;
+}
+.review-take input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+@media (pointer: coarse) {
+  label.review-take {
+    min-height: var(--h-3);
+  }
+}
+.review-part {
+  display: inline-block;
+  margin-right: var(--sp-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.review-hunk-head .review-part {
+  margin: 0;
+}
+
+/* A text as it reads. */
+.review-text {
+  max-width: var(--w-read);
+  font-size: var(--fs-body);
+  line-height: var(--lh-prose);
+}
+.review-text p {
+  margin: 0 0 var(--sp-6);
+  overflow-wrap: anywhere;
+}
+.review-text :is(ul, ol) {
+  margin: 0 0 var(--sp-6);
+  padding-left: var(--sp-10);
+}
+.review-text li {
+  margin-bottom: var(--sp-2);
+}
+.review-text h3 {
+  margin: var(--sp-12) 0 var(--sp-4);
+  font-size: var(--fs-h4);
+  line-height: var(--lh-snug);
+}
+.review-text .review-text-title {
+  padding-bottom: var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.review-text .review-text-lead {
+  font-size: var(--fs-prose);
+  color: var(--text-2);
+}
+
+/* Claims added and taken away, each with what it cites. */
+.review-claims {
+  margin-top: var(--sp-16);
+  padding-top: var(--sp-10);
+  border-top: 1px solid var(--line);
+}
+.review-claim-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--sp-10);
+  margin-top: var(--sp-4);
+}
+.review-claim-col h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.review-claim-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--r-1);
+  font-weight: 700;
+  line-height: 1;
+}
+.review-claim-col.added .review-claim-mark {
+  background: var(--add-soft);
+  color: var(--ok);
+}
+.review-claim-col.removed .review-claim-mark {
+  background: var(--del-soft);
+  color: var(--del);
+}
+.review-claim-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.review-claim-col li {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6);
+  border-radius: var(--r-2);
+  background: var(--bg-soft);
+}
+.review-claim-col.added li {
+  box-shadow: inset 2px 0 0 var(--ok);
+}
+.review-claim-col.removed li {
+  box-shadow: inset 2px 0 0 var(--del);
+}
+.review-claim {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.review-cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-6);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.review-cite {
+  overflow-wrap: anywhere;
+}
+.review-cite.restricted {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-3);
+}
+.review-cite-old {
+  color: var(--warn);
+}
+.review-turned-down {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+
+/* The rail: sources, checks, other perspectives, the reach of the change. */
+.review-sources,
+.review-impact ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.review-sources li {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
+}
+.review-sources a,
+.review-impact a {
+  overflow-wrap: anywhere;
+}
+.review-sources li.restricted {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-3);
+}
+.review-source-meta {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.review-impact ul {
+  gap: var(--sp-2);
+}
+.review-impact + .review-impact {
+  margin-top: var(--sp-8);
+}
+.review-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.review-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  color: var(--text-2);
+}
+.review-checks svg {
+  color: var(--ok);
+}
+.review-checks li.warn {
+  font-weight: 500;
+  color: var(--warn);
+}
+.review-checks li.warn svg {
+  color: var(--warn);
+}
+.review-notes {
+  margin-top: var(--sp-6);
+}
+.review-notes summary {
+  width: fit-content;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+}
+.review-notes ul,
+.review-reviews ul {
+  list-style: none;
+  margin: var(--sp-5) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-5);
+}
+.review-reviews ul:empty {
+  display: none;
+}
+.review-notes li,
+.review-reviews li {
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.review-notes li small,
+.review-reviews li small {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.review-reviews > p {
+  margin: 0 0 var(--sp-3);
+}
+.review-reviews li b {
+  font-weight: 500;
+  color: var(--text);
+}
+.review-reviews li.resolved b {
+  color: var(--text-2);
+}
+.review-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--warn);
+}
+
+/* Turning down: the reasons two by two, the words under them. */
+.review-reasons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.review-reasons .adm-radio {
+  align-items: center;
+  padding: var(--sp-5) var(--sp-6);
+}
+.review-reasons .adm-radio input {
+  margin: 0;
+}
+.review-textarea {
+  display: block;
+  width: 100%;
+  padding: var(--sp-5) var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  line-height: var(--lh-ui);
+  resize: vertical;
+}
+.review-textarea:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+@media (max-width: 640px) {
+  .review-reasons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-taken {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* While the proposal is on its way: the heading and its line at their own sizes. */
+.review-wait-title {
+  width: min(24rem, 70%);
+  height: var(--fs-h2);
+  margin: 0 0 var(--sp-5);
+}
+.review-wait-line {
+  width: min(32rem, 90%);
+  height: var(--fs-ui);
+  margin: 0 0 var(--sp-4);
+}
+.review-rail .review-wait-line {
+  width: 100%;
+}
+
+/* ───────── the administrator's AI editing tab ───────── */
+.ai-paused {
+  align-items: center;
+  margin: 0 0 var(--sp-10);
+}
+.ai-paused > svg {
+  flex: none;
+}
+.ai-paused > div {
+  flex: 1;
+  min-width: 0;
+}
+.ai-paused p {
+  margin: 0;
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.ai-paused p + p {
+  margin-top: var(--sp-1);
+  color: var(--text-2);
+}
+.ai-paused .btn {
+  flex: none;
+}
+/* Narrow: the sign stays beside the words, at their first line, and the button goes under the words. */
+@media (max-width: 640px) {
+  .ai-paused {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .ai-paused > svg {
+    margin-top: var(--sp-1);
+  }
+  .ai-paused > div {
+    flex-basis: calc(100% - var(--sp-8) - var(--sp-5));
+  }
+  .ai-paused .btn {
+    margin-left: calc(var(--sp-8) + var(--sp-5));
+  }
+}
+
+.adm-card .adm-field-error svg {
+  vertical-align: -2px;
+}

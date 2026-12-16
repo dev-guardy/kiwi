@@ -1,0 +1,145 @@
+/**
+ * What the writing step works with: the kinds of page, the topic being written, the documents and passages shown
+ * to the writer (DocInfo, Ev), the page as it stood (Prior) and as one of its versions is built (Built).
+ */
+
+import type { SourcedName } from '../aliases.ts';
+import type { Amendment } from '../amend.ts';
+import type { LineSupport } from '../claims.ts';
+import type { HumanMeta, HumanRecord, StaleLine } from '../human.ts';
+
+export type Kind = 'doc' | 'section' | 'concept' | 'changes' | 'synthesis';
+
+/** How long a page across documents stands aside while one of its documents is still being read or written up. */
+export const CONCEPT_WAIT_MS = 20_000;
+
+export interface Topic {
+  id: string;
+  kind: Kind;
+  document_id: string | null;
+  version_id: string | null;
+  name: string;
+  name_norm: string;
+  descriptor: string;
+  status: string;
+  dirty_reasons: Array<Record<string, unknown>>;
+}
+
+export interface DocInfo {
+  id: string;
+  title: string;
+  audience_id: string;
+  level: number;
+  rule_no: string | null;
+  issuer: string | null;
+  issued: string | null;
+  revision_kind: string | null;
+  format?: string | null;
+  /** What the file's numbered places are (the version's extraction record): 'slide' for a deck, whatever its format. */
+  unit?: string | null;
+  /** What the document is, in one line (ingest/profile.ts): shown with its passages to whoever writes or checks from them. */
+  profile?: string;
+}
+
+/** One source segment as given to the models. */
+export interface Ev {
+  id: string;
+  document_id: string;
+  label: string;
+  path: string[];
+  /** Full text, used for grounding checks. */
+  text: string;
+  /** What the model reads; a diff excerpt for long amended clauses. */
+  shown: string;
+  tokens: number;
+  role: 'current' | 'old' | 'new';
+  /** Coverage group that must be cited at least once, if any. */
+  group?: string;
+  /** For 'changes': what happened to this clause. */
+  change?: 'modified' | 'added' | 'removed';
+  /** From elsewhere in the same document: a passage the page's own passages rely on (compile/context.ts). Owed no coverage. */
+  context?: boolean;
+  /** From a document that corrects one of the page's sources, named here (compile/corrections.ts). Owed no coverage. */
+  corrects?: string;
+  /** It repeats what a clause of another document said before an amendment (compile/restated.ts): that clause as it now reads, by id, its name and the date of the amendment. */
+  restates?: { clause: string; name: string; date: string | null; taken: string[]; brought: string[] };
+  /** Its numbers or table structure were not read reliably (compile/trust.ts): the writer is told not to restate them. */
+  untrusted?: boolean;
+  /** For a clause an amendment reworded, on its passage after: the words that went and those that stand in their place, as the writer is told them (segment/reworded.ts). */
+  differs?: string[];
+  /** The passage's kind as the segmenter gave it (a clause, a paragraph, a table, a picture …). */
+  kind?: string;
+}
+
+export interface Variant {
+  variant_key: string;
+  document_ids: string[];
+  required_audiences: string[];
+  level: number;
+}
+
+export interface Linkable {
+  /** Canonical article title. */
+  title: string;
+  /** What the writer is shown and may type. */
+  offer: string;
+  topicId: string;
+}
+
+export interface Prior {
+  article_id: string;
+  revision_id: string | null;
+  title: string;
+  summary: string | null;
+  body: string | null;
+  meta:
+    | ({
+        aliases?: string[];
+        questions?: string[];
+        categories?: string[];
+        amendments?: Amendment[];
+        earlier?: string[];
+      } & HumanRecord)
+    | null;
+  evidence_segment_ids: string[] | null;
+  evidence_document_ids: string[] | null;
+  created_at: Date | null;
+  input_hash: string | null;
+  stats: { prompt_version?: string; model?: string; folded_into?: string[] } | null;
+  status: string;
+}
+
+export interface Built {
+  title: string;
+  summary: string;
+  body: string;
+  aliases: string[];
+  /** Of the aliases, those a passage ties to the subject, with that passage. */
+  aliasSources?: SourcedName[];
+  /** Clauses as they read before an amendment, cited for the value they gave then (Prior.meta.earlier). */
+  earlier?: string[];
+  questions: string[];
+  categories: string[];
+  links: Array<{ target: string; display: string; topicId?: string }>;
+  stats: Record<string, unknown>;
+  /** What the marks in the body point to. */
+  amendments: Amendment[];
+  /** The segments the article rests on: the evidence given, plus cited segments kept from the previous revision. */
+  ev: Ev[];
+  /** Lines written by people that stand in this body, and those whose source changed under them. */
+  human?: HumanMeta;
+  humanStale?: StaleLine[];
+  /** What supports each line, by the line's wording and the passage (compile/claims.ts): kept when the page is. */
+  support?: Array<LineSupport & { segment_id: string }>;
+}
+
+/**
+ * A page that holds lines written by people could not be amended line by line. It is
+ * left as it is: writing it anew would discard what those people wrote.
+ * `sourcesChanged` is false when there was simply nothing to amend.
+ */
+export class HumanHold extends Error {
+  constructor(public readonly sourcesChanged: boolean) {
+    super('the page holds edits made by people and was left as it is');
+  }
+}

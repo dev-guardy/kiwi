@@ -1,0 +1,441 @@
+/* An agent's leanings as a sheet of scales, and its signature (office/Leanings.tsx). Drawn in
+   whole pixels, as the office's room is: square marks, one-pixel lines. The words carry every
+   value; the drawing repeats them. */
+.lean {
+  --lean-surface: var(--bg-raised);
+  container: lean / inline-size;
+}
+/* On the page itself, not on a card: the console's profile form. */
+.agt-form .lean {
+  --lean-surface: var(--bg);
+}
+
+/* Narrow: each row is its name and number over its scale. Every row shares the sheet's columns
+   (subgrid), so the scales line up from group to group. */
+.lean-sheet {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: var(--sp-4);
+}
+/* A column of groups is no box of its own in one column: its groups line up with the other's. */
+.lean-col {
+  display: contents;
+}
+.lean-group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: var(--sp-4);
+}
+.lean-group + .lean-group,
+.lean-col + .lean-col > .lean-group:first-child {
+  margin-top: var(--sp-8);
+}
+/* A group's name, with a rule to the edge: the sheet's sections, quieter than the card's headings. */
+.lean-group-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+.lean-group-name::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.lean-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: var(--sp-1);
+  min-width: 0;
+}
+.lean-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.lean-name {
+  min-width: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  color: var(--text);
+  white-space: nowrap;
+}
+.lean-value {
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+/* Worked out for an earlier choice: the new number is on its way. */
+.lean-value.stale {
+  opacity: 0.45;
+}
+.lean-pole {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-snug);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.lean-pole.lo {
+  justify-self: end;
+}
+.lean-pole.hi {
+  justify-self: start;
+}
+/* The pole the knob is at reads in ink, so the words say the choice as the drawing does. */
+.lean-row.p0 .lean-pole.lo,
+.lean-row.p2 .lean-pole.hi {
+  color: var(--text);
+  font-weight: 500;
+}
+.lean-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.lean-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--del);
+}
+
+/* A leaning none of whose work the agent does: kept as set, read as not applying. */
+.lean-row.na .lean-name,
+.lean-row.na .lean-value,
+.lean-row.na.p0 .lean-pole.lo,
+.lean-row.na.p2 .lean-pole.hi {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.lean-row.na .lean-draw {
+  opacity: 0.5;
+}
+
+/* Changed and not saved yet: a square after the name, in the colour of what can be acted on. */
+.lean-changed {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: var(--sp-3);
+  vertical-align: 0.15em;
+  background: var(--accent);
+}
+
+/* ───────── the scale ───────── */
+.lean-track {
+  position: relative;
+  display: flex;
+  height: 1.25rem;
+}
+/* Inset by half a knob, so that a knob at either end stays inside the column. */
+.lean-draw {
+  position: absolute;
+  inset: 0 var(--sp-2);
+  pointer-events: none;
+}
+.lean-draw i {
+  position: absolute;
+  top: 50%;
+}
+.lean-line {
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--line-strong);
+}
+.lean-tick {
+  width: 1px;
+  height: 7px;
+  translate: 0 -3px;
+  background: var(--line-strong);
+}
+.lean-tick.t0 {
+  left: 0;
+}
+/* The middle stop, taller: the usual position, still in sight above and below a knob at rest on it. */
+.lean-tick.t1 {
+  left: 50%;
+  height: 17px;
+  translate: 0 -8px;
+  background: var(--text-3);
+}
+.lean-tick.t2 {
+  left: calc(100% - 1px);
+}
+/* From the usual position to the choice: how far the agent leans, and which way. */
+.lean-bar {
+  height: 3px;
+  translate: 0 -1px;
+  background: var(--text);
+  display: none;
+}
+.lean-row.p0 .lean-bar {
+  display: block;
+  left: 0;
+  right: 50%;
+}
+.lean-row.p2 .lean-bar {
+  display: block;
+  left: 50%;
+  right: 0;
+}
+.lean-knob,
+.lean-ghost {
+  width: 9px;
+  height: 9px;
+  translate: -4px -4px;
+}
+.lean-knob {
+  background: var(--text);
+  /* The surface ring: the knob stands clear of the line and the stop under it. */
+  box-shadow: 0 0 0 2px var(--lean-surface);
+}
+.lean-row.p0 .lean-knob {
+  left: 0;
+}
+.lean-row.p1 .lean-knob {
+  left: 50%;
+}
+.lean-row.p2 .lean-knob {
+  left: 100%;
+}
+.lean-row.na .lean-knob,
+.lean-row.na .lean-bar {
+  background: var(--text-3);
+}
+
+/* ───────── as a control ───────── */
+.lean-stop {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+.lean-stop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.lean-row.edit .lean-pole {
+  cursor: pointer;
+}
+.lean-row.edit .lean-pole:hover {
+  color: var(--text);
+}
+/* Where the pointer would put the knob. */
+.lean-ghost {
+  display: none;
+  box-shadow: inset 0 0 0 1px var(--text-3);
+  background: var(--lean-surface);
+}
+.lean-row.edit:has(.s0:hover, .lean-pole.lo:hover) .lean-ghost {
+  display: block;
+  left: 0;
+}
+.lean-row.edit:has(.s1:hover) .lean-ghost {
+  display: block;
+  left: 50%;
+}
+.lean-row.edit:has(.s2:hover, .lean-pole.hi:hover) .lean-ghost {
+  display: block;
+  left: 100%;
+}
+/* The radio that has focus is the chosen one: the ring goes round the knob. */
+.lean-row.edit:has(input:focus-visible) .lean-knob {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lean-row.edit:has(input:disabled) .lean-stop,
+.lean-row.edit:has(input:disabled) .lean-stop input,
+.lean-row.edit:has(input:disabled) .lean-pole {
+  cursor: default;
+}
+.lean-row.edit:has(input:disabled) .lean-ghost {
+  display: none;
+}
+/* A finger needs a taller target than the eye does. */
+@media (pointer: coarse) {
+  .lean-row.edit .lean-track {
+    height: var(--h-3);
+  }
+}
+
+/* ───────── wide enough: one line a row ───────── */
+/* Name, the scale between its pole words, and the number at the right. Korean words are short,
+   so a Korean sheet fits on one line in a narrower column than an English one. */
+@container lean (min-width: 30rem) {
+  .lean-sheet {
+    grid-template-columns: max-content max-content minmax(3.5rem, 7rem) max-content minmax(0, 1fr) max-content;
+    column-gap: var(--sp-3);
+  }
+  .lean-group {
+    row-gap: var(--sp-2);
+  }
+  .lean-head {
+    display: contents;
+  }
+  .lean-row > *,
+  .lean-head > * {
+    grid-row: 1;
+  }
+  .lean-name {
+    grid-column: 1;
+    padding-right: var(--sp-6);
+  }
+  .lean-pole.lo {
+    grid-column: 2;
+  }
+  .lean-track {
+    grid-column: 3;
+  }
+  .lean-pole.hi {
+    grid-column: 4;
+  }
+  .lean-value {
+    grid-column: 6;
+    justify-self: end;
+    padding-left: var(--sp-6);
+  }
+  .lean-row > .lean-note,
+  .lean-row > .lean-error {
+    grid-row: auto;
+  }
+}
+@container lean (min-width: 22rem) {
+  :lang(ko) .lean-sheet {
+    grid-template-columns: max-content max-content minmax(3.5rem, 7rem) max-content minmax(0, 1fr) max-content;
+    column-gap: var(--sp-3);
+  }
+  :lang(ko) .lean-group {
+    row-gap: var(--sp-2);
+  }
+  :lang(ko) .lean-head {
+    display: contents;
+  }
+  :lang(ko) .lean-row > *,
+  :lang(ko) .lean-head > * {
+    grid-row: 1;
+  }
+  :lang(ko) .lean-name {
+    grid-column: 1;
+    padding-right: var(--sp-6);
+  }
+  :lang(ko) .lean-pole.lo {
+    grid-column: 2;
+  }
+  :lang(ko) .lean-track {
+    grid-column: 3;
+  }
+  :lang(ko) .lean-pole.hi {
+    grid-column: 4;
+  }
+  :lang(ko) .lean-value {
+    grid-column: 6;
+    justify-self: end;
+    padding-left: var(--sp-6);
+  }
+  :lang(ko) .lean-row > .lean-note,
+  :lang(ko) .lean-row > .lean-error {
+    grid-row: auto;
+  }
+}
+
+/* Wide (a card across the page): two columns, each its own grid of the one-line columns. Not with
+   notes, which need the width. */
+@container lean (min-width: 64rem) {
+  .lean:not(.with-notes) .lean-sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: var(--sp-20);
+    align-items: start;
+  }
+  .lean:not(.with-notes) .lean-col {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(3.5rem, 7rem) max-content minmax(0, 1fr) max-content;
+    column-gap: var(--sp-3);
+    align-content: start;
+  }
+  .lean:not(.with-notes) .lean-col + .lean-col > .lean-group:first-child {
+    margin-top: 0;
+  }
+}
+@container lean (min-width: 46rem) {
+  :lang(ko) .lean:not(.with-notes) .lean-sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: var(--sp-20);
+    align-items: start;
+  }
+  :lang(ko) .lean:not(.with-notes) .lean-col {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(3.5rem, 7rem) max-content minmax(0, 1fr) max-content;
+    column-gap: var(--sp-3);
+    align-content: start;
+  }
+  :lang(ko) .lean:not(.with-notes) .lean-col + .lean-col > .lean-group:first-child {
+    margin-top: 0;
+  }
+}
+
+/* With notes (the console's form): each row with what its choice does under it, rows ruled apart. */
+.lean.with-notes .lean-group {
+  row-gap: 0;
+}
+.lean.with-notes .lean-row {
+  padding: var(--sp-5) 0;
+  border-top: 1px solid var(--line);
+  row-gap: var(--sp-2);
+}
+.lean.with-notes .lean-group-name + .lean-row {
+  border-top: 0;
+}
+
+/* ───────── the signature ───────── */
+.lean-sig {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.lean-sig .base {
+  fill: var(--line-strong);
+}
+.lean-sig .usual {
+  fill: var(--text-3);
+}
+.lean-sig .away rect {
+  fill: var(--text);
+}
+.lean-sig .usual.na,
+.lean-sig .away.na .stem {
+  fill: var(--line-strong);
+}
+.lean-sig .away .hollow {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+
+/* Beside an agent's kinds of work in the console's head (admin/editors/AgentDetail.tsx). */
+.agt-badges .lean-sig {
+  margin-left: var(--sp-3);
+}

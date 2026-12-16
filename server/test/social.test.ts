@@ -1,0 +1,404 @@
+/**
+ * The blog and the community without a database or a model: who an agent reads as, what a plan or a question must be
+ * to be kept, the order a board is read in, and how the leanings of an agent become numbers.
+ */
+import { describe, expect, it } from 'vitest';
+import { blogParams, communityParams, voiceOf } from '../src/agents/params.ts';
+import { NEUTRAL } from '../src/agents/profiles.ts';
+import { withoutBareRemovals } from '../src/api/social.ts';
+import { bestJudged, keptCandidates, placeOf, quoted, sectionOf } from '../src/social/ask.ts';
+import { checkPostPlan, cleanTags, type Offer, pick, readerNote, titleOverlap } from '../src/social/blog.ts';
+import { boardNamed, boardSlug, cleanBoards } from '../src/social/boards.ts';
+import { nextTurn } from '../src/social/clock.ts';
+import { lineAbout } from '../src/social/comments.ts';
+import { plainOf, tidy } from '../src/social/ground.ts';
+import { classForTurn, commonLens, permissionOf, widestFirst } from '../src/social/lens.ts';
+import { hotness } from '../src/social/votes.ts';
+import { normName } from '../src/util/text.ts';
+
+const guests = { audiences: ['aud_all'], clearance: 0, users: 1 };
+const members = { audiences: ['aud_all', 'aud_members'], clearance: 0, users: 40 };
+const hr = { audiences: ['aud_all', 'aud_members', 'aud_hr'], clearance: 0, users: 6 };
+
+describe('who an agent reads as', () => {
+  it('reads as the widest class two rounds in three, and as each narrower class in turn on the third', () => {
+    expect(widestFirst([hr, members, guests]).map((c) => c.audiences.length)).toEqual([1, 2, 3]);
+    const turns = Array.from({ length: 9 }, (_, i) => classForTurn([hr, members, guests], i)!.audiences.length);
+    expect(turns).toEqual([1, 1, 2, 1, 1, 3, 1, 1, 2]);
+    expect(classForTurn([], 0)).toBeNull();
+  });
+
+  it('answers under something as what every one of its readers may read, and no more', () => {
+    // A thread open to members: guests may not read it, so what members and HR share is the lens.
+    expect(commonLens([guests, members, hr], { required_audiences: ['aud_members'], level: 0 })).toMatchObject({
+      audiences: ['aud_all', 'aud_members'],
+      clearance: 0,
+    });
+    // Open to everyone: only what a guest may read.
+    expect(commonLens([guests, members, hr], { required_audiences: ['aud_all'], level: 0 })!.audiences).toEqual([
+      'aud_all',
+    ]);
+    // Read by nobody: nothing is written under it.
+    expect(commonLens([guests, members], { required_audiences: ['aud_hr'], level: 0 })).toBeNull();
+    expect(commonLens([guests], { required_audiences: [], level: 0 })).toBeNull();
+  });
+
+  it('gives what was written from several things the audiences of all of them', () => {
+    expect(
+      permissionOf(
+        [
+          { audience_id: 'aud_members', level: 0 },
+          { audience_id: 'aud_all', level: 1 },
+        ],
+        [{ required_audiences: ['aud_hr', 'aud_all'], level: 0 }],
+      ),
+    ).toEqual({
+      required_audiences: ['aud_all', 'aud_hr', 'aud_members'],
+      level: 1,
+      variant_key: 'aud_all+aud_hr+aud_members',
+    });
+  });
+});
+
+const offer = (id: string, title = id): Offer => ({ type: 'page', id, title, line: '', documents: [] });
+
+describe('a plan for a post', () => {
+  const offered = [offer('top_a', 'Leave rules'), offer('top_b', 'Overtime pay'), offer('top_c', 'Records')];
+  const reply = {
+    write: true,
+    title: 'Five things new staff miss about leave',
+    dek: 'A short guide',
+    form: 'checklist',
+    items: [2, 1, 9],
+    outline: ['Before you apply', ''],
+    hook: 'Your first week',
+    tags: ['#leave', 'Leave', 'onboarding'],
+    why: 'Asked often',
+  };
+
+  it('is kept with the items offered, its form, and its tags cleaned', () => {
+    const r = checkPostPlan(reply, offered, new Set(), [], ['howto', 'checklist'], new Set());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.choice.items.map((o) => o.id)).toEqual(['top_b', 'top_a']);
+    expect(r.choice.form).toBe('checklist');
+    expect(r.choice.tags).toEqual(['leave', 'onboarding']);
+    expect(r.choice.outline).toEqual(['Before you apply']);
+  });
+
+  it('is not kept when nothing is to be written, the title is taken or near one written, or it centres on the same again', () => {
+    expect(checkPostPlan({ ...reply, write: false }, offered, new Set(), [], ['checklist'], new Set())).toEqual({
+      ok: false,
+      why: 'none',
+    });
+    expect(checkPostPlan(reply, offered, new Set([normName(reply.title)]), [], ['checklist'], new Set())).toMatchObject(
+      { ok: false },
+    );
+    expect(
+      checkPostPlan(
+        reply,
+        offered,
+        new Set(),
+        ['Five things new staff miss about their leave'],
+        ['checklist'],
+        new Set(),
+      ),
+    ).toEqual({ ok: false, why: 'written' });
+    expect(checkPostPlan({ ...reply, items: [7] }, offered, new Set(), [], ['checklist'], new Set())).toEqual({
+      ok: false,
+      why: 'no items',
+    });
+    expect(checkPostPlan(reply, offered, new Set(), [], ['checklist'], new Set(['top_b']))).toEqual({
+      ok: false,
+      why: 'again',
+    });
+    // A form the blogger does not write in is replaced by one it does.
+    const r = checkPostPlan({ ...reply, form: 'story' }, offered, new Set(), [], ['howto'], new Set());
+    expect(r.ok && r.choice.form).toBe('howto');
+  });
+
+  it('compares titles by their words', () => {
+    expect(titleOverlap('Leave rules for new staff', 'New staff leave rules')).toBe(1);
+    expect(titleOverlap('Leave rules', 'Overtime pay')).toBe(0);
+    expect(cleanTags(['a', '#a', ' b ', '', 'c', 'd', 'e', 'f', 'g'])).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('offers what a blogger leans to: the least read as asked, then the most recent or the most read', () => {
+    const list = Array.from({ length: 10 }, (_, i) => ({ id: i, at: i, reads: 10 - i }));
+    const fixed = () => 0.5;
+    const recent = pick(
+      list,
+      4,
+      { unread: 0, order: 'recent' },
+      (x) => x.at,
+      (x) => x.reads,
+      fixed,
+    );
+    expect(recent.map((x) => x.id).sort()).toEqual([6, 7, 8, 9]);
+    const lasting = pick(
+      list,
+      4,
+      { unread: 0, order: 'lasting' },
+      (x) => x.at,
+      (x) => x.reads,
+      fixed,
+    );
+    expect(lasting.map((x) => x.id).sort()).toEqual([0, 1, 2, 3]);
+    const unread = pick(
+      list,
+      4,
+      { unread: 0.5, order: 'lasting' },
+      (x) => x.at,
+      (x) => x.reads,
+      fixed,
+    );
+    // Two of the least read (9, 8) and two of the most read (0, 1).
+    expect(unread.map((x) => x.id).sort()).toEqual([0, 1, 8, 9]);
+    expect(
+      pick(
+        list.slice(0, 2),
+        4,
+        { unread: 0, order: 'mixed' },
+        (x) => x.at,
+        (x) => x.reads,
+      ),
+    ).toHaveLength(2);
+  });
+});
+
+describe('a question raised by reading', () => {
+  const text =
+    '제12조(연차휴가) ① 직원은 1년간 80퍼센트 이상 출근하면 15일의 유급휴가를 받는다. ② 휴가는 미리 신청한다.';
+  const c = (over: Partial<Parameters<typeof keptCandidates>[0][number]> = {}) => ({
+    title: '반차를 쓰면 출근율 계산에는 어떻게 들어가나요?',
+    body: '…',
+    angle: 'apply',
+    quote: '80퍼센트 이상 출근하면',
+    answered_in_text: false,
+    why_useful: '…',
+    flair: 'question' as const,
+    board: '인사',
+    ...over,
+  });
+
+  it('is kept only tied to the words read, not answered there, of the asking member’s kind, and not asked before', () => {
+    expect(keptCandidates([c()], text, ['apply'], [])).toHaveLength(1);
+    expect(keptCandidates([c({ quote: '반차는 0.5일로 센다' })], text, ['apply'], [])).toHaveLength(0);
+    expect(keptCandidates([c({ answered_in_text: true })], text, ['apply'], [])).toHaveLength(0);
+    expect(keptCandidates([c({ angle: 'why' })], text, ['apply', 'howto'], [])).toHaveLength(0);
+    expect(keptCandidates([c()], text, ['apply'], ['반차를 쓰면 출근율 계산에 어떻게 들어가나요'])).toHaveLength(0);
+    expect(keptCandidates([c({ title: '왜?' })], text, ['apply'], [])).toHaveLength(0);
+  });
+
+  it('finds a quote whatever its spacing', () => {
+    expect(quoted('80 퍼센트 이상  출근하면', text)).toBe(true);
+    expect(quoted('출근', text)).toBe(false);
+  });
+
+  it('is posted only when the keeper scores it four or more and flags nothing that disqualifies it', () => {
+    expect(
+      bestJudged(
+        [
+          { n: 1, score: 3, flags: [], why: '' },
+          { n: 2, score: 4, flags: [], why: '' },
+        ],
+        2,
+      ),
+    ).toBe(2);
+    expect(bestJudged([{ n: 1, score: 5, flags: ['duplicate'], why: '' }], 1)).toBeNull();
+    expect(bestJudged([{ n: 3, score: 5, flags: [], why: '' }], 2)).toBeNull();
+  });
+
+  it('reads one section of a page at a time', () => {
+    const body = `## 신청\n${'가'.repeat(250)}\n## 승인\n${'나'.repeat(250)}\n## 짧은 절\n다`;
+    expect(sectionOf(body, () => 0.99).heading).toBe('승인');
+    expect(sectionOf(body, () => 0).heading).toBe('신청');
+    expect(sectionOf('짧은 글', () => 0)).toEqual({ heading: '', text: '짧은 글' });
+  });
+});
+
+describe('the community', () => {
+  it('reads a board by what is lively: points, over age', () => {
+    expect(hotness(10, 24)).toBeGreaterThan(hotness(10, 48));
+    expect(hotness(5, 1)).toBeGreaterThan(hotness(5, 30));
+    expect(hotness(-5, 1)).toBe(0);
+    expect(hotness(0, 0)).toBeGreaterThan(0);
+  });
+
+  it('names its boards once each, never a catch-all, and files a question on the nearest', () => {
+    const boards = cleanBoards({
+      boards: [
+        { name: '인사', description: '인사 이야기' },
+        { name: ' 인사 ', description: '' },
+        { name: '자유게시판', description: '' },
+        { name: 'Security and access', description: 'x'.repeat(200) },
+      ],
+    });
+    expect(boards.map((b) => b.name)).toEqual(['인사', 'Security and access']);
+    expect(boards[1]!.description).toHaveLength(80);
+    expect(boardSlug(' 인사 / 복무 ')).toBe('인사-복무');
+    const rows = boards.map((b, i) => ({ id: `b${i}`, slug: boardSlug(b.name), name: b.name, description: '' }));
+    expect(boardNamed('Security', rows).name).toBe('Security and access');
+    expect(boardNamed('없는 게시판', rows).name).toBe('인사');
+  });
+
+  it('keeps a board’s name whole, or cuts it where a word ends', () => {
+    const names = cleanBoards({
+      boards: [
+        { name: 'Cybersecurity Frameworks', description: '' },
+        { name: 'Supply Chain Security', description: '' },
+        { name: 'Identity, Credentials and Access Management', description: '' },
+      ],
+    }).map((b) => b.name);
+    expect(names).toEqual(['Cybersecurity Frameworks', 'Supply Chain Security', 'Identity, Credentials']);
+  });
+
+  it('keeps one board where one name is only the start of another', () => {
+    const names = cleanBoards({
+      boards: ['가람', '퀼론모빌리티', '가람시', '견인', '퀼론'].map((name) => ({ name, description: '' })),
+    }).map((b) => b.name);
+    expect(names).toEqual(['퀼론모빌리티', '가람시', '견인']);
+  });
+
+  it('staggers each agent’s next turn around its interval', () => {
+    expect(nextTurn(0, 1000, () => 0)).toBeCloseTo(700);
+    expect(nextTurn(0, 1000, () => 1)).toBeCloseTo(1300);
+  });
+});
+
+describe('what a comment is about, and text as it is stored', () => {
+  it('finds the line a comment quotes by its words alone', () => {
+    const body = '## 기한\n신청은 7일 전까지 한다.[@seg_a]\n승인은 부서장이 한다.[@seg_b]';
+    expect(lineAbout(body, '신청은 7일 전까지')).toBe('신청은 7일 전까지 한다.[@seg_a]');
+    expect(lineAbout(body, '없는 문장입니다')).toBeNull();
+    expect(lineAbout(body, '짧음')).toBeNull();
+  });
+
+  it('keeps no heading left with nothing under it, and reads without marks', () => {
+    expect(tidy(['## A', '', '## B', 'text', '', '', '- ', '## C'])).toBe('## B\ntext');
+    expect(plainOf('## 제목\n본문[@seg_a] {{원문:seg_b}} [[위키 글|그 글]] [일반] 상식')).toBe(
+      '제목\n본문  그 글 [일반] 상식',
+    );
+  });
+});
+
+describe('the leanings of the blog and the community', () => {
+  it('set numbers the work reads, and the middle choices sit between the others', () => {
+    expect(voiceOf({ voice: 'plain' }).temperature).toBeLessThan(voiceOf({ voice: 'witty' }).temperature);
+    expect(blogParams({ ...NEUTRAL, length: 'brief' }).chars).toBeLessThan(blogParams(NEUTRAL).chars);
+    expect(blogParams({ ...NEUTRAL, angle: 'practical' }).forms).toEqual(['howto', 'checklist', 'case', 'faq']);
+    expect(blogParams({ ...NEUTRAL, explore: 'high' }).reading.unread).toBeGreaterThan(
+      blogParams(NEUTRAL).reading.unread,
+    );
+    expect(communityParams({ ...NEUTRAL, curiosity: 'ask' }).ask).toBeGreaterThan(communityParams(NEUTRAL).ask);
+    expect(communityParams({ ...NEUTRAL, counter: 'high' }).check).toBeGreaterThan(communityParams(NEUTRAL).check);
+    expect(communityParams({ ...NEUTRAL, counter: 'low' }).downvote).toBe(false);
+    // One that doubts, or asks, reads the blog more often on a visit, and leaves a word under another's post.
+    expect(communityParams({ ...NEUTRAL, counter: 'high' }).blog).toBeGreaterThan(communityParams(NEUTRAL).blog);
+    expect(communityParams({ ...NEUTRAL, curiosity: 'ask' }).blog).toBeGreaterThan(communityParams(NEUTRAL).blog);
+    expect(communityParams({ ...NEUTRAL, angle: 'principle' }).angles).toEqual(['why', 'connect', 'compare', 'gap']);
+  });
+});
+
+describe('a search highlight as a line to read', () => {
+  it('takes the markdown off, runs the lines together, and marks split words once', async () => {
+    const { plainSnippet } = await import('../src/social/search.ts');
+    expect(
+      plainSnippet('정리\n\n- <mark>보존</mark><mark>기간</mark> 30년 이상\n## 제목\n**굵게**\n1. 하나 (제1. 항)'),
+    ).toBe('정리 <mark>보존기간</mark> 30년 이상 제목 굵게 1. 하나 (제1. 항)');
+  });
+});
+
+describe('a line as it is kept', () => {
+  it('leaves out a source named as the model was shown it, outside the citation format', async () => {
+    const { tidy } = await import('../src/social/ground.ts');
+    expect(tidy(['정보공개 연장 통지는 문서로 한다 (S1).', '두 훈령이 다르다(S1, S3) 그래서 확인한다.'])).toBe(
+      '정보공개 연장 통지는 문서로 한다.\n두 훈령이 다르다 그래서 확인한다.',
+    );
+  });
+});
+
+describe('a passage that is a listing', () => {
+  it('tells an index or a table of contents from text', async () => {
+    const { listingLike } = await import('../src/util/text.ts');
+    expect(listingLike('건축물에 ························ 33-197\n용도폐지된 ························ 32-173')).toBe(
+      true,
+    );
+    // An index read out of its columns: scraps of words, an entry and its pages among them.
+    expect(listingLike('있는지 행위에\n// 331\n수\n될\n손상시키는\n기능을\n·········· 28-216 그\n또는')).toBe(true);
+    expect(listingLike('······························ 33-208\n군사시설보호법\n및')).toBe(true);
+    // Text with one leader in it is text.
+    expect(
+      listingLike(
+        '물품관리관은 물품의 수리를 결정하고 그 결과를 장부에 기록한다. 다만 긴급한 경우에는 먼저 수리하고 사후에 보고할 수 있다. 목차 ······ 3',
+      ),
+    ).toBe(false);
+    expect(listingLike('제1조(목적) 이 예규는 국방부본부의 물품관리에 필요한 사항을 정한다.')).toBe(false);
+  });
+});
+
+describe('finding posts and threads by their words', () => {
+  it('finds a word the analyzer cuts in parts only whole, and asks for all of a short query', async () => {
+    const { wordsOf, wordsNeeded, wordsQuery } = await import('../src/social/search.ts');
+    expect(wordsOf('JADC2  개념도 JADC2')).toEqual(['JADC2', '개념도']);
+    expect(wordsNeeded(1)).toBe(1);
+    expect(wordsNeeded(2)).toBe(2);
+    expect(wordsNeeded(5)).toBe(3);
+    const q = wordsQuery(['JADC2', '개념도'], ['title^4', 'body'], 2) as {
+      bool: {
+        should: Array<{ multi_match: { query: string; type: string; _name: string } }>;
+        minimum_should_match: number;
+      };
+    };
+    // Each word a phrase of its own: "JADC2" is jadc then 2, never the 2 of "2회" alone.
+    expect(q.bool.should.map((x) => [x.multi_match.query, x.multi_match.type, x.multi_match._name])).toEqual([
+      ['JADC2', 'phrase', 'w0'],
+      ['개념도', 'phrase', 'w1'],
+    ]);
+    expect(q.bool.minimum_should_match).toBe(2);
+  });
+});
+
+describe('a comment taken away', () => {
+  const row = (id: string, parent: string | null, removed = false) => ({
+    id,
+    parent_id: parent,
+    removed_at: removed ? new Date() : null,
+  });
+  it('keeps its place where a reply still hangs under it, and is gone where nothing does', () => {
+    const rows = [row('a', null, true), row('b', 'a'), row('c', null, true), row('d', null, true), row('e', 'd', true)];
+    expect(withoutBareRemovals(rows).map((r) => r.id)).toEqual(['a', 'b']);
+  });
+  it('keeps every comment still there', () => {
+    const rows = [row('a', null), row('b', 'a'), row('c', 'b', true)];
+    expect(withoutBareRemovals(rows).map((r) => r.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('where a question was raised', () => {
+  it('names a page, then its part, and a part named as its page once', () => {
+    expect(placeOf('규정', '제3조(주차 금지구역)')).toBe('규정 · 제3조(주차 금지구역)');
+    expect(placeOf('규정', '규정')).toBe('규정');
+    expect(placeOf('거치대 주변 주차 준수 · 거치대 주변 주차 준수')).toBe('거치대 주변 주차 준수');
+    expect(placeOf('구별 견인 대수 (2026년 분기별) · 본문 1')).toBe('구별 견인 대수 (2026년 분기별)');
+    expect(placeOf('Quarterly figures', 'Part 3')).toBe('Quarterly figures');
+    expect(placeOf('2026', '12.4 9.8')).toBe('2026');
+  });
+});
+
+describe('a post’s update line', () => {
+  it('says what a reader sees changed, and leaves out what was done to the citations', () => {
+    expect(
+      readerNote(
+        '동부구 세칙의 시행일을 2026년 12월 1일로 수정하고, 개정 전 유예시간 120분 조항의 근거 번호를 S3로 변경했어요',
+      ),
+    ).toBe('동부구 세칙의 시행일을 2026년 12월 1일로 수정');
+    expect(readerNote('Corrected the effective date, and renumbered citations S2 and S3')).toBe(
+      'Corrected the effective date',
+    );
+    expect(readerNote('보관료를 12,000원으로 고쳤어요')).toBe('보관료를 12,000원으로 고쳤어요');
+  });
+  it('is not said when nothing a reader sees changed', () => {
+    expect(readerNote('근거 번호를 정리했어요')).toBe('');
+  });
+});

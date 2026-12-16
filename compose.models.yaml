@@ -1,0 +1,236 @@
+# KiWi's models on your own GPU server: everything the wiki needs a model for, in one stack.
+#
+# Nothing here calls out but to download weights (see HF_OFFLINE below), and usage reports are
+# switched off (x-hf-env). Each server is OpenAI-compatible:
+#
+#   vision   :8001  an open vision-language model (default 8B)   → VISION_BASE_URL
+#   embed    :8002  BAAI/bge-m3                                   → EMBEDDING_BASE_URL
+#   rerank   :8003  BAAI/bge-reranker-v2-m3                       → RERANK_BASE_URL
+#   llm      :8004  the model that writes and verifies pages      → LLM_BASE_URL
+#                   (opt-in: started only with --profile llm, and only once you have
+#                   chosen a model with LLM_HF_MODEL; see the service below)
+#   layout   :8005  Docling Serve: where a PDF's tables and cells are → LAYOUT_BASE_URL
+#                   (not OpenAI-compatible: its own REST API, asked for layouts only)
+#
+#   sh scripts/check-model-host.sh          # is there room? (read-only)
+#   docker compose -f compose.models.yaml up -d                   # vision, embed, rerank
+#   docker compose -f compose.models.yaml --profile llm up -d     # and the writer
+#
+# Then, in the .env of the KiWi stack (GPU_HOST = this machine's address):
+#
+#   VISION_BASE_URL=http://GPU_HOST:8001/v1     VISION_MODEL=vision   VISION_API_KEY=<MODELS_API_KEY>
+#   EMBEDDING_BASE_URL=http://GPU_HOST:8002/v1  EMBEDDING_MODEL=BAAI/bge-m3   EMBEDDING_API_KEY=<MODELS_API_KEY>
+#   RERANK_BASE_URL=http://GPU_HOST:8003        RERANK_MODEL=BAAI/bge-reranker-v2-m3   RERANK_API_KEY=<MODELS_API_KEY>
+#   RERANK_MIN_SCORE=0.01                       # measured for bge-reranker-v2-m3; see docs/DEPLOY.md
+#   LLM_BASE_URL=http://GPU_HOST:8004/v1        LLM_MODEL=writer      LLM_API_KEY=<MODELS_API_KEY>
+#   LAYOUT_BASE_URL=http://GPU_HOST:8005        LAYOUT_API_KEY=<MODELS_API_KEY>
+#
+# Needs: NVIDIA driver + NVIDIA Container Toolkit. Without the writer: about 45 GB of disk
+# (weights ~23 GB, images ~30 GB shared with other vLLM users) and about 28 GB of GPU
+# memory. With two GPUs the vision model takes one and search takes the other (the
+# defaults below); with one GPU set VISION_GPU=0 SEARCH_GPU=0 and they share it. The
+# writer needs what its weights need on top: a 30B-class model at 4 bits is about 20 GB
+# of disk and of GPU memory. The layout service is an image of about 11 GB with its models
+# inside, and takes about 3 GB of the search GPU's memory.
+#
+# Weights are downloaded once into MODEL_DIR (the Hugging Face cache; what is already
+# there is reused). On a network without internet, fill MODEL_DIR on a connected
+# machine, copy it over, and set HF_OFFLINE=1. The layout service's models are inside its
+# image: `docker save` it on a connected machine and `docker load` it on the server.
+#
+# If a port is taken on the server, move it: VISION_PORT, EMBEDDING_PORT, RERANK_PORT, LLM_PORT, LAYOUT_PORT.
+#
+# Ports are bound to MODELS_BIND (default 0.0.0.0, so the KiWi stack on another
+# machine can reach them). They serve models, not your documents, but anyone who can
+# reach them can spend your GPU: set MODELS_API_KEY and keep them off public networks.
+# Where the network between the two machines lets only some ports through, bind to
+# 127.0.0.1 and reach the models over SSH instead: scripts/models-tunnel.sh.
+name: kiwi-models
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-hf-env: &hf-env
+  HF_HUB_OFFLINE: ${HF_OFFLINE:-0}
+  HF_TOKEN: ${HF_TOKEN:-}
+  # No usage reports. vLLM otherwise sends anonymous usage statistics to its developers
+  # (vllm/usage/usage_lib.py), and the Hugging Face library telemetry about downloads; the
+  # only calls out are the weight downloads above, and none once HF_OFFLINE=1.
+  VLLM_NO_USAGE_STATS: "1"
+  DO_NOT_TRACK: "1"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+
+services:
+  # Reads figures, scanned pages and drawn slides. Any vision model vLLM can serve
+  # works; the prompts are written to hold up on a model of this size.
+  vision:
+    image: vllm/vllm-openai:${VLLM_VERSION:-latest}
+    restart: unless-stopped
+    ipc: host
+    environment:
+      <<: *hf-env
+      VLLM_API_KEY: ${MODELS_API_KEY:-}
+    command:
+      - ${VISION_HF_MODEL:-Qwen/Qwen3-VL-8B-Instruct}
+      - --served-model-name
+      - vision
+      # One page with its text and a full transcription fit well inside this. The model's own
+      # window is far larger; reserving memory for it would take the whole card.
+      - --max-model-len
+      - "${VISION_CONTEXT:-16384}"
+      - --limit-mm-per-prompt
+      - '{"image": 2, "video": 0}'
+      - --gpu-memory-utilization
+      - "${VISION_GPU_FRACTION:-0.60}"
+      - --port
+      - "8000"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${VISION_PORT:-8001}:8000"
+    volumes:
+      - ${MODEL_DIR:-~/.cache/huggingface}:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${VISION_GPU:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: [CMD-SHELL, "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      # Loading the weights (and downloading them the first time) takes minutes.
+      start_period: 900s
+    logging: *logging
+
+  # Writes and verifies pages. Not started by default: the choice of model is yours (size,
+  # licence, how well it writes your language), and its weights are large. Any chat model
+  # vLLM serves will do; it is offered as "writer", so LLM_MODEL=writer whatever it is.
+  llm:
+    profiles: ["llm"]
+    image: vllm/vllm-openai:${VLLM_VERSION:-latest}
+    restart: unless-stopped
+    ipc: host
+    environment:
+      <<: *hf-env
+      VLLM_API_KEY: ${MODELS_API_KEY:-}
+    command:
+      # Compose reads every service, started or not, so this cannot be a required variable:
+      # left unset, the server stops at once with this name in its error.
+      - ${LLM_HF_MODEL:-set-LLM_HF_MODEL-to-the-model-that-should-write}
+      - --served-model-name
+      - writer
+      # Match LLM_CONTEXT_TOKENS in the KiWi stack to this, leaving room for the answer.
+      - --max-model-len
+      - "${LLM_CONTEXT:-32768}"
+      - --gpu-memory-utilization
+      - "${LLM_GPU_FRACTION:-0.85}"
+      - --port
+      - "8000"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${LLM_PORT:-8004}:8000"
+    volumes:
+      - ${MODEL_DIR:-~/.cache/huggingface}:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${LLM_GPU:-1}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: [CMD-SHELL, "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 1800s
+    logging: *logging
+
+  embed:
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_VERSION:-1.9}
+    restart: unless-stopped
+    environment:
+      <<: *hf-env
+      API_KEY: ${MODELS_API_KEY:-}
+    command:
+      - --model-id
+      - ${EMBEDDING_HF_MODEL:-BAAI/bge-m3}
+      - --huggingface-hub-cache
+      - /data
+      - --max-client-batch-size
+      - "64"
+      - --auto-truncate
+      - --port
+      - "80"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${EMBEDDING_PORT:-8002}:80"
+    volumes:
+      - ${MODEL_DIR:-~/.cache/huggingface}/hub:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SEARCH_GPU:-1}"]
+              capabilities: [gpu]
+    logging: *logging
+
+  rerank:
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_VERSION:-1.9}
+    restart: unless-stopped
+    environment:
+      <<: *hf-env
+      API_KEY: ${MODELS_API_KEY:-}
+    command:
+      - --model-id
+      - ${RERANK_HF_MODEL:-BAAI/bge-reranker-v2-m3}
+      - --huggingface-hub-cache
+      - /data
+      - --max-client-batch-size
+      - "64"
+      - --auto-truncate
+      - --port
+      - "80"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${RERANK_PORT:-8003}:80"
+    volumes:
+      - ${MODEL_DIR:-~/.cache/huggingface}/hub:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SEARCH_GPU:-1}"]
+              capabilities: [gpu]
+    logging: *logging
+
+  # Where the tables of a PDF's pages are and where their cells are, ruled or not: a layout model and a
+  # table-structure model (Docling, MIT; the models Apache-2.0), asked for nothing else. KiWi reads no text
+  # from it: it fills the cells with the PDF's own text (server/src/parse/layout.ts). The image holds its
+  # models, so it needs no download once pulled; for another GPU generation pick another image
+  # (DOCLING_SERVE_IMAGE: docling-serve-cu130, or docling-serve on a machine without one, several times slower).
+  layout:
+    image: ${DOCLING_SERVE_IMAGE:-quay.io/docling-project/docling-serve-cu128}:${DOCLING_SERVE_VERSION:-v1.41.0}
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_API_KEY: ${MODELS_API_KEY:-}
+      DOCLING_SERVE_ENABLE_UI: "false"
+      # One part of a long report is one request (LAYOUT_PAGES_PER_REQUEST pages): it is given ten minutes.
+      DOCLING_SERVE_MAX_SYNC_WAIT: "600"
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "2"
+      DO_NOT_TRACK: "1"
+      HF_HUB_OFFLINE: "1"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${LAYOUT_PORT:-8005}:5001"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SEARCH_GPU:-1}"]
+              capabilities: [gpu]
+    logging: *logging

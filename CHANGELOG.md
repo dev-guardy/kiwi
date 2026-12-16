@@ -1,0 +1,719 @@
+# Changelog
+
+What changed for the people who use and run KiWi, newest first, in the form of
+[Keep a Changelog](https://keepachangelog.com). Versions follow [semantic versioning](https://semver.org);
+how releases are made is in [docs/RELEASING.md](docs/RELEASING.md).
+
+## Unreleased
+
+Nothing has been released yet; the first release will be 0.1.0. What it will contain, and how far
+each part goes, is in [docs/STATUS.md](docs/STATUS.md).
+
+### Changed
+
+- Search has tabs for what people look for: all, wiki, blog, community, images and files. A file opens as the file
+  itself, at the page the result or a citation points to, with the passage shaded and the words searched for marked,
+  in the app's own viewer (Word files, decks and workbooks are printed to PDF for it). Readers no longer see how a
+  source was read (its extracted text, structure, versions, processing); administrators do.
+- Pages are laid out by what they are. A wiki entry keeps the encyclopedia's layout; a blog post opens on a headline,
+  what it is about, who wrote it and how long it takes, a picture of its subject, and ends with what to read next.
+- Agents are personalities, not job titles. A new installation starts with nine; any of them writes and reviews
+  pages, posts on the blog and answers in the community, in the order its leanings prefer, each in a voice of its own.
+  Pages are signed with the agent that wrote them.
+- The drive is the administrators'. Each collection has its unsorted files, where files are handed in loose or into a
+  security folder, and the folders the agents keep. A security folder marks what is dropped in it with security
+  groups (several at once, each with its colour); only members of a source's groups find it and read what is written
+  from it, administrators included, and an assistant asking through MCP asks as the person. Groups get a colour in
+  Admin → Groups. Files are checked by their fingerprint before they are sent, the agents' filing can be turned off,
+  sources can be moved to another collection, and what was read out of the sources at a place (figures, tables) is
+  shown by folder. The drive shows icons or a list, and a box drawn over items selects them.
+- The sources page is now a drive. Each collection's sources are kept in folders, shown as a tree beside what lies
+  at the place open; files and whole folders are dropped onto the page or onto a folder to upload them there, and
+  folders and sources are selected, dragged, moved, renamed and put in the trash like a desktop's files, with a menu
+  on a right click and the keyboard (arrows, Space, Enter, F2, Delete). Uploading has moved from its own page into
+  the drive.
+- The agents keep the folders in order. What is handed in without a folder waits in the inbox until the agents have
+  read it and filed it; when new material no longer fits the folders there are (another owner's rules arrive, a
+  folder fills up), they draw the tree again. They never rename, move or take away what a person made or placed,
+  make no folder for one source or for "other" material, and give a reason for every source they file. Everything
+  done to the folders, by a person or an agent, is in the drive's activity with its reason, and can be taken back.
+- Removing a source puts it in the trash. What was written from it is taken down at once; the source and its files
+  stay for 30 days and can be restored, which reads it again and writes it up anew. A source's page says where it
+  lies in the folders.
+
+- A change the agents could not settle between themselves no longer waits for ever. When a review by another
+  agent does not pass, the statements still in dispute are left out, the verified rest is published, and the
+  history says "published by policy" with how many statements were left out. Pages, collections or a wiki set
+  to `Review first`, locked pages and sections, and agents that may only propose wait for a person as before.
+  Set **Admin → AI editing → Unsettled changes** to `A person` (`ai.publish.unsettled`) to keep the old
+  behaviour. A page is no longer drafted again while its first draft waits.
+- Search results give each source one place: its best result, with its other matching pages as links under it,
+  instead of a column of one report's sections. A result shows a sentence rather than a row of a table's
+  figures, and a chart with no caption is described by what it shows, not by the letters on its axes. Pages
+  written across sources say what they are above their title ("Across sources › Comparison").
+- The home page opens on the pages written across sources (comparisons, outlooks over time, briefings,
+  explainers), newest first, where there are any.
+- The editors no longer decide on the same page twice while its first draft is being written, and an organising
+  agent joins pages across sources that were made twice (`cli twins --pages` lists them). A comparison of
+  several authors' values has a layout of its own, a row to an author; a table cell no source fills is a dash;
+  and a row that sets sources side by side is cited to the passages that hold its values instead of being
+  dropped by the verifier.
+- Three more kinds of page across sources: a briefing on what newly arrived sources say about a subject, an
+  explainer that answers one question from several sources, and a roundup that guides through the sources on
+  a subject.
+
+- Search opens with the query above a single reading column of results. On wide screens an AI
+  summary or a matching concept can sit beside them. Completions support Hangul composition,
+  keyboard navigation and click selection. Dragging across controls cancels accidental clicks.
+- Reading, history, comparison, review, upload, editing and the management console share a consistent
+  layout, keyboard focus and feedback. The kiwi appears on search, source and save events, with
+  still artwork for reduced motion.
+- Set `DEFAULT_LOCALE` to `en` or `ko` for the whole interface. Existing language preferences in
+  browsers are ignored. `CONTENT_LANG` still controls the language of generated content.
+- A writer no longer describes its own work in a page: a passage's caution or its label ("S2 조각은 표가 깨져 …")
+  is never copied in, and a sentence that does so is dropped before the page is published. The search answer keeps
+  forecasts from different publishers or dates apart rather than joining them into one trend, and is written in
+  the wiki's plain style.
+- The Office grows with the team in a continuous room. Scroll or drag to explore, or select an agent
+  in the list to locate it. Its details take the place of the activity feed while selected. Each kiwi
+  moves between its desk and its seat in the lounge according to its work. Only the visible area is drawn.
+- An agent's leanings are drawn as scales: each leaning between its two poles, the usual choice marked, and beside
+  it the number the choice sets in the work (the confidence a new page needs, the searches for counter-evidence per
+  claim, how much two topics must overlap), with a nine-mark signature of how far the agent leans from usual. The
+  Office's card and the console's editor share them. Administrators change an agent's name, introduction, kinds of
+  work and leanings on the Office's card, with the numbers following the draft, and add an agent from the Office; it
+  takes its desk at once. An agent made from a preset whose introduction nobody changed takes the preset's current
+  words, recorded in its history.
+- The admin console follows the same design: every place has one heading pattern, filters as tabs with counts,
+  tables that scroll inside their own box with the header kept, one action per row and the rest in a menu, and
+  settings as rows. The AI's topic decisions name pages and sources rather than the labels the model worked with,
+  give one sentence on why, and keep the full reasoning a click away. Lists that refresh themselves pause while the
+  window is hidden and ask less often.
+- A number in the search answer shows, in place, the source it stands for and the opening of what was read, with
+  the way there; on a phone the pictures that answer a query come after the first results rather than above them.
+- Interface text says what a thing is and what happens, not how the software works inside or how it used to:
+  messages about reading a file, an assistant's tools and the guide for crawlers are in the interface's plain voice.
+- The list of sources gives one fact per column (the title with its publisher, the date and which date it is, the
+  collection, how many pages cite it), narrows by collection and kind at its side, and finds a source by its title,
+  publisher or number.
+- Recent changes lists pages and sources together, narrowed by what changed (pages, sources) and by who (people,
+  AI). A run of AI changes or an upload that touches three or more pages or sources is one line, opened into its
+  changes; every line is when, what, the change in a few words, who, and one action. Comparing two revisions of a
+  page or two versions of a source sets them side by side (one column on a phone), aligns sections and then
+  sentences, paints only the words, numbers and citations that changed, folds what did not, and says when a sentence's
+  number changed, its source was dropped, updated or added, or it moved.
+- Pages published before a writer's notes on its own work were caught are stored again without them, once, by the
+  patrol: a revision in the page's history in the system's name, with the same sources. A note that only says a line
+  combines its sources ("(위키 정리: [S1], [S2]의 내용을 종합함)") gives way to its citations, there and in what a
+  writer publishes from now on. A person's words are never touched: a page a person saved last is left alone, and so
+  are the lines a person wrote and locked sections; a person's edit is saved as written.
+- A page or source changed several times is one line on the first page, at its latest change. A passage of a page's
+  own document is quoted in its box alone, not under a line that repeats its name, and a passage that is only a
+  heading is neither asked of the writer nor quoted; a search excerpt no longer starts with a section's name twice.
+- The interface's Korean no longer speaks in "~합니다": labels are nouns, notices and errors short phrases
+  ("결과 없음", "불러오지 못함"), and explanations plain sentences. English sentences that only narrated or repeated a
+  label were cut.
+- What an assistant's search gives of a long passage depends on the answer asked for. The model that reads the question
+  says whether the answer is short (`brief`: a name, a figure, a date, yes or no); only then is a long passage given by
+  the lines of it that answer, and any other question has its passages whole. The lines come with what they lean on:
+  the line before and after each, a table whole where it fits, with the line above it that says what it is. Lines are
+  cut by tokens rather than by 400 characters, which in Korean was all the room a passage's lines had, and the items
+  of a Korean report (lines opening with ※, □, ㅇ and the like, ending with no full stop) stand apart. On the Korean
+  benchmark KiWi answers 80.7% right where it answered 76.0%, first of the thirteen ways; on MultiHop-RAG every place
+  of the answer is in the context for 44.4% of the questions, against 43.8% ([docs/COMPARISON.md](docs/COMPARISON.md)).
+- A question searched as several things has its passages in the order of the question as a whole: the best passage of
+  each search first, and every other one where the cross-encoder puts it for the question as asked, not in the turn
+  of the search that found it. On the questions the planner split, 3 points more right answers on the Korean set and
+  on UltraDomain alike.
+- What a page shows of its sources word for word (`{{원문:…}}`) is indexed, searched and given with the page, as a
+  reader sees it there. Before, the index left it out, and of the Korean benchmark's 650 pages, 391 lost 1,411 passages
+  from what search gave of them, most of them the pictures their numbers are read from. `cli reindex` brings an index
+  up to date.
+- The project is named KiWi, and was called AIWiki before. Everything that carried the old name
+  carries the new one: the packages (`kiwi`, `@kiwi/server`, `@kiwi/web`), the images (`kiwi/server`,
+  `kiwi/web`, `kiwi/postgres`, `kiwi/opensearch`) and the command in them (`kiwi`), the settings
+  (`KIWI_SERVICE_TOKEN`, `KIWI_ADMIN_PASSWORD`, `KIWI_VERSION`), the defaults of `DATABASE_URL` and
+  `INDEX_PREFIX`, the session cookie, the header an assistant names its user by (`X-KiWi-User`), the crawler's
+  name (`KiWiBot`), the formats of an export and of an agent's profile, and the browser's saved settings. An
+  installation made under the old name keeps its database and indexes by setting `DATABASE_URL` and
+  `INDEX_PREFIX` to them.
+
+### Added
+
+- KiWi is licensed under the Apache License, Version 2.0 (`LICENSE`, `NOTICE`). The server and web images carry
+  both files and the OCI label `org.opencontainers.image.licenses`.
+- Formatting and lint for the whole repository with Biome (`pnpm lint`, `pnpm format`), and a check for unused
+  files, exports and dependencies with knip (`pnpm knip`); CI runs both. Lines are now at most 120 columns.
+- The chat and vision models run on OpenRouter, on vLLM or on any other OpenAI-compatible server, and each is told
+  what the OpenAI request has no field for in its own terms: `LLM_PROVIDER` and `VISION_PROVIDER` (`openrouter`,
+  `vllm`, `openai`; empty: OpenRouter at openrouter.ai, a plain OpenAI-compatible server elsewhere) and
+  `LLM_REASONING` (`off` by default), sent as OpenRouter's `reasoning`, as vLLM's
+  `chat_template_kwargs.enable_thinking` or as OpenAI's `reasoning_effort`. `LLM_EXTRA_BODY` and the new
+  `VISION_EXTRA_BODY` are added last. `cli check` names the provider of each model, and says to set `vllm` for a
+  server that reports itself as vLLM. An unknown provider or level stops the process at start.
+- PDF tables printed without ruling lines, as most tables of an analyst's report are, are read as tables where a
+  layout service is set (`LAYOUT_BASE_URL`: Docling Serve, the new `layout` service of `compose.models.yaml`). The
+  service says where each table of a page is and where its cells are, and nothing else; the cells are filled with
+  the PDF's own text, every piece of it once, and a note under a table stays text. A chart or diagram the model sees
+  as a picture, where nothing drawn on the page named one, becomes a picture for the vision model to read, its words
+  (axis, legend) kept with it. What the service said of a file is kept by the file's checksum, so every reading of the
+  file agrees, and while it is away a file read again uses the layout kept last. On 11 of the development PDFs (353
+  pages), the rows read as rows of a table rose from 2,093 to 4,029, the rows of figures left outside any table fell
+  from 1,295 to 107, 247 charts and diagrams became pictures to read, and no character went missing; on the 64 PDFs of
+  the Korean benchmark (1,450 pages, most tables ruled), table rows rose from 2,027 to 3,121 and rows outside any table
+  fell from 254 to 58, with none missing either. The extraction
+  record names the service and counts the tables it found (`tables_by_layout`) and the pages it did not read
+  (`pages_without_layout`); the processing tab of a source says so. Read the PDFs already taken in again after
+  switching it on: `cli reparse --all`.
+- Export: everything a person may read, as one ZIP of Markdown pages (the same as each page's `/a/<id>.md`),
+  a manifest and, for administrators, the original files (`GET /api/export`, `cli export`; `EXPORT_MAX_MB`).
+- **Export pages (ZIP)** in the account menu: what was an address to know (`/api/export`) is one click for
+  anyone signed in.
+- `cli check`: whether the database, the search engine and every configured model and service answer,
+  without printing any secret.
+- `scripts/backup.sh` and `scripts/restore.sh`, with checksums, refusals that change nothing, and a
+  documented restore drill ([docs/BACKUP.md](docs/BACKUP.md)).
+- Continuous integration: typecheck, unit tests with PostgreSQL, the end-to-end pipeline with OpenSearch,
+  the web build, image builds, a licence list check and a publication check.
+- `scripts/check-publish.mjs`: no source material, stored data, secret or personal address in the repository;
+  data published on purpose (the demo sample) is listed in the script and checked on every run.
+- `scripts/third-party.mjs` and [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md): the licences of what is shipped.
+- Documents for running and joining the project: [docs/STATUS.md](docs/STATUS.md),
+  [docs/GLOSSARY.md](docs/GLOSSARY.md), [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md),
+  [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [docs/RELEASING.md](docs/RELEASING.md), issue and pull request templates.
+- Agents are editor profiles, each with its roles (writing, reviewing, looking for new topics, organising
+  concepts), leanings, scope of sources, limits, working hours and a memory of what people turned down. A new
+  installation has one, “General editing”; administrators add more from presets and try them on sample
+  material (Admin → Agents). Runners, the seats of the worker processes, are counted apart and add no agent.
+- Review before publishing: an agent's change can wait as a proposal with its diff, reasons, claims and
+  evidence, to be approved in part or turned down with a reason the agents keep. A page can be closed to AI
+  edits, a section of it locked so that an agent's change there waits as a proposal, and all AI work paused.
+- Discovery: agents look across the sources in their scope for topics no single source covers, decide with
+  their evidence whether each becomes a page, extends one or waits, and list every decision and its reason in
+  Admin → AI editing.
+- Folding topic pages into their source's overview, answered per source in Admin → AI editing: which of a
+  source's topic pages a new plan would not make, and why; an administrator folds them all or leaves them all,
+  and the overview is written again once. Agents never take a page down themselves.
+- Source profiles (kind, issuer, dates, what a source applies to, how it is written), every field correctable
+  by people, and relations between sources (duplicate, new edition, next in a series, same subject,
+  correction, withdrawal, replacement, translation); an uncertain relation waits for a person.
+- Web intake: per collection, web addresses fetched within an allow-list and robots.txt, off by default
+  ([docs/WEB-INTAKE.md](docs/WEB-INTAKE.md)).
+- Search narrowed by issuer, beside collection, kind of source and date.
+- Editing by people: an unsaved draft survives a closed tab, a save made over a newer revision is merged three
+  ways, and a revert asks for its reason, which the agents keep.
+- `/login`: the sign-in form at an address of its own.
+- `cli eval rag`: KiWi compared with plain RAG on the documents of an installation. Questions of ten kinds
+  (a fact, the same in everyday words, a table value, two places of one document, two documents, a whole
+  document, what several documents say of one subject, what an amendment changed, what stands now, and what
+  the documents do not answer) are written from the documents themselves and checked: a question another
+  document answers differently is dropped, and one meant to have no answer is read against far more of the
+  documents than any arm reads. The same model answers each from six kinds of context (chunks by embedding, by
+  hybrid search with a cross-encoder, the same with compound questions planned, KiWi's passages, KiWi as an
+  assistant gets it, and the right places handed over with no search, which is the ceiling) within one token
+  budget; answers are graded one by one, and arms are compared question by question with bootstrap intervals
+  ([docs/COMPARISON.md](docs/COMPARISON.md), with the results on the development corpus).
+- `cli eval rag import`: questions people wrote, from a table (a question and its answer in each row, and where
+  known the file and page the answer stands on, and groups of the table's own), run through the same comparison.
+- `cli eval rag run --arms all`: the comparison against the other ways retrieval-augmented generation is done,
+  each as hybrid retrieval with a cross-encoder and one thing changed: semantic chunking, parent-document
+  retrieval (small-to-big), sentence-window retrieval, contextual retrieval, HyDE, multi-query retrieval
+  (RAG-Fusion) and RAPTOR; and plain RAG given what KiWi's search learns from reading the question: query
+  decomposition, and a self-querying retriever that searches within the documents the question names. What a model writes for them (a line for every chunk, a summary for every cluster)
+  is kept on disk, and an index built from the same documents is kept between runs.
+- `cli eval rag run --external name=file.json`: any other system in the same comparison. The context it found
+  for each question is read from a file, cut to the same budget, answered from and graded like the rest;
+  `cli eval rag export` writes the documents and the questions out for such a system to read.
+- `cli eval rag evidence`: the half of a run that needs no model to answer and none to judge (what each arm
+  finds, and whether the answer's place is in it), in minutes. `--carry dir` runs some arms again and carries
+  the others over from an earlier run; `cli eval rag relocate` brings a question file up to documents read
+  again; `cli eval rag figures` draws a report as pictures for a light and a dark page.
+- `cli eval rag import questions.json`: a list of questions in place of a table, for what a row cannot say: an
+  answer that rests on several documents (each with the sentence that counts), set answers to choose among
+  (graded without a judge: the option chosen is the right one or it is not), and questions meant to have no
+  answer. `scripts/benchmarks/prepare.py` writes such lists, and the files to ingest, from public benchmark
+  datasets (MultiHop-RAG, QuALITY, UltraDomain), and `scripts/benchmarks/ingest.sh` puts them in.
+- `cli ingest --collection name [--readers all|members|login,…]` puts files into a collection of that name,
+  made if there is none, and `cli user add <login>` adds a person: what the administrator's pages do, for a
+  script that sets an installation up. Making a collection this way is recorded among the access changes.
+- `cli eval rag run --no-holds` leaves out the judge's reading of each context (as many model calls again as
+  the answers took; the place of the answer in the context is counted without a model either way), and
+  `--at-once n` takes more questions in hand where the model servers have room.
+- The comparison says how crowded each question is (how many documents hold a passage the cross-encoder takes
+  for an answer) and counts right answers by it: what an index grows by, and what a retriever has to tell
+  apart to stay right as it grows.
+- An assistant's search says which source a question names ("SK Securities' report of 28 January", "the
+  Records Management Directive"): that source is searched on its own as well, and its passages go before those
+  found as good from elsewhere. Ten reports on one company answer such a question in nearly the same words.
+- A passage of a source is indexed, judged and given with the names of the wiki's sections written from it
+  (`about`), which say what it is about where its own words do not: a statement of accounts deep in a report
+  on a dozen companies names none of them.
+- `pnpm demo` builds a wiki from a self-written sample corpus within a cost cap, and `pnpm demo:eval` scores it
+  ([docs/DEMO.md](docs/DEMO.md)).
+- Coverage: how much of each source the published pages carry (of its lines, table rows and figures, and how much
+  only by quoting a passage whole) is measured for every source and kept up as pages and editions change; the
+  patrol repairs the sources carried least, in quiet time and within the day's budget, and publishes a page written
+  again for it only if it carries more (`compile/coverage.ts`, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#coverage)).
+  `cli coverage` reports it by collection, with the sources carried least and the trend by day; **Admin → Overview**
+  shows the share carried and lists the sources still under the target after two repairs, and **Admin → Usage** has
+  a **Carried** column and a view of the sources under the target (`COVERAGE_TARGET`, `PATROL_COVER_PER_ROUND`).
+- A source is planned again when its plan cannot carry it (`cli coverage --replan`, or the coverage duty): each block
+  of the new plan keeps the page it shares most with, so pages keep their addresses, histories and links; a page
+  divided answers to its old name too.
+- The audit finds a citation standing where a word of the sentence should be (`cite.as_word`).
+- A comparison of sources is said in words ("Taken together, the two reports …"), never as a note of citations such
+  as "(Synthesis of [S3] and [S5])", which read "(Synthesis of and )" once the marks were taken out for search.
+- `EMBEDDING_BASE_URL` and `RERANK_BASE_URL` may name several servers of one model, comma-separated; requests go to
+  them in turn.
+- The MCP tools answer in text written for a model to read (`format: "json"` for the data as before; `format=text` on
+  `GET /api/agent/search`): each passage numbered under one line that says what it is, whose and of when, how well it
+  answers, its ref and its address; the statements of a section drawn from several sources marked with their sources as
+  `[S1]`, one number to a document throughout the answer; passages in full up to `AGENT_TEXT_TOKENS` (8,000), the rest
+  named in a line each with the ref that opens it. `open` gives a page with its sources numbered and each statement
+  followed by its source, a source's contents with a ref for every passage, or a passage under where it stands. On 20
+  questions of MultiHop-RAG one search came to 8,000 tokens where its JSON came to 13,300.
+- `cli eval rag run --arms wiki-agent,rag-agent`: a model that searches for itself, as an assistant does over MCP, with
+  KiWi's tools or with plain RAG done well as its search (hybrid search with a cross-encoder, a question that asks
+  several things searched once for each) and the text around a chunk to open; the same model, instructions, rules for
+  the answer and number of calls (three) for both. Asked for by name: `--arms all` does not include them.
+
+### Changed
+
+- `cli eval` measures search with the questions stored with the pages unless `--queries <file>` adds questions people
+  wrote; the file format is described in `server/src/eval/queries.ts`. The hand-written questions and the baselines
+  that came with the repository were about documents that are not in it, and are no longer included.
+- The documentation is in English, with `README.ko.md` as the one document in Korean; the Korean copies of the
+  other documents were removed. The interface stays in English and Korean.
+- A PDF page read in columns counts a table on one side as lines of that side, and does not draw the band between the
+  columns through a table; the usual spacing of its lines counts the rows of its tables. A report's sidebar of figures
+  in tables is read before the text beside it, and two statements side by side one after the other.
+- The words drawn inside a chart (its axes, its legend) stay with the picture when a caption beside it names it: they
+  were dropped for the caption. They are joined as lines of text are ("200,000", not "200,0 00"), and the vision
+  model is given them with the caption.
+- A question searched once for each thing it asks takes turns by what each search found well: the best passage of
+  each search first, then what each found well before what any found badly, each passage read against its own search's
+  best. A search that found one passage worth reading had given its second next, an article on another man's trial,
+  in the place of a passage another search had found for the same answer. Plain RAG with the same reading of the
+  question takes turns the same way in the comparison.
+- A long passage of a source that one of its lines answers is given by the lines that answer (prose broken across
+  lines where it was printed read as its sentences, not as halves of them), up to about 250 tokens in its own order, a table's rows with the rows that name its columns, `…` where lines are left out (`partial`); one that
+  answers as a whole is given whole. With the change above, all the places of the answer were in the 3,000 tokens given
+  for 44.2% of the answerable questions of MultiHop-RAG, where they had been for 35.6%. Not on every set: on the
+  Korean PDFs read with the layout service, the lines leave out part of the answer for 52 of 300 questions, against 30
+  with passages given whole ([docs/STATUS.md](docs/STATUS.md)).
+- The model that reads a question leaves out of each search who reported the fact it looks for: that goes in `named`,
+  and in the search's words it found whatever else that reporter wrote.
+- A question that asks who or what one thing is, and says it by facts different reports gave, is searched once for
+  each fact. Asked one thing, the model had searched one in six such questions of MultiHop-RAG whole, and the places of
+  their answers were in what was given 50% of the time, where those of the questions it split were 64%. Read so, nine
+  in ten are searched by their facts, and the questions of the other benchmarks are not split more often than before.
+- An assistant's search where nothing came near enough in meaning to count keeps its word matches for the cross-encoder
+  to judge: the searches a model makes of a question's parts are vaguer than people's words, and one in seventy of those
+  of MultiHop-RAG had come back with nothing ("individual who recruited a colleague from Jane Street…", sixty word
+  matches thrown away with the article that says so). A results page for people is as before.
+- The MCP tool `search` asks for ten results for each thing a question asks unless told otherwise (it was six): its
+  text gives in full only what fits, and names the rest in a line each.
+- A source a question names by who wrote it and what it is called is looked for by its title alone where no source
+  bears both: a story asked about as `"Diamonds in the Rough" by John Pastier` is held under its title and nobody's
+  name, and the search had gone to another story with the same words. Every question of QuALITY names its story so.
+  The self-querying baseline of the comparison does the same.
+- The passages of the source a question names go first among what its search found, unless they are beside the point
+  (judged under a quarter of the best): a question that sets one paper's article beside another's ("does the Verge
+  suggest this, while TechCrunch's articles imply that?") asks about the articles it names, and they may read as less
+  of an answer to the search than another paper's account of the same matter. Only those within 0.1 of the best had
+  gone first: on MultiHop-RAG the passage of the paper asked about stood at 0.43 against another paper's 0.85, and was
+  left out of what was given. A page across sources is the named source's only in the sections that cite it: its
+  section on what another paper reported had gone first as the named paper's. The self-querying baseline of the
+  comparison puts the named source first the same way.
+- An assistant is told, line by line, which source each statement of a page rests on: a section of a page drawn from
+  several sources comes with each citation where it stands as `[n]`, the number of its document, and each citation
+  names who issued its document and as of when (`source`). A page on a company built from five reports could not
+  otherwise be read for what one of them reported, or which came first. A section of one source comes as it reads, its
+  citations all under one number: numbered by passage, the 1,679 sections of the UltraDomain pages were 7.7% longer
+  than their text, and by document 3.7%, the room an answer has in a context. The MCP tool says how to read them.
+- A section of a page across sources is searched, embedded and narrowed by the issuers of the passages it cites, not
+  by those of every source of its page: a search narrowed to one paper finds the sections that say what that paper
+  reported, and leaves out those that say what others did.
+- A question that describes one thing by facts different sources reported is searched once for each fact, each with
+  its own reporter named; searched whole, it was given the first reporter's articles and not the second's.
+- A section of a page written from one passage that was found as well is given as that passage, in its place. An
+  article's overview and the article's own passage had stood side by side in 29% of what was given for questions
+  that need several articles.
+- A page on one subject across sources takes from each source what it says of that subject when its gaps are filled,
+  and an added line goes under the section it is about: a witness's story had stood on the page of another man. A line
+  added there that names nothing of the subject is left out, and a source the page could say nothing of the subject
+  from is listed under **Related sources** with whose it is and of when, not printed whole under the page.
+- Every sentence of a page names who or what it is about; a pronoun stands only for what its own sentence or the
+  subject of the sentence before names, and the verifier puts right a line whose subject could be read as someone
+  else. A line is read alone in search results and by assistants: a page said "She was first changed into a vapour"
+  after a sentence about a witch, meaning her mother, and an assistant given it answered that the sources do not say.
+- What one page carries is set (`PAGE_CARRY_TOKENS`, 4,000 tokens of passages), and the rule for pages follows it.
+  A source that fits one page is its overview alone, which carries every block of it, whatever the planner wanted.
+  A longer source is carried by topic pages within that budget; its overview carries the source's abstract, purpose
+  and conclusions in brief and the short blocks between pages, and says of each page what that part of the source
+  says. Before, an overview held up to 9,800 tokens of passages and gave each part a sentence or two: of 785 public
+  benchmark sources, 778 were their overview alone, and an overview kept a tenth of a source of 9,000 tokens.
+- An overview owes every line of the passages it holds, as a topic page owes its own, and what a page leaves out is
+  asked for a second time when the first request brought some of it in.
+- A block planned longer than one and a half pages is divided by a model into the parts a reader looks up
+  separately, each titled by what it covers, rather than into numbered runs of passages.
+- A block the overview cannot carry becomes a page of its own, a block of pictures after every block of text,
+  instead of being spread over the neighbouring pages, which are about something else.
+- What a source's memo or its planner marks as about the source itself is written on no page, so the mark is
+  confirmed passage by passage before it stands (`compile/aside.ts`). A seventh of a public Korean set had been
+  marked so, the claims of a judgment and a paper's introduction among it.
+- The writers are told that a citation is a mark after what it supports, never a word of the sentence, and that two
+  passages of one document are no difference between sources.
+- Showing a passage whole never stands in for writing it: it is for wording that is itself the point (a clause, a
+  definition, a table best read as set, a picture). A passage of prose a writer showed whole is taken out and owed like
+  any passage left out; what the page still does not say is shown under it as left out. On 64 Korean sources a third of
+  what topic pages carried had been shown so, and none of it was in what search reads of a page.
+
+- The words of the interface and the documentation follow [docs/GLOSSARY.md](docs/GLOSSARY.md): sources,
+  versions, passages, pages, revisions. A source is no longer called a document.
+- Amendment marks are the reader's choice, off by default.
+- A new plan gives a short source its overview only, and no page of its own to what is about the source itself
+  (notices, contacts, its history) or rests only on tables whose numbers were not read reliably. Pages made
+  before stay until an administrator folds them.
+- Looking for new topics follows the agent's scope, like reviewing and organising.
+- Citation marks after a sentence stand behind the full stop, in number order, once for a run of sentences on
+  the same sources; a numeral never starts a line alone.
+- Recent changes name the agents that took part (people first) and group the rewrites of one upkeep run.
+- The admin console is grouped as an administrator looks for things (people and access, sources, editing,
+  agents and work, operations), and its overview puts what needs attention first, then the service's state,
+  recent AI changes and cost. Usage counts each kind of use apart and adds none of them up; a click on a search
+  result is not a use. A task opens to its inputs, result and cost. Changes to settings and to who may read what
+  are listed with who made them, and uncertain relations between sources wait in a list of their own
+  (Admin → Relations to confirm).
+- The Office draws one person for every runner at work. An agent working at three runners is three people in
+  the room, each coming in with a piece of work and leaving when it is done; a click on any of them selects
+  the agent. Runners with nothing to do are not drawn.
+- A page's list of sources names the source before the place in it ("Rules · Article 20 (Replies)"). A page
+  drawn from one source names only the place, because the page itself names the source.
+- A passage is cited as its source, the heading it falls under and its pages ("Report · Outlook (pp. 3–5)"),
+  everywhere a passage is named: the source list, the card over a citation, a figure's source, the exports.
+  A slide without a title is named by its own most prominent text, not "Slide 4".
+- An assistant's search (`/api/agent/search`, the MCP tool `search`) answers with one list of passages, best
+  first, whichever page or source each is from (`passages[]`, each with `from`, `title`, `source`, `as_of`,
+  `relevance` and its citations), and then those pages and sources (`results[]`). It gave results each with three
+  passages of its own, which put the second passage of the first result before the best passage of the next. To
+  make the list the search now reads further into its first results and has the cross-encoder judge each
+  passage; shows every passage under who issued its source and as of when; follows the citations of the best
+  page sections to the passages they were written from; leaves out a section whose passages are all given; gives
+  a source part by part (its overview's lead and the lead of each of its pages) where the question is about the
+  whole of it; tells of a passage what the last amendment changed in it (`amended`); gives a page's lead as a
+  passage; and searches a question that asks several things once for each (`SEARCH_PLAN`, on by default: one short
+  call to the answering model). The answer above the wiki's own search results is written from the same passages.
+- A long passage is searched, judged and given by its parts. One passage in ten is long (a statement of sixty
+  rows, an annex of forms, a section with a long table) and those hold a third of all the text: whole, such a
+  passage had one vector for everything in it, was judged by its opening, and filled an assistant's context with
+  rows nobody asked for, so that three of them left no room for the passage that held the rest of the answer.
+  It is now indexed as runs of whole lines of about 1,200 characters, each opening with the head row of the table
+  it begins in; a result gives the passage once, by the part that answers best (`partial: true`, with `…` where
+  it goes on), and `open` gives all of it. A part of a page's section is given with the passages that part
+  cites, and a page of amendments is searched change by change. Run `cli reindex` once to cut the passages of an
+  existing index.
+- An assistant is not given the same thing twice: a passage whose words are nearly all in the passages above it
+  (a clause, the section that restates it, the overview that copies the section) is left out.
+- A question about a whole source ("what does this instruction lay down?") is answered by the source's overview,
+  its table of contents (the names of its passages in order, under its chapters; `document:<id>`) and the lead
+  of each page written from it. Whether a question asks for that is said by the model that reads it, in the
+  same call that plans its searches, whichever page comes first in the results.
+- A question about what several sources say of one subject ("how do the brokers see next year's profit?") is
+  given its sources in turn: the best passage of each, then the second of each. The same call says whether a
+  question is of that kind. Before, the best five passages could all be one firm's.
+- A passage the last amendment changed is judged with what it said before, as it is given: to a question about
+  what changed, that is what the passage says.
+- An assistant's search waits longer for the cross-encoder than a results page does
+  (`RERANK_ASSISTANT_TIMEOUT_MS`, 6 seconds by default, against `RERANK_TIMEOUT_MS`): on a loaded machine one
+  such search in eight had gone on without it, and handed over passages in an order nobody had judged.
+- A passage the last amendment changed says which words went and which stand in their place, where a sentence
+  was reworded and not replaced (`amended.words`: of a definition of sixty words with four changed, the four),
+  the two editions compared word for word by letters and digits; a renumbered item or heading is not named. The writers of a page of amendments and the editor that amends
+  a page are given the same list under each amended clause and say what changed from it: reading two long
+  clauses against each other, a model called "added" what had stood there all along and missed what was. Pages
+  of amendments are written again as they are next refreshed; `cli rewrite <top_…>` does one now.
+- A model server that does not answer is left alone for two seconds at first, twice as long each time it is
+  found still down (half a minute at most), and asked again at once when a call answers in time. It was left
+  alone for half a minute from the start, so two late answers in a row cost every search of the next half
+  minute its ranking. A list of results made without a model server that was late (no vector for the query, so
+  that it was searched by words alone, or no order from the cross-encoder) is no longer kept for two minutes for
+  the next asker, and an assistant's search says what it went without (`degraded`: `meaning`, `order`, or `reading`
+  when the model did not read the question in time).
+- A question the model reads as being about a whole source is given the source part by part only when the
+  cross-encoder bears it out: it must find the overview about as good an answer as the best passage. The model
+  said "whole" of questions about one matter in a source ("what are this service's main features?"), and the
+  overview and the leads of its pages then took the room of the passage that held the answer.
+- Deciding on pages across sources, the editors are told that several authors' own values for one item of one
+  thing (an estimate for the same period, a target price, the deadline or quorum of the same procedure) are the
+  subject of a comparison page: candidates of exactly that kind had been held "because each estimate is its
+  author's own". Candidates held before are asked again.
+- `cli eval rag`: the reference of a question about what several sources say holds every source that answers
+  it, not the few it was written from (the others are found by a search far wider than any arm's and read one
+  by one), and each of its points is checked against the text it was taken from; `--tries` writes more
+  candidates for a kind few of which pass. A search that comes back in an order the cross-encoder did not
+  judge is asked again, in every arm alike, and the report says how often.
+- A source's overview says of every page written from the source what that page is about, in a line or two with
+  a link, in the source's order: its writer is shown a passage of each page and owes each a mention. Before, it
+  was shown the source's parts without a word of which pages there were, and the overview of a ninety-page
+  report could have three paragraphs and no way to any of its eleven pages. Overviews are written again as
+  their sources are next touched; `cli rewrite <top_…>` does one now.
+- A passage reads as its source set it: list items hang at their depth, a chart is set apart with its name, its
+  figures and the figures written on it, speaker notes stand apart, units and sources under a table are in small
+  print, figures in a table line up on the right, and rows of figures printed without rules (a financial
+  statement) are set as a table. A heading spaced out to fill its line ("제 1 장 총 칙") is shown closed up.
+- A source's text keeps prose to a reading width while a wide table takes the width of the page, two statements
+  side by side are parted by a rule, and the list of its contents names each heading once, where it starts.
+
+### Fixed
+
+- A passage with no heading of its own was named by its source's title again, and a long passage cut in pieces gave
+  its pages twice ("…Version 1.1: (pp. 16–18) (1/2) (pp. 16–18)"); it is named by its pages, and a piece by its name
+  and number, the pages once. Words quoted in support of a sentence end where a word ends, and two quotes that are one
+  run of the passage show as one.
+- Search results marked every "the" and "what" of a question; only the words that say what it is about are marked,
+  the ranking unchanged. The AI summary numbers its sources 1, 2, 3 in the order it cites them, where it read 4, 5, 1, 3.
+- Concept and overall pages titled as a source writes a term in running text ("risk tolerance") take a capital, as
+  do their categories. An overview whose writing began before its source was renamed kept the old title; the patrol
+  renames it.
+- A board's name was cut inside a word ("Cybersecurity Framew"); it is cut where a word ends, and a name that is only
+  the start of another ("가람" beside "가람시") is one board with it. A question raised on a passage with no heading
+  no longer names it by its count ("본문 1").
+- A sentence of a page's opening that repeats its lead is left to the lead even when the line goes on with another,
+  and concept pages are told not to open their body with the lead's definition again under another heading.
+- A word broken after its hyphen at a PDF's line end is joined without a space ("high-level", not "high- level").
+- The line that says a post was brought up to date writes its day as the page does ("16 Dec 2026"), and leaves out
+  what was done to the citations.
+- A question split into a search for what each of several sources says lost the source each search names: the model
+  that read it also said it was about several sources, and such a question was taken to name none. With who reported a
+  fact kept out of the search's words (see Changed), its searches went over every paper: 64 of the 150 comparison
+  questions of MultiHop-RAG and 123 of its 150 temporal ones named their papers for nothing. A question searched as it
+  stands and asked of several sources still names none. With the named source's passages put first (see Changed),
+  MultiHop-RAG graded again went from 66.7% right to 71.0% (its comparison questions from 50.7% to 60.0%, its temporal
+  ones from 30.0% to 36.7%), and the self-querying baseline, which reads a question's sources the same way, from
+  66.5% to 70.8%.
+- The comparison took a search of the source passages that found two sources or fewer for one a model server had been
+  late for, and asked it again up to three times: such a search has nothing for the cross-encoder to order. Its report
+  said 19% to 72% of that arm's questions were ordered, where all were, and the questions asked again slowed the others.
+- A long question lost the pages of its search: OpenSearch takes no query of more than 1,024 clauses, and a question
+  of sixty words asked of sixteen fields is past that (one question in nine of a benchmark of long questions). A long
+  question is now asked of fewer fields (`search/clauses.ts`), and so are the baselines of the comparison.
+- A line a verifier quoted with its spacing restored was taken for unquoted when the file had lost the spaces between
+  words (a PDF read as "2년 4개월동안 … 사무실로출근하였던"): every line of such a page was held for a person. A quote is
+  now found with its spacing ignored when it is not found otherwise.
+- A slide's text read through a font whose map sends glyphs to arbitrary code points ("ⲏፏէ ϴὓ ☐↷⚀ 㑏") was taken for
+  text. A garbled font's text is now dropped, and a page that loses a tenth of its text so is read from its picture.
+- A plan whose reply did not fit (a source of many concepts) failed; such a window is now planned in halves.
+- A quoted phrase that no source holds as written found nothing at all; such a search is now made again unquoted, and
+  says so (`searched_for`).
+- A question the planner read as more than eight searches (one listing ten companies) was searched unplanned, as if
+  the reply had failed; its first searches are now taken.
+- A plan failed whole when the planner gave one block a title longer than 120 characters (a headline copied whole) or
+  one skipped passage a long reason; the title is now cut at a word, and a malformed entry is left out alone.
+- Two sources could not be made one once their coverage had been measured: the merge now carries the measure over.
+- A table row a verifier passed was held back when its quote could not be found where the writer had put the cells
+  in another order or another form, and the passage was shown whole in its place: of 58 such lines in a sample, all
+  were rows of a table restructured. A row now stands on its cells, each found in the passages it cites.
+- A statement written twice in one page's body (a gap filled with a line the page had already said: 10 of 527 pages
+  of a wiki of Korean reports) now stands once; the first copy keeps its place and the later copy's citations.
+- A verifier's quote was not found, and its line held back or its page held for a person, when it differed from its
+  passage only in a mark ("'24년" for "’24년", "~" for "∼", "·" for "ㆍ"), left out a table's bars, named another of
+  the passages its line cites, or ran down one column of a page whose columns were read into each other line by line.
+  Such quotes are now found. A letter or a digit that differs is still a difference, and a break across one line is
+  held to the rules of breaks between words, so that an omission cannot turn what a passage says: of 34 quotes not
+  found on the Korean pages with most lines held, 11 are found now and the rest were not the passage's words.
+- An opinion or a forecast given its source's name and date by code had the note after the sentence when the line
+  ended in a citation and a full stop ("…상황이다[3]. (협회, 2023.)"), and on every such line of a page about one
+  report. The note now goes inside the sentence, before its citation, and is not added where the page's lead or a
+  line before it under the same heading has said who and when; an English date reads "25 October 2023".
+- The audit and the verifier took a citation after a word, with the word's particle after it ("자료[3]에 따르면",
+  "회의록[3]과 공고[4]"), for a citation standing as a word; only one with no word before it is.
+- A blank picture (a white box, an empty frame, a page number alone) was sent to the vision model and became a
+  figure that pages described ("the figure is blank"); it is now left out before it is read, and the vision model
+  is told that a blank picture is decoration.
+
+- A long passage is cut into parts by how much it says, not by its count of characters. A paragraph of English
+  takes about twice the characters of the same amount of Korean, and one that the segmenter had cut to its
+  usual size was always two parts: found and judged by halves, with one half given to an assistant. A table of
+  figures, likewise, is cut less often. `cli reindex` cuts the passages of an index made before.
+- An assistant's search gives up to twelve passages of one result, where it gave six. Where one long source
+  holds the answer, its passages are what there is to give, and the context an assistant received was two
+  thirds full while retrieval over chunks of the same text filled it.
+- A question that describes one thing by facts reported in several places ("the company one paper says builds
+  its own factories and another says runs its own sales day") is searched once for each fact, four at most.
+  It was searched as one sentence, or with a search for "who reported it" that found nothing, and the passage
+  of the last fact was not looked for at all.
+- A source whose top heading runs longer than a title usually does (a news headline of 140 characters) is
+  titled by that heading. It was titled by the short line under it ("Source: …") or by its file's name, and
+  its pages with it. Read the file again to have it (`cli reparse`).
+- A table cut in two keeps the whole of its head: its first row, and the row under one that names groups of
+  columns. A table of marks under "Measure | Measure | Measure" was cut with that row alone, and its marks stood
+  under columns nobody named; asked which measure a finding draws, an assistant named the column beside the
+  right one. This holds where a table too long for one passage is cut when a file is read (read the file again
+  to have it: `cli reparse`), and where a long passage is searched and given in parts (`cli reindex`).
+- A long passage is given by two of its parts where the cross-encoder found both about as good. Two halves of
+  one statement of accounts read alike to it, and a quarter of the answers missed in tables stood in the half
+  that was not given.
+- A passage the last amendment changed is no longer left out of what an assistant is given when a page's
+  section restates it. It was dropped as a repeat of the section above it, and with it went what the passage
+  read before: a question about what an amendment changed was then answered from the page's word on the
+  amendment alone.
+- An assistant is no longer given a passage cut after its first 1,500 characters. A tenth of all passages are
+  longer (financial statements, long articles), and the row or sentence searched for stood past the cut. A
+  passage of a source now comes whole; a long section of a page comes as the part that matched, in whole lines,
+  with the head row of a table it cuts into (`partial`). The cross-encoder likewise reads the part of a passage
+  that matched instead of its opening. Measured against plain RAG over the same text, KiWi went from 7 points
+  behind a well-built hybrid pipeline to level with it ([docs/COMPARISON.md](docs/COMPARISON.md)).
+- A report's first page no longer runs its sidebar into its sentences. The analyst, rating and price printed
+  beside the text were read across with it ("인상하기로 했목표 요금 (인상) 1,500원"); a sidebar is now read on its own.
+  Rows of a table printed without rules are no longer joined into one line, and a table's title names it.
+  Rows under a head of periods are kept as a table, and two statements printed side by side stay side by side
+  instead of one statement's figures running into the other's row names.
+- Running headers that alternate between facing pages, and headers of two lines, are taken out of a report's
+  text and no longer name its passages; a note under a chart that ends the page ("자료: …") is no longer taken
+  for a footer, and a heading word wrapped onto the next line ("조정했" / "다.") is no longer read as item 다.
+  A line set with wide gaps inside it (a heading beside the company's name, two titles side by side) is no
+  longer run into the line before or after it.
+- A banner printed over each part of a report ("COMPANY UPDATE" over every company's note) no longer names the
+  part: the title printed on its page does ("Quillon Mobility (900120) (p. 69)", not "UPDATE (p. 69)").
+- A deck's name and page number repeated on every slide, and the boxes over a chart, are no longer read as the
+  slide's text. The deck's name stays once, on the first slide, and names the deck when it has no title slide.
+- A page that cites a passage of a file read again since shows it where it went, under its current name and pages,
+  instead of as it was first read ("슬라이드 1", "previous version"). Migration 041; `cli successors` places the
+  passages of files read again before.
+- A file read again is set out as it is read now even where a passage's words did not change. A passage is known by
+  its words, and a reading that only set them out better (a heading no longer run into the line under it, a
+  table's rows kept as rows) was dropped for the text first read.
+- A file whose text holds a character the database cannot store is read. A PDF whose font maps a glyph to NUL
+  put U+0000 into a line, or into a running header taken out as furniture, and the whole file failed to be read
+  (three of sixty-four public PDFs). Every text a parser returns is now cleaned of such characters, wherever it
+  stands.
+- A sentence is no longer cut at a date or a decimal. "…제101호(2026. 3. 2. 개정)이다." was three sentences to the parts
+  that take a line apart (claims, a reviewer's fix, a lead kept through an amendment), and when the half that carried
+  the citation was taken out, "12. 7." stayed: two overview pages had it for a lead. All of them now cut a line in one
+  place (`sentencesOf`), never after a digit's full stop.
+- A page is not left without a lead, nor a heading over nothing. A reviewer's removal of a page's only lead sentence
+  left the lead empty (29 pages), and removals and moved detail links left headings with nothing under them (17
+  headings on 15 pages). The lead is then taken from the page's first cited line, and such headings go, wherever
+  lines are taken out.
+- Reading a file again no longer has its pages written again when the words are the same. A passage cut anew had no
+  lineage to the passage it became, so its pages lost it as evidence and were rewritten: two thousand lines of evidence
+  after fifty files were read again. The evidence now follows the passage to where it went
+  (`passage_successors`), and the page is marked only when what it went to says something else.
+- While a model server is down the search no longer waits out its deadline on every query (1.5 seconds each): after
+  two failures in a row the server is left alone for half a minute. `cli eval` says so when the search it measured
+  ran without the embedding server or the cross-encoder it was configured with.
+- Tasks left running by a worker that was killed are taken back also when their work was queued again since.
+  Taking them back failed as a whole on the rule that a kind and key wait only once, so they stayed running,
+  filled their lane, and nothing more was written until someone cleared them by hand.
+- A middle dot typed as a one-dot leader (U+2024) or as the old Hangul letter araea (U+318D, U+119E), as
+  Korean files often have it, shows as a middle dot in titles, page names and the places in a source.
+  Migration 040 rewrites the names stored before.
+- A web fetch that runs out of time while its body is arriving is reported as a timeout, not as a broken
+  connection. The request's timer and the body reader's timer were set for the same moment, and whichever fired first
+  named the failure; the body reader now keeps the deadline alone once the answer has come.
+- An overview gives each commencement date with the edition it belongs to. The demo's Dongbu rules, in force from 1
+  June 2026 and amended with effect from 1 December, were described as enacted on 20 May and in force from 1 December.
+- A workbook is no longer titled after a sheet's tab. The demo's spreadsheet, which carries the title "Quillon
+  Mobility quarterly figures" in its file properties, was titled "Quarterly", the name of its one tab: the tab stood on
+  the cover as a heading and at the top of the first passage, and the model took it. A tab now names a part of the
+  file only; it is never the file's title.
+- A source's title no longer becomes a concept page beside the source's overview. A rule proposed its own title
+  as a concept, and a newsletter proposed the title of a rule it reported on: each left two pages under one name.
+  A source now makes no concept of its own title, and another source's title is put to the model as a candidate;
+  named as that source, it gets no page of its own. A concept made before the source came in is asked about when
+  the source is planned, and folded into its overview if it is that source. Found by the demo's evaluation.
+- A page no longer takes a rule from a source's title. Filling the gaps of a page, a model asked to cover a
+  research note's cover block (its title, byline, date and a notice) wrote a duty to park at the dock that no source
+  states, and the verifier passed it on the words of the note's title. A passage that only identifies its document
+  now gets no line, the verifier takes no title or heading as support for more than it says, and code takes out an
+  added line whose only support is its source's title (reason `title_only`). Found by the demo's evaluation.
+- A page carries a source's table of three columns or more over as a table. A deck's page wrote each row of a
+  table by year as a list item ("Aerial: 33, 43, 82, …"), where no figure could be told to its year.
+- A table the writer cited nowhere near it, under a heading of its own, keeps its rows: each row cites the passage
+  of the page that holds all its cells. The verifier dropped such rows for want of a citation number, and a
+  spreadsheet's and a CSV's pages lost their whole table and waited for review.
+- A lead written again for the page as a whole is held to what any line is held to: its figures must stand in the
+  passages it cites, not anywhere in the sources (a lead gave three growth rates citing two passages that hold none),
+  and an opinion or a forecast in it says who stated it and when.
+- A pass that moves no word of a page no longer makes a revision because it read more passages. The history said
+  "2 sources taken in" over an unchanged text; the passages read are noted on the revision that stands.
+- A forecast or an opinion counts as dated only by the year and month it was made, written as a date. "Ninefold
+  Research cut its FY2026 revenue forecast" passed for dated on the year inside "FY2026"; such a line now gets its
+  source's name and date.
+- A table copied from a passage without the rule under its header is given its rule before its rows are checked,
+  so the rows find their passage; a spreadsheet's page still lost its table that way.
+- A citation the verifier quoted nothing from stays when it alone holds a figure of the line. Taking it off left the
+  figure cited to nothing, and the line was dropped: a manual's page lost three lines and waited for review.
+- The evaluation no longer counts against a line what it takes from its sources' records. The number check sets
+  aside a cited source's title and the dates of its versions, written any common way and only when they match;
+  the judge of claims reads each passage with its source's title, issuer and date, where a line takes who said
+  something and when; a table row is read with its table's header and its heading, as the writer's gate reads it.
+- A worker that is stopped hands back the tasks it could not finish within `WORKER_STOP_GRACE_SECONDS` (50 by
+  default), the try not counted, so the next worker takes them at once. They used to show as running, and wait,
+  until their 15-minute lease ran out.
+- The Office no longer moves as it loads: the room is sized before it is first drawn, and on a phone the
+  connection's state has a line of its own (cumulative layout shift 0.117 → 0.001).
+- A passage quoted word for word on a page opens and closes with a button of its own, so its citation is
+  no longer a link inside a control; finding a word in the page opens a closed one.
+- Screen readers: scrolling tables are numbered so that each has a name of its own; the search results
+  have a heading of their level; page numbers and the "Read again" and "Send again" buttons are named by
+  what they show.
+- A single tilde no longer strikes text through.
+- The search page no longer moves while a query is typed, and suggests no related searches.
+- Pages written out by the server (for readers without scripts and for crawlers) show citations as the app
+  does: numbered, and linked to their passages. Pages awaiting review are left out of sitemaps and `llms.txt`
+  and marked `noindex`; `llms.txt` is in one language.
+- Accessibility: muted text has at least 4.5:1 contrast in both themes, headings come in order, controls are
+  named by what they show, a table that scrolls sideways can be reached with the keyboard, and a skip link
+  leads to the content. axe-core finds no violations on the reading pages, search, history, the editor, the
+  source pages, review and sign-in.
+- A screen that fails to load (offline, or after an update removed old files) says so and offers to try again
+  instead of leaving a blank window, and loads by itself once the connection returns.
+- `/a/<id>/diff` without revisions opens the page's last change instead of “Page not found”.
+- PDFs in two columns are read in order, charts are no longer read as tables, and a table read from an
+  unreliable passage is marked as such on the source's page.
+- Source titles: words repeated on every cover of a series (such as “COMPANY UPDATE”) are no longer taken for
+  the headline, and quotes and brackets are balanced.
+- A database restart no longer ends the API or the worker. While the database is away the API answers 503
+  with `Retry-After` and `/api/health` reports `"db":"down"`; both reconnect within about 2 seconds of its
+  return, wait for it at start, and a task whose ending could not be written is run again once its lease
+  runs out ([docs/DEPLOY.md](docs/DEPLOY.md#when-the-database-restarts)).
+- Merging two sources keeps everything. The merged source's versions, passages (with what cites
+  them), relations, field corrections, memos, plan decisions and history move to the source it is
+  merged into, in one transaction; a merge that would leave anything behind is refused and changes
+  nothing.
+- An address added by hand that web intake already knew under a web source that was taken away,
+  turned off or narrowed is taken up by the web source that allows it now, and fetched.
+- An administrator is held to the read rule in more places. Sources they may not read answer as
+  missing when setting or clearing a field, deciding a relation, viewing the plan, splitting and
+  merging. Failed tasks show their key and error only to those who may read what they were about
+  (Admin → Tasks, the pipeline, an agent's work). Retrying a task, cancelling an order, reading a
+  file or a collection again and removing a file need the read right. Web intake lists only the
+  web sources of readable collections. The AI-work list shows and counts only readable work, and
+  names a merged concept only to readers of a source that gives the name. An order to write a page
+  again, with or without people's lines, reaches only the versions its giver may read.
+- A note or instruction pinned to a page stays with the readers of the version it was written on.
+  An instruction is given to the writer only for versions its author may read. A note's author, and
+  who corrected a source's fields (on the source's page, `/a/<id>.md`, `/a/<id>.json` and MCP
+  `open`), are named only to signed-in readers.
+- Counts of links to a page take in only pages all of its readers may read.
+- Guests are no longer told that restricted work exists in the Office: no queue totals, no per-agent
+  counts, no feed entries about restricted subjects.
+
+### Security
+
+- The model stack (`compose.models.yaml`) no longer reports usage to the model servers' developers
+  (`VLLM_NO_USAGE_STATS`, `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`).
+- The web server's access log no longer records query strings, where search text and one-time sign-in
+  codes travel.
+- Changes to who may read what (accounts, groups and their members, clearances, collection readers,
+  password resets) are recorded with who made them and when, and listed by `GET /api/admin/audit`.
+  An administrator's change to their own rights is marked as such (`?own=1`). Migration 037.
+- Cached answers (sessions, search, search choices, the home page's figures, sitemaps, `llms.txt`)
+  are dropped as soon as who may read what changes, instead of when they expire.
+- `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are believed only from a proxy the
+  API trusts (`API_TRUSTED_PROXIES`, this machine by default; Compose sets the stack's web server)
+  and, in the stack's web server, only from `TRUSTED_PROXY`. The sign-in limit can no longer be got
+  round by varying a header, forgets an address after its minute, and keeps at most 20,000. Without
+  `PUBLIC_URL`, a forged host no longer decides the origin check or the addresses the server hands out.

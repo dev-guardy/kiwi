@@ -1,0 +1,365 @@
+/**
+ * Editing what the writer returned, line by line: citations kept and inherited, figures checked against the
+ * sources, embedded tables and pictures placed, the text tidied; and the comparisons of two texts.
+ */
+
+import { words } from '../../content/index.ts';
+import { isHollow, mendTables } from '../amend.ts';
+import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, spreadDates } from '../markup.ts';
+import type { Built, Prior } from './types.ts';
+
+export const CITE = /\[@[a-z0-9_]+\]/g;
+
+// Units of every language pages are written in: a quantity is one whichever language states it.
+const HARD_NUMBER =
+  /(\d[\d,]*(?:\.\d+)?)\s*(?:일|개월|월|년|시간|분|초|원|만\s*원|천\s*원|억|%|퍼센트|세|명|인|회|배|호|조|항|급|점|㎞|km|매|부|주|건|차|(?:days?|weeks?|months?|years?|hours?|minutes?|seconds?|percent|times|people|persons?|members?|copies|dollars?|euros?|pounds?|won|miles?|kg)\b)|(\d{4,}(?:\.\d+)?)|[$€£₩]\s?(\d[\d,]*(?:\.\d+)?)/gi;
+
+/** Numbers with a unit, or long numbers: the kind a reader acts on. */
+export function hardNumbers(text: string, references = true): string[] {
+  // Markup carries ids, and an id is not a quantity.
+  let cleaned = spreadDates(
+    text
+      .replace(CITE, ' ')
+      .replace(/\{\{[^}]*\}\}/g, ' ')
+      .replace(/^\s*(?:\d{1,2}[.)]|[-*+])\s+/, ' '),
+  );
+  // "제4조제2항" and "Article 4.2" point at another clause; they are not quantities.
+  if (!references)
+    cleaned = cleaned
+      .replace(/제?\s*\d+\s*(?:조(?:의\s*\d+)?|항|호|장|절)/g, ' ')
+      .replace(
+        /\b(?:articles?|sections?|clauses?|paragraphs?|chapters?|parts?|annex(?:es)?|appendix|schedules?)\s+\d+(?:\.\d+)*/gi,
+        ' ',
+      );
+  return [...new Set([...cleaned.matchAll(HARD_NUMBER)].map((m) => (m[1] ?? m[2] ?? m[3])!.replace(/,/g, '')))];
+}
+
+export const inText = (n: string, haystack: string) => {
+  if (new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\d)`).test(haystack)) return true;
+  // A year the source writes short ("'18년", "(18년)", "18년도") and the article writes out ("2018년") is the same year.
+  const y = /^(?:19|20)(\d{2})$/.exec(n);
+  return (
+    !!y && new RegExp(`['’‘′\`]\\s?${y[1]}(?!\\d)|\\(\\s?${y[1]}\\s?년|(?<![\\d.,])${y[1]}\\s?년도`).test(haystack)
+  );
+};
+
+export const isTableRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);
+export const isTableRule = (l: string) => /^\s*\|?\s*:?-{2,}[\s|:-]*$/.test(l);
+
+/** Lines that state nothing by themselves and so need no citation. */
+export function exempt(text: string, next: string | undefined): boolean {
+  const plain = text.replace(CITE, '').trim();
+  if (isTableRow(plain) && next !== undefined && isTableRule(next)) return true; // table header
+  const bare = plain
+    .replace(/[*_`]/g, '')
+    .replace(/^(?:[-*+]|\d{1,2}[.)])\s+/, '')
+    .trim();
+  const numbers = hardNumbers(bare).length > 0;
+  if (/\[\[/.test(plain) && !numbers && bare.length < 120) return true; // pointer to another article
+  if (/[:：]$/.test(bare) && bare.length <= 80 && !numbers) return true; // lead-in to a list
+  if (bare.length <= 24 && !words.sentenceEnd.test(bare) && !/\d/.test(bare)) return true; // label
+  return false;
+}
+
+export function setCites(line: string, ids: string[]): string {
+  const bare = line.replace(CITE, '').replace(/\s+$/, '');
+  const marks = [...new Set(ids)].map((id) => `[@${id}]`).join('');
+  if (isTableRow(bare)) return bare.replace(/\s*\|\s*$/, ` ${marks} |`);
+  return `${bare}${marks}`;
+}
+
+/** The most passages one row of a table is cited to by its cells: a row drawn from more is no row of one comparison. */
+const ACROSS_MAX = 8;
+
+/**
+ * Give uncited table rows and list items the citation their block evidently
+ * carries. Writers often cite a table once, under it or in the sentence that
+ * introduces it. The inherited citation is a proposal: the verifier still checks
+ * each row against the segment, and a row it cannot support is removed.
+ */
+export function inheritCites(
+  lines: string[],
+  passages: ReadonlyArray<{ id: string; text: string; document_id?: string }> = [],
+): string[] {
+  const out = [...lines];
+  // Cells compared with spacing, thousands separators and emphasis evened out.
+  const flat = (t: string) =>
+    t
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s,*_`]/g, '');
+  const held = passages.map((p) => ({ id: p.id, text: flat(p.text), doc: p.document_id ?? p.id }));
+  /** The first passage that holds every cell of a row, word for word: where the row was copied from. */
+  const holderOf = (row: string): string | undefined => {
+    const cells = row.replace(CITE, '').split('|').slice(1, -1).map(flat).filter(Boolean);
+    if (cells.length < 2 || cells.join('').length < 6) return undefined;
+    return held.find((p) => cells.every((c) => p.text.includes(c)))?.id;
+  };
+  /** A row's cells as written, in their columns (an empty cell keeps its place). */
+  const cellsOf = (row: string): string[] => row.replace(CITE, '').split('|').slice(1, -1).map(flat);
+  /**
+   * The passages that between them state the cells of rows no single passage holds: for a comparison of
+   * sources ("| 목표주가 | 260,000원 | 330,000원 |" under a column for each firm), which the writer cannot cite
+   * cell by cell and the verifier dropped whole for want of a number (12 of 26 lines of one such page, its
+   * table). A cell is looked for as written. The first cell of a row is its label, and a cell of words
+   * found nowhere is the writer's ("유지", "해당 없음"): neither is evidence, and neither stops the row. A
+   * cell with a figure that no passage states does: the row is left uncited, for the verifier to drop.
+   * Where several passages state a cell (two firms with the same target), the one of the document its
+   * column draws on most is taken, so that a column cites one source down the table. A proposal like every
+   * inherited citation: the verifier still judges each row against what it cites.
+   */
+  const acrossPassages = (rows: Array<{ at: number; cells: string[] }>): Map<number, string[]> => {
+    const found = new Map<number, string[]>();
+    if (held.length < 2 || rows.length === 0) return found;
+    // A figure is found whole: "30" is not stated by a passage that says "330,000".
+    const states = (text: string, cell: string): boolean => {
+      for (let at = text.indexOf(cell); at >= 0; at = text.indexOf(cell, at + 1)) {
+        const before = text[at - 1] ?? '';
+        const after = text[at + cell.length] ?? '';
+        if (/\d/.test(cell[0]!) && /[\d.]/.test(before)) continue;
+        if (/\d/.test(cell[cell.length - 1]!) && /\d/.test(after)) continue;
+        return true;
+      }
+      return false;
+    };
+    const holders = (cell: string) => (cell.length >= 2 ? held.filter((p) => states(p.text, cell)) : []);
+    // The document each column draws on most, over all the rows.
+    const columnDoc = new Map<number, string>();
+    const width = Math.max(...rows.map((r) => r.cells.length));
+    for (let c = 1; c < width; c++) {
+      const tally = new Map<string, number>();
+      for (const row of rows)
+        for (const doc of new Set(holders(row.cells[c] ?? '').map((p) => p.doc)))
+          tally.set(doc, (tally.get(doc) ?? 0) + 1);
+      const ranked = [...tally].sort((a, b) => b[1] - a[1]);
+      if (ranked[0] && ranked[0][1] > (ranked[1]?.[1] ?? 0)) columnDoc.set(c, ranked[0][0]);
+    }
+    for (const row of rows) {
+      const ids: string[] = [];
+      let stands = true;
+      row.cells.forEach((cell, c) => {
+        if (c === 0 || !cell) return;
+        const at = holders(cell);
+        if (at.length === 0) {
+          if (/\d/.test(cell)) stands = false;
+          return;
+        }
+        ids.push((at.find((p) => p.doc === columnDoc.get(c)) ?? at[0]!).id);
+      });
+      const cited = [...new Set(ids)];
+      if (stands && cited.length >= 1 && cited.length <= ACROSS_MAX) found.set(row.at, cited);
+    }
+    return found;
+  };
+  const citesOf = (l: string | undefined) => [...(l ?? '').matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => m[1]!);
+  const onlyCites = (l: string) => /^\s*(?:\[@[a-z0-9_]+\]\s*)+$/.test(l);
+  const neighbour = (from: number, step: number) => {
+    for (let k = from; k >= 0 && k < out.length; k += step) if (out[k]!.trim()) return k;
+    return -1;
+  };
+  for (let i = 0; i < out.length; ) {
+    if (isTableRow(out[i]!) && i + 1 < out.length && isTableRule(out[i + 1]!)) {
+      let end = i + 2;
+      while (end < out.length && isTableRow(out[end]!)) end++;
+      const rows = Array.from({ length: end - i - 2 }, (_, k) => i + 2 + k);
+      const inTable = [...new Set(rows.flatMap((r) => citesOf(out[r])))];
+      const after = neighbour(end, 1);
+      const before = neighbour(i - 1, -1);
+      const lineOf = (k: number) => (k >= 0 && !/^#/.test(out[k]!) && !isTableRow(out[k]!) ? citesOf(out[k]) : []);
+      // The rows' own citation, the line of citations under the table, the sentence that introduces
+      // it, or the sentence after it ("the rows are from [S1]"): whichever is there, in that order.
+      const fallback =
+        inTable.length === 1
+          ? inTable
+          : after >= 0 && onlyCites(out[after]!)
+            ? citesOf(out[after])
+            : lineOf(before).length
+              ? lineOf(before)
+              : lineOf(after);
+      if (fallback.length) for (const r of rows) if (citesOf(out[r]).length === 0) out[r] = setCites(out[r]!, fallback);
+      // A table cited nowhere near it, under a heading of its own: each row cites the passage of the
+      // page that holds all its cells. The verifier dropped such rows for want of a citation number,
+      // and a spreadsheet's page lost its whole table.
+      for (const r of rows) {
+        if (citesOf(out[r]).length) continue;
+        const holder = holderOf(out[r]!);
+        if (holder) out[r] = setCites(out[r]!, [holder]);
+      }
+      // A table that sets sources side by side (a column or a row to each) has no passage that holds a whole
+      // row: each cell is cited to the passage that states it.
+      const across = acrossPassages(
+        rows.filter((r) => citesOf(out[r]).length === 0).map((r) => ({ at: r, cells: cellsOf(out[r]!) })),
+      );
+      for (const [r, ids] of across) out[r] = setCites(out[r]!, ids);
+      i = end;
+      continue;
+    }
+    // A list under a cited lead-in, or among cited siblings.
+    if (
+      /^\s*(?:[-*+]|\d{1,2}[.)])\s+/.test(out[i]!) &&
+      citesOf(out[i]).length === 0 &&
+      out[i]!.replace(/[*_`\s-]/g, '').length >= 6
+    ) {
+      const prev = neighbour(i - 1, -1);
+      const prevCites = prev >= 0 && !/^#/.test(out[prev]!) && !isTableRow(out[prev]!) ? citesOf(out[prev]) : [];
+      if (prevCites.length && prevCites.length <= 2) out[i] = setCites(out[i]!, prevCites);
+    }
+    i++;
+  }
+  return out;
+}
+
+/**
+ * A source embedded inside a sentence. The token is told to stand on a line of its own, where
+ * the passage is shown whole; inside a sentence the writer meant either to show it after the
+ * sentence or to name it ("{{원문:S1}}에 따른다"). So a token at the end of its line moves
+ * under it, and one with words after it becomes the name of its passage, which the line then cites.
+ */
+export function placeEmbeds(lines: string[], labelOf: (id: string) => string | undefined): string[] {
+  const token = /\{\{원문:([a-z0-9_]+)\}\}/g;
+  return lines.flatMap((line) => {
+    const ids = [...line.matchAll(token)].map((m) => m[1]!);
+    if (
+      ids.length === 0 ||
+      line
+        .replace(token, '')
+        .replace(/^\s*[-*+]\s+/, '')
+        .trim() === ''
+    )
+      return [line];
+    const below: string[] = [];
+    let text = line.replace(token, (whole, id: string, at: number) => {
+      const rest = line
+        .slice(at + whole.length)
+        .replace(token, '')
+        .replace(CITE, '')
+        .trim();
+      if (rest !== '') return labelOf(id) ?? '';
+      below.push('', whole);
+      return '';
+    });
+    for (const id of ids)
+      if (!below.includes(`{{원문:${id}}}`) && !text.includes(`[@${id}]`))
+        text = setCites(text, [...citedIds(text), id]);
+    return [text.replace(/[ \t]{2,}/g, ' ').trimEnd(), ...below];
+  });
+}
+
+/** The lines of a stored body as a writer may see them: no amendment marks, no struck lines. */
+export const stripMarksKeepLines = (body: string): string[] =>
+  body
+    .split('\n')
+    .filter((l) => !isTombstone(l))
+    .map((l) => l.replace(MARK, ''));
+
+/**
+ * Remove what says nothing: headings left without content, tables left without rows, and a
+ * statement that already stands earlier in the page. The last is what keeps a page from growing
+ * with every rewrite, when a line added to cover a source is added again beside a carried copy of itself.
+ */
+export function tidy(body: string): string {
+  // A line that is nothing but citation marks (or an empty bullet) supported a line that is gone.
+  let lines = mendTables(body.split('\n').filter((l) => !isHollow(l)))
+    // A source number written out beside its own citation ("S3 [S3]") is the writer's working notation, not text.
+    .map((l) => l.replace(/(^|[^A-Za-z0-9[])S\d+(?:\s*[,，]\s*S\d+)*\s*(?=\[@)/g, '$1'))
+    // An embedded source stands by itself; as a list item it would be drawn inside a bullet.
+    .map((l) => l.replace(/^\s*[-*+]\s+(\{\{원문:[^}]+\}\})\s*$/, '$1'))
+    // A table row written as a list item ("- | 교통국 | 견인사업소 …") reads as the list item it is.
+    .map((l) => {
+      const row = /^(\s*[-*+]\s+)\|(.*)$/.exec(l);
+      if (!row) return l;
+      const cells = row[2]!
+        .split('|')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      return `${row[1]}${cells[0] ?? ''}${cells.length > 1 ? `: ${cells.slice(1).join(', ')}` : ''}`;
+    });
+  const said = new Set<string>();
+  lines = lines.filter((l) => {
+    // Rows belong to their table and marked lines to their amendment; a short line is a label that may recur.
+    if (isTableRow(l) || /^#{1,6}\s/.test(l) || marksOf(l).length > 0) return true;
+    const statement = wordsOf(l);
+    if (statement.length < REPEAT_MIN_CHARS) return true;
+    if (said.has(statement)) return false;
+    said.add(statement);
+    return true;
+  });
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let i = 0; i < lines.length; i++) {
+      const h = /^(#{2,6})\s/.exec(lines[i]!);
+      if (h) {
+        let j = i + 1;
+        while (j < lines.length && !lines[j]!.trim()) j++;
+        const next = j < lines.length ? /^(#{2,6})\s/.exec(lines[j]!) : null;
+        if (j >= lines.length || (next && next[1]!.length <= h[1]!.length)) {
+          lines.splice(i, 1);
+          changed = true;
+          break;
+        }
+      } else if (
+        isTableRow(lines[i]!) &&
+        i + 1 < lines.length &&
+        isTableRule(lines[i + 1]!) &&
+        !(i + 2 < lines.length && isTableRow(lines[i + 2]!))
+      ) {
+        lines.splice(i, 2);
+        changed = true;
+        break;
+      }
+    }
+  }
+  lines = lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .split('\n');
+  return lines.join('\n').trim();
+}
+
+/** Index of every body line that lies in a section carried over from the previous revision. */
+export function linesOfHeadings(lines: string[], headings: Set<string>): Set<number> {
+  const out = new Set<number>();
+  let inside = false;
+  lines.forEach((l, i) => {
+    const m = /^##\s+(.*)$/.exec(l);
+    if (m) inside = headings.has(m[1]!.trim());
+    else if (inside) out.add(i);
+  });
+  return out;
+}
+
+/** The words of a line or a lead: no citations, no amendment marks, no list marker, spacing evened out. */
+export const wordsOf = (text: string) =>
+  text
+    .replace(MARK, '')
+    .replace(CITE, '')
+    .replace(/^\s*(?:[-*+]|\d{1,2}[.)])\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Whether what was built says exactly what the standing revision says, from the same passages. */
+export function sameText(
+  prior: Pick<Prior, 'title' | 'summary' | 'body' | 'evidence_segment_ids'>,
+  built: Pick<Built, 'title' | 'summary' | 'body' | 'ev'>,
+): boolean {
+  if (prior.body !== built.body || (prior.summary ?? '').trim() !== built.summary.trim() || prior.title !== built.title)
+    return false;
+  const before = new Set(prior.evidence_segment_ids ?? []);
+  return before.size === built.ev.length && built.ev.every((e) => before.has(e.id));
+}
+
+/**
+ * Whether what was built says, word for word and under the same names, what the standing revision
+ * says, whatever passages it was read from. A pass that read more passages and moved no word has
+ * nothing to show in the history: a revision noted "자료 2건 반영" over an unchanged text says
+ * sources were taken in when none of them changed the page.
+ */
+export function sameWords(
+  prior: Pick<Prior, 'title' | 'summary' | 'body' | 'meta'>,
+  built: Pick<Built, 'title' | 'summary' | 'body' | 'aliases'>,
+): boolean {
+  if (prior.body !== built.body || (prior.summary ?? '').trim() !== built.summary.trim() || prior.title !== built.title)
+    return false;
+  const names = new Set(prior.meta?.aliases ?? []);
+  return names.size === new Set(built.aliases).size && built.aliases.every((n) => names.has(n));
+}

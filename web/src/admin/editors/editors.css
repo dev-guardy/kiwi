@@ -1,0 +1,607 @@
+/* The agents tab (admin/editors). Tokens only (scripts/check-styles.mjs); the console's own
+   pieces (adm-*) are used as they are, and these add what an agent's page needs on top. */
+
+/* ───────── an agent's picture ───────── */
+.agt-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--h-1);
+  height: var(--h-1);
+  border-radius: var(--r-2);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.agt-mark.large {
+  width: var(--h-3);
+  height: var(--h-3);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-4);
+}
+.agt-mark.muted {
+  background: var(--bg-sunken);
+  color: var(--text-3);
+}
+.agt-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.agt-muted {
+  color: var(--text-3);
+}
+.agt-lead {
+  max-width: 68ch;
+  margin: 0 0 var(--sp-6);
+}
+
+/* ───────── what no agent changes ───────── */
+.agt-policy {
+  padding: var(--sp-8) var(--sp-10);
+  border-inline-start: 3px solid var(--accent-line);
+  border-radius: 0 var(--r-3) var(--r-3) 0;
+  background: var(--bg-soft);
+}
+.agt-policy h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.agt-policy p {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+
+/* ───────── the list ───────── */
+.agt-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+.agt-name {
+  margin-right: var(--sp-3);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  text-align: left;
+}
+.agt-version {
+  margin-right: var(--sp-3);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.agt-table td .chip + .adm-cell-sub {
+  display: block;
+}
+/* Where the list is narrow each agent becomes a block: who it is across the top, then its work and
+   what it is doing, then today's use, all lined up under the name. The column headings stay for
+   screen readers, which still read a table. */
+@container (max-width: 40rem) {
+  .agt-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .agt-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-3) var(--sp-6);
+    padding: var(--sp-6) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .agt-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .agt-table tbody th,
+  .agt-table tbody td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  .agt-table tbody th {
+    grid-column: 1 / -1;
+    min-width: 0;
+    max-width: none;
+  }
+  .agt-table tbody td {
+    padding-left: calc(var(--h-1) + var(--sp-5));
+  }
+  .agt-table tbody td:nth-child(3) {
+    padding-left: 0;
+    text-align: right;
+  }
+  .agt-table tbody td.num {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .agt-table .agt-narrow-label {
+    display: inline;
+  }
+}
+/* Said in place of a column heading only where the headings are not shown. */
+.agt-narrow-label {
+  display: none;
+}
+.agt-archived-toggle {
+  margin-top: var(--sp-6);
+}
+/* A section's heading with its one action; the explanation is a paragraph under both. */
+.agt-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: var(--sp-16) 0 var(--sp-5);
+}
+.agt-section-head .adm-h3 {
+  margin: 0;
+}
+
+/* ───────── one agent ───────── */
+.agt-back {
+  margin-bottom: var(--sp-8);
+  font-size: var(--fs-ui);
+}
+.agt-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-8);
+}
+.agt-detail-name {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.agt-detail-name h2 {
+  margin: 0;
+  font-size: var(--fs-h2);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-2);
+}
+.agt-detail-name > p {
+  margin: var(--sp-3) 0 0;
+  max-width: 68ch;
+  color: var(--text-2);
+}
+.agt-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  max-width: 28rem;
+}
+.agt-h4 {
+  margin: var(--sp-10) 0 var(--sp-4);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.agt-h4.first {
+  margin-top: 0;
+}
+
+/* What it is doing: its tasks on the left, its steps on the right; one column when narrow. */
+.agt-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-6) var(--sp-16);
+}
+.agt-tasks,
+.agt-steps,
+.agt-history,
+.agt-trials,
+.agt-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agt-task {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.agt-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+}
+.agt-task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agt-task-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-6);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.agt-task-error {
+  font-size: var(--fs-small);
+  color: var(--del);
+  overflow-wrap: anywhere;
+}
+.agt-steps li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.agt-steps li > :last-child {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+/* Indicators: tiles side by side, each its own measure. */
+.agt-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--sp-6);
+}
+.agt-tile-value {
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ───────── the profile ───────── */
+.agt-form-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 47.5rem) minmax(15rem, 22rem);
+  align-items: start;
+  gap: var(--sp-16);
+}
+.agt-fx {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-8));
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-3);
+  background: var(--accent-soft);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.agt-fx h4 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.agt-fx ul {
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0;
+  padding-left: var(--sp-10);
+}
+.agt-fx p {
+  margin: 0;
+}
+.agt-fx .agt-fx-note {
+  margin-top: var(--sp-6);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.agt-wait {
+  display: inline-block;
+  width: 60%;
+  height: 1em;
+}
+.agt-group {
+  min-width: 0;
+  margin: 0 0 var(--sp-12);
+  padding: 0;
+  border: 0;
+}
+.agt-group > legend {
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+.agt-group-note {
+  max-width: 68ch;
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.agt-field {
+  margin-bottom: var(--sp-8);
+}
+fieldset.agt-field {
+  min-width: auto;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+/* A note about the field just above: close to it, and as far from the next field as fields are apart. */
+.adm-hint.agt-field-after {
+  margin: calc(var(--sp-6) * -1) 0 var(--sp-8);
+}
+.agt-label {
+  display: block;
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.agt-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--sp-4);
+}
+
+/* The radio itself is not drawn, but it is what takes focus and the arrow keys. */
+.agt-icons input,
+.agt-daylist input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.agt-icons label:has(input:focus-visible),
+.agt-daylist label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.agt-icons label:has(input:disabled),
+.agt-daylist label:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.agt-icons,
+.agt-daylist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.agt-icons label,
+.agt-daylist label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--h-2);
+  height: var(--h-2);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+.agt-icons label.on,
+.agt-daylist label.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.agt-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0 var(--sp-8);
+}
+.agt-number input {
+  font-variant-numeric: tabular-nums;
+}
+.agt-hours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-8);
+}
+.agt-hours .adm-field {
+  width: 9rem;
+}
+.agt-days {
+  flex: 1 1 18rem;
+}
+.agt-form textarea {
+  width: 100%;
+  padding: var(--sp-4) var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg);
+  font: inherit;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  resize: vertical;
+}
+.agt-form textarea:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.agt-count {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unsaved changes: the bar stays in view at the bottom until they are saved or discarded. */
+.agt-savebar {
+  position: sticky;
+  bottom: var(--sp-6);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+  max-width: 47.5rem;
+  margin-top: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+}
+.agt-savebar-text {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.agt-savebar .adm-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ───────── history and memory ───────── */
+.agt-history li {
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.agt-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-6);
+}
+.agt-history-diff {
+  margin-top: var(--sp-3);
+}
+.agt-history-diff summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+.agt-history-diff dl {
+  display: grid;
+  gap: var(--sp-4);
+  margin: var(--sp-4) 0 0;
+}
+.agt-history-diff dt {
+  font-weight: 600;
+}
+.agt-history-diff dd {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.agt-memory > p {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-ui);
+}
+.agt-row-actions {
+  margin: var(--sp-6) 0;
+}
+
+/* ───────── trials and pairs ───────── */
+.agt-trial-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.agt-trials > li.agt-trial-row,
+.agt-trials > li > .agt-trial-row {
+  border-bottom: 1px solid var(--line);
+}
+.agt-trial-what {
+  display: grid;
+  flex: 1 1 18rem;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.agt-trial {
+  padding: var(--sp-6) 0 var(--sp-10);
+}
+/* The agents' results side by side, as many as fit; one under the other when narrow. */
+.agt-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--sp-8);
+  margin-top: var(--sp-6);
+}
+.agt-col {
+  min-width: 0;
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.agt-col h4 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.agt-col > p {
+  margin: 0 0 var(--sp-4);
+}
+.agt-items li {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4) 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.agt-items q {
+  overflow-wrap: anywhere;
+}
+.agt-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--sp-4);
+}
+.agt-preset .agt-badges {
+  margin-top: var(--sp-3);
+}
+.agt-preset .agt-preset-leans {
+  margin-top: var(--sp-2);
+  color: var(--text-2);
+}
+.agt-paused-toggle {
+  align-items: flex-start;
+  margin: var(--sp-2) 0 var(--sp-8);
+}
+.agt-paused-toggle small {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* ───────── narrow screens ───────── */
+@media (max-width: 1100px) {
+  .agt-form-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agt-fx {
+    position: static;
+    grid-row: 1;
+  }
+}
+@media (max-width: 760px) {
+  .agt-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agt-detail-actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

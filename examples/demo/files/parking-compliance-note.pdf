@@ -1,0 +1,170 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Producer (KiWi demo corpus builder) /Title (Parking Compliance near E-Scooter Docks) >>
+endobj
+6 0 obj
+<<  /Length 6253 >>
+stream
+BT /F2 19 Tf 62 750.89 Td (Parking Compliance near E-Scooter Docks) Tj ET
+BT /F1 10.5 Tf 62 727.39 Td (Garam Urban Mobility Lab \267 Working Note 2026-03 \267 10 February 2026) Tj ET
+BT /F1 10.5 Tf 62 705.89 Td (Fictional document written for the KiWi demo corpus. The lab, the city and the pilot do not exist.) Tj ET
+BT /F2 13.5 Tf 62 671.39 Td (Abstract) Tj ET
+BT /F1 10.5 Tf 62 653.39 Td (We observed how shared e-scooters were parked before and after six docking points were installed) Tj ET
+BT /F1 10.5 Tf 62 638.89 Td (in a pilot area of Garam City. Within 300 metres of a dock, the share of scooters parked in) Tj ET
+BT /F1 10.5 Tf 62 624.39 Td (compliance with the draft city rules rose from 71.2% to 88.6%. Farther from a dock the share hardly) Tj ET
+BT /F1 10.5 Tf 62 609.89 Td (changed, from 69.8% to 71.5%. Docks change where riders end their trips mainly when a dock is on) Tj ET
+BT /F1 10.5 Tf 62 595.39 Td (the way.) Tj ET
+BT /F2 13.5 Tf 62 560.89 Td (1. Introduction) Tj ET
+BT /F1 10.5 Tf 62 542.89 Td (Shared e-scooters are left on pavements, at bus) Tj ET
+BT /F1 10.5 Tf 62 528.39 Td (stops and in front of station entrances. Cities) Tj ET
+BT /F1 10.5 Tf 62 513.89 Td (answer with parking rules and towing, which) Tj ET
+BT /F1 10.5 Tf 62 499.39 Td (move scooters after the fact. Docking points try) Tj ET
+BT /F1 10.5 Tf 62 484.89 Td (to change where a trip ends. This note asks) Tj ET
+BT /F1 10.5 Tf 62 470.39 Td (how far from a dock that effect reaches.) Tj ET
+BT /F1 10.5 Tf 62 448.89 Td (Earlier work in the city counted where scooters) Tj ET
+BT /F1 10.5 Tf 62 434.39 Td (were left but not why. Riders who end a trip) Tj ET
+BT /F1 10.5 Tf 62 419.89 Td (near their destination rarely walk back to a) Tj ET
+BT /F1 10.5 Tf 62 405.39 Td (dock, and riders who pass a dock on the way) Tj ET
+BT /F1 10.5 Tf 62 390.89 Td (often use it. If that is so, the effect of a dock) Tj ET
+BT /F1 10.5 Tf 62 376.39 Td (should fall off quickly with distance, and a city) Tj ET
+BT /F1 10.5 Tf 62 361.89 Td (that wants fewer scooters on its pavements) Tj ET
+BT /F1 10.5 Tf 62 347.39 Td (should place docks on the routes riders already) Tj ET
+BT /F1 10.5 Tf 62 332.89 Td (take rather than spread them evenly. The) Tj ET
+BT /F1 10.5 Tf 62 318.39 Td (survey reported here was designed to test that) Tj ET
+BT /F1 10.5 Tf 62 303.89 Td (expectation in one district before the city) Tj ET
+BT /F1 10.5 Tf 62 289.39 Td (decides where the next docks go.) Tj ET
+BT /F2 13.5 Tf 62 254.89 Td (2. Data and method) Tj ET
+BT /F1 10.5 Tf 62 236.89 Td (Field staff recorded every parked scooter on 14) Tj ET
+BT /F1 10.5 Tf 62 222.39 Td (survey days, seven before and seven after the) Tj ET
+BT /F1 10.5 Tf 62 207.89 Td (docks opened, along fixed routes in the pilot) Tj ET
+BT /F1 10.5 Tf 62 193.39 Td (area. A scooter counted as compliant when it) Tj ET
+BT /F1 10.5 Tf 62 178.89 Td (stood clear of crossings, bus stop platforms,) Tj ET
+BT /F1 10.5 Tf 62 164.39 Td (tactile paving and station entrances, which are) Tj ET
+BT /F1 10.5 Tf 62 149.89 Td (the zones named in the city's draft regulation) Tj ET
+BT /F1 10.5 Tf 62 135.39 Td ([3]. We recorded 1,450 parked scooters before) Tj ET
+BT /F1 10.5 Tf 62 120.89 Td (and 1,512 after the docks opened.) Tj ET
+BT /F1 10.5 Tf 62 99.39 Td (Each scooter was assigned to the nearest dock) Tj ET
+BT /F1 10.5 Tf 62 84.89 Td (by walking distance along the street network,) Tj ET
+BT /F1 10.5 Tf 308.64 573.89 Td (not by straight-line distance, because a dock) Tj ET
+BT /F1 10.5 Tf 308.64 559.39 Td (across a river or a railway is far for a rider even) Tj ET
+BT /F1 10.5 Tf 308.64 544.89 Td (when it is close on a map. Distances were) Tj ET
+BT /F1 10.5 Tf 308.64 530.39 Td (grouped into three bands. The same two) Tj ET
+BT /F1 10.5 Tf 308.64 515.89 Td (observers walked every route on every survey) Tj ET
+BT /F1 10.5 Tf 308.64 501.39 Td (day, and a third observer repeated one route on) Tj ET
+BT /F1 10.5 Tf 308.64 486.89 Td (four days to check that the counts agreed; they) Tj ET
+BT /F1 10.5 Tf 308.64 472.39 Td (differed by fewer than two scooters a day.) Tj ET
+BT /F2 13.5 Tf 308.64 437.89 Td (3. Results) Tj ET
+BT /F2 9.5 Tf 313.14 413.89 Td (Distance) Tj ET
+BT /F2 9.5 Tf 313.14 401.39 Td (to nearest) Tj ET
+BT /F2 9.5 Tf 313.14 388.89 Td (dock) Tj ET
+BT /F2 9.5 Tf 368.88 413.89 Td (Compliance) Tj ET
+BT /F2 9.5 Tf 368.88 401.39 Td (before) Tj ET
+BT /F2 9.5 Tf 368.88 388.89 Td (\(%\)) Tj ET
+BT /F2 9.5 Tf 420.25 413.89 Td (Compliance) Tj ET
+BT /F2 9.5 Tf 420.25 401.39 Td (after \(%\)) Tj ET
+BT /F2 9.5 Tf 467.75 413.89 Td (Scooters) Tj ET
+BT /F2 9.5 Tf 467.75 401.39 Td (observed) Tj ET
+BT /F2 9.5 Tf 467.75 388.89 Td (after \(count\)) Tj ET
+0.6 w 308.64 426.39 m 533.28 426.39 l S
+BT /F1 9.5 Tf 313.14 367.39 Td (0 to 300 m) Tj ET
+BT /F1 9.5 Tf 368.88 367.39 Td (71.2) Tj ET
+BT /F1 9.5 Tf 420.25 367.39 Td (88.6) Tj ET
+BT /F1 9.5 Tf 467.75 367.39 Td (604) Tj ET
+0.6 w 308.64 379.89 m 533.28 379.89 l S
+BT /F1 9.5 Tf 313.14 345.89 Td (300 to 600) Tj ET
+BT /F1 9.5 Tf 313.14 333.39 Td (m) Tj ET
+BT /F1 9.5 Tf 368.88 345.89 Td (70.5) Tj ET
+BT /F1 9.5 Tf 420.25 345.89 Td (76.9) Tj ET
+BT /F1 9.5 Tf 467.75 345.89 Td (455) Tj ET
+0.6 w 308.64 358.39 m 533.28 358.39 l S
+BT /F1 9.5 Tf 313.14 311.89 Td (over 600) Tj ET
+BT /F1 9.5 Tf 313.14 299.39 Td (m) Tj ET
+BT /F1 9.5 Tf 368.88 311.89 Td (69.8) Tj ET
+BT /F1 9.5 Tf 420.25 311.89 Td (71.5) Tj ET
+BT /F1 9.5 Tf 467.75 311.89 Td (453) Tj ET
+0.6 w 308.64 324.39 m 533.28 324.39 l S
+0.6 w 308.64 290.39 m 533.28 290.39 l S
+0.6 w 308.64 426.39 m 308.64 290.39 l S
+0.6 w 364.38 426.39 m 364.38 290.39 l S
+0.6 w 415.75 426.39 m 415.75 290.39 l S
+0.6 w 463.25 426.39 m 463.25 290.39 l S
+0.6 w 533.28 426.39 m 533.28 290.39 l S
+BT /F1 10.5 Tf 308.64 269.89 Td (Compliance improved most where a dock was) Tj ET
+BT /F1 10.5 Tf 308.64 255.39 Td (within 300 metres. Between 300 and 600) Tj ET
+BT /F1 10.5 Tf 308.64 240.89 Td (metres the improvement was about a third as) Tj ET
+BT /F1 10.5 Tf 308.64 226.39 Td (large. Beyond 600 metres the change was) Tj ET
+BT /F1 10.5 Tf 308.64 211.89 Td (within the day-to-day variation we saw before) Tj ET
+BT /F1 10.5 Tf 308.64 197.39 Td (the docks opened.) Tj ET
+BT /F1 8 Tf 186.48 40 Td (Garam Urban Mobility Lab Working Note 2026-03 \267 page 1 of 2) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<<  /Length 2156 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (4. Discussion) Tj ET
+BT /F1 10.5 Tf 62 728.39 Td (Docks are not a substitute for parking rules:) Tj ET
+BT /F1 10.5 Tf 62 713.89 Td (most scooters in the city are far from any dock.) Tj ET
+BT /F1 10.5 Tf 62 699.39 Td (They are worth placing where complaints) Tj ET
+BT /F1 10.5 Tf 62 684.89 Td (concentrate, such as metro exits and bus stops,) Tj ET
+BT /F1 10.5 Tf 62 670.39 Td (because that is where their effect is largest. A) Tj ET
+BT /F1 10.5 Tf 62 655.89 Td (rule that towed scooters sooner near docks,) Tj ET
+BT /F1 10.5 Tf 62 641.39 Td (while leaving a longer grace period elsewhere,) Tj ET
+BT /F1 10.5 Tf 62 626.89 Td (would follow the same pattern. Earlier surveys) Tj ET
+BT /F1 10.5 Tf 62 612.39 Td (found blocked tactile paving to be the most) Tj ET
+BT /F1 10.5 Tf 62 597.89 Td (frequent complaint [1], and towing to be the) Tj ET
+BT /F1 10.5 Tf 62 583.39 Td (costliest response for operators [2].) Tj ET
+BT /F2 13.5 Tf 62 548.89 Td (5. Limitations) Tj ET
+BT /F1 10.5 Tf 62 530.89 Td (Survey days were not randomised, and the pilot) Tj ET
+BT /F1 10.5 Tf 62 516.39 Td (area is mostly residential. Results may differ in) Tj ET
+BT /F1 10.5 Tf 62 501.89 Td (business districts.) Tj ET
+BT /F2 13.5 Tf 62 467.39 Td (References) Tj ET
+BT /F1 10.5 Tf 62 449.39 Td ([1] Garam Urban Mobility Lab \(2025\).) Tj ET
+BT /F1 10.5 Tf 76.6 434.89 Td (Sidewalk Occupancy Survey 2025. Working) Tj ET
+BT /F1 10.5 Tf 76.6 420.39 Td (Note 2025-07.) Tj ET
+BT /F1 10.5 Tf 62 398.89 Td ([2] Northshore Transit Institute \(2024\).) Tj ET
+BT /F1 10.5 Tf 76.6 384.39 Td (Towing and Relocation Costs of Dockless) Tj ET
+BT /F1 10.5 Tf 76.6 369.89 Td (Vehicles. Report NTI-24-3.) Tj ET
+BT /F1 10.5 Tf 62 348.39 Td ([3] Garam City Transport Policy Division) Tj ET
+BT /F1 10.5 Tf 76.6 333.89 Td (\(2026\). Draft Shared E-Scooter Parking) Tj ET
+BT /F1 10.5 Tf 76.6 319.39 Td (Regulation, consultation edition, January) Tj ET
+BT /F1 10.5 Tf 76.6 304.89 Td (2026.) Tj ET
+BT /F1 10.5 Tf 62 283.39 Td (All three references are fictional, like this note.) Tj ET
+BT /F1 8 Tf 186.48 40 Td (Garam Urban Mobility Lab Working Note 2026-03 \267 page 2 of 2) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000433 00000 n 
+0000006739 00000 n 
+0000006881 00000 n 
+0000009090 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R /Info 5 0 R >>
+startxref
+9232
+%%EOF

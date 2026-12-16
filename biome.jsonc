@@ -1,0 +1,62 @@
+// Formatting and linting for the whole repository: `pnpm lint` checks, `pnpm format` rewrites.
+// Biome rather than ESLint and Prettier: it has a parser of its own, so it does not depend on the
+// TypeScript compiler's JavaScript API, which TypeScript 7 no longer ships.
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    // Prose and YAML stay as they were written. The demo corpus, the test fixtures and the recorded
+    // evaluation baselines are data: their bytes are what the tests and the demo check against.
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/coverage",
+      "!**/*.md",
+      "!**/*.yml",
+      "!**/*.yaml",
+      "!examples",
+      "!server/test/fixtures"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "jsxQuoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all",
+      "arrowParentheses": "always"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        // The compiler checks indexed access (noUncheckedIndexedAccess); `!` marks an index the code
+        // has just established, where a check would only repeat it.
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        // The readers remove control characters from extracted text on purpose.
+        "noControlCharactersInRegex": "off",
+        // `then` is a field of the API's objects (what an agent does next, what a merge leads to),
+        // always a string, so none of them is a thenable.
+        "noThenProperty": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      // The stylesheets are ordered by component, each with its own states, not by specificity.
+      "includes": ["**/*.css"],
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
+    }
+  ],
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
+}

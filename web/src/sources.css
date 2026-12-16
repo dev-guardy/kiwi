@@ -1,0 +1,1387 @@
+/* ───────── the views of a source (pages/Document.tsx, pages/source/*) ─────────
+   The header and the tabs are in styles.css (the server writes them too). Here: the original,
+   the text with its passages and their flags, structure and tables, the pages that use it,
+   versions and relations, processing, and the upload page (pages/Files.tsx). */
+
+.doc-body {
+  margin-top: var(--sp-12);
+}
+.doc-note {
+  margin: var(--sp-4) 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.doc-quiet {
+  color: var(--text-3);
+}
+.doc-said {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-small);
+  color: var(--ok);
+}
+.doc-said.failed {
+  color: var(--del);
+}
+.doc-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+/* A small action in a line of text: looks like a link, is a button. */
+.doc-linkish {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.doc-linkish:hover {
+  text-decoration: underline;
+}
+.doc-linkish:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Every view but the text reads as one column at the width of a form. */
+.doc-body-structure,
+.doc-body-used,
+.doc-body-versions,
+.doc-body-processing {
+  max-width: var(--w-read);
+}
+.doc-structure > section + section,
+.doc-versions > section + section,
+.doc-processing > section + section {
+  margin-top: var(--sp-16);
+}
+
+/* ── the title: who set it, the candidates, setting it ── */
+.doc-title-notes {
+  margin-top: var(--sp-4);
+}
+.doc-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-8);
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.doc-candidates {
+  max-width: var(--w-read);
+  margin-top: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+}
+.doc-candidates p {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--warn);
+}
+.doc-candidates ul {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-candidates li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+}
+.doc-candidate {
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.doc-candidates .meta {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+.doc-candidates li .btn {
+  margin-left: auto;
+}
+.doc-title-form {
+  max-width: 36rem;
+  padding-top: var(--sp-8);
+}
+.doc-impact {
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+/* ── the original ── */
+.doc-original .doc-note {
+  margin-top: 0;
+}
+.doc-original .doc-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.doc-frame {
+  display: block;
+  width: 100%;
+  height: max(37.5rem, calc(100dvh - var(--header-h) - 14rem));
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-soft);
+}
+.doc-picture {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+
+/* ── the text: the contents beside the passages where there is room ──
+   Prose keeps the measure of reading; a passage that holds a table takes the width beside it
+   as its table needs, so that a statement printed across a page is read across, not scrolled. */
+.doc-text {
+  --measure: 46rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-20);
+  align-items: start;
+}
+.doc-passages > :not(.doc-group),
+.doc-place,
+.psg {
+  max-width: var(--measure);
+}
+.psg {
+  max-width: calc(var(--measure) + 2 * var(--sp-8));
+}
+.psg:has(.table-wrap) {
+  width: fit-content;
+  min-width: min(calc(100% + 2 * var(--sp-8)), calc(var(--measure) + 2 * var(--sp-8)));
+  max-width: calc(100% + 2 * var(--sp-8));
+}
+/* The prose of such a passage keeps the measure and does not count towards its width: only its tables do. */
+.psg .seg-text > :not(.table-wrap):not(.seg-chart),
+.psg .seg-chart > :not(.table-wrap),
+.psg-head {
+  max-width: var(--measure);
+  contain: inline-size;
+}
+.psg .table-wrap {
+  width: max-content;
+  min-width: 100%;
+  max-width: 100%;
+}
+.doc-contents {
+  display: none;
+}
+@media (min-width: 981px) {
+  .doc-text[data-rail] {
+    grid-template-columns: var(--index-width) minmax(0, 1fr);
+  }
+  .doc-contents {
+    display: block;
+    position: sticky;
+    top: calc(var(--header-h) + var(--sp-8));
+    max-height: calc(100dvh - var(--header-h) - var(--sp-16));
+    margin: 0 calc(var(--sp-4) * -1);
+    padding-inline: var(--sp-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+.sheet-contents .doc-contents {
+  display: block;
+  padding: var(--sp-3) var(--sp-3) var(--sp-8);
+}
+.sheet-contents .doc-contents a {
+  margin-inline: 0;
+  padding-block: var(--sp-4);
+}
+.doc-text .doc-contents {
+  padding: var(--sp-8);
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  scrollbar-width: thin;
+}
+.doc-text .doc-passages {
+  min-width: 0;
+}
+.doc-body:is(.doc-body-structure, .doc-body-used, .doc-body-versions, .doc-body-processing) > div {
+  padding: var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.doc-text .doc-place {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  color: var(--accent);
+}
+.doc-contents ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-contents a {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin-inline: calc(var(--sp-4) * -1);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+}
+.doc-contents-label {
+  min-width: 0;
+}
+.doc-contents-at {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.doc-contents a[aria-current] .doc-contents-at {
+  color: inherit;
+}
+.doc-contents a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.doc-contents li.doc-sub a {
+  padding-left: var(--sp-10);
+  color: var(--text-3);
+}
+.doc-contents a[aria-current] {
+  background: var(--bg-soft);
+  color: var(--text);
+  font-weight: 500;
+}
+.doc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+}
+.doc-count {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+/* "Flagged passages only": a switch that says it is on. */
+.doc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.doc-toggle:hover {
+  background: var(--bg-soft);
+}
+.doc-toggle-box {
+  display: grid;
+  place-items: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-1);
+}
+.doc-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.doc-toggle[aria-pressed="true"] .doc-toggle-box {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+.doc-toggle[aria-pressed="true"] .doc-toggle-box::after {
+  content: "";
+  width: 0.25rem;
+  height: 0.5rem;
+  margin-top: calc(var(--sp-1) * -1);
+  border: solid var(--on-primary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+/* What each flag means, with how many passages carry it: once, above the passages. */
+.doc-legend {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-6) 0 0;
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--r-2);
+  background: var(--bg-soft);
+  list-style: none;
+  font-size: var(--fs-small);
+}
+.doc-legend li {
+  display: grid;
+  grid-template-columns: max-content 2rem minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: baseline;
+}
+.doc-legend-n {
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.doc-legend-why {
+  color: var(--text-2);
+}
+@media (max-width: 640px) {
+  .doc-legend li {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--sp-1) var(--sp-4);
+  }
+  .doc-legend-n {
+    text-align: left;
+  }
+  .doc-legend-why {
+    grid-column: 1 / -1;
+  }
+}
+.doc-group {
+  margin-top: var(--sp-12);
+}
+/* Where the passages under it are in the file: the page, the slide, the sheet. */
+.doc-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-8);
+  margin: 0 0 var(--sp-2);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+  scroll-margin-top: calc(var(--header-h) + var(--sp-8));
+}
+.doc-place-open {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.psg {
+  margin: 0 calc(var(--sp-8) * -1);
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--r-3);
+  scroll-margin-top: calc(var(--header-h) + var(--sp-8));
+}
+/* A flagged passage: a rule at its side in the colour of a warning, and why, above its text. */
+.psg.flagged {
+  border-radius: 0 var(--r-3) var(--r-3) 0;
+  box-shadow: inset 0.1875rem 0 0 var(--warn);
+}
+.psg.target {
+  background: var(--accent-soft);
+  box-shadow: inset 0.1875rem 0 0 var(--accent);
+}
+.psg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+.psg-head:not(:has(h3)) {
+  margin-bottom: var(--sp-2);
+}
+.psg-head h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+}
+.psg-span {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+.psg-head .anchor {
+  margin-left: auto;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.psg:hover .anchor,
+.psg .anchor:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .psg .anchor {
+    opacity: 1;
+  }
+}
+.psg-why {
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--warn);
+}
+/* A passage with no flag and no heading has nothing in its head but the link mark: it keeps no line for it. */
+.psg-head:not(:has(h3, .chip)) {
+  float: right;
+  margin: 0 0 0 var(--sp-4);
+}
+
+/* ── structure and tables ── */
+.doc-outline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-outline li {
+  padding-left: calc(var(--level, 0) * var(--sp-10));
+}
+.doc-outline a {
+  display: inline-block;
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-ui);
+}
+.doc-table {
+  margin: 0 0 var(--sp-12);
+  overflow-x: auto;
+}
+.doc-table figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-5);
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-small);
+}
+.doc-table figcaption .meta {
+  color: var(--text-3);
+}
+.doc-table figcaption a {
+  margin-left: auto;
+}
+.doc-table-why {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--warn);
+}
+.doc-links {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+}
+.doc-links .meta {
+  margin-left: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+/* ── the pages that use it ── */
+.doc-summary {
+  margin: 0 0 var(--sp-8);
+}
+.doc-pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-pages .main > a {
+  font-weight: 500;
+}
+.doc-pages .main .meta {
+  display: block;
+}
+.doc-usage-30 {
+  margin-top: var(--sp-16);
+}
+.doc-usage-30 summary,
+.doc-furniture summary {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.doc-usage-30 dl {
+  display: grid;
+  max-width: 28rem;
+  margin: var(--sp-6) 0 0;
+}
+.doc-usage-30 dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.doc-usage-30 dt {
+  color: var(--text-2);
+}
+.doc-usage-30 dd {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.doc-usage-30 .zero dd {
+  color: var(--text-3);
+}
+
+/* ── versions and relations ── */
+.doc-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--sp-6) var(--sp-12);
+  margin: 0;
+}
+.doc-dates dt {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.doc-dates dd {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-ui);
+}
+.doc-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+}
+.doc-version-list,
+.doc-relations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-version-list .main .meta {
+  display: block;
+}
+.doc-filename {
+  overflow-wrap: anywhere;
+}
+.doc-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-self: center;
+  gap: var(--sp-4);
+}
+.rel-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-4);
+}
+.rel.rejected .rel-what {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.doc-relations .main .meta {
+  display: block;
+}
+.rel-evidence {
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+/* As high as the row's own bold (.row .main b), so the label stays the size of its line. */
+.doc-relations .main .rel-evidence b {
+  margin-right: var(--sp-2);
+  font-size: inherit;
+  font-weight: 600;
+}
+.rel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+}
+.rel-actions select {
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.rel-actions .doc-said {
+  margin: 0;
+}
+
+/* ── processing ── */
+.doc-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-3) var(--sp-5);
+}
+.doc-state p,
+.doc-reason {
+  margin: 0;
+}
+.doc-reason {
+  margin-top: var(--sp-4);
+  color: var(--text-2);
+}
+.doc-error {
+  margin: var(--sp-4) 0 0;
+  color: var(--del);
+  overflow-wrap: anywhere;
+}
+.doc-losses,
+.doc-intake {
+  margin: 0;
+}
+.doc-losses > div,
+.doc-intake > div {
+  display: grid;
+  grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr);
+  gap: var(--sp-8);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.doc-losses dt,
+.doc-intake dt {
+  color: var(--text-2);
+}
+.doc-losses dd,
+.doc-intake dd {
+  min-width: 0;
+  margin: 0;
+}
+.doc-intake code {
+  font-size: var(--fs-small);
+  word-break: break-all;
+}
+@media (max-width: 640px) {
+  .doc-losses > div,
+  .doc-intake > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
+  }
+}
+.doc-furniture {
+  margin-top: var(--sp-6);
+}
+.doc-furniture ul {
+  margin: var(--sp-4) 0 0;
+  padding-left: var(--sp-10);
+  font-size: var(--fs-small);
+}
+.doc-impact-box {
+  margin-top: var(--sp-6);
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-soft);
+}
+.doc-impact-box p {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-ui);
+}
+/* Removing: the last thing on the page, set apart from the rest by space and a red frame. */
+.doc-danger {
+  margin-top: var(--sp-32);
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid color-mix(in srgb, var(--del) 35%, var(--line));
+  border-radius: var(--r-3);
+}
+.doc-danger h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-h4);
+  color: var(--del);
+}
+.doc-danger p {
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+/* ───────── upload (pages/Files.tsx, pages/upload/*) ───────── */
+
+.page.up-page > * {
+  max-width: var(--w-page);
+}
+.up-intake {
+  display: grid;
+  grid-template-columns: minmax(16rem, 0.45fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--sp-10);
+}
+.up-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: var(--sp-12);
+}
+.up-target .field {
+  margin: 0;
+  min-width: 0;
+}
+.up-target .field select {
+  height: var(--h-3);
+  text-overflow: ellipsis;
+}
+.up-intake .up-target-about {
+  flex-basis: auto;
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-6);
+}
+@media (max-width: 900px) {
+  .up-intake {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.up-drop-shade {
+  position: fixed;
+  z-index: 70;
+  inset: var(--sp-8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-6);
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
+  backdrop-filter: blur(0.25rem);
+  color: var(--accent);
+  border-radius: var(--r-5);
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  pointer-events: none;
+}
+.up-target select:disabled {
+  opacity: 1;
+  color: var(--text);
+}
+.up-readers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--h-2);
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-readers svg {
+  flex: none;
+  color: var(--text-3);
+}
+.up-target-about {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The drop zone: the whole page takes a drop; the zone lights up while files are carried over it. */
+.up-drop {
+  padding: var(--sp-16) var(--sp-12);
+  min-width: 0;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--bg-soft);
+  text-align: center;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    background-color var(--dur-2) var(--ease-out);
+}
+.up-drop.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.up-drop:has(.up-formats) {
+  padding-bottom: 0;
+}
+.up-intake .up-drop {
+  background: color-mix(in srgb, var(--accent-soft) 42%, var(--bg-raised));
+  border-color: var(--accent-line);
+}
+.up-drop-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+.up-drop-title {
+  margin: var(--sp-6) 0 var(--sp-8);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.up-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-4);
+}
+.up-formats {
+  margin: var(--sp-16) calc(var(--sp-12) * -1) 0;
+  padding: var(--sp-8) var(--sp-12);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  text-align: left;
+}
+.up-formats p {
+  margin: 0 0 var(--sp-3);
+}
+.up-formats-off {
+  color: var(--text-3);
+}
+.up-format-list summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.up-format-list dl {
+  margin: var(--sp-6) 0 var(--sp-2);
+}
+.up-format-list dl > div {
+  display: grid;
+  grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-8);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
+}
+.up-format-list dt {
+  font-weight: 500;
+  color: var(--text);
+}
+.up-format-list dt .meta {
+  margin-left: var(--sp-2);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.up-format-list dd {
+  margin: 0;
+}
+.up-format-list .off,
+.up-format-list .off dt {
+  color: var(--text-3);
+}
+.up-capped {
+  margin: 0;
+  padding: 0 0 var(--sp-8);
+  font-size: var(--fs-small);
+  color: var(--warn);
+}
+
+/* Secondary lines under a file's name: folder, size, format, collection, time. */
+.up-page .meta {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+/* Sections: before sending, sent from this page, processing. */
+.up-section {
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-12);
+  margin-top: var(--sp-24);
+}
+.up-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  margin-bottom: var(--sp-4);
+}
+.up-head h2 {
+  margin: 0;
+  font-size: var(--fs-h3);
+}
+.up-head-meta {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.up-head .segmented,
+.up-head .btn {
+  margin-left: auto;
+}
+.up-n {
+  margin-left: var(--sp-1);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.up-phase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-6);
+  margin: var(--sp-6) 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-meter {
+  display: inline-block;
+  flex: none;
+  width: 7rem;
+  height: 0.375rem;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.up-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.up-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin: var(--sp-6) 0;
+}
+.up-sum > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+.up-sum > div.up-sum-lead {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.up-sum dt {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-sum dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.up-group h3 {
+  margin: var(--sp-12) 0 var(--sp-3);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.up-items,
+.up-files,
+.up-sent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.up-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-6);
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+}
+.up-item-main,
+.up-sent-file,
+.up-file-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.up-item-name,
+.up-file-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.up-item-main .meta,
+.up-sent-file .meta,
+.up-file-main .meta {
+  overflow-wrap: anywhere;
+}
+.up-item-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.up-quiet {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.up-x {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-1);
+  height: var(--h-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.up-x:hover {
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+.up-notes {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-notes li + li {
+  margin-top: var(--sp-1);
+}
+.up-members {
+  grid-column: 1 / -1;
+  font-size: var(--fs-small);
+}
+.up-members summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+.up-members ul {
+  max-height: 20rem;
+  margin: var(--sp-3) 0 0;
+  padding: 0 0 0 var(--sp-8);
+  overflow-y: auto;
+  list-style: none;
+  border-left: 2px solid var(--line);
+}
+.up-members li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 0;
+}
+.up-member-name {
+  overflow-wrap: anywhere;
+}
+.up-member-notes {
+  flex-basis: 100%;
+  color: var(--text-3);
+}
+.up-policy {
+  margin-top: var(--sp-12);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-soft);
+}
+.up-policy h3 {
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.up-policy dl {
+  display: grid;
+  gap: var(--sp-6);
+  margin: 0;
+}
+.up-policy dl > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--sp-8);
+}
+.up-policy dt {
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.up-policy dd {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+/* What will be sent and the button, kept in reach while a long list scrolls. */
+.up-sendbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-4);
+  margin-top: var(--sp-8);
+  padding: var(--sp-6) 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+/* Reached by Tab, a control in the check stays clear of the header above and of the send bar, which stands over the list below. */
+.up-check :is(a, button, summary, select, input) {
+  scroll-margin: calc(var(--header-h) + var(--sp-8)) 0 calc(var(--sp-48) + var(--sp-16));
+}
+.up-sendbar-what {
+  margin-right: auto;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sent from this page: the file, its sending, its processing; two columns that never stand for each other. */
+.up-sent-cols,
+.up-sent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) 7.5rem;
+  gap: var(--sp-3) var(--sp-8);
+}
+.up-sent-cols {
+  padding: 0 0 var(--sp-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.up-sent-cols + .up-sent-list {
+  border-top: 1px solid var(--line);
+}
+.up-sent-row {
+  align-items: center;
+  padding: var(--sp-5) 0;
+  border-bottom: 1px solid var(--line);
+}
+.up-sent-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+.up-cell-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.up-sent-actions,
+.up-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.up-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.up-pct {
+  min-width: 2.25rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.up-done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ok);
+  font-weight: 500;
+}
+.up-bad {
+  color: var(--del);
+  font-weight: 500;
+}
+.up-reason {
+  flex-basis: 100%;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Processing: the steps in words, a bar beside them for the eye. */
+.up-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-4) 0 var(--sp-6);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-legend li + li::before {
+  content: "→";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain arrow above is the fallback for a browser without alternative text in content; the empty text after the slash keeps screen readers from reading the arrow */
+  content: "→" / "";
+  margin-right: var(--sp-3);
+  color: var(--text-3);
+}
+.up-queue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem) 12.5rem;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-6) 0;
+  border-bottom: 1px solid var(--line);
+}
+.up-file-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.up-steps {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 9rem;
+}
+.up-bar {
+  display: flex;
+  gap: var(--sp-1);
+}
+.up-bar i {
+  flex: 1;
+  height: 0.25rem;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+}
+.up-bar i.done {
+  background: var(--accent);
+}
+.up-bar i.now {
+  background: var(--accent);
+  animation: up-now 1.6s var(--ease-in-out) infinite;
+  animation-play-state: var(--loop);
+}
+.up-bar i.stop {
+  background: var(--del);
+}
+@keyframes up-now {
+  50% {
+    opacity: 0.35;
+  }
+}
+.up-step-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.up-more {
+  display: flex;
+  margin: var(--sp-8) auto 0;
+}
+@media (max-width: 760px) {
+  .up-sent-cols {
+    display: none;
+  }
+  .up-sent-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "file actions" "send send" "proc proc";
+  }
+  .up-sent-file {
+    grid-area: file;
+  }
+  .up-sent-actions {
+    grid-area: actions;
+  }
+  .up-sent-cell:nth-child(2) {
+    grid-area: send;
+  }
+  .up-sent-cell:nth-child(3) {
+    grid-area: proc;
+  }
+  .up-cell-label {
+    position: static;
+    width: 4.5rem;
+    height: auto;
+    clip-path: none;
+    color: var(--text-3);
+  }
+  .up-file {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .up-file-actions {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 640px) {
+  .up-drop {
+    padding: var(--sp-12) var(--sp-8) 0;
+  }
+  .up-formats {
+    margin: var(--sp-12) calc(var(--sp-8) * -1) 0;
+    padding: var(--sp-8);
+  }
+  .up-format-list dl > div,
+  .up-policy dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
+  }
+  .up-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .up-item-verdict {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+  .up-x {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .up-head .segmented {
+    margin-left: 0;
+  }
+}
+
+@media print {
+  .doc-tabs,
+  .doc-tools,
+  .doc-danger,
+  .doc-actions {
+    display: none;
+  }
+}

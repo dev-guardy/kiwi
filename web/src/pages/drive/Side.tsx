@@ -1,0 +1,570 @@
+/**
+ * Beside the drive: what is selected, or, with nothing selected, what was done here and by whom.
+ *
+ * The record is the agents' work made visible: each line a round of the agents or one action of a
+ * person, what it changed, and why (the agents give a reason for each source they file and for each
+ * tree they draw). A line can be taken back as a whole; what is put back is then the person's
+ * decision, and the agents leave it.
+ */
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ApiError, type DocumentRow, patch } from '../../api';
+import { useSession } from '../../app';
+import { KiwiMark } from '../../components/brand';
+import { Doc, Download, Folder, Shield, Undo } from '../../components/icons';
+import { Badge, Time } from '../../components/ui';
+import { useT } from '../../i18n';
+import { Reveal } from '../../motion';
+import { useRead } from '../../reads';
+import { type DocumentsWant, documentsAddress } from '../../routes';
+import { fmtBytes, fmtNum } from '../../util';
+import { contentDateText, kindName, STATE_TONE, stateName } from '../source/words';
+import { FileGlyph, FolderGlyph } from './glyphs';
+import { folderKind } from './Listing';
+import {
+  type Activity,
+  type ActivityItem,
+  activityRead,
+  type Batch,
+  type DriveCollection,
+  type DriveFolder,
+  type DriveTree,
+  groupsOf,
+  pathTo,
+  placingRead,
+  undo,
+} from './model';
+import { GroupChips, type Securing } from './Security';
+
+export function Side({
+  tree,
+  col,
+  folder,
+  place,
+  selected,
+  row,
+  chosenFolder,
+  tick,
+  canChange,
+  onChanged,
+  onOpen,
+  onNote,
+  onSecure,
+}: {
+  tree: DriveTree | undefined;
+  col: DriveCollection | undefined;
+  folder: DriveFolder | undefined;
+  place: DocumentsWant['place'];
+  selected: string | null;
+  row: DocumentRow | undefined;
+  chosenFolder: DriveFolder | undefined;
+  tick: number;
+  canChange: boolean;
+  onChanged: () => void;
+  onOpen: (to: { collection?: string; folder?: string; place?: DocumentsWant['place'] }) => void;
+  onNote: (n: { text: string; tone?: 'error' }) => void;
+  onSecure: (what: Securing) => void;
+}) {
+  const t = useT();
+  if (selected && col && (row || chosenFolder))
+    return (
+      // Keyed by what is shown: a new selection steps in, rather than changing its words in place.
+      <div className="drive-info" key={selected}>
+        {row ? (
+          <SourceInfo tree={tree} col={col} row={row} canChange={canChange} onSecure={onSecure} />
+        ) : (
+          <FolderInfo
+            tree={tree}
+            col={col}
+            f={chosenFolder!}
+            canChange={canChange}
+            onOpen={onOpen}
+            onSecure={onSecure}
+          />
+        )}
+      </div>
+    );
+  if (!col || place === 'trash')
+    return (
+      <div className="drive-info">
+        <p className="drive-hint">{t('drive.info.none')}</p>
+      </div>
+    );
+  return (
+    <ActivityList
+      key={col.id}
+      col={col}
+      folder={folder}
+      tick={tick}
+      canChange={canChange}
+      tree={tree}
+      onChanged={onChanged}
+      onNote={onNote}
+    />
+  );
+}
+
+/** A source's marks, and the way to change them. */
+function Marks({
+  tree,
+  ids,
+  canChange,
+  onChange,
+  none,
+}: {
+  tree: DriveTree | undefined;
+  ids: readonly string[];
+  canChange: boolean;
+  onChange: () => void;
+  none: string;
+}) {
+  const t = useT();
+  return (
+    <div className="drive-marks">
+      <span className="drive-marks-head">
+        <Shield size={14} />
+        {t('drive.security')}
+      </span>
+      {groupsOf(tree, ids).length > 0 ? <GroupChips tree={tree} ids={ids} /> : <span className="meta">{none}</span>}
+      {canChange && (
+        <button type="button" className="btn small quiet" onClick={onChange}>
+          {t('drive.security.change')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SourceInfo({
+  tree,
+  col,
+  row,
+  canChange,
+  onSecure,
+}: {
+  tree: DriveTree | undefined;
+  col: DriveCollection;
+  row: DocumentRow;
+  canChange: boolean;
+  onSecure: (what: Securing) => void;
+}) {
+  const t = useT();
+  const path = pathTo(col, row.folder_id ?? null).map((f) => f.name);
+  const where = [
+    ...(tree && tree.collections.length > 1 ? [col.name] : []),
+    row.filed_by === 'none' ? t('drive.inbox') : t('drive.filed'),
+    ...path,
+  ].join(' › ');
+  const date = contentDateText(t, row.content_date);
+  // Why it lies where it does: the latest line of its own record that put it there.
+  const record = useRead<Activity>(placingRead(col.id, row.id));
+  const placed = record.data?.batches
+    .flatMap((b) => b.items.map((i) => ({ b, i })))
+    .find(({ i }) => (i.kind === 'filed' || i.kind === 'moved') && !i.undone);
+  return (
+    <>
+      <div className="drive-info-glyph">
+        <FileGlyph format={row.format} size={64} />
+      </div>
+      <h2 className="drive-info-title">
+        <span>{row.title}</span>
+      </h2>
+      <Marks
+        tree={tree}
+        ids={row.security ?? []}
+        canChange={canChange}
+        none={t('drive.security.collection')}
+        onChange={() => onSecure({ kind: 'documents', ids: [row.id], titles: [row.title], now: [row.security ?? []] })}
+      />
+      <dl className="drive-facts">
+        <dt>{t('drive.info.kind')}</dt>
+        <dd>{kindName(t, row.doc_type)}</dd>
+        {row.format && (
+          <>
+            <dt>{t('drive.info.file')}</dt>
+            <dd>{[row.format.toUpperCase(), row.bytes ? fmtBytes(row.bytes) : ''].filter(Boolean).join(' · ')}</dd>
+          </>
+        )}
+        {row.issuer && (
+          <>
+            <dt>{t('drive.info.issuer')}</dt>
+            <dd>{row.issuer}</dd>
+          </>
+        )}
+        {date && (
+          <>
+            <dt>{t('drive.info.date')}</dt>
+            <dd>
+              {date.date} <span className="meta">{date.basis}</span>
+            </dd>
+          </>
+        )}
+        <dt>{t('drive.info.where')}</dt>
+        <dd>{where}</dd>
+        <dt>{t('drive.info.filed')}</dt>
+        <dd>
+          {placed && row.filed_by !== 'none'
+            ? (placed.b.actor.name ??
+              t(placed.b.actor.type === 'agent' ? 'drive.info.filed.agent' : 'drive.info.filed.person'))
+            : t(
+                row.filed_by === 'agent'
+                  ? 'drive.info.filed.agent'
+                  : row.filed_by === 'person'
+                    ? 'drive.info.filed.person'
+                    : 'drive.info.filed.none',
+              )}
+          {placed && row.filed_by !== 'none' && (
+            <>
+              {' · '}
+              <Time iso={placed.b.at} />
+              {placed.i.reason && <span className="drive-info-why">{placed.i.reason}</span>}
+            </>
+          )}
+        </dd>
+        <dt>{t('drive.info.cited')}</dt>
+        <dd>
+          {row.cited_pages ? (
+            <Link to={`/d/${row.id}?view=used`}>{t.n('drive.info.pagesOf', row.cited_pages)}</Link>
+          ) : (
+            fmtNum(0)
+          )}
+        </dd>
+      </dl>
+      {row.state && row.state !== 'ok' && <Badge tone={STATE_TONE[row.state]}>{stateName(t, row.state)}</Badge>}
+      <div className="drive-info-actions">
+        <Link className="btn small primary" to={`/d/${row.id}`}>
+          <Doc size={15} /> {t('drive.open.source')}
+        </Link>
+        {row.version_id && (
+          <a className="btn small" href={`/api/versions/${encodeURIComponent(row.version_id)}/file`} download>
+            <Download size={15} /> {t('drive.original')}
+          </a>
+        )}
+      </div>
+    </>
+  );
+}
+
+function FolderInfo({
+  tree,
+  col,
+  f,
+  canChange,
+  onOpen,
+  onSecure,
+}: {
+  tree: DriveTree | undefined;
+  col: DriveCollection;
+  f: DriveFolder;
+  canChange: boolean;
+  onOpen: (to: { collection?: string; folder?: string; place?: DocumentsWant['place'] }) => void;
+  onSecure: (what: Securing) => void;
+}) {
+  const t = useT();
+  const where = [
+    ...(tree && tree.collections.length > 1 ? [col.name] : []),
+    t(f.area === 'inbox' ? 'drive.inbox' : 'drive.filed'),
+    ...pathTo(col, f.parent_id).map((x) => x.name),
+  ].join(' › ');
+  const inside = col.folders.filter((x) => x.parent_id === f.id).length;
+  const marks = groupsOf(tree, f.security);
+  return (
+    <>
+      <div className="drive-info-glyph">
+        <FolderGlyph kind={folderKind(f)} colors={marks.map((g) => g.color)} size={72} />
+      </div>
+      <h2 className="drive-info-title">
+        <span>{f.name}</span>
+      </h2>
+      {f.area === 'inbox' && (
+        <Marks
+          tree={tree}
+          ids={f.security}
+          canChange={canChange}
+          none={t('drive.security.collection')}
+          onChange={() => onSecure({ kind: 'folder', folder: f })}
+        />
+      )}
+      {f.about && <p className="drive-info-about">{f.about}</p>}
+      <dl className="drive-facts">
+        <dt>{t('drive.info.where')}</dt>
+        <dd>{where}</dd>
+        <dt>{t('drive.info.contains')}</dt>
+        <dd>
+          {[t.n('drive.sources', f.total), inside ? t.n('drive.folders', inside) : ''].filter(Boolean).join(' · ')}
+        </dd>
+        <dt>{t('drive.info.filed')}</dt>
+        <dd>
+          {f.area === 'inbox' ? (
+            t('drive.secure.folder')
+          ) : (
+            <span title={t(f.made_by === 'agent' ? 'drive.by.agent.hint' : 'drive.by.person.hint')}>
+              {t(f.made_by === 'agent' ? 'drive.by.agent' : 'drive.by.person')}
+            </span>
+          )}
+        </dd>
+      </dl>
+      <div className="drive-info-actions">
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => onOpen({ collection: col.id, folder: f.id, place: f.area === 'inbox' ? 'waiting' : '' })}
+        >
+          <Folder size={15} /> {t('drive.open')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** The record of a collection: the newest rounds first, each with what it changed and why. */
+function ActivityList({
+  col,
+  folder,
+  tick,
+  canChange,
+  tree,
+  onChanged,
+  onNote,
+}: {
+  col: DriveCollection;
+  folder: DriveFolder | undefined;
+  tick: number;
+  canChange: boolean;
+  tree: DriveTree | undefined;
+  onChanged: () => void;
+  onNote: (n: { text: string; tone?: 'error' }) => void;
+}) {
+  const t = useT();
+  const first = useRead<Activity>(activityRead(col.id), { keep: true });
+  const [older, setOlder] = useState<Batch[]>([]);
+  const [more, setMore] = useState<boolean | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the record is read again when the drive says something changed
+  useEffect(() => {
+    void first.reload();
+  }, [tick]);
+  const batches = [
+    ...(first.data?.batches ?? []),
+    ...older.filter((b) => !first.data?.batches.some((x) => x.id === b.id)),
+  ];
+  const hasMore = more ?? first.data?.more ?? false;
+  const earlier = async () => {
+    const last = batches.at(-1);
+    if (!last) return;
+    const res = await fetch(activityRead(col.id, last.oldest), { credentials: 'same-origin' });
+    if (!res.ok) return;
+    const next = (await res.json()) as Activity;
+    setOlder((o) => [...o, ...next.batches]);
+    setMore(next.more);
+  };
+  return (
+    <section className="drive-activity" aria-labelledby="drive-activity-title">
+      <div className="drive-activity-head">
+        <h2 id="drive-activity-title" className="drive-info-heading">
+          {t('drive.act.title')}
+        </h2>
+        <FilingSwitch tree={tree} onChanged={onChanged} />
+      </div>
+      {tree?.filing === 'agent' && col.waiting > 0 && (
+        <p className="drive-working">
+          <span className="nav-working" aria-hidden />
+          {t('drive.waiting.filing')} · {t.n('drive.waitingCount', col.waiting)}
+        </p>
+      )}
+      {first.data && batches.length === 0 && <p className="drive-hint">{t('drive.act.empty')}</p>}
+      <ol className="drive-batches">
+        {batches.map((b) => (
+          <BatchLine
+            key={b.id}
+            b={b}
+            col={col}
+            highlight={folder?.id}
+            canChange={canChange}
+            onUndone={(left) => {
+              if (left) onNote({ text: t.n('drive.act.partly', left) });
+              onChanged();
+              setOlder([]);
+              setMore(null);
+            }}
+            onFailed={(text) => onNote({ text, tone: 'error' })}
+          />
+        ))}
+      </ol>
+      {hasMore && batches.length > 0 && (
+        <button type="button" className="btn small quiet" onClick={() => void earlier()}>
+          {t('drive.act.more')}
+        </button>
+      )}
+    </section>
+  );
+}
+
+const KIND_ORDER: ActivityItem['kind'][] = [
+  'folder_made',
+  'filed',
+  'moved',
+  'folder_moved',
+  'folder_renamed',
+  'folder_described',
+  'folder_removed',
+  'kept',
+  'released',
+  'trashed',
+  'restored',
+  'purged',
+  'moved_in',
+  'moved_out',
+  'secured',
+];
+
+function BatchLine({
+  b,
+  col,
+  highlight,
+  canChange,
+  onUndone,
+  onFailed,
+}: {
+  b: Batch;
+  col: DriveCollection;
+  highlight: string | undefined;
+  canChange: boolean;
+  onUndone: (left: number) => void;
+  onFailed: (text: string) => void;
+}) {
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const counts = KIND_ORDER.map((k) => [k, b.items.filter((i) => i.kind === k).length] as const).filter(
+    ([, n]) => n > 0,
+  );
+  const who =
+    b.actor.type === 'agent'
+      ? (b.actor.name ?? t('drive.act.agent'))
+      : b.actor.type === 'system'
+        ? t('drive.act.system')
+        : (b.actor.name ?? t('drive.act.person'));
+  const name = (x: ActivityItem['to']) => (x ? (x.name ?? t('drive.act.gone')) : t('drive.act.top'));
+  const touches =
+    !!highlight && b.items.some((i) => i.folder_id === highlight || i.to?.id === highlight || i.from?.id === highlight);
+  const take = async () => {
+    setBusy(true);
+    try {
+      const r = await undo(b.id);
+      onUndone(r.left);
+    } catch (e) {
+      onFailed(e instanceof ApiError && e.status ? e.message : t('drive.error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="drive-batch" data-undone={b.undone ? '' : undefined} data-here={touches ? '' : undefined}>
+      <div className="drive-batch-head">
+        <span className={`drive-who ${b.actor.type}`} aria-hidden>
+          {b.actor.type === 'person' ? who.slice(0, 1) || '·' : <KiwiMark size={14} />}
+        </span>
+        <span className="drive-batch-what">
+          <b>{who}</b>
+          <span>{counts.map(([k, n]) => t.n(`drive.act.${k}`, n)).join(' · ')}</span>
+        </span>
+        <Time iso={b.at} className="drive-batch-when" />
+      </div>
+      {b.reason && <p className="drive-batch-why">{b.reason}</p>}
+      <div className="drive-batch-tools">
+        <button type="button" className="btn small quiet" aria-expanded={shown} onClick={() => setShown((s) => !s)}>
+          {t(shown ? 'drive.act.hide' : 'drive.act.show')}
+        </button>
+        {b.undone ? (
+          <Badge>{t('drive.act.undone')}</Badge>
+        ) : (
+          canChange &&
+          b.undoable && (
+            <button type="button" className="btn small quiet" disabled={busy} onClick={() => void take()}>
+              <Undo size={14} /> {t('drive.undo')}
+            </button>
+          )
+        )}
+      </div>
+      <Reveal open={shown}>
+        <ul className="drive-batch-items">
+          {b.items.map((i) => (
+            <li key={`${i.kind}:${i.document_id ?? i.folder_id}:${i.title}`} data-undone={i.undone ? '' : undefined}>
+              {i.document_id ? <Doc size={13} /> : <Folder size={13} />}
+              <span className="drive-item-title">
+                {i.document_id && i.kind !== 'trashed' && i.kind !== 'purged' ? (
+                  <Link to={`/d/${i.document_id}`}>{i.title}</Link>
+                ) : (
+                  i.title
+                )}
+              </span>
+              {(i.kind === 'filed' || i.kind === 'moved' || i.kind === 'folder_moved' || i.kind === 'folder_made') && (
+                <span className="drive-item-to">
+                  →{' '}
+                  {i.to ? (
+                    <Link
+                      to={documentsAddress({
+                        q: '',
+                        sort: 'name',
+                        dir: 'asc',
+                        collection: col.id,
+                        folder: i.to.id,
+                        place: '',
+                        group: '',
+                        view: '',
+                        type: '',
+                        page: 1,
+                      })}
+                    >
+                      {name(i.to)}
+                    </Link>
+                  ) : (
+                    name(i.to)
+                  )}
+                </span>
+              )}
+              {i.reason && i.document_id && <span className="drive-item-why">{i.reason}</span>}
+            </li>
+          ))}
+        </ul>
+      </Reveal>
+    </li>
+  );
+}
+
+/**
+ * The agents' filing, on or off, where its work is watched. For administrators: turned off, what is handed in
+ * waits in the inbox until a person moves it; turned back on, what waited is filed at once.
+ */
+export function FilingSwitch({ tree, onChanged }: { tree: DriveTree | undefined; onChanged: () => void }) {
+  const t = useT();
+  const { user } = useSession();
+  const [busy, setBusy] = useState(false);
+  if (!tree || !user?.is_admin) return null;
+  const on = tree.filing === 'agent';
+  const flip = async () => {
+    setBusy(true);
+    try {
+      await patch('/api/admin/ai/settings', { filing: on ? 'person' : 'agent' });
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      className="drive-switch"
+      disabled={busy}
+      title={t(on ? 'drive.filing.on.hint' : 'drive.filing.off.hint')}
+      onClick={() => void flip()}
+    >
+      <span className="drive-switch-track" aria-hidden>
+        <span className="drive-switch-thumb" />
+      </span>
+      {t('drive.filing.switch')}
+    </button>
+  );
+}

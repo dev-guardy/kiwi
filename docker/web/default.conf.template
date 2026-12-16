@@ -1,0 +1,179 @@
+# KiWi web: static app + reverse proxy to the API.
+# ${NAME} is filled in from the container's environment when it starts; $name is nginx's own.
+
+# Whether this connection comes from the proxy at TRUSTED_PROXY: only that proxy may say which
+# scheme and host the browser used. ($realip_remote_addr is the connection's own address, before
+# the real_ip settings below put the client's in $remote_addr.)
+geo $realip_remote_addr $kiwi_from_proxy {
+    default 0;
+    ${TRUSTED_PROXY} 1;
+}
+# The API marks the session cookie Secure when the browser came over HTTPS. With a TLS
+# proxy in front, that proxy says so in X-Forwarded-Proto; otherwise it is this
+# connection's scheme.
+map "$kiwi_from_proxy:$http_x_forwarded_proto" $kiwi_proto {
+    default   $scheme;
+    "1:https" https;
+}
+# The API refuses state-changing requests whose Origin is not the host the browser
+# asked for, so it must be told that host, port included: the one the proxy at
+# TRUSTED_PROXY reports, else the Host of this request. Anyone else's X-Forwarded-Host
+# is not passed on: it would let a page on another site pass the API's origin check.
+map "$kiwi_from_proxy:$http_x_forwarded_host" $kiwi_host {
+    default         $http_host;
+    "~^1:(?<fwd>.+)$" $fwd;
+}
+# The access log records the path of each request but never its query string: that is where
+# what people search for (/api/search?q=, /api/suggest, /api/answer, /search) and a sign-in's
+# one-time code (/api/auth/oidc/callback?code=) travel.
+map $request_uri $kiwi_path {
+    ~^(?<path>[^?]*) $path;
+}
+log_format kiwi '$remote_addr [$time_local] "$request_method $kiwi_path $server_protocol" $status $body_bytes_sent $request_time';
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    access_log /var/log/nginx/access.log kiwi;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Uploads: the API accepts 100 MB per file, and the app sends up to four files at once.
+    client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+
+    # Look the API up through the container's DNS on every refresh, not once at start:
+    # nginx then starts without the API and follows it when its container is replaced.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $kiwi_api http://${API_UPSTREAM};
+
+    # The API limits sign-in attempts and guests' AI answers per client address, which it
+    # reads from X-Forwarded-For. That header is set here from the connection's address,
+    # never copied from the client. Only a proxy at TRUSTED_PROXY may speak for a client.
+    set_real_ip_from ${TRUSTED_PROXY};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $kiwi_host;
+    proxy_set_header X-Forwarded-Proto $kiwi_proto;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 300s;
+    proxy_read_timeout 300s;
+    # One copy of each of these, whatever the API sends.
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Referrer-Policy;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_comp_level 5;
+    # Also when this server is itself behind a proxy, and for the sitemaps the API writes.
+    gzip_proxied any;
+    gzip_types text/plain text/css application/javascript text/javascript application/json application/xml image/svg+xml application/manifest+json;
+
+    # add_header in a location replaces the ones set here, so every location below that
+    # adds a header repeats these three.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # For the container's own health check.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # ── API ──
+    # The streamed answer (Server-Sent Events): pass every chunk on as it arrives and
+    # keep the connection for as long as a slow model needs.
+    location = /api/answer {
+        proxy_pass $kiwi_api;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 900s;
+        gzip off;
+        # For an nginx in front of this one: do not buffer the stream there either.
+        add_header X-Accel-Buffering "no" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+
+    location /api/ {
+        proxy_pass $kiwi_api;
+        # Hand uploads straight to the API instead of spooling them to disk here first.
+        proxy_request_buffering off;
+    }
+
+    # MCP (Streamable HTTP) for agents.
+    location = /mcp {
+        proxy_pass $kiwi_api;
+        proxy_buffering off;
+    }
+
+    # ── static app ──
+    # Vite puts a content hash in every file name under /assets/, so they never change.
+    location /assets/ {
+        try_files $uri =404;
+        access_log off;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+
+    # The script that sets the theme and text size before the first paint is written into the
+    # page by the build (web/vite.config.ts, bootInline), and the image build puts its hash
+    # where __BOOT_SCRIPT_HASH__ stands in the policies below (docker/web/Dockerfile): that one
+    # inline script is allowed and no other. The file itself is still served for pages cached
+    # from an earlier release.
+    location = /boot.js {
+        access_log off;
+        add_header Cache-Control "public, max-age=86400, stale-while-revalidate=604800" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+
+    # Everything else: a real file if there is one, else a page of the app. Pages are asked
+    # of the API, which answers with index.html filled in (title, description, the page's own
+    # text) so that search engines and link previews get the page and not an empty shell.
+    location / {
+        try_files $uri @page;
+        add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' '__BOOT_SCRIPT_HASH__'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+
+    # The API is told the original address and decides the status (a redirect from an old
+    # title, 404 for a page that is not there). If it cannot answer, the bare app is served
+    # instead, which draws the same page in the browser.
+    location @page {
+        proxy_pass $kiwi_api;
+        proxy_intercept_errors on;
+        error_page 502 503 504 = /index.html;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' '__BOOT_SCRIPT_HASH__'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+
+    # The app itself, as a file: what the API fills in, and the fallback above.
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' '__BOOT_SCRIPT_HASH__'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+    }
+}

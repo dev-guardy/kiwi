@@ -1,0 +1,234 @@
+# File formats
+
+What this server reads, how it reads each format, what it records when the reading is incomplete, and the limits that keep a hostile file from holding the worker. The list of accepted formats comes from one registry (`server/src/parse/registry.ts`). The upload form (`GET /api/formats`), the watched folder and this table are all built from it, so no format can be accepted unless a parser reads it.
+
+Words follow [GLOSSARY.md](GLOSSARY.md): a **source** (자료) has **versions** (자료 버전), which are cut into **passages** (근거 구간), and sources sit in a **collection** (자료 묶음).
+
+## Support
+
+Each format has one of four statuses:
+
+- **full**: read natively and checked on real files.
+- **partial**: read natively, with the known gaps listed in the table.
+- **via converter**: LibreOffice converts the file to an OOXML or PDF file, which the native parser then reads. Without LibreOffice the file is accepted and its version is recorded as `unsupported` / `converter_missing`.
+- **not supported**: refused at upload with a reason.
+
+"Checked on" means the files the parser was run on and its results inspected; "synthetic" means small files made for the tests (`server/test/fixtures/formats/`).
+
+| Format | Extensions | Status | How | Checked on | Known limits |
+|---|---|---|---|---|---|
+| PDF | pdf | full | pdf.js: text by columns, tables found from ruling lines and, with the layout service (`LAYOUT_BASE_URL`), tables printed without them, found by a layout model and filled with the page's own text; pictures, outline | 45 real PDFs, 1,164 pages (regulations, analyst reports) | A page without a text layer, or with garbled text (fonts without a usable character map, text drawn as outlines), is sent to the vision model page by page. Text is garbled when a third of its characters are ones no document writes: private-use code points, Latin-1 letters standing for the bytes of CP949, or, when a map sends glyph numbers to arbitrary code points, letters of a dozen unused scripts and symbols in one word. It is judged font by font: a garbled font's text is dropped, and a page that loses a tenth of its text that way is read from its picture. Text set in two columns is read down each column. Running headers above them, full-width parts such as a title, abstract or footer, and tables and pictures that cross the gutter are read across. Two tables side by side are read one after the other. A narrow sidebar beside the text (an analyst's name, a rating, the price, as reports set their first page) is read on its own, before the text; it is told from labels beside values, as on a form, because its lines keep a spacing of their own and the text beside it is wide and starts at one edge. A line that ends in three figures or more is a row of a table printed without rules, and the line under it is never run into it. Nor is a line set with wide gaps inside it (a heading beside the company's name, two titles side by side) run into the line before or after it. Under a head of three periods or more (2024, 2026F, 1Q26), two rows or more, each a label and exactly as many figures, are kept as that table's rows; two statements printed side by side under one line of two heads stay side by side. When one side is numbers without labels (one table, or a column beside a table) the page is read across and flagged `order_uncertain`. A text run printed across a ruling between table cells is cut at the space where the ruling falls. A chart or diagram drawn with lines is not taken for a table: a grid whose numbers sit on its lines (axis ticks), lines that run off the page, far more strokes than a grid of its size needs, or a cluster of four or more small boxes with a word or two each, becomes a picture whose words (title, axis and legend labels) are its caption, flagged `figure_unread` unless the vision model reads it. Number rows whose table was lost are flagged `table_flattened`. Running headers and footers are lines repeated at the top or bottom of at least 40% of the pages. Headers that alternate between facing pages (the company on one side, the analyst on the other) are counted on each side; a header of two lines is taken whole when its second line keeps its place on every page; a line that only ends its column, such as “자료: …” under the last chart, is kept unless it too keeps its place. A header's words set again as a title (the company over its financial statements) stay in the text but do not name the passage. A heading printed three times or more in one file is a banner over each part ("COMPANY UPDATE" over every company's note): a passage it would name is named by the title printed on its page. Encrypted → `encrypted`. At most `PDF_MAX_PAGES` pages. |
+| HWP 5 | hwp | full | own parser (OLE, records), tables, pictures | 10 real files, 435 pages | "Distribution" HWP (배포용 문서, encrypted body) has not been checked on a real file. |
+| HWPX | hwpx | full | own parser (OWPML XML) | 3 real files, 173 pages | |
+| HWP 3.0 | hwp (old signature) | via converter, **unverified** | LibreOffice → DOCX | only a signature stub, which LibreOffice refuses (`conversion_failed`) | Real HWP 3.0 files have not been tried. |
+| Word | docx, docm, dotx, dotm | full | own parser (OOXML) | synthetic files, and DOCX written by LibreOffice | Password-protected Office files are refused at upload (`encrypted`). |
+| Word 97–2003 | doc, dot | via converter | LibreOffice → DOCX | synthetic (1.3 s with the Docker wrapper) | |
+| OpenDocument text | odt, ott | via converter | LibreOffice → DOCX | synthetic (1.3 s) | |
+| RTF | rtf | via converter | LibreOffice → DOCX | synthetic (1.1 s) | |
+| PowerPoint | pptx, pptm, ppsx, potx | full | own parser; slides drawn by LibreOffice when it is present, for the vision model | 6 real decks, 199 slides | A slide without a title is named by its most prominent text: the largest print towards the top, a title set over two lines or two boxes joined, a section name every other slide repeats passed over, a row of three items or more taken for a list. What most slides repeat in the same place (the deck's name, a page number) is taken out of the text and kept in `removed.furniture`; the deck's name stays once, on the first slide, and is taken for the title when there is no title slide. A chart is named by its title, or by the caption centred under or over it; figures typed over it (the totals over stacked bars) and its short labels are kept as lines of their own, and a chart that draws a table on the same slide is named, not read twice. List levels are marked “-”, “◦”, “▪”, “·”. Speaker notes come last. Without LibreOffice, slides that are only pictures stay unread → `needs_ocr` / `slides_image_only`. |
+| PowerPoint 97–2003 | ppt, pps, pot | full | own parser (OLE) | 3 real decks, 71 slides | |
+| OpenDocument slides | odp, otp | via converter | LibreOffice → PPTX | synthetic (1.3 s) | |
+| Keynote | key | not supported | | | LibreOffice's import was not verified. |
+| Excel | xlsx, xlsm, xltx, xltm | partial | own parser: sheets become headings, cells become table rows as displayed (number formats, merged cells); a sheet's name is never taken for the file's title, the title in its properties is | synthetic; 50,000 rows in 33 ms | Hidden sheets are skipped and counted. Formulas with no stored value read as empty (`value_missing`). Pictures and charts inside a sheet are not read. Rows beyond `SHEET_MAX_ROWS` are summarised (first rows, last `SHEET_TAIL_ROWS`, and a note). XLSB is not supported. |
+| Excel 97–2003 | xls, xlt | via converter | LibreOffice → XLSX | synthetic (1.2 s) | As for XLSX. |
+| OpenDocument sheet | ods, ots | via converter | LibreOffice → XLSX | synthetic (1.4 s) | As for XLSX. |
+| CSV / TSV | csv, tsv, tab | full | own parser: encoding sniffed (BOM, UTF-8, CP949/EUC-KR), delimiter sniffed | synthetic; 200,000 rows (9 MB) in 152 ms | Same row caps as a sheet. |
+| Web page | html, htm, xhtml, shtml | full | main text, headings, tables; scripts, styles, navigation and form controls dropped | synthetic | Remote pictures and links are **never fetched**; they are counted (`remote_skipped`). Pictures embedded as data: URIs are read. Only web intake follows links, under a web source's rules ([WEB-INTAKE.md](WEB-INTAKE.md)). |
+| Saved web page | mht, mhtml | full | MIME parts → HTML; embedded pictures | synthetic | |
+| Mail | eml | full | From/To/Cc/Date/Subject as a header block; body (HTML or text); each attachment becomes an upload of its own | synthetic | Remote content is not fetched. Pictures under 20 KB (logos, icons) are skipped. At most `MAIL_MAX_ATTACHMENTS` attachments and `MAIL_MAX_PARTS` parts. Outlook .msg is not supported. |
+| EPUB | epub | full | chapters in spine order, as HTML | synthetic | DRM-protected books → `encrypted`. |
+| Markdown / text | md, markdown, txt, text | full | encoding sniffed as for CSV | real and synthetic | |
+| Picture | png, jpg, jpeg, webp, gif, bmp | full with a vision model | read as a scanned page by the vision model | synthetic | Without a vision model it is kept as a picture → `needs_ocr`. HEIC is not supported. |
+| TIFF | tif, tiff | via converter | LibreOffice → PDF; each page is read as a scanned page | synthetic (1.2 s) | |
+| ZIP | zip | full | each member is checked and uploaded on its own | synthetic; 200 members in 2 ms | Limits are described under Limits. Nested archives are not opened. Names in CP949 (Windows) and decomposed UTF-8 (macOS) are read correctly. 7z, RAR, ALZ and EGG are not supported. |
+| Old Office formats not listed above, other ZIP containers, binaries | | not supported | refused with a reason (`legacyOffice`, `archive`, `format`, `notText`) | | |
+
+Measured without a vision model and without LibreOffice, unless a converter is named. Each file is read in a separate process, which adds about 0.2–0.3 s per file. Converter times include starting a Docker container (about 1 s).
+
+| Real files | Files | Pages or slides | Median | Slowest |
+|---|---|---|---|---|
+| PDF | 45 (54 MB) | 1,164 | 281 ms | 4.4 s |
+| HWP | 10 | 435 | 71 ms | 381 ms |
+| HWPX | 3 | 173 | 89 ms | |
+| PPTX | 6 | 199 | 181 ms | 2.7 s |
+| PPT | 3 | 71 | 58 ms | |
+
+## What a version records
+
+### Extraction status (`document_versions.extraction`)
+
+```json
+{ "status": "partial", "reason": "figures_unread",
+  "counts": { "pages": 12, "figures_unread": 3, "segments": 40, "tokens": 9000, "passages_flagged": 5, "passages_table_flattened": 4 },
+  "unit": "page", "at": { "pages_order_uncertain": [4, 5] },
+  "removed": { "furniture": ["- # -", "Quarterly Review #"] },
+  "quality": "parse" }
+```
+
+The status is one of the following:
+
+| Status | Meaning |
+|---|---|
+| `ok` | Read whole. |
+| `partial` | Read, but something was lost. `reason` names the largest loss; `counts` gives them all. |
+| `needs_ocr` | Mostly pictures of text that no model has read: scanned pages, or slides that are only pictures. The version is kept and the pages remain as pictures. It is never an empty source. |
+| `encrypted` | Password or DRM protection. |
+| `unsupported` | Accepted, but not readable here (`converter_missing`). |
+| `failed` | Damaged, over a limit (`timeout`, `memory`), or no text at all (`no_text`). |
+
+Counts cover the following:
+
+- pages with no text (`pages_scanned`, `pages_unread`, `pages_garbled`)
+- tables lost (`tables_lost`)
+- figures unread (`figures_unread`, `figures_failed`)
+- slides that were only pictures (`slides_image_only`, `slides_with_pictures_only`)
+- sheets skipped (`sheets_hidden`, `sheets_skipped`), `rows_omitted`, `columns_omitted`, `formulas_uncomputed`
+- `bytes_skipped`, `remote_skipped`
+- OCR of low quality (`pages_low_quality`)
+- `pages_order_uncertain`, `furniture_removed`
+- the passage flags described below (`passages_*`)
+
+`at` says where each count happened, as page, slide or sheet numbers (1-based, at most 200 per count); `unit` says which of the three. `removed.furniture` lists the running headers and footers taken out of the text, with digits shown as `#`. They are kept here so that nothing is silently lost.
+
+`quality` says how the passage flags were found:
+
+- `parse`: when the file was read
+- `reparse`: by `cli quality backfill`, reading the stored original again
+- `stored`: from the stored passages alone, because the original could not be read again
+- absent: never looked for
+
+### Processing state (`state`, from the API)
+
+`queued` | `extracting` | `ocr_in_progress` | `ok` | `partial` | `encrypted` | `unsupported` | `failed`.
+
+- The first three come from the pipeline: a parse task waiting or running, and the vision model reading pages.
+- The rest come from the extraction status (`needs_ocr` is shown as `partial`).
+- No progress percentage is given.
+
+Where they appear:
+
+- `GET /api/documents/:id`: `versions[].state`, `versions[].extraction`, `versions[].error`, `versions[].intake`
+- `GET /api/pipeline`: `files[].state`, `files[].extraction`, `files[].intake`
+
+### Intake record (`document_versions.intake`)
+
+The record keeps what the file was when it was taken in:
+
+- `filename` (as sent, not normalised), `bytes`, `sha256`
+- `received_at`
+- `via` (`upload` | `watch` | `archive` | `mail` | `web`), `uploaded_by`, `source` (path in the watched folder, or a web page's canonical address)
+- for `via: web`: `url`, `final_url`, `fetched_at`, `status`, `etag`, `last_modified` (as the server said it, not the date the source changed), `content_type` ([WEB-INTAKE.md](WEB-INTAKE.md)); `same_as` when a page went back to the bytes of an earlier version, which it names
+- `container` (the archive or mail it came out of: `kind`, `filename`, `sha256`, `path`)
+- `mime` (as sniffed from the bytes), `declared_mime`, `format`
+
+A database trigger refuses any change to it once written. The stored original is never changed either. Versions taken in before the record existed carry `"recorded": "after"`. `uploaded_by` is shown to administrators only.
+
+### Passage flags (`passage_quality`)
+
+Each flag marks one passage, keyed by `(version_id, ordinal)` (the passage's place in its version, as in `version_segments`). Writers and the claims check read them: a number that rests only on a flagged passage is not published as a fact. The names are stable; new ones may be added.
+
+| Group | Flag | Set when |
+|---|---|---|
+| numbers or table structure not trustworthy | `table_flattened` | a line of three or more numbers, at least half its words, outside any table ("91.9 88.4 102.2") |
+| | `table_broken` | the tables of the page could not be read as tables |
+| | `value_missing` | spreadsheet cells whose formula has no stored value |
+| | `ocr_low_quality` | read from a picture with many characters the reader could not make out |
+| text order uncertain | `order_uncertain` | text and label-less numbers stood side by side and were read across, because the parser could not tell whether they form one table |
+| not interpreted | `figure_unread` | a picture, chart or scanned page no model has read |
+| informational | `from_picture` | transcribed by the vision model from a picture of the page |
+
+`GET /api/documents/:id` returns `segments[].quality`. In the server, use `segmentQuality(segmentIds)` and `versionQuality(versionId)` in `ingest/passage-quality.ts`.
+
+Not detected yet: missing units, signs, decimals and footnotes, except through `table_flattened`. Formulas and charts drawn as vector paths are not interpreted, and nothing flags them unless the page went to the vision model.
+
+### Printed page numbers
+
+`document_versions.page_labels` (text[], 1-based like `page_start`) holds the number each page prints or declares. It comes from the PDF's page labels first. Otherwise it is a number printed alone in the header or footer band, kept only where a neighbouring page has the same offset. It is never guessed.
+
+`version_segments.page_label` is the label of the page a passage starts on, filled by a trigger. A reader shows "p. 18 · 인쇄 16쪽" when the two differ. Only PDFs give printed numbers.
+
+## Before and after an upload
+
+**Check before upload.** `POST /api/collections/:id/preflight` checks a batch before anything is stored. It accepts either:
+
+- multipart `files`, as for an upload, or
+- JSON `{"files": [{"name", "size", "sha256"}]}`, which describes files without sending them.
+
+For each file (and each ZIP member or mail attachment) it returns:
+
+- `supported`, with `reason` and `why` (a translated sentence)
+- `size`, `format`
+- `duplicate`: the same bytes are already in this collection, so the file is not processed again
+- `repeated_in_batch`
+- `new_version_of`: a candidate by name only; reading the file decides
+- `previously_removed`
+- `vision` (`pages` | `pictures` | `none` | `unknown`), `converter`
+- `notes` (translated sentences)
+
+For the batch it returns:
+
+- the collection and its readers
+- `totals`, `vision_available`, `limits`
+- `policy`
+- `texts.keep`, `texts.write`, `texts.publish`
+
+The texts keep three policies apart: keeping files, writing from them, and publishing. Uploading alone publishes nothing.
+
+**Upload.** `POST /api/collections/:id/upload`: each file gets its own result, and one failing file does not block the rest. Identical bytes are taken once. ZIP members and mail attachments are listed under `results[].members[]`.
+
+**Read again.** A failed or partial file can be read again without uploading it again:
+
+- `POST /api/versions/:id/reparse`: the uploader or an administrator
+- `POST /api/admin/versions/:id/reparse` and `POST /api/admin/versions/reparse` with `{statuses?, collection_id?}`
+- `cli reparse --retry [status…] [--collection id]`
+
+A version is never queued twice.
+
+**Cancel.** `DELETE /api/versions/:id` takes back an upload that has not become a source.
+
+**Backfill.** `cli quality backfill [--collection id] [--dry-run] [--limit n] [--again] [ver_…]` fills passage flags, extraction status, printed page numbers and missing intake records for versions read before these existed. It reads the stored original again and asks no model. Passage text, keys and ids are not changed. On the development data it processed 64 versions in 62 s; 298 passages in 24 versions were flagged, and 16 PDFs got printed page numbers.
+
+## Limits
+
+All limits are set in `server/src/config.ts` from the environment.
+
+| Setting | Default | What |
+|---|---|---|
+| `PARSE_MAX_FILE_MB` | 100 | largest file read, and so the largest file an upload accepts (raise `CLIENT_MAX_BODY_SIZE` of the web server with it) |
+| `PARSE_TIMEOUT_SECONDS` | 600 | wall-clock time for one reading; the process and its converters are killed |
+| `PARSE_MEMORY_MB` | 2048 | heap of the reading process (beyond it: `failed` / `memory`) |
+| `PARSE_MAX_UNPACKED_MB` | 200 | total bytes unpacked from one archive |
+| `PDF_MAX_PAGES` | 3000 | pages read from one PDF |
+| `SHEET_MAX_ROWS` / `SHEET_TAIL_ROWS` | 1000 / 10 | rows read from one sheet, and the last rows kept beyond that |
+| `SHEET_MAX_COLUMNS` / `SHEET_MAX_CELLS` | 100 / 200,000 | columns and cells read from one sheet |
+| `ARCHIVE_MAX_FILES` | 200 | files taken from one archive, and files checked at once |
+| `ARCHIVE_MAX_RATIO` | 200 | largest inflation ratio of one member (zip bombs) |
+| `MAIL_MAX_ATTACHMENTS` / `MAIL_MAX_PARTS` | 20 / 500 | attachments taken and MIME parts read from one mail |
+| `HTML_MAX_NODES` | 2,000,000 | elements read from one page |
+| `EPUB_MAX_CHAPTERS` | 2000 | chapters read from one book |
+| `SOFFICE_PATH` | unset | LibreOffice; without it, converted formats are `unsupported` |
+| `SOFFICE_TIMEOUT_SECONDS` | 180 | one conversion; the process group is killed |
+| `VISION_MAX_PER_DOCUMENT` | 300 | pictures read by the vision model per version |
+
+Archive handling:
+
+- An archive member is never written to disk under its own name. Path segments `..`, absolute paths and drive letters are removed.
+- Encrypted members, members larger than they declare, and members that inflate beyond the ratio are skipped, with a reason.
+- Files the operating system made (`__MACOSX`, `.DS_Store`, `Thumbs.db`, `~$` lock files) are left out.
+
+In Docker, LibreOffice runs in a container with memory and process caps (`scripts/soffice-in-docker.sh`). Outside Docker only the timeout applies.
+
+## How to add a parser
+
+1. Add the id to `FileFormat` and an entry to `FORMATS` in `server/src/parse/registry.ts`: `extensions`, `mime`, `reads` (text, tables, pages | slides | sheets, figures), `converter` if LibreOffice does the work, `container` if it is unpacked, and `parse`.
+2. Add its detection to `detectFormat` in `server/src/parse/index.ts`: by bytes when the format has a signature, by name only when it is text.
+3. Make the parser return `ParsedFile`:
+   - tables as `| a | b |` lines with `table: true`
+   - headings with `heading`
+   - pictures as `figure` lines with their bytes in `media`
+   - `page` on every line when the format has pages, slides or sheets
+   - what was lost in `stats`, with places through `markAt`
+   - lines it knows to be unreliable with `quality`
+4. Map new loss counts in `parse/status.ts` (`LOSSES`). Add user-facing warnings to `content/ko.ts` and `content/en.ts`, and refusal reasons to `i18n/*/api.ts`.
+5. Add a small synthetic fixture under `server/test/fixtures/formats/` (described in its README), plus tests in `server/test/formats.test.ts`: detection, the reading, the extraction status, and the limits. A converted format also needs the stub converter's output in `fixtures/formats/converted/`.
+6. Add a row to this table, with what it was checked on.

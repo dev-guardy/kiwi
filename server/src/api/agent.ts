@@ -1,0 +1,1281 @@
+/**
+ * The two things a chat assistant needs from the wiki: search, and open what a
+ * result points to. Both run with the permissions of the person the assistant is
+ * working for. They are offered over REST (`/api/agent/*`) and as MCP tools (`/mcp`).
+ *
+ * A page opened here is the page as data (page-record.ts), the same object as /a/<id>.json
+ * and the same content as /a/<id>.md: body, the passages it cites with where each stands,
+ * as of when it is, when it changed. A search gives the passages that bear on the question, each
+ * saying which passages of which documents it rests on, and the pages and sources they are from
+ * with the same facts in brief.
+ */
+import { asOfArticle, asOfDocuments } from '../as-of.ts';
+import { canSee, fullestOf, type Viewer } from '../auth/acl.ts';
+import { config } from '../config.ts';
+import { withoutPlace, words } from '../content/index.ts';
+import { sql } from '../db.ts';
+import type { Locale } from '../i18n/index.ts';
+import { rerankEnabled } from '../llm/client.ts';
+import { given, namedFirst, wholeBorneOut } from '../search/given.ts';
+import { ABOUT_MOST, plainText, sourceLine } from '../search/indexer.ts';
+import { answeredByALine, bestLines, LINES_MOST, unitsOf } from '../search/lines.ts';
+import { alsoGiven, partShown, partsOf, twoParts } from '../search/parts.ts';
+import { planQuestion } from '../search/plan.ts';
+import { judge, passageForJudge, search } from '../search/query.ts';
+import { logSearch } from '../search/query-log.ts';
+import { byRelevance } from '../search/ranking.ts';
+import type { Degraded, FigureHit, PassageHit, SearchFilters, SearchHit } from '../search/results.ts';
+import { firstsThenBy, inTurn, inTurnByStrength, sourcesInTurn, type TurnFloor } from '../search/turns.ts';
+import { type Amended, amendedNote, amendmentsOf } from '../segment/amended.ts';
+import { outlineText } from '../segment/outline.ts';
+import { figureForReader } from '../segment/segmenter.ts';
+import { used } from '../usage.ts';
+import { errorMessage, log } from '../util/log.ts';
+import { estimateTokens } from '../util/text.ts';
+import { decodeEntities } from '../view/svg.ts';
+import { type PageRecord, type PassageRef, pageFor, pageRecord, passageRefs, passageUrl } from './page-record.ts';
+import { articlePath } from './seo.ts';
+import { loadDocument } from './views.ts';
+
+/** Passages a quoted section rests on, given with it; past these an assistant opens the page. */
+const CITATIONS_PER_PASSAGE = 8;
+
+const strip = ({ text: _text, ...p }: PassageRef & { text: string }): PassageRef => p;
+
+/**
+ * Passages asked of each result, of which the best overall are given: three for every result asked for, chosen
+ * across results. Twelve of one result: where one long source holds the answer, its passages are what there is to
+ * give, and with six of them an assistant's context was two thirds full while retrieval over chunks of the same
+ * text filled it (docs/COMPARISON.md). Which of them are given is still the cross-encoder's to say.
+ */
+export const PASSAGES_PER_RESULT = 12;
+const PASSAGES_GIVEN_PER_RESULT = 3;
+/** Sections of pages whose citations are followed to the passages they were written from, for each thing asked. */
+const SECTIONS_FOLLOWED = 4;
+/** Under an overview, at most this many of its source's pages. */
+const TOPICS_UNDER = 40;
+/** For a question about a whole source: how many of the best passages are looked at for the source they are of. */
+const SOURCES_LOOKED_AT = 5;
+
+/** What a passage is given from: a result of the search, or a source reached through a page's citation. */
+type From = Pick<SearchHit, 'type' | 'id' | 'title' | 'short_title' | 'kind' | 'updated_at'> &
+  Partial<Pick<SearchHit, 'part_of' | 'document_id' | 'as_of' | 'sources' | 'disagreements' | 'named' | 'page_kind'>>;
+export interface Given {
+  /** What the last amendment did to it, for a passage of a source that an amendment changed or added (segment/amended.ts). */
+  amended?: Amended;
+  /** For a long passage of a source that one of its lines answers: the lines given of it (search/lines.ts, byTheirLines). */
+  lined?: string;
+  h: From;
+  p: Pick<PassageHit, 'anchor' | 'heading' | 'text'> &
+    Partial<
+      Pick<
+        PassageHit,
+        'segment_id' | 'relevance' | 'figure' | 'source' | 'part' | 'cites' | 'about' | 'marked' | 'named'
+      >
+    >;
+  /** Where the search put it: its result's place, and its own among that result's passages. */
+  place: number;
+  n: number;
+}
+/** A passage's name: a passage of a source, a section of a page, or (with no anchor) the page's own lead. */
+const refOf = (x: Given) =>
+  x.p.segment_id
+    ? `segment:${x.p.segment_id}`
+    : x.p.anchor
+      ? `${x.h.type}:${x.h.id}#${x.p.anchor}`
+      : `${x.h.type}:${x.h.id}`;
+const keyOf = (h: From) => `${h.type}:${h.id}`;
+/** The passages of sources a passage rests on: itself, for a passage of a source; for a section of a page, or the part of it given, those it cites. */
+const citedBy = (x: Given): string[] => (x.p.segment_id ? [x.p.segment_id] : (x.p.cites ?? []));
+const bestFirst = byRelevance<Given>(
+  (x) => x.p.relevance,
+  (a, b) => a.place - b.place || a.n - b.n,
+);
+
+/** Pictures a search found by their words, at the most, given when nothing judged which pictures answer. */
+const PICTURES_UNJUDGED = 4;
+
+/** The pictures a search found by their words, as passages of their sources, those not given already. */
+function picturesFound(figures: readonly FigureHit[], have: readonly Given[]): Given[] {
+  const given = new Set(have.flatMap((x) => (x.p.segment_id ? [x.p.segment_id] : [])));
+  return figures
+    .filter((f) => !given.has(f.segment_id))
+    .slice(0, PICTURES_UNJUDGED)
+    .map((f, k) => ({
+      h: {
+        type: 'document' as const,
+        id: f.document_id,
+        title: f.document_title,
+        short_title: f.document_title,
+        kind: 'source',
+        updated_at: null,
+        as_of: null,
+      },
+      p: {
+        anchor: f.segment_id,
+        heading: f.label,
+        // The caption or what the picture was read to show, as words (the snippet is marked-up HTML).
+        text: decodeEntities(f.snippet.replace(/<[^>]+>/g, '')),
+        segment_id: f.segment_id,
+        figure: true,
+      },
+      place: 2000 + k,
+      n: 1,
+    }));
+}
+
+/**
+ * The passages the best sections of pages were written from, judged against the query like any other.
+ *
+ * A page is also an index into its sources: a section that answers a question names, line by line, the
+ * passages that say so, and those may stand anywhere (two chapters of one document, three documents) and
+ * in words the question does not use. Following the citations brings in passages the search itself did not
+ * find, with the exact wording, figures and place that a section only reports. Each is judged by the
+ * cross-encoder and takes the place that earns it; with no cross-encoder nothing is followed, because
+ * nothing would say where a followed passage belongs. Undefined when the cross-encoder was asked and did
+ * not answer.
+ */
+async function followCitations(viewer: Viewer, q: string, list: Given[]): Promise<Given[] | undefined> {
+  if (!rerankEnabled()) return [];
+  const have = new Set(list.flatMap((x) => (x.p.segment_id ? [x.p.segment_id] : [])));
+  const sections = list.filter((x) => !x.p.segment_id && x.p.relevance !== undefined).slice(0, SECTIONS_FOLLOWED);
+  const wanted = [...new Set(sections.flatMap((x) => citedBy(x).slice(0, CITATIONS_PER_PASSAGE)))];
+  if (wanted.length === 0) return [];
+  // As each passage stands now (a file read again may have cut it anew), in its source's edition in force.
+  const rows = await sql<
+    {
+      id: string;
+      document_id: string;
+      title: string;
+      issuer: string | null;
+      audience_id: string;
+      level: number;
+      label: string;
+      text: string;
+      kind: string;
+      about: string[] | null;
+    }[]
+  >`
+    select distinct on (s.id) s.id, s.document_id, d.title, d.issuer, d.audience_id, d.level, vs.label, s.text, s.kind,
+           -- What the sections of its own source say it is about, as the index has it (search/indexer.ts, aboutOf).
+           (select array_agg(distinct t.name) from topic_evidence te join topics t on t.id = te.topic_id
+             where te.segment_id = s.id and t.document_id = s.document_id and t.kind = 'section' and t.status = 'active') as about
+    from unnest(${wanted}::text[]) as c(id)
+    join segments s on s.id = passage_now(c.id)
+    join documents d on d.id = s.document_id
+    join version_segments vs on vs.segment_id = s.id and vs.version_id = d.current_version_id
+    -- A picture with nothing to learn from is not offered, whoever cites it (search/indexer.ts).
+    where s.kind <> 'figure' or s.material
+    order by s.id`;
+  const fresh = rows.filter(
+    (r) => !have.has(r.id) && canSee(viewer, { required_audiences: [r.audience_id], level: r.level }),
+  );
+  if (fresh.length === 0) return [];
+  const asOf = await asOfDocuments(fresh.map((r) => r.document_id));
+  // A long passage is read part by part, as the search reads it (search/parts.ts), and given by the part that answers best.
+  const aboutOf = (r: (typeof fresh)[number]) => (r.about && r.about.length <= ABOUT_MOST ? r.about : undefined);
+  const pieces = fresh.flatMap((r) =>
+    partsOf(r.text).map((part) => ({
+      r,
+      part,
+      source: sourceLine(r.issuer ? [r.issuer] : [], asOf.get(r.document_id)),
+    })),
+  );
+  // Read with what the last amendment did to it, as the search reads its own passages (search/query.ts, deepen).
+  const amended = await amendmentsOf(fresh.map((r) => r.id));
+  const noted = (id: string) => (amended.has(id) ? `\n${amendedNote(amended.get(id)!)}` : '');
+  const judged = await judge(
+    q,
+    pieces.map(
+      (x) =>
+        `${passageForJudge(x.r.title, { heading: x.r.label, text: x.part.text, ...(x.source ? { source: x.source } : {}), ...(aboutOf(x.r) ? { about: aboutOf(x.r)! } : {}) })}${noted(x.r.id)}`,
+    ),
+    true,
+  );
+  if (!judged) return undefined;
+  // Each passage by its best part, and the part found about as good with it (search/parts.ts, alsoGiven).
+  const best = new Map<string, { i: number; next?: number }>();
+  pieces.forEach((x, i) => {
+    const b = best.get(x.r.id);
+    if (!b) best.set(x.r.id, { i });
+    else if (judged[i]! > judged[b.i]!) best.set(x.r.id, { i, next: b.i });
+    else if (b.next === undefined || judged[i]! > judged[b.next]!) b.next = i;
+  });
+  return [...best.values()].map(({ i, next }, at) => {
+    const { r, part, source } = pieces[i]!;
+    const other = next !== undefined && alsoGiven(judged[i], judged[next]) ? pieces[next]!.part : undefined;
+    const shown = other
+      ? twoParts(part, other, part.n)
+      : { text: part.text, ...(part.n > 1 ? { part: { k: part.k, n: part.n } } : {}) };
+    return {
+      h: {
+        type: 'document' as const,
+        id: r.document_id,
+        title: r.title,
+        short_title: r.title,
+        kind: 'source',
+        updated_at: null,
+        as_of: asOf.get(r.document_id) ?? null,
+      },
+      p: {
+        anchor: r.id,
+        heading: r.label,
+        text: shown.text,
+        segment_id: r.id,
+        relevance: Number(judged[i]!.toFixed(4)),
+        ...(shown.part ? { part: shown.part } : {}),
+        ...(r.kind === 'figure' ? { figure: true } : {}),
+        ...(source ? { source } : {}),
+        ...(aboutOf(r) ? { about: aboutOf(r)! } : {}),
+      },
+      // After what the search found itself, where the cross-encoder does not say otherwise; never a result's first passage.
+      place: 1000 + at,
+      n: 1,
+    };
+  });
+}
+
+/**
+ * A question about a whole source is given the source part by part: its overview's lead, its table of
+ * contents (the names of its passages, in order), then the lead of every page written from the same
+ * source, in the source's order, and after them the passages as they were judged.
+ *
+ * "What does this instruction lay down?" is answered by no two or three passages that happen to share
+ * its words, but by the document as someone already put it in order. This is what a wiki has that a
+ * pile of passages has not, and it costs nothing at the time of asking: the leads of a source's pages
+ * are a summary of it that was written, checked and cited when the pages were. Measured
+ * (docs/COMPARISON.md), answers to such questions covered half as much again of the document as answers
+ * from retrieved chunks.
+ *
+ * Whether a question is about a whole source is for the model that reads the question to say (`whole`,
+ * search/plan.ts): when it says so, the source is the one the best passage is from, or is from a page of;
+ * when it says not, nothing is put before the passages. Where nobody said (a few words, no model, a late
+ * answer), an overview page standing first is taken to mean it.
+ *
+ * The model's word is checked against the cross-encoder's (wholeStands): a question about a whole source
+ * is one its overview answers about as well as any single passage does. Asked "what are this service's
+ * main features?", the model said the whole document was meant; the cross-encoder gave the passage that
+ * lists them 0.97 and the overview's lead next to nothing, and the answer was in that passage. Measured on
+ * questions people wrote (docs/COMPARISON.md), a quarter of those the model read as whole were of this kind.
+ *
+ * Only a whole source is given this way. A page on one subject whose lead is the best passage was given
+ * whole for a while; measured, its sections crowded out the passages that held the particular thing asked.
+ */
+async function sourceInParts(viewer: Viewer, q: string, list: Given[], whole: boolean | undefined): Promise<Given[]> {
+  // The model read the question and it asks for something in particular: the passages as they were judged.
+  if (whole === false) return list;
+  const first = list[0];
+  let overview: (From & { lead?: string }) | undefined =
+    whole === undefined && first && first.h.type === 'article' && first.h.kind === 'doc' && !first.p.segment_id
+      ? first.h
+      : undefined;
+  // Asked about a whole source: the one the best passage is from, or is a page of. A page across several sources (a concept)
+  // is of no one source, and the passage after it is looked at.
+  if (whole) {
+    const tried = new Set<string>();
+    for (const x of list.slice(0, SOURCES_LOOKED_AT)) {
+      if (tried.has(keyOf(x.h))) continue;
+      tried.add(keyOf(x.h));
+      overview = await overviewOf(viewer, x.h);
+      if (overview) break;
+    }
+  }
+  if (!overview) return list;
+  const lead =
+    list.find((x) => x.h.type === 'article' && x.h.id === overview.id && !x.p.segment_id && !x.p.anchor) ??
+    (overview.lead ? { h: overview, p: { anchor: '', heading: '', text: overview.lead }, place: 0, n: 0 } : undefined);
+  if (whole && lead && !(await wholeStands(q, lead, list))) return list;
+  const place = lead?.place ?? 0;
+  const [outline, under] = await Promise.all([outlineOf(viewer, overview, place), topicLeads(viewer, overview, place)]);
+  const head = [...(lead ? [lead] : []), ...(outline ? [outline] : []), ...under];
+  if (head.length <= (lead ? 1 : 0)) return list;
+  const shown = new Set(head.map(refOf));
+  return [...head, ...list.filter((x) => !shown.has(refOf(x)))];
+}
+
+/**
+ * Whether the cross-encoder bears out that a question is about a whole source (search/given.ts, wholeBorneOut):
+ * what it made of the overview's lead, beside the best passage of any source. A lead that was not among the
+ * results is read now, as the search reads a page's lead.
+ */
+async function wholeStands(q: string, lead: Given, list: Given[]): Promise<boolean> {
+  const judged = list.flatMap((x) => (x.p.segment_id && x.p.relevance !== undefined ? [x.p.relevance] : []));
+  if (judged.length === 0) return true;
+  const own =
+    lead.p.relevance ??
+    (rerankEnabled() ? (await judge(q, [`${lead.h.title}\n${lead.p.text}`], true))?.[0] : undefined);
+  return wholeBorneOut(own, Math.max(...judged));
+}
+
+/**
+ * The source of an overview page as its own table of contents (segment/outline.ts): the names of its passages
+ * in its order, under its chapters. It stands for the source itself (`document:<id>`), which `open` gives with
+ * every passage. Nothing for a reader who may read the page but not the source.
+ */
+async function outlineOf(viewer: Viewer, overview: From, place: number): Promise<Given | undefined> {
+  const rows = await sql<
+    {
+      id: string;
+      title: string;
+      audience_id: string;
+      level: number;
+      label: string;
+      path: string[];
+      page_start: number | null;
+      page_end: number | null;
+    }[]
+  >`
+    select d.id, d.title, d.audience_id, d.level, vs.label, vs.path, vs.page_start, vs.page_end
+    from articles o join topics ot on ot.id = o.topic_id join documents d on d.id = ot.document_id
+    join version_segments vs on vs.version_id = d.current_version_id join segments s on s.id = vs.segment_id
+    where o.id = ${overview.id} and s.material and s.kind <> 'figure'
+    order by vs.ordinal`;
+  const d = rows[0];
+  if (!d || !canSee(viewer, { required_audiences: [d.audience_id], level: d.level })) return undefined;
+  const text = outlineText(
+    rows.map((r) => {
+      const name = withoutPlace(r.label, r.page_start, r.page_end);
+      return {
+        label: name,
+        path: r.path,
+        ...(name !== r.label && r.page_start !== null
+          ? { pages: { from: r.page_start, to: r.page_end ?? r.page_start } }
+          : {}),
+      };
+    }),
+    (label, from, to) => words.segment.under(label, words.segment.pages(from, to)),
+  );
+  if (!text) return undefined;
+  return {
+    h: {
+      type: 'document',
+      id: d.id,
+      title: d.title,
+      short_title: d.title,
+      kind: 'source',
+      updated_at: null,
+      as_of: overview.as_of ?? null,
+    },
+    p: { anchor: '', heading: words.contents, text },
+    place,
+    n: 0,
+  };
+}
+
+/**
+ * What counts as one source when the sources of a question take turns (`across`, search/plan.ts): a source and
+ * the pages written from it alone are one; a page across sources is one of its own.
+ */
+const sourceOf = (x: Pick<Given, 'h'>): string =>
+  x.h.type === 'document' ? `document:${x.h.id}` : x.h.document_id ? `document:${x.h.document_id}` : keyOf(x.h);
+
+/** The overview page of the source a passage is from, or is from a page of, as this reader may read it; none for a page across sources. */
+async function overviewOf(viewer: Viewer, hit: From): Promise<(From & { lead?: string }) | undefined> {
+  if (hit.type === 'article' && hit.kind === 'doc') return hit;
+  const rows = await sql<
+    { id: string; title: string; summary: string; required_audiences: string[]; level: number; updated_at: Date }[]
+  >`
+    select a.id, a.title, a.summary, a.required_audiences, a.level, a.updated_at
+    from topics t join articles a on a.topic_id = t.id and a.status <> 'retired' and a.current_revision_id is not null
+    where t.kind = 'doc' and t.status = 'active'
+      and t.document_id = ${hit.type === 'document' ? hit.id : sql`(select st.document_id from articles sa join topics st on st.id = sa.topic_id where sa.id = ${hit.id})`}`;
+  const a = fullestOf(rows.filter((r) => canSee(viewer, r)));
+  if (!a) return undefined;
+  return {
+    type: 'article',
+    id: a.id,
+    title: a.title,
+    short_title: a.title,
+    kind: 'doc',
+    updated_at: a.updated_at.toISOString(),
+    as_of: await asOfArticle(a.id),
+    lead: plainText(a.summary),
+  };
+}
+
+/** The lead of every page written from the same source as an overview page, in the source's order: the source, part by part. */
+async function topicLeads(viewer: Viewer, overview: From, place: number): Promise<Given[]> {
+  const rows = await sql<
+    {
+      id: string;
+      title: string;
+      name: string;
+      summary: string;
+      topic_id: string;
+      required_audiences: string[];
+      level: number;
+      updated_at: Date;
+      doc_title: string;
+    }[]
+  >`
+    select a.id, a.title, t.name, a.summary, a.topic_id, a.required_audiences, a.level, a.updated_at, d.title as doc_title
+    from articles o join topics ot on ot.id = o.topic_id join documents d on d.id = ot.document_id
+    join topics t on t.document_id = d.id and t.kind = 'section' and t.status = 'active'
+    join articles a on a.topic_id = t.id and a.status <> 'retired' and a.current_revision_id is not null and a.summary <> ''
+    where o.id = ${overview.id}
+    order by (select min(vs.ordinal) from topic_evidence te join version_segments vs on vs.segment_id = te.segment_id and vs.version_id = d.current_version_id where te.topic_id = t.id) nulls last, t.created_at, t.id`;
+  // One page for each topic: the variant written from the most sources that this reader may read.
+  const byTopic = new Map<string, Array<(typeof rows)[number]>>();
+  for (const r of rows.filter((x) => canSee(viewer, x)))
+    byTopic.set(r.topic_id, [...(byTopic.get(r.topic_id) ?? []), r]);
+  return [...byTopic.values()].slice(0, TOPICS_UNDER).map((variants, i): Given => {
+    const a = fullestOf(variants)!;
+    return {
+      h: {
+        type: 'article',
+        id: a.id,
+        title: a.title,
+        short_title: a.name,
+        kind: 'section',
+        updated_at: a.updated_at.toISOString(),
+        part_of: a.doc_title,
+        as_of: overview.as_of ?? null,
+      },
+      p: { anchor: '', heading: '', text: plainText(a.summary) },
+      place,
+      n: i + 1,
+    };
+  });
+}
+
+/**
+ * The passages that bear on a question, best first, whichever page or source each is from: what an
+ * assistant is given (agentSearch) and what the wiki's own answer above the results is written from.
+ *
+ * They are one list because whoever answers reads from the top until its context is full. A list of
+ * results, each with its own passages, puts the second and third passage of the first result before
+ * the best passage of the next; measured (docs/COMPARISON.md), that order left the passage holding
+ * the answer out of the context more often than plain retrieval over chunks did. The order is the
+ * cross-encoder's where one is configured (`relevance`), and the search's own otherwise. A question
+ * that asks several things is searched once per thing (search/plan.ts) and the lists are taken in
+ * turn: the best passage for each thing, then the second for each. The citations of the best
+ * sections of pages are followed to the passages they were written from (followCitations), a
+ * passage an amendment changed comes with what it said before (segment/amended.ts), and where the
+ * question says which source its answer is to come from, that source is searched on its own as well
+ * and its passages lead (search/plan.ts, `named`).
+ */
+export async function passagesFor(
+  viewer: Viewer,
+  q: string,
+  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean },
+) {
+  const { lists, searches, whole, brief, ...found } = await listsFor(viewer, q, o);
+  return { searches, ...found, passages: await givenOf(lists, { searches, whole, brief, size: o.size, question: q }) };
+}
+
+/**
+ * What each search a question was read as found (passagesFor): for each, its passages best first, with the passages its
+ * best sections were written from, those of the source the question names before those as good from elsewhere, and a
+ * source asked about whole part by part; and the results the searches found, taken in turn.
+ */
+export async function listsFor(
+  viewer: Viewer,
+  q: string,
+  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean },
+) {
+  const record = o.record !== false;
+  const started = Date.now();
+  // A caller that has already split and phrased its queries (plan: false) is searched as it asks.
+  const { searches, whole, across, brief, late, named } =
+    o.plan === false
+      ? ({ searches: [q.replace(/\s+/g, ' ').trim()] } as Awaited<ReturnType<typeof planQuestion>>)
+      : await planQuestion(q);
+  const several = searches.length > 1;
+  const found = await Promise.all(
+    searches.map((s, i) =>
+      search({
+        q: s,
+        viewer,
+        size: o.size,
+        via: 'agent',
+        filters: o.filters,
+        record: record && !several,
+        deep: true,
+        passages: PASSAGES_PER_RESULT,
+        ...(named?.[i] ? { named: named[i] } : {}),
+        ...(o.locale ? { locale: o.locale } : {}),
+      }),
+    ),
+  );
+  // What was asked is logged once, as it was asked: the searches made of it were typed by nobody.
+  if (record && several) {
+    const total = found.reduce((n, r) => n + r.total, 0);
+    await logSearch({
+      userId: viewer.userId || null,
+      q,
+      vertical: 'all',
+      results: total,
+      topScore: found[0]?.hits[0]?.score ?? null,
+      tookMs: Date.now() - started,
+      via: 'agent',
+    }).catch((e) => log.warn('search log failed', { error: errorMessage(e) }));
+  }
+  const hits = inTurn(
+    found.map((r) => r.hits),
+    keyOf,
+    o.size * found.length,
+  );
+  // What the searches went without because a model server was late (search/results.ts, Degraded): what is given is then
+  // found by words alone, or stands partly in an order nobody judged.
+  const degraded = new Set<Degraded>([
+    ...(late ? ['reading' as const] : []),
+    ...found.flatMap((r) => r.stages.degraded ?? []),
+  ]);
+  const lists = await Promise.all(
+    found.map(async (res, i) => {
+      // Best first by what the cross-encoder made of each; a passage it did not read keeps the search's order, after those it did.
+      const own = res.hits.flatMap((h, place) => h.passages.map((p, n): Given => ({ h, p, place, n }))).sort(bestFirst);
+      // A source narrowed to (a collection, an issuer, a period) stays narrowed: citations lead out of it.
+      const followed = o.filters ? [] : await followCitations(viewer, searches[i]!, own);
+      if (!followed) degraded.add('order');
+      // Without the cross-encoder no section's citations are followed, and the pictures they lead to would be lost with
+      // them: the pictures the search found by their own words (search/ranking.ts, figureHits) are given instead, after
+      // the passages it found itself.
+      const pictures = followed ? [] : picturesFound(res.figures ?? [], own);
+      // A passage the cross-encoder found beside the point is left out (RERANK_MIN_SCORE), except a result's best: a result that stands is shown by something.
+      const kept = [...own, ...(followed ?? []), ...pictures]
+        .sort(bestFirst)
+        .filter((x) => x.n === 0 || x.p.relevance === undefined || x.p.relevance >= config.rerank.minScore);
+      // The source the question names, where the search narrowed to it found one: its passages, and those of the pages
+      // written from it alone, go before the others (search/given.ts, namedFirst). A page across sources is that source's
+      // only in the sections the narrowed search found, which cite it: its section on what another paper reported is not.
+      const namedSources = new Set(
+        res.hits.flatMap((h) => (h.named && (h.type === 'document' || h.document_id) ? [sourceOf({ h })] : [])),
+      );
+      const ofNamed = (x: Given) => namedSources.has(sourceOf(x)) || x.p.named === true;
+      const judged = res.hits.some((h) => h.named) ? namedFirst(kept, ofNamed, (x) => x.p.relevance) : kept;
+      // Sources in turn only where the question was searched as one: a search made for one of the things it asks is
+      // about that thing's source, and the others' passages have their own searches.
+      return across && !several
+        ? sourcesInTurn(judged, sourceOf, refOf)
+        : sourceInParts(viewer, searches[i]!, judged, whole);
+    }),
+  );
+  return {
+    searches,
+    several,
+    whole,
+    brief,
+    hits,
+    lists,
+    searched_for: several ? undefined : found[0]!.searched_for,
+    degraded: [...degraded].sort(),
+  };
+}
+
+/**
+ * A question searched as several things (search/plan.ts), its passages in the order the question as it was asked puts
+ * them: the best passage of each search first, in turn, so that every thing asked has its place at the head; then
+ * every other passage as the cross-encoder judges it against the whole question, not against the one search that
+ * found it.
+ *
+ * Taken in turn by what each search found, the second passage of every search went before the third of any. A passage
+ * that answers two of the things asked at once was second for one search and fourth for the other, below passages
+ * that answer one thing alone, and an answer written from the head of the list was put together from pieces where one
+ * passage said it whole. Measured (docs/COMPARISON.md), on the questions the planner split, right answers rose by three
+ * points on the Korean set and on UltraDomain alike; ordering every passage by the whole question, each search's best
+ * among them, gained less. Where the cross-encoder does not answer in time, the turns stand. `question` is the
+ * question as it was asked.
+ */
+async function forTheQuestion(lists: Given[][], inOrder: Given[], question: string): Promise<Given[]> {
+  const firsts = new Set(lists.flatMap((list) => (list[0] ? [refOf(list[0])] : [])));
+  const rest = inOrder.filter((x) => !firsts.has(refOf(x)));
+  if (rest.length < 2) return inOrder;
+  const judged = await judge(
+    question,
+    rest.map((x) =>
+      passageForJudge(x.h.title, {
+        heading: x.p.heading,
+        text: x.p.text,
+        ...(x.p.source ? { source: x.p.source } : {}),
+        ...(x.p.about ? { about: x.p.about } : {}),
+      }),
+    ),
+    true,
+  );
+  if (!judged) return inOrder;
+  const forIt = new Map(rest.map((x, i) => [refOf(x), judged[i]!]));
+  return firstsThenBy(lists, inOrder, refOf, (x) => forIt.get(refOf(x)));
+}
+
+/**
+ * What is given of the lists the searches of a question made (listsFor), `size` the results asked for: three passages
+ * for each, taken in turn, what a list holds badly after what every list holds well (search/turns.ts, `floor`, which a
+ * measurement may set), and for a question searched as several things the rest in the order of the whole question
+ * (forTheQuestion); then what search/given.ts leaves out, and long passages by their lines (byTheirLines).
+ */
+export async function givenOf(
+  lists: Given[][],
+  o: {
+    searches: string[];
+    whole: boolean | undefined;
+    brief?: boolean;
+    size: number;
+    floor?: TurnFloor;
+    question?: string;
+  },
+): Promise<Given[]> {
+  // Twice as many as will be given, so that what is left out below has something to make room for.
+  const turns = inTurnByStrength(lists, refOf, o.size * PASSAGES_GIVEN_PER_RESULT * 2, (x) => x.p.relevance, o.floor);
+  const inOrder = o.question && lists.length > 1 && !o.whole ? await forTheQuestion(lists, turns, o.question) : turns;
+  // What is given of them (search/given.ts): not a section whose passages are all given above it, nor what only repeats
+  // what stands above it; a passage an amendment changed always, for what it read before.
+  const sectionCites = [...new Set(inOrder.flatMap((x) => (x.p.segment_id ? [] : citedBy(x))))];
+  const standsNow = new Map(
+    (sectionCites.length
+      ? await sql<
+          { id: string; now: string }[]
+        >`select id, passage_now(id) as now from unnest(${sectionCites}::text[]) as t(id)`
+      : []
+    ).map((r) => [r.id, r.now]),
+  );
+  // Each passage of a source says what the last amendment did to it: the edition in force knows what it replaced.
+  const amended = await amendmentsOf(inOrder.flatMap((x) => (x.p.segment_id ? [x.p.segment_id] : [])));
+  const taken = given(inOrder, o.size * PASSAGES_GIVEN_PER_RESULT, (x) => ({
+    ...(x.p.segment_id ? { segment: x.p.segment_id } : {}),
+    part: inPart(x),
+    text: x.p.text,
+    cites: x.p.segment_id ? [] : citedBy(x).map((id) => standsNow.get(id) ?? id),
+    amended: !!x.p.segment_id && amended.has(x.p.segment_id),
+  }));
+  return byTheirLines(
+    taken.map((x) =>
+      x.p.segment_id && amended.has(x.p.segment_id) ? { ...x, amended: amended.get(x.p.segment_id)! } : x,
+    ),
+    o.searches,
+    o.whole || !o.brief,
+  );
+}
+
+/**
+ * The long passages of sources among those given, each by its lines where one of its lines is what answers
+ * (answeringLines), for a question whose answer is short (search/plan.ts, `brief`). `whole` says to give every passage
+ * whole: a question about a whole source, and any question whose answer is not short or that nobody read.
+ *
+ * A name, a figure or a yes is stated by a sentence, and a question that needs one from each of three articles needs
+ * room for the three: given by their lines, the long passages of MultiHop-RAG put every place of the answer in what
+ * fits three thousand tokens for 44.4% of its questions, given whole for 40.7% (docs/COMPARISON.md). An account, a list
+ * or a table is not stated by one line: the lines left out the condition, the second item or the total, and with
+ * passages given whole for such questions KiWi answered 80.7% of the Korean set right, where it answered 76.0% with
+ * every long passage by its lines. A passage an amendment changed is given whole, with what it read before; a picture's
+ * description is short.
+ */
+async function byTheirLines(list: Given[], searches: string[], whole: boolean | undefined): Promise<Given[]> {
+  if (whole) return list;
+  const lines = await answeringLines(
+    list.map((x) =>
+      x.p.segment_id && !x.p.figure && !x.amended
+        ? { title: x.h.title, text: textGiven(x).text, relevance: x.p.relevance }
+        : undefined,
+    ),
+    searches,
+  );
+  return list.map((x, i) => (lines[i] === undefined ? x : { ...x, lined: lines[i] }));
+}
+
+/**
+ * For each passage, the lines of it to give where one of its lines is what answers (search/lines.ts), and nothing where
+ * it is given whole: a passage no longer than LINES_MOST, one the cross-encoder did not judge whole, one whose best line
+ * earns too little of what the whole earned, and every entry left undefined. Each line is judged by the cross-encoder
+ * against every search the question was read as, and counted by the best of them. Nothing changes where no
+ * cross-encoder is configured, or it does not answer in time: a passage given whole is never wrong, only long.
+ */
+export async function answeringLines(
+  passages: Array<{ title: string; text: string; relevance?: number } | undefined>,
+  searches: string[],
+): Promise<Array<string | undefined>> {
+  const none = passages.map((): string | undefined => undefined);
+  if (!rerankEnabled()) return none;
+  const long = passages.flatMap((p, i) =>
+    p && p.relevance !== undefined && estimateTokens(p.text) > LINES_MOST ? [{ i, p, units: unitsOf(p.text) }] : [],
+  );
+  if (long.length === 0) return none;
+  const texts = long.flatMap(({ p, units }) => units.map((u) => `${p.title}\n${u}`));
+  const judged = await Promise.all(searches.map((s) => judge(s, texts, true)));
+  if (judged.some((j) => !j)) return none;
+  let at = 0;
+  for (const { i, p, units } of long) {
+    const scores = units.map((_, k) => Math.max(...judged.map((j) => j![at + k]!)));
+    at += units.length;
+    if (units.length > 1 && answeredByALine(p.relevance, scores))
+      none[i] = bestLines(units, scores, LINES_MOST, p.text);
+  }
+  return none;
+}
+
+/** Whether what is given of a passage is one part of it (search/parts.ts), or the lines of it that answer (search/lines.ts). */
+const inPart = (x: Given) => x.lined !== undefined || (x.p.part?.n ?? 1) > 1;
+
+/**
+ * A passage as it is given to be read. Most come whole. A long one (a statement of sixty rows, a section
+ * with a long table) comes as the part of it that answers the question best, marked where it goes on
+ * before and after; `open` gives the rest. Whole, three such passages filled what an assistant reads
+ * before answering, and the fourth, which held the other half of the answer, was never read. A long
+ * passage of a source that one of its lines answers comes as those lines (byTheirLines).
+ */
+export const textGiven = (x: Given): { text: string; cut: boolean } => ({
+  text: x.lined ?? partShown(x.p.text, x.p.part),
+  cut: inPart(x),
+});
+
+const MARK = /\[@([a-z0-9_]+)\]/g;
+/** The passages a marked text cites, in the order their marks first stand. */
+const markedIds = (marked: string): string[] => [...new Set([...marked.matchAll(MARK)].map((m) => m[1]!))];
+
+/** Marks that stand together ("…grew.[@a][@b]", "… [@a] [@b]"), with the space before them. */
+const MARK_RUN = /([ \t]*)((?:\[@[a-z0-9_]+\][ \t]*)*\[@[a-z0-9_]+\])/g;
+
+/**
+ * The documents a section's listed citations are from, numbered from 1 in the order they are first cited: the number
+ * each citation goes by. Passages of one document share a number. Pure.
+ */
+export function numberByDocument(listed: string[], documentOf: (id: string) => string): Map<string, number> {
+  const documents = new Map<string, number>();
+  return new Map(
+    listed.map((id) => {
+      const d = documentOf(id);
+      if (!documents.has(d)) documents.set(d, documents.size + 1);
+      return [id, documents.get(d)!];
+    }),
+  );
+}
+
+/**
+ * A section of a page as an assistant is given it: each citation where it stands, as the number of its document
+ * (`numbers`, numberByDocument), marks standing together said once each. A citation not numbered (one the reader may
+ * not open, or past the most that are listed) is left out with its mark. A page drawn from several sources then says,
+ * line by line, which source and which date each statement is from: without it, a section on a company built from
+ * five reports could not be read for what one of them reported, or for which came first. Numbered by passage, a
+ * section citing six passages of one report said its title six times over, in the context the answer had to fit. Pure.
+ */
+export function numberedText(
+  marked: string,
+  numbers: ReadonlyMap<string, number>,
+  label: (n: number) => string = (n) => `[${n}]`,
+): string {
+  return marked
+    .replace(MARK_RUN, (_, lead: string, run: string) => {
+      const said = [
+        ...new Set([...run.matchAll(MARK)].flatMap((m) => (numbers.has(m[1]!) ? [numbers.get(m[1]!)!] : []))),
+      ];
+      return said.length ? `${lead}${said.map(label).join('')}` : '';
+    })
+    .replace(/[ \t]+$/gm, '');
+}
+
+/**
+ * What an assistant gets for a question: the passages that bear on it (passagesFor), each saying which
+ * passages of which documents it rests on, and then the pages and sources they are from with what is
+ * known about each. `searches` says how a question that asks several things was read.
+ *
+ * `record: false` leaves no trace (search log, reading counts): for measurements, which must not look like demand.
+ */
+export async function agentSearch(
+  viewer: Viewer,
+  q: string,
+  k = 6,
+  base = '',
+  filters?: SearchFilters,
+  opts: { record?: boolean; plan?: boolean } = {},
+) {
+  return asJson(await agentFound(viewer, q, k, base, filters, opts), base);
+}
+
+/** The same search as text a model reads (searchText): what the MCP tool `search` answers unless JSON is asked for. */
+export async function agentSearchText(
+  viewer: Viewer,
+  q: string,
+  k = 6,
+  base = '',
+  filters?: SearchFilters,
+  opts: { record?: boolean; plan?: boolean } = {},
+): Promise<string | undefined> {
+  const found = await agentFound(viewer, q, k, base, filters, opts);
+  return found.kept.length || found.listed.length ? searchText(found, base).text : undefined;
+}
+
+/**
+ * One search of an assistant that searches more than once (eval/rag/agentic.ts): the text as the MCP tool gives it,
+ * within `budget` tokens of passages and numbered from `first`, and the passages it gives in full, as data.
+ */
+export async function agentSearchTurn(viewer: Viewer, q: string, o: { budget: number; first: number; k?: number }) {
+  // As many results as the MCP tool asks for when nothing is said (api/mcp.ts).
+  const found = await agentFound(viewer, q, o.k ?? 10, '', undefined, { record: false });
+  const { text, shown } = searchText(found, '', { budget: o.budget, first: o.first });
+  return { text, degraded: found.degraded, passages: asJson(found, '').passages.slice(0, shown) };
+}
+
+/** What a search found for an assistant, before it is written out as JSON (agentSearch) or as text (agentSearchText). */
+export interface AgentFound {
+  query: string;
+  searches?: string[];
+  searched_for?: string;
+  degraded: Degraded[];
+  kept: Given[];
+  /** The passages of sources that each given passage cites and the reader may open, as they are named. */
+  refs: Map<string, PassageRef & { text: string }>;
+  /** The citations of a given passage that are listed: in the order its marks first stand, those the reader may open, at most CITATIONS_PER_PASSAGE. */
+  cites: (x: Given) => string[];
+  /** The pages and sources the passages are from, in the order their passages come; then what else was found. */
+  listed: From[];
+}
+
+async function agentFound(
+  viewer: Viewer,
+  q: string,
+  k: number,
+  base: string,
+  filters: SearchFilters | undefined,
+  opts: { record?: boolean; plan?: boolean },
+): Promise<AgentFound> {
+  const record = opts.record !== false;
+  const size = Math.max(1, Math.min(10, k));
+  const {
+    searches,
+    several,
+    hits,
+    passages: kept,
+    searched_for,
+    degraded,
+  } = await passagesFor(viewer, q, { size, filters, record, plan: opts.plan });
+  // A section given with its citations where they stand lists them in the order its marks first stand.
+  const shownCites = (x: Given) => (x.p.marked ? markedIds(x.p.marked) : citedBy(x)).slice(0, CITATIONS_PER_PASSAGE);
+  const refs = await passageRefs(viewer, [...new Set(kept.flatMap(shownCites))], base);
+  // The pages and sources the passages are from, in the order their passages come; then what else was found, up to the number asked for.
+  const from = new Map<string, From>();
+  for (const x of kept)
+    if (!from.has(keyOf(x.h))) from.set(keyOf(x.h), hits.find((h) => keyOf(h) === keyOf(x.h)) ?? x.h);
+  const listed = [...from.values(), ...hits.filter((h) => !from.has(keyOf(h)))].slice(0, Math.max(size, from.size));
+  // The passages go straight into an assistant's answer: being returned here is being used.
+  if (record) for (const h of listed) used(h.type, h.id, 'agent');
+  return {
+    query: q.replace(/\s+/g, ' ').trim().slice(0, 300),
+    ...(several ? { searches } : {}),
+    ...(searched_for ? { searched_for } : {}),
+    degraded,
+    kept,
+    refs,
+    cites: (x) => shownCites(x).filter((id) => refs.has(id)),
+    listed,
+  };
+}
+
+/** The address of a page or source found. */
+const resultUrl = (h: From, base: string) =>
+  h.type === 'article' ? `${base}${encodeURI(articlePath(h.id, h.title))}` : `${base}/d/${h.id}`;
+
+/** What each kind of page is, in the words of the text a model reads. */
+const PAGE_KINDS: Record<string, string> = {
+  doc: 'the overview page of one source',
+  section: 'a topic page of one source',
+  concept: 'a page across sources',
+  synthesis: 'a page across sources',
+  changes: 'a page of amendments',
+  source: 'a source',
+};
+
+/** What a model is told a model server's lateness cost the search. */
+const WENT_WITHOUT: Record<Degraded, string> = {
+  meaning: 'it was searched by its words alone',
+  order: 'some passages come in an order nobody judged',
+  reading: 'the question was searched as it stands',
+};
+
+/**
+ * A search as the text a model reads, in place of the JSON (agentSearch): each passage under one line that says what
+ * it is, whose and of when, how well it answers and how to open it; the sources that sections drawn from several cite
+ * line by line (as [S1], [S2]: the same document is the same number everywhere in the answer), once at the end; and
+ * the pages and sources found. Nothing a model does not read: no ids but the refs it opens, no address twice.
+ *
+ * On 20 questions of a public multi-hop benchmark, the JSON of one search came to 13,300 tokens on average, much of it
+ * the edition, label and address of every citation of every passage; the text of the same searches came to 8,000. Pure.
+ */
+export function searchText(
+  found: AgentFound,
+  base: string,
+  o: { budget?: number; first?: number } = {},
+): { text: string; shown: number } {
+  const { query, searches, searched_for, degraded, kept, refs } = found;
+  const budget = o.budget ?? config.agentText.tokens;
+  const first = o.first ?? 1;
+  // The documents sections cite line by line, numbered across the whole answer in the order they are first cited: those
+  // of the passages given in full, which come first, are numbered first and without a gap.
+  const documents = new Map<string, number>();
+  const cites = kept.map((x) => found.cites(x));
+  const manySources = kept.map(
+    (x, i) => !x.p.segment_id && !!x.p.marked && new Set(cites[i]!.map((id) => refs.get(id)!.document_id)).size > 1,
+  );
+  kept.forEach((_, i) => {
+    if (manySources[i])
+      for (const id of cites[i]!)
+        if (!documents.has(refs.get(id)!.document_id)) documents.set(refs.get(id)!.document_id, documents.size + 1);
+  });
+  const out: string[] = [`Search: ${query}`];
+  if (searches)
+    out.push(
+      `Read as ${searches.length} searches, whose passages take turns: ${searches.map((s, i) => `(${i + 1}) ${s}`).join(' ')}`,
+    );
+  if (searched_for) out.push(`No passage has the quoted words as written. Searched for: ${searched_for}`);
+  if (degraded.length)
+    out.push(
+      `A model server was late, so ${degraded.map((d) => WENT_WITHOUT[d]).join(', and ')}. Asking again in a moment gets the whole search.`,
+    );
+  out.push(`${kept.length} passages, best first. Open a ref for all of a page, a source or a passage.`);
+  // Passages in full while they fit the budget (the first always), then one line each: what it is and its ref.
+  let spent = 0;
+  let shown = 0;
+  const brief: string[] = [];
+  kept.forEach((x, i) => {
+    if (shown < i) return;
+    const { h, p } = x;
+    const own = cites[i]!.map((id) => refs.get(id)!);
+    const title = [h.part_of, h.short_title].filter(Boolean).join(' / ');
+    const heading = p.heading && p.heading !== h.short_title ? ` › ${p.heading}` : '';
+    const kind = p.segment_id
+      ? p.figure
+        ? 'picture in a source, as described'
+        : 'passage of a source'
+      : h.type === 'document'
+        ? 'contents of a source'
+        : `${p.anchor ? 'section' : 'summary'} of ${PAGE_KINDS[h.kind] ?? 'a page'}`;
+    // Whose and of when: a passage's own source; a section's, said once where it is one source and by number where it is several.
+    const whose = p.segment_id
+      ? p.source
+      : manySources[i]
+        ? `from ${[...new Set(own.map((r) => documents.get(r.document_id)!))].map((n) => `[S${n}]`).join('')}`
+        : own[0]
+          ? `from ${[own[0].source, own[0].document_title !== h.part_of && own[0].document_title !== h.short_title ? own[0].document_title : ''].filter(Boolean).join(' — ')}`
+          : h.as_of
+            ? `as of ${h.as_of}`
+            : '';
+    const link = p.segment_id
+      ? own[0]?.url
+      : h.type === 'article'
+        ? `${resultUrl(h, base)}${p.anchor ? `#${p.anchor}` : ''}`
+        : resultUrl(h, base);
+    const facts = [
+      kind,
+      whose,
+      p.about?.length ? `about ${p.about.join(' · ')}` : '',
+      p.relevance === undefined ? '' : `relevance ${p.relevance.toFixed(2)}`,
+      inPart(x) ? 'part of it' : '',
+      `ref ${refOf(x)}`,
+      link ?? '',
+    ].filter(Boolean);
+    const text = manySources[i]
+      ? partShown(
+          numberedText(
+            p.marked!,
+            new Map(cites[i]!.map((id) => [id, documents.get(refs.get(id)!.document_id)!])),
+            (n) => `[S${n}]`,
+          ),
+          p.part,
+        )
+      : textGiven(x).text;
+    const block = [
+      `[${first + i}] ${title}${heading}`,
+      facts.join(' · '),
+      text,
+      ...(x.amended ? [amendedNote(x.amended)] : []),
+      ...(p.figure && p.segment_id ? [`Picture: ${base}/api/media/${p.segment_id}`] : []),
+    ].join('\n');
+    const cost = estimateTokens(block);
+    if (shown > 0 && spent + cost > budget) {
+      // Over the budget, it and those after it are named in a line each, for the model to open what it needs.
+      brief.push(
+        ...kept
+          .slice(i)
+          .map(
+            (y, k) =>
+              `[${first + i + k}] ${[y.h.part_of, y.h.short_title].filter(Boolean).join(' / ')}${y.p.heading && y.p.heading !== y.h.short_title ? ` › ${y.p.heading}` : ''}${y.p.relevance === undefined ? '' : ` · relevance ${y.p.relevance.toFixed(2)}`} · ref ${refOf(y)}`,
+          ),
+      );
+      return;
+    }
+    spent += cost;
+    shown++;
+    out.push('', block);
+  });
+  if (brief.length) out.push('', `Not shown, to keep this short (open a ref to read one):`, ...brief);
+  // The sources of the sections shown: numbered as they were across all passages, so a number means one document throughout.
+  const named = new Set(
+    kept.slice(0, shown).flatMap((_, i) => (manySources[i] ? cites[i]!.map((id) => refs.get(id)!.document_id) : [])),
+  );
+  if (named.size) {
+    out.push('', 'Sources the sections above cite line by line:');
+    const firstRef = new Map<string, PassageRef>();
+    for (const r of cites.flat().map((id) => refs.get(id)!))
+      if (!firstRef.has(r.document_id)) firstRef.set(r.document_id, r);
+    for (const [id, n] of documents) {
+      if (!named.has(id)) continue;
+      const r = firstRef.get(id)!;
+      out.push(`[S${n}] ${[r.document_title, r.source].filter(Boolean).join(' — ')} · ${base}/d/${id}`);
+    }
+  }
+  const results = found.listed;
+  if (results.length) {
+    out.push('', 'Pages and sources found:');
+    for (const h of results) {
+      const facts = [
+        (PAGE_KINDS[h.kind] ?? h.kind).replace(/^(?:a|an|the) /, ''),
+        h.as_of ? `as of ${h.as_of}` : '',
+        h.sources ? `${h.sources.count} sources` : '',
+        h.disagreements ? 'its sources disagree' : '',
+      ].filter(Boolean);
+      out.push(
+        `- ${[h.part_of, h.short_title].filter(Boolean).join(' / ')} (${facts.join(', ')}) · ref ${keyOf(h)} · ${resultUrl(h, base)}`,
+      );
+    }
+  }
+  return { text: out.join('\n'), shown };
+}
+
+function asJson(found: AgentFound, base: string) {
+  const { query, searches, searched_for, degraded, kept, refs, listed } = found;
+  return {
+    query,
+    ...(searches ? { searches } : {}),
+    ...(searched_for ? { searched_for } : {}),
+    // Said so that whoever depends on the whole search (a batch, a measurement) can ask again: a model server did not answer in time.
+    ...(degraded.length ? { degraded } : {}),
+    passages: kept.map((x) => {
+      const { h, p } = x;
+      const shown = textGiven(x);
+      const listed = found.cites(x);
+      const numbers = numberByDocument(listed, (id) => refs.get(id)!.document_id);
+      // Numbers say which source each line is from, where there is more than one to tell apart; a section of one
+      // source is given as it reads, its source said once with its citations.
+      const severalSources = new Set(numbers.values()).size > 1;
+      return {
+        ref: refOf(x),
+        // The page or source it is from (an entry of `results`), named here so that the passage can be read alone.
+        from: keyOf(h),
+        title: h.short_title,
+        ...(h.part_of ? { part_of: h.part_of } : {}),
+        // Who issued what it is from, and as of when, in one line: what tells one firm's report from another's.
+        ...(p.source ? { source: p.source } : {}),
+        as_of: h.as_of ?? null,
+        heading: p.heading,
+        // For a passage of a source: the sections of the wiki written from it, which say what it is about where its own words do not.
+        ...(p.about?.length ? { about: p.about } : {}),
+        // A section of a page drawn from several sources: with each citation where it stands, as the number of its source in `citations`.
+        text:
+          p.marked && !p.segment_id && severalSources ? partShown(numberedText(p.marked, numbers), p.part) : shown.text,
+        ...(shown.cut ? { partial: true } : {}),
+        ...(p.relevance === undefined ? {} : { relevance: p.relevance }),
+        ...(x.amended ? { amended: x.amended } : {}),
+        // A passage of source text is its own citation; a section of a page cites the passages it was written from.
+        citations: listed.map((id) => ({ n: numbers.get(id)!, ...strip(refs.get(id)!) })),
+        ...(p.figure && p.segment_id ? { image: `${base}/api/media/${p.segment_id}` } : {}),
+      };
+    }),
+    results: listed.map((h) => ({
+      ref: keyOf(h),
+      url: resultUrl(h, base),
+      // A section of a source is named by its section and says which source it is part of: never cut out of the full title, whose parts may contain "/".
+      title: h.short_title,
+      ...(h.part_of ? { part_of: h.part_of } : {}),
+      kind: h.kind,
+      // For a page across sources: which kind ('comparison', 'briefing', 'research'…); for a post, its form.
+      ...(h.page_kind ? { page_kind: h.page_kind } : {}),
+      as_of: h.as_of ?? null,
+      modified: h.type === 'article' ? h.updated_at : null,
+      ...(h.sources ? { sources: h.sources } : {}),
+      ...(h.disagreements ? { disagreements: h.disagreements } : {}),
+    })),
+  };
+}
+
+/** A footnote reference to a passage in a page record's text, and a run of them standing together. */
+const FOOTNOTE = /\[\^(seg_[a-z0-9_]+)\]/g;
+const FOOTNOTE_RUN = /((?:\[\^seg_[a-z0-9_]+\][ \t]*)*\[\^seg_[a-z0-9_]+\])/g;
+
+/**
+ * What `open` gives as the text a model reads (the MCP tool `open`, unless JSON is asked for), and the passages of
+ * sources it cites in what it gives. A page: what it is, as of when and its address, the sources it rests on, numbered,
+ * then its summary and body with each statement followed by the number of the source it rests on ([S1]: the footnote
+ * of a passage, said as its document). A source: what it is, then its contents, each passage with the ref that opens
+ * it. A passage: where it stands and whose it is, then its text. Within `budget` tokens, the rest marked as left out.
+ * Unknown and unreadable look the same.
+ */
+export async function agentOpenText(
+  viewer: Viewer,
+  ref: string,
+  base = '',
+  budget = config.agentText.tokens,
+): Promise<{ text: string; cites: string[] } | undefined> {
+  const opened = await agentOpen(viewer, ref, base);
+  if (!opened) return undefined;
+  if (ref.startsWith('article:')) {
+    const page = opened as unknown as PageRecord & { moved_from?: string };
+    const numbers = new Map<string, number>();
+    for (const c of page.citations) if (!numbers.has(c.document_id)) numbers.set(c.document_id, numbers.size + 1);
+    const docOf = new Map(page.citations.map((c) => [c.id, c.document_id]));
+    // A run of footnotes is said once for each source in it, in the order they stand.
+    const numbered = (md: string) =>
+      md.replace(FOOTNOTE_RUN, (run) =>
+        [
+          ...new Set(
+            [...run.matchAll(FOOTNOTE)].flatMap((m) => (docOf.has(m[1]!) ? [numbers.get(docOf.get(m[1]!)!)!] : [])),
+          ),
+        ]
+          .map((n) => `[S${n}]`)
+          .join(''),
+      );
+    const head = [
+      `${page.part_of ? `${page.part_of.title} / ` : ''}${page.title} — ${PAGE_KINDS[page.kind] ?? 'a page'} · as of ${page.as_of ?? 'no date'} · changed ${page.modified.slice(0, 10)} · ref ${page.ref} · ${page.url}`,
+      ...(page.moved_from ? [`(${page.moved_from} is now this page.)`] : []),
+      ...(page.sources.length
+        ? [
+            'Sources, as the numbers in the text name them:',
+            ...page.sources
+              .filter((d) => numbers.has(d.document_id))
+              .sort((a, b) => numbers.get(a.document_id)! - numbers.get(b.document_id)!)
+              .map(
+                (d) =>
+                  `[S${numbers.get(d.document_id)}] ${[d.title, [d.issuer, d.issued].filter(Boolean).join(', ')].filter(Boolean).join(' — ')} · ${d.url}`,
+              ),
+          ]
+        : []),
+      ...(page.disagreements.length
+        ? [`Its sources disagree on: ${page.disagreements.map((d) => d.topic).join('; ')}`]
+        : []),
+    ].join('\n');
+    const body = within(
+      [numbered(page.summary), numbered(page.body)].filter(Boolean).join('\n\n'),
+      Math.max(200, budget - estimateTokens(head)),
+    );
+    const shownIds = new Set(page.citations.map((c) => c.id));
+    const cites = citedInFootnotes(`${page.summary}\n${page.body}`).filter(
+      (id) => shownIds.has(id) && body.includes(`[S${numbers.get(docOf.get(id)!)}]`),
+    );
+    return { text: `${head}\n\n${body}`, cites };
+  }
+  if (ref.startsWith('document:')) {
+    const d = opened as {
+      ref: string;
+      url: string;
+      title: string;
+      doc_type: string;
+      issuer: string | null;
+      as_of: string | null;
+      outline: Array<{ ref: string; label: string; path: string[]; kind?: 'figure'; decorative?: true }>;
+    };
+    const head = `${d.title} — a source${d.issuer ? ` · ${d.issuer}` : ''} · as of ${d.as_of ?? 'no date'} · ref ${d.ref} · ${d.url}\nIts contents, in order (open a ref for the text of a passage):`;
+    // A picture is marked as one (its label is in the source's language); a decoration is left out.
+    const lines = d.outline
+      .filter((o) => !o.decorative)
+      .map(
+        (o) =>
+          `- ${[...o.path, o.label].filter((x, i, all) => x && all.indexOf(x) === i).join(' › ')}${o.kind === 'figure' ? ' · picture' : ''} · ref ${o.ref}`,
+      );
+    return { text: `${head}\n${within(lines.join('\n'), Math.max(200, budget - estimateTokens(head)))}`, cites: [] };
+  }
+  const p = opened as {
+    id: string;
+    label: string;
+    page: number | null;
+    source?: string;
+    url: string;
+    text: string;
+    image?: string;
+    document: { ref: string; title: string };
+  };
+  const head = `${p.document.title}${p.label && p.label !== p.document.title ? ` › ${p.label}` : ''}${p.source ? ` — ${p.source}` : ''} · ref segment:${p.id} · ${p.url} · in ${p.document.ref}`;
+  return {
+    text: [
+      head,
+      within(p.text, Math.max(200, budget - estimateTokens(head))),
+      ...(p.image ? [`Picture: ${p.image}`] : []),
+    ].join('\n'),
+    cites: [p.id],
+  };
+}
+
+/** The passages a page record's text cites by footnote, in the order they first stand. */
+const citedInFootnotes = (md: string): string[] => [...new Set([...md.matchAll(FOOTNOTE)].map((m) => m[1]!))];
+
+/** The opening of a text that fits `budget` tokens, in whole lines, marked where it is cut. */
+export function within(text: string, budget: number): string {
+  if (estimateTokens(text) <= budget) return text;
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let spent = 0;
+  for (const line of lines) {
+    const cost = estimateTokens(line) + 1;
+    if (spent + cost > budget) break;
+    out.push(line);
+    spent += cost;
+  }
+  // A first line longer than the budget is cut within it.
+  if (out.length === 0)
+    out.push(
+      lines[0]!.slice(0, Math.max(1, Math.floor((budget * lines[0]!.length) / Math.max(1, estimateTokens(lines[0]!))))),
+    );
+  return `${out.join('\n')}\n… (left out: open with format json, or read it at its address)`;
+}
+
+/** `ref` is a value the search returned: `article:…`, `document:…` or `segment:…`. Unknown and unreadable look the same. */
+export async function agentOpen(viewer: Viewer, ref: string, base = ''): Promise<Record<string, unknown> | undefined> {
+  const [type, rest] = ref.split(':');
+  const id = (rest ?? '').split('#')[0] ?? '';
+  if (type === 'article') {
+    // A lesser version of the page, or a page joined to another, opens as the page this reader gets.
+    const page = await pageFor(viewer, id);
+    const record = page && (await pageRecord(viewer, page.id, base));
+    if (!record) return undefined;
+    used('article', record.id, 'agent');
+    return { ...record, ...(record.id !== id ? { moved_from: `article:${id}` } : {}) };
+  }
+  if (type === 'document') {
+    const d = await loadDocument(viewer, id);
+    if (!d) return undefined;
+    used('document', d.id, 'agent');
+    const issued = (await asOfDocuments([d.id])).get(d.id) ?? null;
+    return {
+      ref: `document:${d.id}`,
+      url: `${base}/d/${d.id}`,
+      title: d.title,
+      doc_type: d.doc_type,
+      issuer: d.issuer,
+      rule_no: d.rule_no,
+      version_id: d.current_version_id,
+      as_of: issued,
+      outline: d.segments.map((s) => ({
+        ref: `segment:${s.id}`,
+        label: s.label,
+        path: s.path,
+        // A picture says so, with where it is fetched from: its label is words, and in another language other words.
+        // One with nothing to learn from (a cover, a logo, a stamp) says that too: it is never offered as a picture.
+        ...(s.kind === 'figure'
+          ? {
+              kind: 'figure',
+              ...(s.material ? {} : { decorative: true }),
+              ...(s.media ? { image: `${base}/api/media/${s.id}` } : {}),
+            }
+          : {}),
+        page: s.page,
+        ...(s.page_label && s.page !== null && s.page_label !== String(s.page) ? { page_label: s.page_label } : {}),
+        url: passageUrl(base, { document_id: d.id, id: s.id, version_id: null }),
+      })),
+    };
+  }
+  if (type === 'segment') {
+    const [s] = await sql<
+      { id: string; document_id: string; audience_id: string; level: number; media_id: string | null }[]
+    >`
+      select s.id, s.document_id, d.audience_id, d.level, s.media_id from segments s join documents d on d.id = s.document_id where s.id = ${id}`;
+    if (!s || !canSee(viewer, { required_audiences: [s.audience_id], level: s.level })) return undefined;
+    const p = (await passageRefs(viewer, [s.id], base)).get(s.id);
+    if (!p) return undefined;
+    used('document', s.document_id, 'agent');
+    // A picture comes as what was read in it, with the address of the picture itself for whoever can show one.
+    return {
+      ...strip(p),
+      document: { ref: `document:${p.document_id}`, title: p.document_title },
+      text: figureForReader(p.text),
+      ...(s.media_id ? { image: `${base}/api/media/${s.id}` } : {}),
+    };
+  }
+  return undefined;
+}

@@ -1,0 +1,27 @@
+name: Idea or request
+description: Something KiWi should do, or do differently. (Write in English or Korean.)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what stands in the way today. Who is it for (readers, editors, administrators, integrators)?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: What you would like to happen. Screens, settings or API shapes are welcome but not needed.
+    validations:
+      required: true
+  - type: textarea
+    id: rights
+    attributes:
+      label: Read rights and sources
+      description: Does it show, combine or send material? Say how it should respect who may read each source, and what it sends to a model.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you considered

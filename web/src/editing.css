@@ -1,0 +1,519 @@
+/* People's editing beside the agents': section locks, drafts found again, merging, reverts, runs. */
+
+/* ───────── a section's lock, beside its heading (SectionLocks.tsx) ───────── */
+.h-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 2em;
+  margin-left: var(--sp-3);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  vertical-align: middle;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.h-lock:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+h2:hover > .h-lock,
+h3:hover > .h-lock,
+h4:hover > .h-lock,
+.h-lock:focus-visible,
+.h-lock.on {
+  opacity: 1;
+}
+/* A locked section is marked quietly, in the colour of the heading's own furniture. */
+.h-lock.on {
+  color: var(--text-3);
+}
+.h-lock.on:hover,
+.h-lock.on:focus-visible {
+  color: var(--accent);
+}
+/* Without hover, a lock to take is offered in the editor, not as an icon on every heading. */
+@media (hover: none) {
+  .h-lock:not(.on) {
+    display: none;
+  }
+}
+.h-lock-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+}
+.h-lock-wrap > .h-lock {
+  margin-left: var(--sp-3);
+}
+.h-lock-tip {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + var(--sp-2));
+  left: 0;
+  display: none;
+  width: max-content;
+  max-width: min(22rem, 80vw);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  line-height: var(--lh-ui);
+  letter-spacing: 0;
+  white-space: normal;
+}
+.h-lock-tip b {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+.h-lock-tip small {
+  display: block;
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.h-lock-wrap:hover > .h-lock-tip,
+.h-lock-wrap:focus-within > .h-lock-tip {
+  display: block;
+}
+@media print {
+  .h-lock,
+  .h-lock-wrap {
+    display: none;
+  }
+}
+
+.lock-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.lock-reason {
+  margin: 0 0 var(--sp-6);
+  padding: var(--sp-4) var(--sp-6);
+  border-left: 2px solid var(--line-strong);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.lock-reason footer {
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* ───────── the editor's list of sections and their locks ───────── */
+/* At the top of the editor's side column (.editor-sources), above the sources; its list scrolls on its own. */
+.editor-locks {
+  flex: none;
+  padding: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+}
+.editor-locks-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.editor-locks-head .count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+/* With the list above them, the sources' search keeps its height and the sources' list gives way. */
+.editor-sources > input {
+  flex: none;
+}
+.editor-locks-note {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.editor-locks ul {
+  max-height: 30vh;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.editor-locks li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-small);
+}
+.editor-locks li.lvl-3 {
+  padding-left: var(--sp-6);
+}
+.editor-locks li.lvl-4 {
+  padding-left: var(--sp-10);
+}
+.editor-locks .what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+.editor-locks li.locked .what {
+  color: var(--text);
+}
+.editor-locks .what small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.editor-locks li.lost .what {
+  color: var(--text-3);
+}
+.editor-locks .btn {
+  flex: none;
+  gap: var(--sp-2);
+}
+
+/* ───────── a draft found again ───────── */
+.editor-recover {
+  animation: surface-in var(--dur-2) var(--ease-out);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-5) var(--sp-8);
+  margin-top: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-2);
+  background: var(--accent-soft);
+}
+.editor-recover h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-1);
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.editor-recover p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.editor-recover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.btn.ghost.danger {
+  color: var(--del);
+}
+.editor-kept {
+  color: var(--text-3);
+}
+.editor-kept.warn {
+  color: var(--warn);
+}
+
+/* ───────── merging an edit with the page as it is now (MergeView.tsx) ───────── */
+.merge {
+  margin-top: var(--sp-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-4);
+  background: var(--bg-raised);
+}
+.merge-head {
+  border-radius: var(--r-4) var(--r-4) 0 0;
+  background: var(--surface);
+  padding: var(--sp-8) var(--sp-10) 0;
+  border-bottom: 1px solid var(--line);
+}
+.merge-head h2 {
+  margin: 0;
+  font-size: var(--fs-h4);
+}
+.merge-head h2:focus {
+  outline: none;
+}
+.merge-head p {
+  margin: var(--sp-2) 0 var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.merge-head .tabs {
+  overflow-x: auto;
+}
+.merge-body {
+  padding: var(--sp-6) var(--sp-8);
+}
+.mg-part {
+  margin: var(--sp-6) 0 var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: var(--ls-1);
+  text-transform: uppercase;
+}
+.mg-part:first-child {
+  margin-top: 0;
+}
+.mg-same p,
+.mg-line {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mg-same p {
+  color: var(--text-3);
+}
+.mg-same .mg-fold {
+  font-style: italic;
+}
+.mg-line.add {
+  background: var(--add-soft);
+  color: var(--text);
+}
+.mg-line.del {
+  background: var(--del-soft);
+  color: var(--text-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--del);
+}
+.mg-empty {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-style: italic;
+}
+.mg-block {
+  margin: var(--sp-3) 0;
+  border-radius: var(--r-2);
+}
+.mg-taken {
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-4);
+  border-left: 2px solid var(--accent-line);
+}
+.mg-taken.theirs {
+  border-left-color: var(--line-strong);
+}
+.mg-origin {
+  display: block;
+  margin: 0 0 var(--sp-1) var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.mg-conflict {
+  padding: var(--sp-5) var(--sp-6);
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+}
+.mg-conflict.settled {
+  border-color: var(--line);
+  background: var(--bg-soft);
+}
+.mg-conflict header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+.mg-conflict h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-ui);
+}
+.mg-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+}
+@media (max-width: 767px) {
+  .mg-sides {
+    grid-template-columns: 1fr;
+  }
+}
+.mg-side {
+  min-width: 0;
+  padding: var(--sp-3) 0;
+  border-radius: var(--r-1);
+  background: var(--bg);
+}
+.mg-side.base,
+.mg-side.result {
+  margin-top: var(--sp-3);
+}
+.mg-side.result {
+  box-shadow: inset 2px 0 0 var(--accent-line);
+}
+.mg-side-label {
+  display: block;
+  margin: 0 var(--sp-4) var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+.mg-link {
+  display: block;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.mg-choices {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--sp-5);
+}
+.mg-blank {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-style: italic;
+}
+.mg-write textarea {
+  width: 100%;
+  margin-top: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  resize: vertical;
+}
+.mg-diff {
+  max-height: none;
+}
+.merge-foot {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-8);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r-4) var(--r-4);
+  background: var(--surface);
+}
+.merge-foot .actions {
+  display: flex;
+  gap: var(--sp-3);
+}
+.merge-status {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.merge-status.warn {
+  color: var(--warn);
+}
+@media (max-width: 600px) {
+  .merge-head,
+  .merge-body,
+  .merge-foot {
+    padding-left: var(--sp-5);
+    padding-right: var(--sp-5);
+  }
+}
+
+/* ───────── reverting with a reason; what the agents keep from (History.tsx) ───────── */
+.revert-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-5);
+  padding: 0;
+  border: 0;
+}
+.revert-reasons legend {
+  margin-bottom: var(--sp-3);
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.revert-reasons label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.revert-reasons label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.revert-reasons input {
+  margin: 0;
+}
+.revert-memo {
+  margin: 0 0 var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.hist-undo {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.hist-note:has(.hist-undo) {
+  flex-wrap: wrap;
+}
+.hist-undo {
+  flex-basis: 100%;
+}
+/* In the stacked row the note is cut at two lines (styles.css); what the agents keep from a revert is not cut with it. */
+@media (max-width: 900px) {
+  .hist-note:has(.hist-undo) {
+    display: flex;
+    -webkit-line-clamp: none;
+    line-clamp: none;
+    overflow: visible;
+  }
+  .hist-note:has(.hist-undo) .text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+}

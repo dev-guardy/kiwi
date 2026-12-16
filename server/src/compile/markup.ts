@@ -1,0 +1,450 @@
+/**
+ * The article text format, and the deterministic checks applied to it.
+ *
+ * Stored article bodies are Markdown with these additions:
+ *   [@seg_xxx]        a citation of one source segment
+ *   {{원문:seg_xxx}}   the verbatim text of a segment, inserted when the page is shown
+ *   [[제목]] / [[제목|표시]]   a link to another article
+ *   {{개정:am_xxx}}    at the end of a line: the line was reworded because its source was amended
+ *   {{신설:am_xxx}}    at the end of a line: the line was added because a source was added
+ *   {{삭제:am_xxx}}    alone on a line: a line stood here until its source was repealed
+ * The last three point into the revision's list of amendments, which holds the date,
+ * the clause and the earlier wording. They are written by the pipeline, never by a model.
+ *
+ * The writer model never sees segment ids. It cites by the local numbers it was
+ * given ([S3]); those are mapped here, and anything that does not map is removed.
+ * Source wording is never retyped by a model: when exact wording matters the
+ * writer places {{원문:S3}} and the text is filled in from the database. These marks are
+ * syntax and are stored the same in every content language; only the form a model is shown
+ * and writes ({{source:S3}} in English) follows the language pages are written in.
+ */
+import { isNothing, LOCAL_CALC, LOCAL_EMBED, STRAY_EMBED, words } from '../content/index.ts';
+import { asPageTitle } from '../util/text.ts';
+
+export interface ParsedArticle {
+  title: string;
+  aliases: string[];
+  summary: string;
+  questions: string[];
+  categories: string[];
+  body: string;
+}
+
+function tag(text: string, name: string): string | undefined {
+  const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(text);
+  return m?.[1]?.trim();
+}
+
+const list = (s: string | undefined) =>
+  (s ?? '')
+    .split(/\s*[|\n]\s*/)
+    // A list marker in front ("- ", "1. ", "2) ") goes; a number the item itself begins with ("2026년 업무계획", "5급 충원") stays.
+    .map((x) => x.replace(/^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)/, '').trim())
+    .filter((x) => x && !isNothing(x));
+
+/** Read the tagged reply of the writer. Throws when a required part is missing. */
+export function parseArticle(reply: string): ParsedArticle {
+  const title = tag(reply, 'title');
+  let body = tag(reply, 'body');
+  if (body === undefined) {
+    // Tolerate a reply cut off before the closing tag.
+    const open = /<body>/i.exec(reply);
+    if (open)
+      body = reply
+        .slice(open.index + open[0].length)
+        .replace(/<\/?article>\s*$/i, '')
+        .trim();
+  }
+  const summary = tag(reply, 'summary');
+  if (!title) throw new Error('writer reply has no <title>');
+  if (!body || body.length < 40) throw new Error('writer reply has no usable <body>');
+  if (!summary) throw new Error('writer reply has no <summary>');
+  return {
+    title: title.replace(/\s+/g, ' '),
+    aliases: list(tag(reply, 'aliases')).slice(0, 12),
+    summary: summary.replace(/\s+/g, ' '),
+    questions: list(tag(reply, 'questions')).slice(0, 8),
+    categories: list(tag(reply, 'categories')).map(asPageTitle).slice(0, 6),
+    body: body.replace(/\r/g, ''),
+  };
+}
+
+/**
+ * The name of the verbatim-source token as it is stored. Syntax, not a word: it is the same
+ * in every content language, so that a page reads the same whichever language wrote it. A
+ * model or a person may also spell it in their own language; see LOCAL_EMBED.
+ */
+export const EMBED = '원문';
+
+/** A citation as a writer numbers it: one ("[S3]"), a list ("[S1, S2]", "[S1,2]") or a range ("[S8–S10]", "[S8-10]"). */
+const LOCAL_CITE = /\[S(\d+)(?:\s*(?:[,，]|[–—~-])\s*S?(\d+))*\]/g;
+/** The numbers a citation names, a range written out (a short one only: a long one is a mistake, not a citation). */
+export function citedNumbers(cite: string): number[] {
+  const out: number[] = [];
+  for (const part of cite.slice(1, -1).split(/\s*[,，]\s*/)) {
+    const [a, b] = part.split(/\s*[–—~-]\s*/).map((x) => Number(x.replace(/^S/i, '')));
+    if (a === undefined || Number.isNaN(a)) continue;
+    if (b !== undefined && !Number.isNaN(b) && b > a && b - a <= 5) for (let k = a; k <= b; k++) out.push(k);
+    else out.push(a);
+  }
+  return out;
+}
+/**
+ * Where a citation that could not be resolved stood: taken out with the space before it, so no gap is left. A
+ * character of its own (the editor's notation keeps escaped brackets as \u0000…\u0001 through this: api/edit.ts).
+ */
+const GONE = '\u001f';
+
+/**
+ * Sentences a writer wrote about its own work rather than the subject: a copy of the caution a
+ * passage came with ("(주의: 이 조각은 …", "(Caution: this passage …"), or passages named by their
+ * labels as words ("원문의 S2, S3 조각은 …", "passages S2 and S5 …"). Both exist only in the
+ * prompt, so a page that shows them is showing the reader the machinery. Such a sentence is
+ * dropped whole; a line left with nothing in it goes with it. A label in a citation ([S3]) is not
+ * one of them, and neither is a caution about the subject ("(주의: 2025년 개정 전 기준)").
+ */
+const CAUTION_COPY = /\((?:주의\s*[:：]\s*(?:이\s*)?조각|caution\s*[:：]\s*(?:this|the)\s+passage)/i;
+const NAMED_PASSAGE =
+  /(?<![[\w,，])S\d{1,3}(?:\s*(?:[,，·]|와|과|및|and)\s*S\d{1,3})*\s*(?:번\s*)?(?:조각|passages?\b)|(?:조각|passages?)\s+S\d{1,3}(?![\w\]])/i;
+
+/**
+ * A parenthesis that says no more than that the line was put together from its sources:
+ * "(위키 정리: [S1], [S2]의 내용을 종합함)", "(Wiki summary: combines [S1] and [S2])". Its
+ * citations stay where it was, after what they support; its words go. A parenthesis that says
+ * anything besides is the writer's to keep. Citations are matched as the writer numbers them and
+ * as they are stored, so text already published can be read the same way.
+ */
+const NOTE = /[ \t]*\(([^()\n]*)\)/g;
+const NOTE_CITE = /\[(?:S\d{1,3}(?:\s*[,，]\s*S?\d{1,3})*|@[a-z0-9_]+)\]/gi;
+const NOTE_SAYS = /정리|종합|summar|synthes|combin/i;
+const NOTE_WORDS =
+  /위키|wiki|AI|정리(?:함|했음|했다|한 것)?|종합(?:함|했음|했다|한 것|하였음)?|내용을|내용|출처|자료|여러|모두|함께|의|을|를|와|과|및|등|summary|summari[sz](?:ed|es|ing)|synthesis|synthesi[sz](?:ed|es|ing)|combin(?:ed|es|ing)|contents?|sources?|of|from|and|the|[\s,，、·:：;.]/giu;
+
+const dropSynthesisNotes = (line: string): string =>
+  line.replace(NOTE, (whole, inside: string) => {
+    const cites = inside.match(NOTE_CITE);
+    if (!cites || !NOTE_SAYS.test(inside)) return whole;
+    return inside.replace(NOTE_CITE, '').replace(NOTE_WORDS, '') === '' ? cites.join('') : whole;
+  });
+
+export function dropProcessTalk(text: string): { text: string; dropped: number } {
+  let dropped = 0;
+  // A note on how the line was put together loses nothing the page says: it is not counted.
+  const lines = text.split('\n').flatMap((raw) => {
+    const line = dropSynthesisNotes(raw);
+    if (!CAUTION_COPY.test(line) && !NAMED_PASSAGE.test(line)) return [line];
+    const lead = /^\s*(?:[-*+]\s+|\d+[.)]\s+|\|)?/.exec(line)?.[0] ?? '';
+    const kept = line
+      .slice(lead.length)
+      // A sentence ends at its stop, with the citations that follow it.
+      .split(/(?<=[.!?。](?:\[[^\]\n]*\])*)\s+/)
+      .filter((sentence) => {
+        const talk = CAUTION_COPY.test(sentence) || NAMED_PASSAGE.test(sentence);
+        if (talk) dropped++;
+        return !talk;
+      })
+      .join(' ')
+      .trim();
+    return kept ? [`${lead}${kept}`] : [];
+  });
+  return { text: lines.join('\n'), dropped };
+}
+
+/**
+ * [S3], [S3, S5] → [@id]…; unknown numbers are dropped, and so is what a model said of its own
+ * work (dropProcessTalk). A person's words are theirs: `by: 'person'` keeps them as written.
+ * Returns the ids used.
+ */
+export function resolveCitations(
+  written: string,
+  idOf: (n: number) => string | undefined,
+  by: 'model' | 'person' = 'model',
+): { text: string; used: string[]; dropped: number } {
+  const used: string[] = [];
+  // What the writer said of its own work goes before anything is resolved.
+  const { text, dropped: talk } = by === 'model' ? dropProcessTalk(written) : { text: written, dropped: 0 };
+  let dropped = talk;
+  const one = (n: number) => {
+    const id = idOf(n);
+    if (!id) {
+      dropped++;
+      return '';
+    }
+    used.push(id);
+    return `[@${id}]`;
+  };
+  let out = text
+    .replace(LOCAL_CITE, (m) => citedNumbers(m).map(one).join('') || GONE)
+    // "report [S9] states" with S9 unknown is "report states", and "12,000 [S9]." is "12,000.".
+    .replace(/[ \t]*\u001f+/g, '');
+  out = out.replace(LOCAL_EMBED, (_, n: string) => {
+    const id = idOf(Number(n));
+    if (!id) {
+      dropped++;
+      return '';
+    }
+    used.push(id);
+    return `{{${EMBED}:${id}}}`;
+  });
+  // A token that names no source the writing was given is left out, not shown as written.
+  out = out.replace(STRAY_EMBED, () => {
+    dropped++;
+    return '';
+  });
+  // A computed value's formula is stored in one spelling whatever the language (compile/numbers.ts).
+  out = out.replace(LOCAL_CALC, (_, formula: string) => `{{계산:${formula}}}`);
+  // A leftover bare "S12" style reference means the model cited outside the format.
+  out = out.replace(/\[(?:출처|근거|sources?|refs?)\s*[:：]?\s*S?\d+\]/gi, () => {
+    dropped++;
+    return '';
+  });
+  return { text: out, used: [...new Set(used)], dropped };
+}
+
+/**
+ * Back to local numbers, for showing an existing article to the writer. `embed` is how the
+ * verbatim-source token is spelled for whoever reads the result: a model reads it in the
+ * content language.
+ */
+export function localizeCitations(
+  text: string,
+  numberOf: (id: string) => number | undefined,
+  embed: string = words.embed,
+): string {
+  return text
+    .replace(/\[@([a-z0-9_]+)\]/g, (_, id: string) => {
+      const n = numberOf(id);
+      return n ? `[S${n}]` : '';
+    })
+    .replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (_, id: string) => {
+      const n = numberOf(id);
+      return n ? `{{${embed}:S${n}}}` : '';
+    })
+    .replace(/\{\{계산:([^{}]*)\}\}/g, (_, formula: string) => `{{${words.calc}:${formula}}}`);
+}
+
+export const citedIds = (text: string): string[] => [
+  ...new Set([...text.matchAll(/\[@([a-z0-9_]+)\]|\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => (m[1] ?? m[2])!)),
+];
+
+const CITATIONS = String.raw`(?:\[@[a-z0-9_]+\])+`;
+/** Words after which a citation can only be standing for a name: "according to [3]", "as [3] notes", "while [3] stresses", "source [3] lists". */
+const BEFORE_A_NAME = [
+  'according to',
+  'as',
+  'in',
+  'by',
+  'from',
+  'per',
+  'while',
+  'whereas',
+  'but',
+  'and',
+  'that',
+  'than',
+  'unlike',
+  'both',
+  'with',
+  'source',
+  'sources',
+  'passage',
+  'document',
+  'article',
+  'report',
+]
+  .map((w) => `[${w[0]!.toUpperCase()}${w[0]}]${w.slice(1)}`)
+  .join('|');
+/** Korean particles and phrases that attach to a noun: a citation with one behind it is being used as that noun. */
+const KO_PARTICLE = String.raw`(?:은|는|이|가|을|를|의|와|과|도|만|에서는|에서|에는|에|에 따르면|에 의하면|으로|로)(?=[\s,])`;
+const AS_WORD = [
+  // At the start of a line or a sentence, with the sentence going on in small letters: "[3] focuses on …".
+  new RegExp(String.raw`(?:^|[.!?。]\s+|[:;]\s+)(?:\s*(?:[-*+]|\d{1,2}[.)])\s+)?${CITATIONS}\s+\p{Ll}`, 'u'),
+  // After a word that takes a name: "according to [3]", "while [3] emphasises".
+  new RegExp(String.raw`(?:^|[\s(,])(?:${BEFORE_A_NAME})\s+${CITATIONS}(?:\s+\p{Ll}|\s*[,.;:)])`, 'u'),
+  // With a particle behind it and no word before it: "[3]은 …", "[3]에 따르면 …". Straight after a word the citation
+  // is that word's mark and the particle is the word's: "자료[3]에 따르면", "대장[3]과 위[4]" read whole without it.
+  new RegExp(String.raw`(?:^|[\s(“‘"'])${CITATIONS}${KO_PARTICLE}`, 'u'),
+];
+
+/**
+ * Whether a citation stands where a word of the sentence should be: "[@a] focuses on design, while [@b] stresses
+ * decisions", "according to [@a]", "[@a]에 따르면". A citation is a mark after what it supports. Shown to a reader it
+ * is a small number, and taken out for the search index and for an assistant (search/indexer.ts, plainText) it
+ * leaves a sentence with no subject. Table rows are not read: a cell may hold nothing but its citation. Pure.
+ */
+export function citationAsWord(line: string): boolean {
+  if (/^\s*\|/.test(line)) return false;
+  return AS_WORD.some((re) => re.test(line));
+}
+
+export function extractLinks(text: string): Array<{ target: string; display: string }> {
+  const out: Array<{ target: string; display: string }> = [];
+  for (const m of text.matchAll(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g)) {
+    const target = m[1]!.trim();
+    if (target) out.push({ target, display: (m[2] ?? target).trim() });
+  }
+  return out;
+}
+
+export interface Section {
+  heading: string;
+  /** Markdown of the section, without its heading line. */
+  text: string;
+}
+
+/** Split a body at level-2 headings. Text before the first heading has heading ''. */
+export function sections(body: string): Section[] {
+  const out: Section[] = [];
+  let heading = '';
+  let buf: string[] = [];
+  const flush = () => {
+    const text = buf.join('\n').trim();
+    if (text || heading) out.push({ heading, text });
+    buf = [];
+  };
+  for (const line of body.split('\n')) {
+    const m = /^##\s+(.*)$/.exec(line);
+    if (m) {
+      flush();
+      heading = m[1]!.trim();
+    } else buf.push(line);
+  }
+  flush();
+  return out;
+}
+
+export const joinSections = (list: Section[]): string =>
+  list
+    .map((s) => (s.heading ? `## ${s.heading}\n\n${s.text}` : s.text))
+    .join('\n\n')
+    .trim();
+
+/** A statement shorter than this is a label ("해당 없음", "비고"); the same label twice is not a repeat. */
+export const REPEAT_MIN_CHARS = 30;
+
+export interface Unit {
+  /** Index of the line in the body. */
+  line: number;
+  text: string;
+  cites: string[];
+}
+
+/**
+ * The checkable units of a body: every paragraph line, list item and table row
+ * that states something. Headings, table rules and verbatim embeds are not units.
+ */
+export function units(body: string): Unit[] {
+  const out: Unit[] = [];
+  const all = body.split('\n');
+  const isEmbed = (t: string | undefined) => !!t && /^(?:[-*+]\s+)?\{\{원문:[^}]+\}\}$/.test(t.trim());
+  all.forEach((raw, line) => {
+    if (isTombstone(raw)) return;
+    const text = raw.replace(MARK, '').trim();
+    if (!text || /^#{1,6}\s/.test(text) || /^\|?\s*:?-{2,}/.test(text) || isEmbed(text) || /^>/.test(text)) return;
+    // The bold line above an embedded source or picture names it; it states nothing.
+    if (/^\*\*[^*]+\*\*$/.test(text) && isEmbed(all.slice(line + 1).find((l) => l.trim()))) return;
+    const plain = text
+      .replace(/\[@[a-z0-9_]+\]/g, '')
+      .replace(/[|*_`>#-]/g, '')
+      .trim();
+    if (plain.length < 6) return;
+    out.push({ line, text, cites: [...text.matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => m[1]!) });
+  });
+  return out;
+}
+
+/**
+ * Numbers a reader would rely on: amounts, counts, dates, article numbers.
+ * List markers and citation numbers are not included.
+ */
+export function factualNumbers(text: string): string[] {
+  const cleaned = spreadDates(text.replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/, ' '))
+    .replace(/\[@[a-z0-9_]+\]/g, ' ')
+    .replace(/\[\[[^\]]*\]\]/g, (m) => m.replace(/[[\]|]/g, ' '))
+    .replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/, ' ');
+  const out = new Set<string>();
+  for (const m of cleaned.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const n = m[0].replace(/,/g, '');
+    if (n.length === 1 && Number(n) <= 1) continue; // "1개", "하나" style counts carry little risk
+    out.add(n);
+  }
+  return [...out];
+}
+
+/**
+ * Source text prepared for looking numbers up: thousands separators removed and
+ * dotted dates ("2021.3.4.") spread out, so that 3 and 4 are found as numbers and
+ * are not mistaken for the fraction of a decimal.
+ */
+export function numberHaystack(sources: string[]): string {
+  return spreadDates(sources.join('\n').replace(/(\d),(?=\d{3})/g, '$1'));
+}
+
+/**
+ * Dotted dates spread into their parts ("2009.12.7." → "2009 12 7"). Done to the text that is
+ * checked as well as to the sources, or "2009.12.7." in a line would be read as the decimal
+ * 2009.12 and found nowhere.
+ */
+export const spreadDates = (text: string): string =>
+  text.replace(/(\d{2,4})\.\s?(\d{1,2})\.\s?(\d{1,2})\.?/g, '$1 $2 $3 ');
+
+/** Numbers in `text` that do not occur in any of the cited source texts. */
+export function ungroundedNumbers(text: string, sources: string[]): string[] {
+  const haystack = numberHaystack(sources);
+  return factualNumbers(text).filter((n) => !new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?![\\d])`).test(haystack));
+}
+
+// ───────────────────────── amendment marks ─────────────────────────
+
+export const MARK = /\{\{(개정|신설|삭제):([a-z0-9_]+)\}\}/g;
+
+/** A line that only records that something was removed (a list marker may precede the mark). */
+export const isTombstone = (line: string) => /^\s*(?:(?:[-*+]|\d{1,2}[.)])\s+)?\{\{삭제:[a-z0-9_]+\}\}\s*$/.test(line);
+
+export const marksOf = (line: string): string[] => [...line.matchAll(MARK)].map((m) => m[0]);
+
+export const markIds = (text: string): string[] => [...new Set([...text.matchAll(MARK)].map((m) => m[2]!))];
+
+/** The text without amendment marks; lines that were only a mark disappear. */
+export function stripMarks(text: string): string {
+  return text
+    .split('\n')
+    .filter((l) => !isTombstone(l))
+    .map((l) => l.replace(MARK, '').replace(COMPUTED_MARK, ''))
+    .join('\n');
+}
+
+/** A computed value's formula, after the number it explains (compile/numbers.ts): `185억 원{{계산:1,824-1,639}}`. */
+export const COMPUTED_MARK = /\{\{계산:([^{}]*)\}\}/g;
+/** The formula said in words, for text that is read without the reader's markup (Markdown export, the page record). */
+export const showComputed = (line: string): string =>
+  line.replace(COMPUTED_MARK, (_, formula: string) => ` (${words.calc}: ${formula.trim()})`);
+
+/** Put one mark on a line, in place of any it had: after the words, before the citations, inside the last cell of a table row. */
+export function setMark(line: string, mark: string): string {
+  const bare = line.replace(MARK, '');
+  const cites = '((?:\\s*\\[@[a-z0-9_]+\\])*)';
+  if (/^\s*\|.*\|\s*$/.test(bare))
+    return bare.replace(new RegExp(`\\s*${cites}\\s*\\|\\s*$`), (_, c: string) => ` ${mark}${c.trim()} |`);
+  return bare.replace(new RegExp(`\\s*${cites}\\s*$`), (_, c: string) => `${mark}${c.trim()}`);
+}
+
+const SENTENCE_END = String.raw`(?<=(?<![0-9])[.!?。？！](?:\s*(?:\[@[a-z0-9_]+\]|\{\{[^{}]*\}\}))*)`;
+const SENTENCE_BREAK = new RegExp(`${SENTENCE_END}\\s+(?!\\[@)`);
+/** Also before an amendment mark written straight after a sentence ("…한다.{{개정:a}}[@s]"): the mark and the citations after it are the line's, not the sentence's. */
+const SENTENCE_BREAK_AT_MARKS = new RegExp(`${SENTENCE_END}(?:\\s+(?!\\[@)|(?=\\{\\{))`);
+
+/**
+ * The sentences of a text, each with the citations that follow it. A citation stands before
+ * the full stop or after it ("…한다[@a]." and "…한다.[@a]", or "…한다. [@a]"); either way it stays
+ * with its sentence. A full stop after a digit ends no sentence: "2021. 12. 7." is a date and "3.5%"
+ * a number, and a sentence cut there leaves "12. 7." standing alone when its other half is taken out.
+ * Every place that takes a line apart into sentences (claims, changes, a reviewer's fix, a lead kept
+ * through an amendment, the shape of a page) cuts it here, so that they all mean the same sentence.
+ */
+export function sentencesOf(text: string, opts: { marksApart?: boolean } = {}): string[] {
+  return text
+    .split(opts.marksApart ? SENTENCE_BREAK_AT_MARKS : SENTENCE_BREAK)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}

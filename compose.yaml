@@ -1,0 +1,213 @@
+# KiWi, production stack. Operator's guide: docs/DEPLOY.md
+#
+#   cp .env.example .env      # set POSTGRES_PASSWORD, KIWI_ADMIN_PASSWORD, LLM_BASE_URL, LLM_MODEL
+#   docker compose up -d
+#
+# Every setting and secret comes from .env, read when containers are created; nothing
+# is baked into an image. .env is used twice: for the ${...} references in this file,
+# and (env_file) as the environment of the API and the workers, so any setting the
+# server understands can be put there without touching this file.
+#
+# Only `web` publishes a port. PostgreSQL and OpenSearch are reachable from inside the
+# stack only. OpenSearch runs without its security plugin, so do not publish its port.
+name: kiwi
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+# API and worker are the same image with a different command.
+x-server: &server
+  image: kiwi/server:${KIWI_VERSION:-latest}
+  build:
+    context: .
+    dockerfile: docker/server/Dockerfile
+  restart: unless-stopped
+  init: true
+  env_file:
+    - .env
+  volumes:
+    - data:/data
+  # Model servers on this same machine are reachable as host.docker.internal.
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+# These win over the same names in .env.
+x-server-environment: &server-environment
+  DATABASE_URL: postgres://kiwi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/kiwi
+  OPENSEARCH_URL: http://opensearch:9200
+  DATA_DIR: /data
+  HOST: 0.0.0.0
+  PORT: "4100"
+  # Required, so that a forgotten value cannot fall back to a default: the seeded
+  # administrator would get a known (or empty) password, and an unset model address
+  # would fall back to an endpoint on the public internet.
+  KIWI_ADMIN_PASSWORD: ${KIWI_ADMIN_PASSWORD:?set KIWI_ADMIN_PASSWORD in .env}
+  LLM_BASE_URL: ${LLM_BASE_URL:?set LLM_BASE_URL in .env}
+  LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+
+services:
+  postgres:
+    image: kiwi/postgres:${KIWI_VERSION:-latest}
+    build:
+      context: ./docker/postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kiwi
+      POSTGRES_USER: kiwi
+      # Applied when the volume is first initialised; changing it later does not change the database's password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # Each API or worker process keeps up to 20 connections.
+    command:
+      - postgres
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}
+      # What the planner may assume the operating system caches besides shared_buffers.
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}
+      # Memory one sort or hash may use before it spills to disk; several can run in one query.
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-256MB}
+      # The volume is assumed to be on solid-state storage. Set 4 for spinning disks.
+      - -c
+      - random_page_cost=${POSTGRES_RANDOM_PAGE_COST:-1.1}
+    # Parallel queries share memory here; it has to hold what they hash and sort together.
+    shm_size: ${POSTGRES_SHM_SIZE:-256m}
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U kiwi -d kiwi"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 1m
+    logging: *logging
+
+  # OpenSearch with the Korean analyzer (nori). The index can always be rebuilt from PostgreSQL.
+  opensearch:
+    image: kiwi/opensearch:${KIWI_VERSION:-latest}
+    build:
+      context: ./docker/opensearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      bootstrap.memory_lock: "true"
+      # Heap: about half of the memory meant for OpenSearch, and no more than 31g.
+      OPENSEARCH_JAVA_OPTS: "-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - os:/usr/share/opensearch/data
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    stop_grace_period: 1m
+    logging: *logging
+
+  api:
+    <<: *server
+    command: [api]
+    environment:
+      <<: *server-environment
+      # Where the API reads the app's index.html, to answer page addresses with the page
+      # already written into it (title, description, text) for search engines and previews.
+      WEB_SHELL_URL: http://web:8080/index.html
+      # The web server in front of it, whose X-Forwarded-For, -Host and -Proto the API believes.
+      # It reaches the API over this stack's own network, whose address Docker picks from the
+      # private ranges; nothing else can reach the API, whose port is not published.
+      API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    # Healthy means: migrations applied, first data seeded, and the database answers.
+    healthcheck:
+      test: [CMD, kiwi, healthcheck]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # Reads uploaded files, writes and amends pages, keeps the index. Scale it with
+  # WORKER_REPLICAS in .env (or `docker compose up -d --scale worker=3`): workers share
+  # one queue in PostgreSQL and take tasks without stepping on each other. The limit is
+  # the model server, which receives up to LLM_CONCURRENCY calls from every worker.
+  worker:
+    <<: *server
+    command: [worker]
+    environment:
+      <<: *server-environment
+      # The watched folder as the worker sees it. Empty (not watching) unless WATCH_DIR is set.
+      WATCH_DIR: ${WATCH_DIR:+/inbox}
+    volumes:
+      - data:/data
+      # The watched folder. Set WATCH_DIR in .env to an absolute path on this machine,
+      # e.g. the mounted shared drive where regulations are kept: it is mounted
+      # read-only at /inbox and files saved there are taken in as if uploaded. The
+      # folder must exist and be readable by uid 1000. While WATCH_DIR is empty, an
+      # unused empty volume takes its place.
+      - ${WATCH_DIR:-inbox}:/inbox:ro
+    depends_on:
+      # The API migrates and seeds first; the workers then find that work done.
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    deploy:
+      replicas: ${WORKER_REPLICAS:-1}
+    # A stopping worker lets the tasks in hand finish for WORKER_STOP_GRACE_SECONDS (50),
+    # then hands back to the queue what is still running, for the next worker to take at once.
+    stop_grace_period: 1m
+
+  # nginx: the app's static files, and /api and /mcp forwarded to the API.
+  web:
+    image: kiwi/web:${KIWI_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: docker/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      # A TLS-terminating proxy in front of this stack: its address or CIDR, so that the
+      # client addresses it reports are believed. The default believes nobody.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-127.0.0.1}
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+volumes:
+  pg:      # the database: the source of truth
+  os:      # the search index: rebuildable
+  data:    # uploaded originals, shared by api and worker
+  inbox:   # placeholder for the watched folder while WATCH_DIR is empty

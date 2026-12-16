@@ -1,0 +1,474 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R 19 0 R 21 0 R 23 0 R 25 0 R 27 0 R 29 0 R 31 0 R 33 0 R] /Count 14 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Producer (KiWi demo corpus builder) /Title (RoveDock RD-200 Installation and Operation Manual) >>
+endobj
+6 0 obj
+<<  /Length 1328 >>
+stream
+BT /F2 19 Tf 62 750.89 Td (RoveDock RD-200 Docking Station) Tj ET
+BT /F1 10.5 Tf 62 727.39 Td (Installation and Operation Manual) Tj ET
+BT /F1 10.5 Tf 62 705.89 Td (Edition 1.2 \267 May 2026 \267 Quillon Mobility Co., Ltd.) Tj ET
+BT /F1 10.5 Tf 62 684.39 Td (Fictional document written for the KiWi demo corpus. Quillon Mobility and the RoveDock product do) Tj ET
+BT /F1 10.5 Tf 62 669.89 Td (not exist. Do not use this manual for real equipment.) Tj ET
+BT /F1 10.5 Tf 62 648.39 Td (This manual covers two models: the RD-200 with six bays and the RD-200X with ten bays. Both) Tj ET
+BT /F1 10.5 Tf 62 633.89 Td (share one controller, one installation procedure and one set of error codes. Where they differ, the) Tj ET
+BT /F1 10.5 Tf 62 619.39 Td (difference is stated.) Tj ET
+BT /F1 10.5 Tf 62 597.89 Td (Contents: about this manual and definitions \(page 2\), safety \(page 3\), technical specifications \(page) Tj ET
+BT /F1 10.5 Tf 62 583.39 Td (4\), site requirements \(pages 5 and 6\), installation \(pages 7 and 8\), commissioning \(page 9\), daily) Tj ET
+BT /F1 10.5 Tf 62 568.89 Td (operation \(pages 10 and 11\), maintenance \(pages 12 and 13\), troubleshooting and error codes \(page) Tj ET
+BT /F1 10.5 Tf 62 554.39 Td (14\).) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 1 of 14) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<<  /Length 2196 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (1. About this manual) Tj ET
+BT /F1 10.5 Tf 62 728.39 Td (This manual is written for three groups of readers: site planners who choose where a dock stands,) Tj ET
+BT /F1 10.5 Tf 62 713.89 Td (installers who anchor and connect it, and operations staff who look after it once it is in service. Read) Tj ET
+BT /F1 10.5 Tf 62 699.39 Td (the safety chapter before any other work on a dock.) Tj ET
+BT /F1 10.5 Tf 62 677.89 Td (Text marked Caution describes a step in which equipment can be damaged or a person hurt. Text) Tj ET
+BT /F1 10.5 Tf 62 663.39 Td (marked Note gives background that is useful but not required.) Tj ET
+BT /F2 13.5 Tf 62 628.89 Td (2. Definitions) Tj ET
+BT /F1 10.5 Tf 62 610.89 Td (The terms below are used throughout the manual with the meanings given here.) Tj ET
+BT /F2 11 Tf 62 582.89 Td (2.1 Bay) Tj ET
+BT /F1 10.5 Tf 62 566.39 Td (A bay is one parking position of a dock. Each bay has a locking jaw, a charging contact and a status) Tj ET
+BT /F1 10.5 Tf 62 551.89 Td (light. An RD-200 has six bays and an RD-200X has ten.) Tj ET
+BT /F2 11 Tf 62 523.89 Td (2.2 Rated Dock Interval \(RDI\)) Tj ET
+BT /F1 10.5 Tf 62 507.39 Td (The Rated Dock Interval is the longest time a scooter may stay locked in one bay without being) Tj ET
+BT /F1 10.5 Tf 62 492.89 Td (rented before the dock reports it as abandoned. For both models the Rated Dock Interval is 72 hours.) Tj ET
+BT /F1 10.5 Tf 62 478.39 Td (It can be shortened, but not lengthened, from the operations centre.) Tj ET
+BT /F2 11 Tf 62 450.39 Td (2.3 Dock controller) Tj ET
+BT /F1 10.5 Tf 62 433.89 Td (The dock controller is the computer inside the base cabinet. It locks and releases bays, switches) Tj ET
+BT /F1 10.5 Tf 62 419.39 Td (charging on and off and reports to the operations centre over the mobile network.) Tj ET
+BT /F2 11 Tf 62 391.39 Td (2.4 Return confirmation) Tj ET
+BT /F1 10.5 Tf 62 374.89 Td (A return confirmation is the message the dock sends when a scooter is locked in a bay. A rental ends) Tj ET
+BT /F1 10.5 Tf 62 360.39 Td (only when the return confirmation has been received.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 2 of 14) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<<  /Length 1767 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (3. Safety) Tj ET
+BT /F2 11 Tf 62 721.89 Td (3.1 Electrical safety) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (The dock is connected to a 220 V supply. Only a licensed electrician may open the power) Tj ET
+BT /F1 10.5 Tf 62 690.89 Td (compartment. Switch off the supply at the isolator and lock it before opening any cover marked with) Tj ET
+BT /F1 10.5 Tf 62 676.39 Td (the lightning symbol. The bay contacts carry low voltage only while a scooter is locked in the bay.) Tj ET
+BT /F2 11 Tf 62 648.39 Td (3.2 Moving parts) Tj ET
+BT /F1 10.5 Tf 62 631.89 Td (The locking jaws close with a force of up to 400 newtons. Keep fingers away from a bay while its light) Tj ET
+BT /F1 10.5 Tf 62 617.39 Td (is flashing white, which means the jaw is about to move.) Tj ET
+BT /F1 10.5 Tf 62 595.89 Td (Caution: never force a jaw open by hand. Use the release command from the operations centre or) Tj ET
+BT /F1 10.5 Tf 62 581.39 Td (the service key described in section 9.2.) Tj ET
+BT /F2 11 Tf 62 553.39 Td (3.3 Working in a public area) Tj ET
+BT /F1 10.5 Tf 62 536.89 Td (Docks stand on pavements and squares. Fence off the work area with barriers at least 1 metre from) Tj ET
+BT /F1 10.5 Tf 62 522.39 Td (the dock, keep a clear walking route of at least 1.5 metres past the barriers and do not leave tools in) Tj ET
+BT /F1 10.5 Tf 62 507.89 Td (the walking route.) Tj ET
+BT /F2 11 Tf 62 479.89 Td (3.4 Weather) Tj ET
+BT /F1 10.5 Tf 62 463.39 Td (Do not install or service a dock in rain, in wind above 15 metres per second or when the ground is) Tj ET
+BT /F1 10.5 Tf 62 448.89 Td (frozen. The cabinet seals are rated for operation in rain, not for opening in it.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 3 of 14) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<<  /Length 2558 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (4. Technical specifications) Tj ET
+BT /F1 10.5 Tf 62 728.39 Td (The table below lists the main specifications. Values apply at an ambient temperature of 20 \260C unless) Tj ET
+BT /F1 10.5 Tf 62 713.89 Td (a note says otherwise.) Tj ET
+BT /F2 9.5 Tf 66.5 686.39 Td (Parameter) Tj ET
+BT /F2 9.5 Tf 208.02 686.39 Td (RD-200) Tj ET
+BT /F2 9.5 Tf 254.51 686.39 Td (RD-200X) Tj ET
+0.6 w 62 698.89 m 298.08 698.89 l S
+BT /F1 9.5 Tf 66.5 664.89 Td (Bays per dock \(count\)) Tj ET
+BT /F1 9.5 Tf 208.02 664.89 Td (6) Tj ET
+BT /F1 9.5 Tf 254.51 664.89 Td (10) Tj ET
+0.6 w 62 677.39 m 298.08 677.39 l S
+BT /F1 9.5 Tf 66.5 643.39 Td (Supply voltage \(V AC\)) Tj ET
+BT /F1 9.5 Tf 208.02 643.39 Td (220) Tj ET
+BT /F1 9.5 Tf 254.51 643.39 Td (220) Tj ET
+0.6 w 62 655.89 m 298.08 655.89 l S
+BT /F1 9.5 Tf 66.5 621.89 Td (Charging power per bay \(W\) [a]) Tj ET
+BT /F1 9.5 Tf 208.02 621.89 Td (350) Tj ET
+BT /F1 9.5 Tf 254.51 621.89 Td (450) Tj ET
+0.6 w 62 634.39 m 298.08 634.39 l S
+BT /F1 9.5 Tf 66.5 600.39 Td (Standby power \(W\)) Tj ET
+BT /F1 9.5 Tf 208.02 600.39 Td (18) Tj ET
+BT /F1 9.5 Tf 254.51 600.39 Td (24) Tj ET
+0.6 w 62 612.89 m 298.08 612.89 l S
+BT /F1 9.5 Tf 66.5 578.89 Td (Weight without canopy \(kg\)) Tj ET
+BT /F1 9.5 Tf 208.02 578.89 Td (86) Tj ET
+BT /F1 9.5 Tf 254.51 578.89 Td (132) Tj ET
+0.6 w 62 591.39 m 298.08 591.39 l S
+BT /F1 9.5 Tf 66.5 557.39 Td (Footprint \(m\)) Tj ET
+BT /F1 9.5 Tf 208.02 557.39 Td (2.4 x 0.8) Tj ET
+BT /F1 9.5 Tf 254.51 557.39 Td (3.9 x 0.8) Tj ET
+0.6 w 62 569.89 m 298.08 569.89 l S
+BT /F1 9.5 Tf 66.5 535.89 Td (Operating temperature \(\260C\) [b]) Tj ET
+BT /F1 9.5 Tf 208.02 535.89 Td (-20 to 45) Tj ET
+BT /F1 9.5 Tf 254.51 535.89 Td (-20 to 45) Tj ET
+0.6 w 62 548.39 m 298.08 548.39 l S
+0.6 w 62 526.89 m 298.08 526.89 l S
+0.6 w 62 698.89 m 62 526.89 l S
+0.6 w 203.52 698.89 m 203.52 526.89 l S
+0.6 w 250.01 698.89 m 250.01 526.89 l S
+0.6 w 298.08 698.89 m 298.08 526.89 l S
+BT /F1 8.8 Tf 62 508.09 Td ([a] Charging power drops to 200 W per bay when more than four bays charge at once on a 16 A supply.) Tj ET
+BT /F1 8.8 Tf 62 492.59 Td ([b] Below 0 \260C the dock warms each scooter battery before charging, which adds up to 25 minutes to the charging) Tj ET
+BT /F1 8.8 Tf 74.23 481.09 Td (time.) Tj ET
+BT /F1 10.5 Tf 62 463.89 Td (All metal parts are galvanised steel with a powder coat. The canopy is polycarbonate. The base) Tj ET
+BT /F1 10.5 Tf 62 449.39 Td (cabinet has protection class IP55.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 4 of 14) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<<  /Length 1681 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (5. Site requirements) Tj ET
+BT /F2 11 Tf 62 721.89 Td (5.1 Footprint and clearance) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (Plan the site from the footprint in chapter 4. Add 0.6 metres in front of the bays so that a rider can roll) Tj ET
+BT /F1 10.5 Tf 62 690.89 Td (a scooter in and out, and keep a clear walking route of at least 1.5 metres between the dock and any) Tj ET
+BT /F1 10.5 Tf 62 676.39 Td (building, kerb or street furniture.) Tj ET
+BT /F2 11 Tf 62 648.39 Td (5.2 Ground) Tj ET
+BT /F1 10.5 Tf 62 631.89 Td (The dock is anchored with eight bolts into concrete at least 150 millimetres thick. Paving slabs on) Tj ET
+BT /F1 10.5 Tf 62 617.39 Td (sand are not strong enough. If the site is paved with slabs, lay a concrete pad of the size of the) Tj ET
+BT /F1 10.5 Tf 62 602.89 Td (footprint first and let it cure for seven days.) Tj ET
+BT /F1 10.5 Tf 62 581.39 Td (The ground may slope by no more than 3% along the length of the dock and 2% across it.) Tj ET
+BT /F2 11 Tf 62 553.39 Td (5.3 Power supply) Tj ET
+BT /F1 10.5 Tf 62 536.89 Td (Each dock needs its own 220 V circuit protected by a 16 A or 32 A breaker with a residual current) Tj ET
+BT /F1 10.5 Tf 62 522.39 Td (device. A 16 A supply is enough for an RD-200. An RD-200X should have a 32 A supply, or charging) Tj ET
+BT /F1 10.5 Tf 62 507.89 Td (power per bay is reduced as described in note [a] of chapter 4.) Tj ET
+BT /F1 10.5 Tf 62 486.39 Td (Run the supply cable in a duct under the concrete pad. Leave 1 metre of cable coiled inside the base) Tj ET
+BT /F1 10.5 Tf 62 471.89 Td (cabinet.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 5 of 14) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
+endobj
+16 0 obj
+<<  /Length 1592 >>
+stream
+BT /F2 11 Tf 62 752.89 Td (5.4 Mobile network) Tj ET
+BT /F1 10.5 Tf 62 736.39 Td (The dock controller needs mobile network coverage of at least two bars at the cabinet. Test coverage) Tj ET
+BT /F1 10.5 Tf 62 721.89 Td (at the site with a phone on the same network before the concrete pad is laid. A dock that cannot) Tj ET
+BT /F1 10.5 Tf 62 707.39 Td (report to the operations centre still locks and charges scooters, but rentals cannot end at it.) Tj ET
+BT /F2 11 Tf 62 679.39 Td (5.5 Permits and local rules) Tj ET
+BT /F1 10.5 Tf 62 662.89 Td (A dock is street furniture, and the local authority's permission is needed before it is installed. In) Tj ET
+BT /F1 10.5 Tf 62 648.39 Td (Garam City the dock must not stand in a zone where the city's parking regulation forbids scooter) Tj ET
+BT /F1 10.5 Tf 62 633.89 Td (parking: within 3 metres of a pedestrian crossing, within 5 metres of a bus stop platform, on tactile) Tj ET
+BT /F1 10.5 Tf 62 619.39 Td (paving or within 3 metres of a metro station entrance.) Tj ET
+BT /F1 10.5 Tf 62 597.89 Td (Note: some districts set their own rules. Check the district rules as well as the city rules before) Tj ET
+BT /F1 10.5 Tf 62 583.39 Td (choosing a site.) Tj ET
+BT /F2 11 Tf 62 555.39 Td (5.6 Visibility) Tj ET
+BT /F1 10.5 Tf 62 538.89 Td (Place the dock where riders see it before they reach their destination. Surveys of dock pilots found) Tj ET
+BT /F1 10.5 Tf 62 524.39 Td (that docks change where trips end mainly when the dock is on the rider's way.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 6 of 14) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
+endobj
+18 0 obj
+<<  /Length 1378 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (6. Installation) Tj ET
+BT /F2 11 Tf 62 721.89 Td (6.1 Unpacking) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (The dock is delivered in three crates: the base cabinet, the bay rail and the canopy. Check the crates) Tj ET
+BT /F1 10.5 Tf 62 690.89 Td (for damage before signing the delivery note. Lift the base cabinet only with the two lifting eyes on its) Tj ET
+BT /F1 10.5 Tf 62 676.39 Td (top and a lifting device rated for at least 200 kilograms.) Tj ET
+BT /F1 10.5 Tf 62 654.89 Td (Remove the transport lock from the bay rail before installation. It is the red bracket at the left end of) Tj ET
+BT /F1 10.5 Tf 62 640.39 Td (the rail.) Tj ET
+BT /F2 11 Tf 62 612.39 Td (6.2 Anchoring) Tj ET
+BT /F1 10.5 Tf 62 595.89 Td (1. Mark the eight bolt holes with the drilling template supplied in the base crate.) Tj ET
+BT /F1 10.5 Tf 62 574.39 Td (2. Drill the holes 120 millimetres deep with a 16 millimetre drill.) Tj ET
+BT /F1 10.5 Tf 62 552.89 Td (3. Clean the holes with compressed air and fill them with the resin anchor supplied.) Tj ET
+BT /F1 10.5 Tf 62 531.39 Td (4. Set the base cabinet and the bay rail on the anchors and tighten the nuts to 60 newton metres.) Tj ET
+BT /F1 10.5 Tf 62 509.89 Td (Caution: do not load the dock for 24 hours while the resin cures.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 7 of 14) Tj ET
+endstream
+endobj
+19 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 18 0 R >>
+endobj
+20 0 obj
+<<  /Length 1253 >>
+stream
+BT /F2 11 Tf 62 752.89 Td (6.3 Electrical connection) Tj ET
+BT /F1 10.5 Tf 62 736.39 Td (1. Lock off the supply at the isolator.) Tj ET
+BT /F1 10.5 Tf 62 714.89 Td (2. Bring the supply cable into the power compartment through the bottom gland.) Tj ET
+BT /F1 10.5 Tf 62 693.39 Td (3. Connect line, neutral and earth to the terminal block marked SUPPLY.) Tj ET
+BT /F1 10.5 Tf 62 671.89 Td (4. Connect the bay rail cable to the socket marked BAYS.) Tj ET
+BT /F1 10.5 Tf 62 650.39 Td (5. Close the power compartment and switch the supply on.) Tj ET
+BT /F1 10.5 Tf 62 628.89 Td (The controller starts within two minutes. The display shows the firmware version and then the word) Tj ET
+BT /F1 10.5 Tf 62 614.39 Td (READY.) Tj ET
+BT /F2 11 Tf 62 586.39 Td (6.4 Mounting the canopy) Tj ET
+BT /F1 10.5 Tf 62 569.89 Td (Fit the four canopy posts into the sockets on the bay rail and secure each with two screws. Lower the) Tj ET
+BT /F1 10.5 Tf 62 555.39 Td (canopy onto the posts and fix it with the clips supplied. The canopy is optional where the local) Tj ET
+BT /F1 10.5 Tf 62 540.89 Td (authority does not allow roofs on street furniture; the dock works without it.) Tj ET
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 8 of 14) Tj ET
+endstream
+endobj
+21 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 20 0 R >>
+endobj
+22 0 obj
+<<  /Length 2255 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (7. Commissioning) Tj ET
+BT /F2 11 Tf 62 721.89 Td (7.1 First power-on) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (When the display shows READY, open the service menu with the service key and enter the dock) Tj ET
+BT /F1 10.5 Tf 62 690.89 Td (number printed on the type plate. The controller then registers with the operations centre.) Tj ET
+BT /F2 11 Tf 62 662.89 Td (7.2 Pairing with the operations centre) Tj ET
+BT /F1 10.5 Tf 62 646.39 Td (The operations centre confirms the registration within ten minutes. Until it does, all bay lights flash) Tj ET
+BT /F1 10.5 Tf 62 631.89 Td (amber.) Tj ET
+BT /F2 11 Tf 62 603.89 Td (7.3 Test return) Tj ET
+BT /F1 10.5 Tf 62 587.39 Td (Lock a test scooter in every bay in turn. Each bay must send a return confirmation within 5 seconds) Tj ET
+BT /F1 10.5 Tf 62 572.89 Td (and start charging within 30 seconds. Record the results on the commissioning sheet.) Tj ET
+BT /F2 11 Tf 62 544.89 Td (7.4 Charging times) Tj ET
+BT /F1 10.5 Tf 62 528.39 Td (Charging times measured with a standard 48 V scooter battery at 20 \260C:) Tj ET
+BT /F2 9.5 Tf 66.5 500.89 Td (Battery level at return \(%\)) Tj ET
+BT /F2 9.5 Tf 190.58 500.89 Td (Time to full, RD-200 bay \(min\)) Tj ET
+BT /F2 9.5 Tf 333.13 500.89 Td (Time to full, RD-200X bay \(min\)) Tj ET
+0.6 w 62 513.39 m 477.52 513.39 l S
+BT /F1 9.5 Tf 66.5 479.39 Td (10) Tj ET
+BT /F1 9.5 Tf 190.58 479.39 Td (210) Tj ET
+BT /F1 9.5 Tf 333.13 479.39 Td (165) Tj ET
+0.6 w 62 491.89 m 477.52 491.89 l S
+BT /F1 9.5 Tf 66.5 457.89 Td (30) Tj ET
+BT /F1 9.5 Tf 190.58 457.89 Td (160) Tj ET
+BT /F1 9.5 Tf 333.13 457.89 Td (125) Tj ET
+0.6 w 62 470.39 m 477.52 470.39 l S
+BT /F1 9.5 Tf 66.5 436.39 Td (50) Tj ET
+BT /F1 9.5 Tf 190.58 436.39 Td (115) Tj ET
+BT /F1 9.5 Tf 333.13 436.39 Td (90) Tj ET
+0.6 w 62 448.89 m 477.52 448.89 l S
+BT /F1 9.5 Tf 66.5 414.89 Td (70) Tj ET
+BT /F1 9.5 Tf 190.58 414.89 Td (70) Tj ET
+BT /F1 9.5 Tf 333.13 414.89 Td (55) Tj ET
+0.6 w 62 427.39 m 477.52 427.39 l S
+0.6 w 62 405.89 m 477.52 405.89 l S
+0.6 w 62 513.39 m 62 405.89 l S
+0.6 w 186.08 513.39 m 186.08 405.89 l S
+0.6 w 328.63 513.39 m 328.63 405.89 l S
+0.6 w 477.52 513.39 m 477.52 405.89 l S
+BT /F1 8 Tf 203.37 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 9 of 14) Tj ET
+endstream
+endobj
+23 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 22 0 R >>
+endobj
+24 0 obj
+<<  /Length 1293 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (8. Daily operation) Tj ET
+BT /F2 11 Tf 62 721.89 Td (8.1 Returning a scooter) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (A rider pushes the scooter into a free bay until the jaw closes. The bay light turns blue, the dock) Tj ET
+BT /F1 10.5 Tf 62 690.89 Td (sends a return confirmation and the rental ends in the app. If the light turns red, the scooter was not) Tj ET
+BT /F1 10.5 Tf 62 676.39 Td (locked: pull it out and push it in again.) Tj ET
+BT /F2 11 Tf 62 648.39 Td (8.2 Releasing a scooter) Tj ET
+BT /F1 10.5 Tf 62 631.89 Td (A rider scans the code on the scooter with the app. The operations centre tells the dock to open the) Tj ET
+BT /F1 10.5 Tf 62 617.39 Td (jaw, and the bay light flashes white for 3 seconds before the jaw opens. The rider has 20 seconds to) Tj ET
+BT /F1 10.5 Tf 62 602.89 Td (take the scooter out; after that the jaw closes again and the rental is cancelled without charge.) Tj ET
+BT /F2 11 Tf 62 574.89 Td (8.3 Charging while docked) Tj ET
+BT /F1 10.5 Tf 62 558.39 Td (Charging starts automatically. The dock charges scooters with the lowest battery first when the) Tj ET
+BT /F1 10.5 Tf 62 543.89 Td (supply cannot charge all bays at full power.) Tj ET
+BT /F1 8 Tf 201.15 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 10 of 14) Tj ET
+endstream
+endobj
+25 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 24 0 R >>
+endobj
+26 0 obj
+<<  /Length 1731 >>
+stream
+BT /F2 11 Tf 62 752.89 Td (8.4 Status lights) Tj ET
+BT /F2 9.5 Tf 66.5 730.39 Td (Light) Tj ET
+BT /F2 9.5 Tf 140.96 730.39 Td (Meaning) Tj ET
+0.6 w 62 742.89 m 331.87 742.89 l S
+BT /F1 9.5 Tf 66.5 708.89 Td (Off) Tj ET
+BT /F1 9.5 Tf 140.96 708.89 Td (Bay free) Tj ET
+0.6 w 62 721.39 m 331.87 721.39 l S
+BT /F1 9.5 Tf 66.5 687.39 Td (Blue) Tj ET
+BT /F1 9.5 Tf 140.96 687.39 Td (Scooter locked and charging) Tj ET
+0.6 w 62 699.89 m 331.87 699.89 l S
+BT /F1 9.5 Tf 66.5 665.89 Td (Green) Tj ET
+BT /F1 9.5 Tf 140.96 665.89 Td (Scooter locked and fully charged) Tj ET
+0.6 w 62 678.39 m 331.87 678.39 l S
+BT /F1 9.5 Tf 66.5 644.39 Td (Flashing white) Tj ET
+BT /F1 9.5 Tf 140.96 644.39 Td (Jaw about to move) Tj ET
+0.6 w 62 656.89 m 331.87 656.89 l S
+BT /F1 9.5 Tf 66.5 622.89 Td (Red) Tj ET
+BT /F1 9.5 Tf 140.96 622.89 Td (Scooter not locked, or a fault in the bay) Tj ET
+0.6 w 62 635.39 m 331.87 635.39 l S
+BT /F1 9.5 Tf 66.5 601.39 Td (Flashing amber) Tj ET
+BT /F1 9.5 Tf 140.96 601.39 Td (Dock not connected to the operations centre) Tj ET
+0.6 w 62 613.89 m 331.87 613.89 l S
+0.6 w 62 592.39 m 331.87 592.39 l S
+0.6 w 62 742.89 m 62 592.39 l S
+0.6 w 136.46 742.89 m 136.46 592.39 l S
+0.6 w 331.87 742.89 m 331.87 592.39 l S
+BT /F2 11 Tf 62 565.39 Td (8.5 Reports to the operations centre) Tj ET
+BT /F1 10.5 Tf 62 548.89 Td (Every 15 minutes the dock reports which bays are occupied, the battery level of each scooter and) Tj ET
+BT /F1 10.5 Tf 62 534.39 Td (any fault. It reports at once when a scooter is returned or released, when a jaw fails to close and) Tj ET
+BT /F1 10.5 Tf 62 519.89 Td (when a scooter passes the Rated Dock Interval.) Tj ET
+BT /F1 8 Tf 201.15 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 11 of 14) Tj ET
+endstream
+endobj
+27 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 26 0 R >>
+endobj
+28 0 obj
+<<  /Length 1290 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (9. Maintenance) Tj ET
+BT /F2 11 Tf 62 721.89 Td (9.1 Weekly checks) Tj ET
+BT /F1 10.5 Tf 62 705.39 Td (Once a week, operations staff should check every dock they look after:) Tj ET
+BT /F1 10.5 Tf 62 683.89 Td (1. Clean the bay contacts with a dry cloth.) Tj ET
+BT /F1 10.5 Tf 62 662.39 Td (2. Check that every bay light works by returning and releasing a test scooter.) Tj ET
+BT /F1 10.5 Tf 62 640.89 Td (3. Remove litter from the bay rail and the drainage slots.) Tj ET
+BT /F1 10.5 Tf 62 619.39 Td (4. Check that the canopy clips are tight.) Tj ET
+BT /F2 11 Tf 62 591.39 Td (9.2 Quarterly service) Tj ET
+BT /F1 10.5 Tf 62 574.89 Td (Every three months a technician should open the base cabinet, check the terminal block for) Tj ET
+BT /F1 10.5 Tf 62 560.39 Td (discolouration, test the residual current device and update the controller firmware. The service key) Tj ET
+BT /F1 10.5 Tf 62 545.89 Td (opens the cabinet and also lets the technician open a single jaw by hand in an emergency.) Tj ET
+BT /F1 10.5 Tf 62 524.39 Td (Caution: switch off and lock the supply before opening the power compartment, as described in) Tj ET
+BT /F1 10.5 Tf 62 509.89 Td (section 3.1.) Tj ET
+BT /F1 8 Tf 201.15 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 12 of 14) Tj ET
+endstream
+endobj
+29 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 28 0 R >>
+endobj
+30 0 obj
+<<  /Length 1355 >>
+stream
+BT /F2 11 Tf 62 752.89 Td (9.3 Abandoned scooters) Tj ET
+BT /F1 10.5 Tf 62 736.39 Td (A scooter that stays locked in a bay longer than the Rated Dock Interval defined in section 2.2 is) Tj ET
+BT /F1 10.5 Tf 62 721.89 Td (reported to the operations centre as abandoned. The bay light turns green and flashes slowly so that) Tj ET
+BT /F1 10.5 Tf 62 707.39 Td (staff can find it.) Tj ET
+BT /F1 10.5 Tf 62 685.89 Td (Operations staff must collect an abandoned scooter within 24 hours of the report. Abandoned) Tj ET
+BT /F1 10.5 Tf 62 671.39 Td (scooters occupy bays that riders need, and a dock with every bay occupied sends riders back to) Tj ET
+BT /F1 10.5 Tf 62 656.89 Td (parking on the pavement.) Tj ET
+BT /F2 11 Tf 62 628.89 Td (9.4 Docks and towing) Tj ET
+BT /F1 10.5 Tf 62 612.39 Td (A scooter locked in a bay is parked lawfully and is not towed, even when the dock stands close to a) Tj ET
+BT /F1 10.5 Tf 62 597.89 Td (no-parking zone. A scooter left next to a full dock, outside a bay, is parked like any other scooter and) Tj ET
+BT /F1 10.5 Tf 62 583.39 Td (may be towed under the local rules. Keep enough free bays at busy docks to avoid this; the) Tj ET
+BT /F1 10.5 Tf 62 568.89 Td (operations centre can warn when a dock has fewer than two free bays.) Tj ET
+BT /F1 8 Tf 201.15 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 13 of 14) Tj ET
+endstream
+endobj
+31 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 30 0 R >>
+endobj
+32 0 obj
+<<  /Length 2179 >>
+stream
+BT /F2 13.5 Tf 62 746.39 Td (10. Troubleshooting) Tj ET
+BT /F1 10.5 Tf 62 728.39 Td (Most faults show as a red bay light or an error code on the display. Find the code in Appendix A and) Tj ET
+BT /F1 10.5 Tf 62 713.89 Td (follow the action given. If the action does not clear the fault, call the operations centre and give the) Tj ET
+BT /F1 10.5 Tf 62 699.39 Td (dock number from the type plate.) Tj ET
+BT /F2 13.5 Tf 62 664.89 Td (Appendix A. Error codes) Tj ET
+BT /F2 9.5 Tf 66.5 640.89 Td (Code) Tj ET
+BT /F2 9.5 Tf 102.5 640.89 Td (Meaning) Tj ET
+BT /F2 9.5 Tf 266.74 640.89 Td (Action) Tj ET
+0.6 w 62 653.39 m 487.73 653.39 l S
+BT /F1 9.5 Tf 66.5 619.39 Td (E01) Tj ET
+BT /F1 9.5 Tf 102.5 619.39 Td (Supply voltage too low) Tj ET
+BT /F1 9.5 Tf 266.74 619.39 Td (Check the breaker and the supply cable) Tj ET
+0.6 w 62 631.89 m 487.73 631.89 l S
+BT /F1 9.5 Tf 66.5 597.89 Td (E04) Tj ET
+BT /F1 9.5 Tf 102.5 597.89 Td (Jaw did not close) Tj ET
+BT /F1 9.5 Tf 266.74 597.89 Td (Remove the scooter, clean the jaw and try again) Tj ET
+0.6 w 62 610.39 m 487.73 610.39 l S
+BT /F1 9.5 Tf 66.5 576.39 Td (E07) Tj ET
+BT /F1 9.5 Tf 102.5 576.39 Td (Charging contact fault) Tj ET
+BT /F1 9.5 Tf 266.74 576.39 Td (Clean the bay contacts; call a technician if it returns) Tj ET
+0.6 w 62 588.89 m 487.73 588.89 l S
+BT /F1 9.5 Tf 66.5 554.89 Td (E12) Tj ET
+BT /F1 9.5 Tf 102.5 554.89 Td (No mobile network) Tj ET
+BT /F1 9.5 Tf 266.74 554.89 Td (Check coverage; restart the controller) Tj ET
+0.6 w 62 567.39 m 487.73 567.39 l S
+BT /F1 9.5 Tf 66.5 533.39 Td (E19) Tj ET
+BT /F1 9.5 Tf 102.5 533.39 Td (Scooter past the Rated Dock Interval) Tj ET
+BT /F1 9.5 Tf 266.74 533.39 Td (Collect the scooter within 24 hours) Tj ET
+0.6 w 62 545.89 m 487.73 545.89 l S
+0.6 w 62 524.39 m 487.73 524.39 l S
+0.6 w 62 653.39 m 62 524.39 l S
+0.6 w 98 653.39 m 98 524.39 l S
+0.6 w 262.24 653.39 m 262.24 524.39 l S
+0.6 w 487.73 653.39 m 487.73 524.39 l S
+BT /F1 10.5 Tf 62 503.89 Td (End of manual. RoveDock and Quillon Mobility are fictional names used only in the KiWi demo) Tj ET
+BT /F1 10.5 Tf 62 489.39 Td (corpus.) Tj ET
+BT /F1 8 Tf 201.15 40 Td (RoveDock RD-200 Manual, Edition 1.2 \267 page 14 of 14) Tj ET
+endstream
+endobj
+33 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 32 0 R >>
+endobj
+xref
+0 34
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000212 00000 n 
+0000000309 00000 n 
+0000000411 00000 n 
+0000000528 00000 n 
+0000001909 00000 n 
+0000002051 00000 n 
+0000004300 00000 n 
+0000004442 00000 n 
+0000006263 00000 n 
+0000006407 00000 n 
+0000009019 00000 n 
+0000009163 00000 n 
+0000010898 00000 n 
+0000011042 00000 n 
+0000012688 00000 n 
+0000012832 00000 n 
+0000014264 00000 n 
+0000014408 00000 n 
+0000015715 00000 n 
+0000015859 00000 n 
+0000018168 00000 n 
+0000018312 00000 n 
+0000019659 00000 n 
+0000019803 00000 n 
+0000021588 00000 n 
+0000021732 00000 n 
+0000023076 00000 n 
+0000023220 00000 n 
+0000024629 00000 n 
+0000024773 00000 n 
+0000027006 00000 n 
+trailer
+<< /Size 34 /Root 1 0 R /Info 5 0 R >>
+startxref
+27150
+%%EOF

@@ -1,0 +1,81 @@
+name: Bug report
+description: Something KiWi does wrongly. (Write in English or Korean.)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A security problem?** Do not file it here. Report it privately: Security tab → Report a
+        vulnerability (see SECURITY.md).
+
+        **No real material.** Do not attach real documents, screenshots of them, personal data,
+        API keys or `.env` contents. Show the problem with a made-up file, or with the demo corpus
+        in `examples/demo/files`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps from a clean state. Name the file (or attach a made-up one), the page, the search.
+      placeholder: |
+        1. Upload examples/demo/files/garam-parking-regulation-2026-03.hwpx to a new collection
+        2. Wait for the page to be written
+        3. Open it and …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Taking in sources (upload, watched folder, formats)
+        - Reading sources (extraction, tables, scans, figures)
+        - Search and answers
+        - Writing pages (content, citations, verification)
+        - Keeping pages current (new versions, patrol, agents)
+        - Review, locks and human edits
+        - Read rights (who sees what)
+        - Administration and statistics
+        - API, MCP, Markdown and SEO output
+        - Installation, Docker, upgrades, backup
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release (KIWI_VERSION) or the commit (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Installation
+      options:
+        - Docker stack (compose.yaml)
+        - Offline bundle (scripts/offline-bundle.sh)
+        - Development setup (pnpm dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `cli check`
+      description: |
+        `docker compose exec api kiwi cli check`, or `pnpm --filter @kiwi/server cli check` in development.
+        It prints no secrets. Say which models you use (hosted or your own, and which), never their keys.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: The lines around the problem. Remove anything that quotes your documents.
+      render: text

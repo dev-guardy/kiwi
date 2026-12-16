@@ -1,0 +1,219 @@
+/**
+ * Looking at pictures.
+ *
+ * Two jobs, both done once per distinct picture and remembered by its hash:
+ *   - a figure inside a document is described, so that it can be found by search,
+ *     cited by an article, and shown where it explains something;
+ *   - a page that is only a picture (a scan, a photographed notice) is read for its text.
+ *
+ * What the model says about a picture is a reading, not the source. Readers are
+ * always shown the picture itself next to it.
+ */
+import { z } from 'zod';
+import { config } from '../config.ts';
+import { prompts, transcriptFigure } from '../content/index.ts';
+import { chat, chatJson } from './client.ts';
+
+export const visionEnabled = () => !!config.vision.model;
+
+export const FIGURE_KINDS = [
+  'photo',
+  'diagram',
+  'chart',
+  'table',
+  'map',
+  'screenshot',
+  'form',
+  'document',
+  'decoration',
+] as const;
+
+const Reading = z.object({
+  kind: z.enum(FIGURE_KINDS).catch('photo'),
+  description: z.string().max(1600).catch(''),
+  text: z.string().max(6000).catch(''),
+});
+/**
+ * `v`: the instructions it was read with, as kept (ingest/figures.ts, FIGURE_READING). `checked`: a picture read as a
+ * photo or a document was looked at again for being only decoration (looksDecorative).
+ */
+export type FigureReading = z.infer<typeof Reading> & { v?: number; checked?: boolean };
+
+/** Describe a figure. `context` is the text around it in the document. */
+export async function readFigure(
+  image: { mime: string; data: Uint8Array },
+  context: { title?: string; caption?: string; near?: string },
+  taskId?: string,
+): Promise<FigureReading> {
+  const say = prompts.vision.figure;
+  const lines = [
+    context.title ? say.document(context.title) : '',
+    context.caption ? say.caption(context.caption) : '',
+    context.near ? say.near(context.near.slice(0, 1200)) : '',
+  ].filter(Boolean);
+  const r = await chatJson(
+    {
+      purpose: 'vision.figure',
+      system: say.system,
+      user: say.user(lines.join('\n')),
+      images: [image],
+      maxTokens: 2500,
+      temperature: 0.1,
+      taskId,
+    },
+    Reading,
+  );
+  return { ...r, description: ownWords(r.description, `${r.text} ${context.caption ?? ''} ${context.near ?? ''}`) };
+}
+
+const Decorative = z.object({ decorative: z.boolean().catch(false) });
+
+/**
+ * A second look at a picture read as a photo or as a document, by the text model from what the picture was read to
+ * show: the vision model calls a cover, a seal or a heading set as a picture a document often enough, and such a
+ * picture is offered nowhere (ingest/figures.ts drops it, ingest/reread-figures.ts stops offering it). Only those two
+ * kinds are asked about: a table, a diagram, a chart, a form or a screenshot tells something by what it is.
+ */
+export async function looksDecorative(
+  r: Pick<FigureReading, 'kind' | 'description' | 'text'>,
+  context: { title?: string; near: string },
+  taskId?: string,
+): Promise<boolean> {
+  if (r.kind !== 'photo' && r.kind !== 'document') return r.kind === 'decoration';
+  const say = prompts.vision.decorative;
+  const out = await chatJson(
+    {
+      purpose: 'vision.decorative',
+      system: say.system,
+      user: say.user({
+        title: context.title ?? '',
+        kind: r.kind,
+        description: r.description,
+        text: r.text.slice(0, 600),
+        context: context.near.slice(0, 800),
+      }),
+      maxTokens: 60,
+      temperature: 0,
+      taskId,
+    },
+    Decorative,
+  ).catch(() => ({ decorative: false }));
+  return out.decorative;
+}
+
+const Page = z.object({
+  lines: z.array(z.string().max(4000)).max(400).catch([]),
+  // Parts of the page that are pictures, not text: described so they are not lost.
+  figures: z.array(z.string().max(600)).max(12).catch([]),
+});
+
+/**
+ * Take a Markdown transcript apart into the lines the rest of the pipeline works with: one paragraph,
+ * item or table row per line, and what the model said about pictures on the page set aside.
+ * Forgiving about what models add although told not to: code fences, heading marks, emphasis,
+ * the separator row of a table.
+ */
+export function linesOfTranscript(markdown: string): { lines: string[]; figures: string[] } {
+  const lines: string[] = [];
+  const figures: string[] = [];
+  for (const raw of markdown.replace(/\r/g, '').split('\n')) {
+    let l = raw.replace(/\s+/g, ' ').trim();
+    if (!l || /^```/.test(l)) continue;
+    // "|---|:--:|" carries no text.
+    if (/^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{0,}:?\s*$/.test(l)) continue;
+    const figure = transcriptFigure(l);
+    if (figure) {
+      figures.push(figure);
+      continue;
+    }
+    if (l.startsWith('|')) {
+      // A row is kept in one shape whatever the spacing: "| a | b |".
+      const cells = l
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((c) =>
+          c
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/\*\*/g, '')
+            .trim(),
+        );
+      if (cells.every((c) => !c)) continue;
+      lines.push(`| ${cells.join(' | ')} |`);
+      continue;
+    }
+    l = l
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .trim();
+    // A rule between sections, or a lone list mark, is not text.
+    if (!l || /^([-*_]\s*){3,}$/.test(l) || /^[-*+]$/.test(l)) continue;
+    lines.push(l);
+  }
+  return { lines: lines.slice(0, 400), figures: figures.slice(0, 12) };
+}
+
+/**
+ * A description is written by the model, in Korean. Ideographs in it that the picture's own text does not
+ * have are another language leaking in ("지원方案的 개요"); taking them out leaves the sentence readable.
+ */
+export function koreanOnly(description: string, own: string): string {
+  return description
+    .replace(/\p{Script=Han}+/gu, (run) => (own.includes(run) ? run : ''))
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,])/g, '$1')
+    .trim();
+}
+
+/** Only Korean has that leak to mend; in another content language a description stays as the model wrote it. */
+const ownWords = config.contentLang === 'ko' ? koreanOnly : (description: string) => description.trim();
+
+/** Read a drawn slide: the arrangement from the picture, the wording from the text taken out of the file. */
+export async function readSlide(
+  image: { mime: string; data: Uint8Array },
+  extracted: string[],
+  taskId?: string,
+): Promise<{ lines: string[]; figures: string[] }> {
+  const user = prompts.vision.slide.user(extracted.join('\n').slice(0, 6000));
+  const page = await chatJson(
+    {
+      purpose: 'vision.slide',
+      system: prompts.vision.slide.system,
+      user,
+      images: [image],
+      maxTokens: 6000,
+      temperature: 0,
+      taskId,
+    },
+    Page,
+  );
+  const lines = page.lines.map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const own = `${extracted.join(' ')} ${lines.join(' ')}`;
+  return { lines, figures: page.figures.map((f) => ownWords(f, own)).filter(Boolean) };
+}
+
+/**
+ * Read the text of a page that is a picture.
+ *
+ * A page is transcribed as Markdown, not as JSON. Small vision models are trained on exactly that
+ * (a page in, its Markdown out) and do it reliably; asked for a JSON array of lines the same model
+ * breaks sentences at the line ends of the scan and scatters table cells. The Markdown is taken
+ * apart here instead (see linesOfTranscript).
+ */
+export async function readPage(
+  image: { mime: string; data: Uint8Array },
+  taskId?: string,
+): Promise<{ lines: string[]; figures: string[] }> {
+  const res = await chat({
+    purpose: 'vision.page',
+    system: prompts.vision.page.system,
+    user: prompts.vision.page.user,
+    images: [image],
+    maxTokens: 8000,
+    temperature: 0,
+    taskId,
+  });
+  // A transcript cut off by the output limit is still the top of the page, which is better than no page.
+  return linesOfTranscript(res.text);
+}

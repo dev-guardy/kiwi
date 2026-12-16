@@ -1,0 +1,172 @@
+/* The chosen agent's card, its upper part (office/Profile.tsx): the head with the signature, the
+   name and introduction an administrator changes in place, the kinds of work, and the bar that
+   saves or gives up a change. The sheet of leanings is leanings.css. */
+.office-profile .top > div {
+  flex: 1;
+}
+.office-profile .lean-sig {
+  margin-bottom: var(--sp-1);
+}
+
+/* The name and the introduction as they read: a field only under the pointer and while in use. */
+.office-inline {
+  display: block;
+  width: calc(100% + var(--sp-2) * 2);
+  margin: 0 calc(var(--sp-2) * -1);
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: var(--lh-snug);
+  color: inherit;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+.office-inline:hover {
+  border-color: var(--line-strong);
+}
+.office-inline:focus {
+  outline: 0;
+  border-color: var(--accent);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+/* Changed and not saved: the field keeps a quiet edge until it is. */
+.office-inline.changed:not(:focus) {
+  border-color: var(--accent-line);
+}
+.office-inline[aria-invalid="true"] {
+  border-color: var(--del);
+}
+.office-inline::placeholder {
+  color: var(--text-3);
+}
+.office-inline.intro {
+  min-height: calc(1em * 1.55 + 2px);
+  overflow: hidden;
+  resize: none;
+  line-height: var(--lh-ui);
+}
+.office-intro-edit {
+  margin: 0 0 var(--sp-4);
+}
+.office-inline-error {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--del);
+}
+
+/* The kinds of work: a line of words, or toggles that say pressed by a mark as well as a fill. */
+.office-card .office-roles {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-3) var(--sp-6);
+  margin: var(--sp-6) 0 0;
+  padding: var(--sp-5) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  line-height: var(--lh-ui);
+}
+.office-roles .label {
+  flex: none;
+  color: var(--text-3);
+}
+.office-roles .toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.office-role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.office-role:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.office-role[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.office-role .box {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid currentColor;
+  border-radius: 0;
+}
+.office-roles .office-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+@media (pointer: coarse) {
+  .office-role {
+    height: var(--h-3);
+  }
+}
+
+.office-card .office-profile-note {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+/* Saving: at the foot of the profile, and kept in view while the card scrolls past it. */
+.office-profile-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  margin: var(--sp-8) calc(var(--sp-8) * -1) 0;
+  padding: var(--sp-5) var(--sp-8);
+  border-top: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+.office-card .office-profile-save .text {
+  flex: 1;
+  min-width: 10rem;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  color: var(--text-2);
+}
+.office-profile-save .text svg {
+  vertical-align: -2px;
+  color: var(--warn);
+}
+.office-profile-save .actions {
+  display: flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+.office-card .office-profile-save .btn {
+  margin-top: 0;
+  width: auto;
+}
+.office-card .office-profile-save .office-error {
+  flex-basis: 100%;
+  margin: 0;
+}

@@ -1,0 +1,27 @@
+// Files, exports and dependencies nothing uses: `pnpm knip`, run in CI.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // A constant or type exported for its own module's readers only is not dead code.
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", "scripts/demo/*.mts"],
+      "project": ["scripts/**/*.{mjs,mts}"],
+      // The demo scripts draw with the server's canvas package, resolved from server/ at run time
+      // (scripts/demo/lib/render.mts), so the root does not list it.
+      "ignoreDependencies": ["@napi-rs/canvas"],
+      // ImageMagick turns the frames of scripts/demo/brand.mts into a GIF; it is a tool of the machine, not a package.
+      "ignoreBinaries": ["magick"]
+    },
+    "server": {
+      "entry": ["scripts/*.ts", "src/demo/agents.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"]
+    },
+    "web": {
+      "entry": ["src/main.tsx", "scripts/*.mjs"],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs"],
+      // Imported from a stylesheet (src/styles.css), which knip does not read.
+      "ignoreDependencies": ["pretendard", "@fontsource-variable/geist"]
+    }
+  }
+}
