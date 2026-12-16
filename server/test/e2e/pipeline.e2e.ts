@@ -221,13 +221,35 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
     // minute after it arrives) is run once nothing else is left, as if its time had come: the test does not wait the
     // minutes out, and what the clock gathers together is still gathered. The patrol, which queues itself again after
     // every round, is not brought forward: it is the installation's clock, not this pipeline's.
+    // A drain that runs long says what the queue holds every half minute, so that a task that never runs is named in
+    // the log and not only the test's timeout.
+    const { budgetState } = await import('../../src/tasks/schedule.ts');
+    const { currentPause } = await import('../../src/pause.ts');
     drain = async () => {
       callsBefore = model.calls.length;
-      for (;;) {
-        await buildWorker(4).drain(1000, { due: true });
-        const later =
-          await sql`update tasks set run_after = now() where status = 'queued' and run_after > now() and kind <> 'patrol' returning id`;
-        if (later.length === 0) break;
+      const started = Date.now();
+      const watch = setInterval(() => {
+        void (async () => {
+          const held = await sql`
+            select kind, status, count(*)::int as n, min(run_after) as due, max(attempts) as attempts,
+                   min(priority) as priority, max(lane) as lane, bool_or(locked_by is not null) as locked
+            from tasks where status not in ('done', 'failed', 'cancelled') group by kind, status order by kind`;
+          const budget = (await budgetState()).open;
+          const paused = !!(await currentPause());
+          console.log(
+            `[e2e] after ${Math.round((Date.now() - started) / 1000)} s the queue holds ${JSON.stringify(held)}; budget open: ${budget}; paused: ${paused}`,
+          );
+        })().catch((e: unknown) => console.log('[e2e] queue not read', e));
+      }, 30_000);
+      try {
+        for (;;) {
+          await buildWorker(4).drain(1000, { due: true });
+          const later =
+            await sql`update tasks set run_after = now() where status = 'queued' and run_after > now() and kind <> 'patrol' returning id`;
+          if (later.length === 0) break;
+        }
+      } finally {
+        clearInterval(watch);
       }
     };
 
