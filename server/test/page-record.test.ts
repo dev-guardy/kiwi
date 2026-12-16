@@ -74,7 +74,7 @@ Object.assign(process.env, {
 
 /**
  * Properties schema.org defines for the types the pages write (schema.org/Thing, CreativeWork,
- * Article, DigitalDocument, WebSite, BreadcrumbList, ListItem, Organization), as listed there.
+ * Article, DigitalDocument, WebSite, BreadcrumbList, ListItem, Organization, ImageObject), as listed there.
  * Structured data with a property its type does not have is ignored by engines at best.
  */
 const THING = [
@@ -112,7 +112,8 @@ const SCHEMA: Record<string, string[]> = {
   WebSite: CREATIVE_WORK,
   BreadcrumbList: [...THING, 'itemListElement', 'numberOfItems', 'itemListOrder'],
   ListItem: [...THING, 'position', 'item', 'nextItem', 'previousItem'],
-  Organization: [...THING, 'legalName', 'address', 'email'],
+  Organization: [...THING, 'legalName', 'address', 'email', 'logo'],
+  ImageObject: [...CREATIVE_WORK, 'contentUrl', 'width', 'height', 'caption', 'encodingFormat'],
 };
 /** Every object in a JSON-LD tree, with its type checked against the list above. */
 function unknownProperties(node: unknown, out: string[] = []): string[] {

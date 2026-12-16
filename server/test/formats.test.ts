@@ -1096,8 +1096,14 @@ describe('reading in a process of its own', () => {
     const big = new Uint8Array(
       Buffer.from(Array.from({ length: 400_000 }, (_, i) => `${i},${'가'.repeat(40)}`).join('\n')),
     );
-    const hungry = await parseIsolated(big, 'csv', { memoryMb: 16 }).catch((e: unknown) => e);
-    expect(failureOf(hungry)).toMatchObject({ status: 'failed', reason: 'memory' });
+    // A text file's reading keeps every line. A CSV's keeps a thousand rows, and newer Node holds a large decoded text
+    // outside the heap: read as a CSV, the same bytes stayed under 16 MB on Linux.
+    const hungry = await parseIsolated(big, 'txt', { memoryMb: 16 }).catch((e: unknown) => e);
+    // What came back, said in the failure: a reading that was not stopped, or stopped for another reason.
+    expect(failureOf(hungry), hungry instanceof Error ? hungry.message : 'the reading finished').toMatchObject({
+      status: 'failed',
+      reason: 'memory',
+    });
     // The process that ran out is gone, and this one is still here to say so.
   }, 60_000);
 });

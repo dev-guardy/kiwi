@@ -30,14 +30,25 @@ export interface IsolateOptions {
 
 const ENTRY = fileURLToPath(new URL('./reader.ts', import.meta.url));
 const OWN_FLAGS =
-  /^--(?:experimental-transform-types|disable-warning=ExperimentalWarning|max-old-space-size=.*|inspect.*|debug.*)$/;
+  /^--(?:experimental-transform-types|disable-warning=ExperimentalWarning|max-old-space-size=.*|max-semi-space-size=.*|inspect.*|debug.*)$/;
 
-/** The process loads the TypeScript sources itself: keep the loader this process runs with (tsx, vitest), and let Node strip types where there is none. */
+/**
+ * The young generation's share of the limit, in MB a semi-space (V8 keeps three): a sixty-fourth of it, 1 to 32.
+ * Left to V8 it is sized from the machine's memory, and on a large Linux server a reading limited to 16 MB of old
+ * generation could still take 208 MB in all; with this, about 19.
+ */
+const semiSpaceMb = (memoryMb: number) => Math.min(32, Math.max(1, Math.round(memoryMb / 64)));
+
+/**
+ * The process loads the TypeScript sources itself: keep the loader this process runs with (tsx, vitest), and let Node
+ * strip types where there is none. Its heap is held to `memoryMb`, the young generation with the old.
+ */
 const execArgv = (memoryMb: number) => [
   ...process.execArgv.filter((a) => !OWN_FLAGS.test(a)),
   '--experimental-transform-types',
   '--disable-warning=ExperimentalWarning',
   `--max-old-space-size=${Math.max(16, Math.round(memoryMb))}`,
+  `--max-semi-space-size=${semiSpaceMb(memoryMb)}`,
 ];
 
 /** What the parent asks of the reading process. */

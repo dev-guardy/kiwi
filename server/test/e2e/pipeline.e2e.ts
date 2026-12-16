@@ -207,6 +207,11 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
     await assertThrowaway(sql);
     await dbModule.migrate();
     openCollection = (await (await import('../../src/seed.ts')).seed()).collectionId;
+    // Keeping the sources in folders is not what this test is about: people file them here, so the stand-in model is
+    // never asked to (drive/librarian.ts).
+    const { setSetting } = await import('../../src/settings.ts');
+    const { FILING_KEY } = await import('../../src/drive/librarian.ts');
+    await setSetting(FILING_KEY, 'person', null);
     acl = await import('../../src/auth/acl.ts');
     views = await import('../../src/api/views.ts');
     markup = await import('../../src/compile/markup.ts');
