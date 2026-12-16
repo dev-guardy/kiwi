@@ -610,8 +610,12 @@ export class Worker {
     this.seats.clear();
   }
 
-  /** Run until the queue has nothing runnable and nothing in flight. For tests and the CLI. */
-  async drain(idleMs = 1500): Promise<void> {
+  /**
+   * Run until the queue has nothing runnable and nothing in flight. For tests and the CLI. With `due`, work queued for
+   * later (a concept page settling for more mentions, an edition read a minute after it arrives) is not waited for:
+   * the caller decides when its time has come.
+   */
+  async drain(idleMs = 1500, opts: { due?: boolean } = {}): Promise<void> {
     const loop = this.run();
     let idleSince = 0;
     for (;;) {
@@ -624,7 +628,8 @@ export class Worker {
       const [row] = await sql<{ n: number }[]>`
         select count(*)::int as n from tasks
         where status in ('queued','running') and kind = any(${kinds})
-          and (status = 'running' or priority <= ${cap} or ordered_by is not null or kind not in ('plan', 'write'))`;
+          and (status = 'running' or priority <= ${cap} or ordered_by is not null or kind not in ('plan', 'write'))
+          and (status = 'running' or not ${!!opts.due} or run_after <= now())`;
       if ((row?.n ?? 0) === 0 && this.running === 0) {
         // Nothing is being read in any more: what was held for that is queued, and is waited for.
         if ((await releaseHeld().catch(() => 0)) > 0) continue;

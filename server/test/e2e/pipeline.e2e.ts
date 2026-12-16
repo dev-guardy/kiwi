@@ -217,9 +217,18 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
     markup = await import('../../src/compile/markup.ts');
     ({ registerUpload } = await import('../../src/ingest/upload.ts'));
     const { buildWorker } = await import('../../src/tasks/handlers.ts');
+    // What waits on a clock (a concept page settling for more mentions, an edition read against what is known a
+    // minute after it arrives) is run once nothing else is left, as if its time had come: the test does not wait the
+    // minutes out, and what the clock gathers together is still gathered. The patrol, which queues itself again after
+    // every round, is not brought forward: it is the installation's clock, not this pipeline's.
     drain = async () => {
       callsBefore = model.calls.length;
-      await buildWorker(4).drain(1000);
+      for (;;) {
+        await buildWorker(4).drain(1000, { due: true });
+        const later =
+          await sql`update tasks set run_after = now() where status = 'queued' and run_after > now() and kind <> 'patrol' returning id`;
+        if (later.length === 0) break;
+      }
     };
 
     // A group, someone in it, someone outside it, and a collection only the group may read.
