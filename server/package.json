@@ -23,12 +23,12 @@
     "hono": "^4.13.23",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
-    "postgres": "^4.2.0",
+    "postgres": "^4.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
