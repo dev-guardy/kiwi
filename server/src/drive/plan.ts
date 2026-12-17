@@ -185,6 +185,86 @@ export interface Desired {
   files: Array<{ file: string; folder: string | null }>;
 }
 
+/** A folder as the model states it: its own tag, its parent's tag, and the number of the folder there is it continues. */
+export interface StatedFolder {
+  key: string;
+  parent: string | null;
+  name: string;
+  about: string;
+  was: number | null;
+}
+
+/** "F7", "f 7", "F-7" are one tag; any other is read as written, trimmed. */
+const tagOf = (raw: string): string => {
+  const t = raw.trim();
+  const n = /^f\s*-?\s*(\d+)$/i.exec(t);
+  return n ? `F${Number(n[1])}` : t;
+};
+
+/**
+ * The tree a model stated, its tags read. `existing` are the folders it was shown, F1 first.
+ *
+ * A folder goes by the tag the model gave it and, when it is a folder there is, by that folder's number as
+ * well ("F7", "7"): sources and children name it either way. It is that folder when the model says so
+ * (`was`, or the tag "F7") or when it bears that folder's name. A model that tags its folders "1", "2", …
+ * in an order of its own puts two folders under one name, "7" being its seventh folder and F7 at once; one
+ * that tags a folder "F7" and gives it the name of F1 says two things of one folder. Such a tree is not
+ * carried out (undefined) where a source or a folder is placed by such a name, or where a folder is
+ * contradicted: read the wrong way, a source lands in a folder no one meant for it.
+ */
+export function readArrangement(
+  folders: StatedFolder[],
+  files: Array<{ file: number; folder: string | null }>,
+  existing: Array<{ id: string; name: string }>,
+): { folders: DesiredFolder[]; files: Array<{ file: number; folder: string | null }> } | undefined {
+  const numbered = (n: number | null) => (n !== null && n >= 1 && n <= existing.length ? n : null);
+  const byName = new Map<string, number[]>();
+  for (const [i, e] of existing.entries())
+    byName.set(normName(e.name), [...(byName.get(normName(e.name)) ?? []), i + 1]);
+  let unclear = false;
+  const stated = folders.map((f, i) => {
+    const tag = tagOf(f.key);
+    const tagged = /^F(\d+)$/.exec(tag);
+    const said = numbered(f.was);
+    const byTag = tagged ? numbered(Number(tagged[1])) : null;
+    // Two folders of one name are told apart by their place, which a name alone does not give.
+    const same = byName.get(normName(f.name)) ?? [];
+    const named = same.length === 1 ? same[0]! : null;
+    if (said !== null && byTag !== null && said !== byTag) unclear = true;
+    const was = said ?? byTag;
+    if (was !== null && named !== null && named !== was) unclear = true;
+    return { at: `s${i}`, tag, was, is: [...new Set([was, named].filter((n): n is number => n !== null))], f };
+  });
+  // Every name a folder goes by, and the folders it names: more than one, and the name cannot be read.
+  const names = new Map<string, Set<string>>();
+  const call = (name: string, at: string) => names.set(name, new Set([...(names.get(name) ?? []), at]));
+  for (const s of stated) {
+    call(s.tag, s.at);
+    for (const n of s.is) {
+      call(`F${n}`, s.at);
+      call(String(n), s.at);
+    }
+  }
+  const resolve = (raw: string | null): string | null => {
+    if (raw === null) return null;
+    const ats = names.get(tagOf(raw));
+    if (!ats) return `?${raw}`;
+    if (ats.size > 1) unclear = true;
+    return [...ats][0]!;
+  };
+  const out = {
+    folders: stated.map((s) => ({
+      key: s.at,
+      parent: resolve(s.f.parent),
+      name: s.f.name,
+      about: s.f.about,
+      was: s.was === null ? null : existing[s.was - 1]!.id,
+    })),
+    files: files.map((x) => ({ file: x.file, folder: resolve(x.folder) })),
+  };
+  return unclear ? undefined : out;
+}
+
 /**
  * One change to the tree. `parent` and `folder` are an existing folder's id or the key of a
  * `create` earlier in the list; null is the collection itself.

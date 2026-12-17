@@ -44,6 +44,7 @@ import {
   type Op,
   planFiling,
   planReorganise,
+  readArrangement,
 } from './plan.ts';
 import { type Actor, type Applied, applyOps, depthIn, type FolderRow, foldersOf } from './store.ts';
 
@@ -313,17 +314,24 @@ async function arrange(collectionId: string, root: string | null, actor: Actor, 
     ArrangeReply,
   );
   if (reply.keep || (reply.folders.length === 0 && reply.files.length === 0)) return false;
+  const read = readArrangement(
+    reply.folders,
+    reply.files,
+    listed.map((f) => ({ id: f.id, name: f.name })),
+  );
+  if (!read) {
+    // Carried out, some of it would go where no one meant: the tree is stated again another round.
+    log.warn('a folder tree named a folder two ways, or said two things of one; nothing was changed', {
+      collection: collectionId,
+      root,
+    });
+    return false;
+  }
   const desired: Desired = {
-    folders: reply.folders.map((f) => ({
-      key: `k:${f.key}`,
-      parent: f.parent === null ? null : `k:${f.parent}`,
-      name: f.name,
-      about: f.about,
-      was: f.was === null ? null : (listed[f.was - 1]?.id ?? null),
-    })),
-    files: reply.files.flatMap((f) => {
+    folders: read.folders,
+    files: read.files.flatMap((f) => {
       const s = sources[f.file - 1];
-      return s ? [{ file: s.id, folder: f.folder === null ? null : `k:${f.folder}` }] : [];
+      return s ? [{ file: s.id, folder: f.folder }] : [];
     }),
   };
   // The folder's own tree, with the folder standing where the collection would.

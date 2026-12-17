@@ -12,6 +12,8 @@ import {
   folderName,
   planFiling,
   planReorganise,
+  readArrangement,
+  type StatedFolder,
 } from '../src/drive/plan.ts';
 
 const folder = (id: string, parent: string | null, name: string, fixed = false): FolderNode => ({
@@ -394,5 +396,95 @@ describe('a tree stated anew', () => {
       { op: 'move_file', file: 'f2', folder: 't1' },
       { op: 'move_file', file: 'f3', folder: 't1' },
     ]);
+  });
+});
+
+describe('reading the tags of a stated tree', () => {
+  const stated = (
+    key: string,
+    was: number | null,
+    parent: string | null = null,
+    name = `Folder ${key}`,
+  ): StatedFolder => ({
+    key,
+    parent,
+    name,
+    about: '',
+    was,
+  });
+  const existing = [
+    { id: 'fa', name: 'Transport' },
+    { id: 'fb', name: 'Personnel' },
+    { id: 'fc', name: 'Complaints' },
+  ];
+
+  it('refuses a tree whose own numbers are not the numbers of the folders there are', () => {
+    // The model kept F1–F3 but numbered them 1–3 in an order of its own: "3" is its third folder and F3 at once.
+    expect(
+      readArrangement([stated('1', 3), stated('2', 1), stated('3', 2)], [{ file: 1, folder: '3' }], existing),
+    ).toBeUndefined();
+    // Without saying which folder each continues: their names say it.
+    const byName = [stated('3', null, null, 'Transport'), stated('x', null, null, 'Complaints')];
+    expect(readArrangement(byName, [{ file: 1, folder: '3' }], existing)).toBeUndefined();
+    expect(readArrangement(byName, [{ file: 1, folder: 'x' }], existing)).toBeDefined();
+    // A number no folder there has is the model's own.
+    expect(readArrangement([stated('a', 1), stated('7', null)], [{ file: 1, folder: '7' }], existing)).toBeDefined();
+    expect(readArrangement([stated('3', 1), stated('b', 3)], [], existing)).toBeDefined();
+    expect(readArrangement([stated('3', 1), stated('b', 3, '3')], [], existing)).toBeUndefined();
+  });
+
+  it('refuses a folder said to be one folder and named as another', () => {
+    expect(readArrangement([stated('F3', null, null, 'Transport')], [], existing)).toBeUndefined();
+    expect(readArrangement([stated('F3', 2)], [], existing)).toBeUndefined();
+    expect(readArrangement([stated('q', 3, null, 'Personnel')], [], existing)).toBeUndefined();
+    // Renamed: the name of no folder there is.
+    expect(readArrangement([stated('F3', null, null, 'Complaints and requests')], [], existing)?.folders[0]?.was).toBe(
+      'fc',
+    );
+  });
+
+  it('reads a folder by its own tag, by the number of the folder it continues and by the folder it is named as', () => {
+    const read = readArrangement(
+      [stated('F1', 1), stated('new1', null, 'F1'), stated('a', 2), stated('c', null, null, 'Complaints')],
+      [
+        { file: 1, folder: 'new1' },
+        { file: 2, folder: 'f 1' },
+        { file: 3, folder: '2' },
+        { file: 4, folder: 'F2' },
+        { file: 5, folder: null },
+        { file: 6, folder: 'nowhere' },
+        { file: 7, folder: 'F3' },
+      ],
+      existing,
+    );
+    expect(read).toEqual({
+      folders: [
+        { key: 's0', parent: null, name: 'Folder F1', about: '', was: 'fa' },
+        { key: 's1', parent: 's0', name: 'Folder new1', about: '', was: null },
+        { key: 's2', parent: null, name: 'Folder a', about: '', was: 'fb' },
+        { key: 's3', parent: null, name: 'Complaints', about: '', was: null },
+      ],
+      files: [
+        { file: 1, folder: 's1' },
+        { file: 2, folder: 's0' },
+        { file: 3, folder: 's2' },
+        { file: 4, folder: 's2' },
+        { file: 5, folder: null },
+        { file: 6, folder: '?nowhere' },
+        { file: 7, folder: 's3' },
+      ],
+    });
+  });
+
+  it('takes a folder tagged with a number for the folder of that number', () => {
+    expect(readArrangement([stated('F3', null)], [], existing)?.folders[0]?.was).toBe('fc');
+    // A number past the folders there are continues none.
+    expect(readArrangement([stated('F9', 9)], [], existing)?.folders[0]?.was).toBeNull();
+  });
+
+  it('leaves a name two folders share alone while nothing is placed by it', () => {
+    const folders = [stated('a', 2), stated('b', 2)];
+    expect(readArrangement(folders, [{ file: 1, folder: 'a' }], existing)).toBeDefined();
+    expect(readArrangement(folders, [{ file: 1, folder: 'F2' }], existing)).toBeUndefined();
   });
 });

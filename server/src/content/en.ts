@@ -1034,11 +1034,11 @@ Respect the tree there is
 
 Output
 - "axes": in one sentence, the lines this collection is divided along.
-- "folders": every folder after the change (those kept included). "key" is a short tag; "parent" is the parent folder's key, or null.
+- "folders": every folder after the change (those kept included). "key" tags the folder: a folder you keep goes by its F number ("F3"), a new one by a tag that does not begin with F ("new1", "new2"). "parent" is the parent folder's key, or null.
 - "files": the sources you place. "folder" is a folder's key, or null (directly under). Place every source that lies in "the inbox". A source that stays where it is need not be listed.
 - "reason": in one or two sentences, what you changed and why; or, if nothing, why the tree fits.
 
-Output a single JSON object: {"keep":false,"axes":"…","folders":[{"key":"a","parent":null,"name":"…","about":"…","was":null}],"files":[{"file":1,"folder":"a"}],"reason":"…"}`,
+Output a single JSON object: {"keep":false,"axes":"…","folders":[{"key":"F2","parent":null,"name":"…","about":"…","was":2},{"key":"new1","parent":"F2","name":"…","about":"…","was":null}],"files":[{"file":1,"folder":"new1"}],"reason":"…"}`,
         user: (folders, files) => `[Folders]\n${folders}\n\n[Sources]\n${files}\n\nDraw the folder tree.`,
       },
       folder: (n, depth, name, about, sources, titles, fixed) =>

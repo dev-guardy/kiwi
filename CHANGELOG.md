@@ -470,6 +470,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A file handed in showed nowhere in the drive until it had been read and filed, minutes later. It now shows at
   once where it was handed in, with its count, saying how far its reading has come; one that could not be read is
   read again or taken back from there. Pictures are marked IMG rather than IMAG.
+- The agents drawing the folder tree again could carry sources into folders no one meant for them: the model tagged
+  its folders in an order of its own, so "7" was its seventh folder and the folder shown as F7 at once, and sources
+  went by the wrong one. It now tags a folder it keeps with its F number and a new one with a tag of another kind,
+  and a tree that names a folder two ways, or says it is one folder while naming it as another, is not carried out.
 - Pictures were read at their own size: a screenshot's 13-pixel Korean put two or three letters in each of the vision
   model's tiles, and an 8B model misread names (an organisation's name read as another body's). A page, a figure and
   a drawn slide are now drawn large enough for their letters before they are read (shorter side 1,400 pixels, three

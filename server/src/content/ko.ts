@@ -1155,11 +1155,11 @@ ${axes}
 
 출력
 - "axes": 이 묶음을 어떤 축으로 나누었는지 한 문장.
-- "folders": 바꾼 뒤의 폴더 전체(이어 쓰는 폴더 포함). "key"는 짧은 표식, "parent"는 상위 폴더의 key 또는 null.
+- "folders": 바꾼 뒤의 폴더 전체(이어 쓰는 폴더 포함). "key"는 폴더 표식이다. 이어 쓰는 폴더는 그 폴더의 F 번호 그대로("F3"), 새 폴더는 "새1", "새2"처럼 F로 시작하지 않는 표식을 쓴다. "parent"는 상위 폴더의 key 또는 null.
 - "files": 자리를 정한 자료. "folder"는 폴더의 key 또는 null(바로 아래). "받은 파일"에 있는 자료는 모두 자리를 정한다. 자리가 그대로인 자료는 적지 않아도 된다.
 - "reason": 무엇을 왜 바꾸었는지, 바꾸지 않았으면 왜 지금 구조가 맞는지 한두 문장.
 
-JSON 하나만 출력한다: {"keep":false,"axes":"…","folders":[{"key":"a","parent":null,"name":"…","about":"…","was":null}],"files":[{"file":1,"folder":"a"}],"reason":"…"}`,
+JSON 하나만 출력한다: {"keep":false,"axes":"…","folders":[{"key":"F2","parent":null,"name":"…","about":"…","was":2},{"key":"새1","parent":"F2","name":"…","about":"…","was":null}],"files":[{"file":1,"folder":"새1"}],"reason":"…"}`,
         user: (folders: string, files: string) => `[폴더]\n${folders}\n\n[자료]\n${files}\n\n폴더 구조를 정하십시오.`,
       },
       /** One folder as the model is shown it. `depth` indents it under its parent. */
