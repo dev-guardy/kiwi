@@ -25,7 +25,7 @@ import { indexNearness } from '../compile/discover.ts';
 import { passagesAsEvidence } from '../compile/write/evidence.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { chatJson, TruncatedError } from '../llm/client.ts';
+import { chatJson, embeddingsEnabled, TruncatedError } from '../llm/client.ts';
 import { questionOf } from '../social/answer.ts';
 import { plainOf } from '../social/ground.ts';
 import { Defer, enqueue } from '../tasks/queue.ts';
@@ -254,6 +254,9 @@ export async function candidatesFor(e: Edition): Promise<Pair[]> {
   }
 
   // Meaning: the passages of other sources nearest to what this edition says anew, and the claims resting on them.
+  // Without an embedding model no passage ever has a vector: the reading goes by lineage and relation alone, where it
+  // would otherwise wait for vectors that never come, two minutes at a time.
+  if (!embeddingsEnabled()) return pairs;
   const vectors = await indexNearness.vectorsOf(fresh.map((f) => f.id));
   const looked = fresh.filter((f) => vectors.has(f.id));
   if (fresh.length && looked.length === 0)

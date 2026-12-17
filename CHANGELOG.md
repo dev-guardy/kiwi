@@ -467,6 +467,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Without an embedding model, every new edition was read against what is known again every two minutes, without end:
+  the reading waited for passage vectors that never come. It now goes by lineage and relation alone there.
+- A file's reading process was held to its memory limit in the old generation only; V8 sized the young one from the
+  machine's memory, so a reading limited to 16 MB could take 208 MB on a large Linux server. Both are held now.
 - A passage with no heading of its own was named by its source's title again, and a long passage cut in pieces gave
   its pages twice ("…Version 1.1: (pp. 16–18) (1/2) (pp. 16–18)"); it is named by its pages, and a piece by its name
   and number, the pages once. Words quoted in support of a sentence end where a word ends, and two quotes that are one
