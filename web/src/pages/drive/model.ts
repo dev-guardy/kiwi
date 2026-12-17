@@ -268,6 +268,11 @@ export const restore = (id: string) =>
   );
 
 export const purge = (id: string) => del<{ purged: boolean }>(`/api/drive/trash/${encodeURIComponent(id)}`);
+/** A file handed in that could not be read: read again from the original kept, or taken back. */
+export const rereadUpload = (version: string) =>
+  post<{ ok: boolean }>(`/api/versions/${encodeURIComponent(version)}/reparse`);
+export const dropUpload = (version: string) =>
+  del<{ removed: unknown }>(`/api/versions/${encodeURIComponent(version)}`);
 
 export const activityRead = (collection: string, before?: string) =>
   `${base(collection)}/activity${before ? `?before=${encodeURIComponent(before)}` : ''}`;

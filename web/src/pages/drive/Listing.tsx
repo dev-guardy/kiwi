@@ -9,17 +9,25 @@
  */
 import { type DragEvent, type MouseEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { DocumentList, DocumentRow } from '../../api';
+import type { DocumentList, DocumentRow, UploadRow } from '../../api';
 import { More } from '../../components/icons';
 import { Badge, Empty, SkeletonRows } from '../../components/ui';
 import { useT } from '../../i18n';
 import type { Read } from '../../reads';
 import { type DocumentsWant, documentsAddress } from '../../routes';
 import { fmtNum } from '../../util';
-import { contentDateText, STATE_TONE, stateName } from '../source/words';
+import { contentDateText, inFlight, STATE_TONE, stateName } from '../source/words';
 import type { Target } from './dnd';
 import { FileGlyph, FolderGlyph, GroupDots } from './glyphs';
-import { type DriveCollection, type DriveFolder, type DriveTree, groupsOf, pathTo } from './model';
+import {
+  type DriveCollection,
+  type DriveFolder,
+  type DriveTree,
+  dropUpload,
+  groupsOf,
+  pathTo,
+  rereadUpload,
+} from './model';
 
 type DropProps = (target: Target) => {
   'data-drop'?: string;
@@ -120,6 +128,7 @@ export function Listing({
   onMenu,
   dropProps,
   dragProps,
+  onChanged,
 }: {
   tree: DriveTree | undefined;
   cols: DriveCollection[];
@@ -145,6 +154,8 @@ export function Listing({
   onMenu: (x: number, y: number, key: string) => void;
   dropProps: DropProps;
   dragProps: DragProps;
+  /** Something at the place changed here (an upload read again or taken back): the place is read again. */
+  onChanged: () => void;
 }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
@@ -176,6 +187,8 @@ export function Listing({
     );
 
   const rows = list.data?.documents ?? [];
+  // Files handed in here that are no sources yet: shown at once, where they were dropped, with how their reading goes.
+  const uploads = list.data?.uploads ?? [];
   const order = [...folders.map((f) => `f:${f.id}`), ...rows.map((d) => `d:${d.id}`)];
   const tab = (key: string) => (focused === key || (!focused && key === order[0]) ? 0 : -1);
   const itemProps = (key: string, label: string) => ({
@@ -232,7 +245,7 @@ export function Listing({
 
   const failed = !!list.error && !list.data;
   const loading = asked && !list.data && !list.error;
-  const nothing = !loading && !failed && rows.length === 0 && folders.length === 0;
+  const nothing = !loading && !failed && rows.length === 0 && folders.length === 0 && uploads.length === 0;
 
   return (
     <div
@@ -294,6 +307,9 @@ export function Listing({
               </div>
             );
           })}
+          {uploads.map((u) => (
+            <UploadTile key={u.version_id} u={u} onChanged={onChanged} />
+          ))}
           {rows.map((d) => {
             const key = `d:${d.id}`;
             const marks = groupsOf(tree, d.security);
@@ -393,6 +409,9 @@ export function Listing({
                   </tr>
                 );
               })}
+              {uploads.map((u) => (
+                <UploadListRow key={u.version_id} u={u} onChanged={onChanged} />
+              ))}
               {rows.map((d) => (
                 <SourceRow
                   key={d.id}
@@ -427,6 +446,81 @@ export function Listing({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A file handed in that is no source yet. It cannot be opened, moved or chosen until it is one; while it is being
+ * read it says so, and one that could not be read offers to be read again or taken back.
+ */
+function UploadState({ u, onChanged }: { u: UploadRow; onChanged: () => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const act = (run: () => Promise<unknown>) => async () => {
+    setBusy(true);
+    try {
+      await run();
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <span className="drive-upload-state">
+      {inFlight(u.state) && <span className="spinner" aria-hidden />}
+      <Badge tone={STATE_TONE[u.state] || undefined}>{stateName(t, u.state)}</Badge>
+      {!inFlight(u.state) && (
+        <span className="drive-upload-actions">
+          <button type="button" className="btn small" disabled={busy} onClick={act(() => rereadUpload(u.version_id))}>
+            {t('drive.upload.reread')}
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy}
+            onClick={act(() => dropUpload(u.version_id))}
+          >
+            {t('drive.upload.drop')}
+          </button>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function UploadTile({ u, onChanged }: { u: UploadRow; onChanged: () => void }) {
+  const t = useT();
+  return (
+    <div className="drive-icon" data-kind="upload" data-reading={inFlight(u.state) ? '' : undefined} title={u.filename}>
+      <span className="drive-icon-glyph">
+        <FileGlyph format={u.format} />
+      </span>
+      <span className="drive-icon-name">{u.filename}</span>
+      <span className="drive-icon-meta">
+        <UploadState u={u} onChanged={onChanged} />
+      </span>
+      <span className="sr-only">{t('drive.upload.handedIn')}</span>
+    </div>
+  );
+}
+
+function UploadListRow({ u, onChanged }: { u: UploadRow; onChanged: () => void }) {
+  const t = useT();
+  return (
+    <tr className="drive-row" data-kind="upload" data-reading={inFlight(u.state) ? '' : undefined}>
+      <th scope="row" className="drive-c-name">
+        <span className="drive-name">
+          <FileGlyph format={u.format} size={22} />
+          <span>{u.filename}</span>
+          <UploadState u={u} onChanged={onChanged} />
+        </span>
+        <span className="meta">{t('drive.upload.handedIn')}</span>
+      </th>
+      <td className="drive-c-marks" />
+      <td className="drive-c-date" />
+      <td className="drive-c-used num" />
+      <td className="drive-c-more" />
+    </tr>
   );
 }
 

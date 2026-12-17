@@ -46,6 +46,9 @@ export const drive = {
   'drive.empty.folder.hint': 'Drop files here to upload them into this folder.',
   'drive.empty.collection.hint': 'Drop files here. The agents read them and put them in folders.',
   'drive.empty.waiting': 'Nothing unsorted',
+  'drive.upload.reread': 'Read again',
+  'drive.upload.drop': 'Remove',
+  'drive.upload.handedIn': 'Uploaded · not a source yet',
   'drive.empty.waiting.hint':
     'Drop files to hand them in: the agents read them and file them into AI filed. Files that need security go in a security folder',
   'drive.empty.trash': 'The trash is empty',

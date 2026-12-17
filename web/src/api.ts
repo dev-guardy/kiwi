@@ -769,8 +769,20 @@ export interface DocumentRow {
 }
 
 /** One page of the documents a reader may read (GET /api/documents?q=&sort=&page=&size=). */
+/** A file handed in at a place that is no source yet: queued, being read, or not readable (server: api/views.ts, uploadsAt). */
+export interface UploadRow {
+  version_id: string;
+  filename: string;
+  format: string | null;
+  bytes: number | null;
+  uploaded_at: string;
+  state: ProcessingState;
+}
+
 export interface DocumentList {
   documents: DocumentRow[];
+  /** At a place of a collection, on its first page: the files handed in there that are no sources yet, newest first. */
+  uploads?: UploadRow[];
   /** How many documents match in all, over every page. */
   total: number;
   /** Counted from 1. */

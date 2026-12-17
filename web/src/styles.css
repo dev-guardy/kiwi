@@ -10887,6 +10887,32 @@ dialog[open]:not([data-leaving])::backdrop {
 .drive-icon-state.tone-ok {
   background: var(--ok);
 }
+/* A file handed in that is no source yet: shown where it was dropped, a little quieter, with how its reading goes. */
+.drive-icon[data-kind="upload"],
+.drive-row[data-kind="upload"] {
+  cursor: default;
+}
+.drive-icon[data-kind="upload"][data-reading] .drive-icon-glyph,
+.drive-row[data-kind="upload"][data-reading] .drive-name > svg {
+  opacity: 0.55;
+}
+.drive-upload-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.drive-row .drive-upload-state {
+  justify-content: flex-start;
+}
+/* Taking it back goes with reading it again, on one line under what it says of the file. */
+.drive-upload-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
 @keyframes drive-breathe {
   50% {
     opacity: 0.45;

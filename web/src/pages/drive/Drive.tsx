@@ -59,6 +59,7 @@ import { TYPING_PAUSE_MS, typedSoFar } from '../../typing';
 import { fmtNum } from '../../util';
 import { every } from '../../visible';
 import { useMedia } from '../reading';
+import { inFlight } from '../source/words';
 import { folderOf, fromDrop, fromList, type Picking } from '../upload/pick';
 import { active, enqueue, useSending } from '../upload/sending';
 import { checkFiles, type Skipped } from './check';
@@ -268,7 +269,9 @@ export function DrivePage() {
 
   // ── reading again while things change ──
   const sending = useSending();
-  const busy = sending.some(active) || (!!col && col.waiting > 0 && tree.data?.filing === 'agent');
+  // Files handed in here and still being read: the place is read again until they are sources.
+  const reading = (list.data?.uploads ?? []).some((u) => inFlight(u.state));
+  const busy = sending.some(active) || reading || (!!col && col.waiting > 0 && tree.data?.filing === 'agent');
   const reloadAll = useCallback(() => {
     void tree.reload();
     void list.reload();
@@ -288,6 +291,11 @@ export function DrivePage() {
     reloadAll();
     setActivityTick((n) => n + 1);
   };
+  // A file sent is at its place at once: the place is read again the moment a send ends, not at the next tick.
+  const sendsEnded = sending.filter((s) => !active(s)).length;
+  useEffect(() => {
+    if (sendsEnded) reloadRef.current();
+  }, [sendsEnded]);
 
   // ── notes ──
   const [note, setNote] = useState<{ text: string; tone?: 'error' } | null>(null);
@@ -666,6 +674,8 @@ export function DrivePage() {
               ? col.waiting
               : col.sources
             : cols.reduce((s, c) => s + c.sources + c.waiting, 0);
+  // Files handed in here and not sources yet are listed with the place, so they count with it.
+  const handedIn = want.place === 'trash' || group || searching ? 0 : (list.data?.uploads?.length ?? 0);
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 0;
   const canArrange = canChange && !!user?.is_admin;
   const filing = tree.data?.filing === 'agent';
@@ -859,7 +869,7 @@ export function DrivePage() {
                 <span>{placeName}</span>
               </h1>
               <span className="docs-n" aria-hidden>
-                {fmtNum(count)}
+                {fmtNum(count + handedIn)}
               </span>
               {folder?.area === 'inbox' && <GroupChips tree={tree.data} ids={folder.security} />}
               {folder && folder.area === 'tree' && (
@@ -1045,6 +1055,7 @@ export function DrivePage() {
               }}
               dropProps={dropProps}
               dragProps={dragProps}
+              onChanged={changed}
             />
           )}
           {read && pages > 1 && (

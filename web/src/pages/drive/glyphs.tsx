@@ -104,13 +104,19 @@ const FAMILY: Record<string, GroupColor> = {
   webp: 'brown',
   tif: 'brown',
   tiff: 'brown',
+  image: 'brown',
+  hwp3: 'teal',
+  tsv: 'pine',
 };
+
+/** Formats whose name is not what their files are called: a picture of any kind, the old word processor files. */
+const LABEL: Record<string, string> = { image: 'img', hwp3: 'hwp' };
 
 /** A file, labelled with its format ('PDF', 'HWP'…). Small sizes keep the label's colour and drop its letters. */
 export function FileGlyph({ format, size = 56 }: { format: string | null | undefined; size?: number }) {
   const f = (format ?? '').toLowerCase();
   const family = FAMILY[f] ?? 'slate';
-  const label = f ? f.slice(0, 4).toUpperCase() : '';
+  const label = (LABEL[f] ?? f.slice(0, 4)).toUpperCase();
   const small = size < 32;
   return (
     <svg

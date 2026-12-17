@@ -1,6 +1,6 @@
 import { asOfArticle } from '../as-of.ts';
 import { ALL_AUDIENCE_ID, canSee, fullest, nameShown, type Viewer } from '../auth/acl.ts';
-import { readableTasks, taskRef } from '../auth/readable.ts';
+import { readableTasks, readableVersions, taskRef } from '../auth/readable.ts';
 import type { Amendment } from '../compile/amend.ts';
 import { mendTables } from '../compile/amend.ts';
 import { pageClaims } from '../compile/claims.ts';
@@ -1092,7 +1092,71 @@ export async function listDocuments(viewer: Viewer, query: DocumentQuery = {}) {
     title_uncertain: identities.get(r.id)?.title.uncertain ?? false,
     state: version_status ? processingState({ status: version_status, extraction, parse_task, parse_activity }) : null,
   }));
-  return { documents, total: count?.n ?? 0, page, size, sort, dir, facets };
+  // Files handed in at this place and not read into a source yet: shown where they were dropped, being read or not
+  // readable, so that an upload is seen at once in the drive and not only in its sender's tray.
+  const uploads =
+    place && page === 1 && !query.q && !query.group && query.collection
+      ? await uploadsAt(viewer, query.collection, place)
+      : [];
+  return { documents, uploads, total: count?.n ?? 0, page, size, sort, dir, facets };
+}
+
+/** A file handed in that is no source yet, as the drive lists it beside the sources of its place. */
+export interface UploadRow {
+  version_id: string;
+  filename: string;
+  format: string | null;
+  bytes: number | null;
+  uploaded_at: Date;
+  state: ReturnType<typeof processingState>;
+}
+
+/** The files handed in at a place of a collection and not read into a source yet, newest first. */
+async function uploadsAt(
+  viewer: Viewer,
+  collection: string,
+  place: NonNullable<DocumentQuery['place']>,
+): Promise<UploadRow[]> {
+  // A file handed in with no place waits to be filed: its edition says so with no filing at all (ingest/upload.ts).
+  const at =
+    place === 'waiting'
+      ? sql`v.folder_id is null and (v.filed_by is null or v.filed_by = 'none')`
+      : place === 'top'
+        ? sql`v.folder_id is null and v.filed_by is not null and v.filed_by <> 'none'`
+        : sql`v.folder_id = ${place.folder}`;
+  const rows = await sql<
+    {
+      id: string;
+      filename: string;
+      format: string | null;
+      bytes: string | null;
+      created_at: Date;
+      status: string;
+      extraction: Extraction | null;
+      parse_task: string | null;
+      parse_activity: string | null;
+    }[]
+  >`
+    select v.id, v.filename, v.format, v.bytes::text as bytes, v.created_at, v.status, v.extraction, ${stateColumns()}
+    from document_versions v
+    where v.document_id is null and v.collection_id = ${collection} and v.status in ('uploaded', 'parsed', 'failed') and ${at}
+      ${viewer.isAdmin ? sql`` : sql`and v.uploaded_by = ${viewer.userId ?? ''}`}
+    order by v.created_at desc limit 50`;
+  const readable = await readableVersions(
+    viewer,
+    rows.map((r) => r.id),
+  );
+  return rows
+    .filter((r) => readable.has(r.id))
+    .map((r) => ({
+      version_id: r.id,
+      filename: r.filename,
+      format: r.format,
+      bytes: r.bytes === null ? null : Number(r.bytes),
+      uploaded_at: r.created_at,
+      // Read, and being taken in as a source: still on its way.
+      state: r.status === 'parsed' && !r.parse_task ? 'extracting' : processingState(r),
+    }));
 }
 
 /** What the front page says about the wiki as a whole: how much the viewer may read, and the concepts most pages link to. */
