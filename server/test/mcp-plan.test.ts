@@ -53,4 +53,21 @@ describe('MCP search plan switch', () => {
       { plan: true },
     );
   });
+
+  it('passes on the question an assistant made its query of, word for word', async () => {
+    const body = (await (await call('tools/list')).json()) as {
+      result: { tools: Array<{ name: string; inputSchema: { properties: Record<string, { type: string }> } }> };
+    };
+    expect(body.result.tools.find((tool) => tool.name === 'search')!.inputSchema.properties.question?.type).toBe(
+      'string',
+    );
+    await call('tools/call', {
+      name: 'search',
+      arguments: { query: '공정위', plan: false, question: '  공정위 위원장 누구야  ' },
+    });
+    expect(agent.agentSearchText).toHaveBeenLastCalledWith(viewer, '공정위', 10, expect.any(String), undefined, {
+      plan: false,
+      question: '공정위 위원장 누구야',
+    });
+  });
 });

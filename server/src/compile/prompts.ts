@@ -69,8 +69,12 @@ export const PROMPT_VERSION = '2026-12-13.1';
  * synthesis 2: a cell no source fills is left as a dash (before, "not given" was written in it as a value, which no
  * passage supports), a row of several sources' values cites them all, and a comparison of authors' values for one
  * item has a layout of its own, a row to an author; the reading-matter kinds (briefing, explainer, roundup) came with it.
+ * concept 1: a concept page is laid out in the order readers ask (who holds it or what state it is in now, how it comes
+ * about, what it does, then each source's further rules), its lead says the incumbent or the present state where a
+ * source does, and a source's incidental rules share one last section; before, it went source by source, and the page
+ * on a post opened on its seal and its travel approvals and never said who held it, which its roster source did.
  */
-export const KIND_VERSION: Record<string, string> = { doc: '6', synthesis: '2', changes: '1' };
+export const KIND_VERSION: Record<string, string> = { doc: '6', synthesis: '2', changes: '1', concept: '1' };
 
 export function promptVersion(kind: string): string {
   const own = KIND_VERSION[kind];

@@ -36,6 +36,7 @@ import { excerptAround, matchAt } from './excerpt.ts';
 import { resultFacts } from './facts.ts';
 import { foldBySource } from './grouping.ts';
 import { plainText, topHeadings } from './indexer.ts';
+import { otherNamesIn, sayOtherwise } from './names.ts';
 import { os } from './os.ts';
 import {
   codeLike,
@@ -103,6 +104,8 @@ export const judge = (q: string, texts: string[], patient = false): Promise<numb
   return crossEncoder.ask(() => rerank(q, texts, ms), ms);
 };
 
+/** Variants of a query searched under the other names of what it names (search/names.ts). */
+const OTHERWISE = 2;
 /** Passages of one candidate shown to the reranker, beside the page's own summary. */
 const RERANK_PASSAGES = 2;
 /** Passages given with a result, and the most a caller may ask for. */
@@ -168,12 +171,14 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
   const locale = req.locale ?? defaultLocale();
   const narrowing = narrowingFilters(req.filters);
   const named = namedFilters(req.named);
+  const question = req.question?.replace(/\s+/g, ' ').trim().slice(0, 300);
   const shape = {
     deep: req.deep === true,
     passages: Math.max(1, Math.min(MAX_PASSAGES, req.passages ?? PASSAGES)),
     ...(named.length ? { named } : {}),
+    ...(question && normName(question) !== normName(q) ? { question } : {}),
   };
-  const cacheKey = `${viewerScope(req.viewer)}|${vertical}|${locale}|${useVectors ? '' : 'kw|'}${shape.deep ? 'deep|' : ''}${shape.passages}|${JSON.stringify(narrowing)}|${named.length ? `${JSON.stringify(named)}|` : ''}${q}`;
+  const cacheKey = `${viewerScope(req.viewer)}|${vertical}|${locale}|${useVectors ? '' : 'kw|'}${shape.deep ? 'deep|' : ''}${shape.passages}|${JSON.stringify(narrowing)}|${named.length ? `${JSON.stringify(named)}|` : ''}${shape.question ? `${shape.question}|` : ''}${q}`;
   const retrieve = (text: string) =>
     retrieveRanked(text, vertical, req.viewer, useVectors, translator(locale), narrowing, shape);
   let ranked = resultCache.get(cacheKey);
@@ -344,6 +349,7 @@ async function deepen(
   lead: Candidate[],
   rest: Candidate[],
   q: string,
+  judgedBy: string,
   vector: number[] | undefined,
   worded: unknown[],
   byMeaning: unknown[],
@@ -414,7 +420,7 @@ async function deepen(
     if (a) u.text = `${u.text}\n${amendedNote(a)}`;
   }
   const judged = await judge(
-    q,
+    judgedBy,
     unread.map((u) => u.text),
     true,
   );
@@ -469,7 +475,7 @@ async function retrieveRanked(
   useVectors: boolean,
   t: Translate,
   narrowing: unknown[] = [],
-  shape: { deep?: boolean; passages?: number; named?: unknown[][] } = {},
+  shape: { deep?: boolean; passages?: number; named?: unknown[][]; question?: string } = {},
 ): Promise<Omit<SearchResponse, 'search_id' | 'took_ms'>> {
   const q = typed;
   const { text, phrases } = phrasesOf(typed);
@@ -489,10 +495,29 @@ async function retrieveRanked(
     ...(vertical === 'source' ? [{ term: { type: 'segment' } }] : []),
     ...(vertical === 'figures' ? [{ term: { type: 'segment' } }, { term: { kind: 'figure' } }] : []),
   ];
+  if (!text) return { q, vertical, total: 0, hits: [], stages: { pages: 0, passages: 0, vectors: 0, reranked: false } };
+  // What the query names, said otherwise: "합참의장 누구야" is also searched as "합동참모의장 누구야", the words of the
+  // roster that answers it (search/names.ts). Words in quotes are asked for as written.
+  const also = phrases.length ? [] : await otherNamesIn(text, viewer).catch(() => []);
+  // The question an assistant made the query of is searched too, under the other names of what it names as well.
+  const asked = shape.question ? phrasesOf(shape.question).text : '';
+  const alsoAsked = asked ? await otherNamesIn(asked, viewer).catch(() => []) : [];
+  const otherwise = [
+    ...new Set([...sayOtherwise(text, also), ...(asked ? [asked] : []), ...sayOtherwise(asked, alsoAsked)]),
+  ]
+    .filter((x) => x !== text)
+    .slice(0, OTHERWISE + (asked ? 2 : 0));
+  // What the cross-encoder judges by: the question where there is one, the query, and the other names of what they name.
+  const names = [...new Set([...also, ...alsoAsked].flatMap((a) => a.as))];
+  const judgedBy = [asked, text, names.length ? `(${names.join(', ')})` : ''].filter(Boolean).join('\n');
   // The query vector is cached by text, so a repeated query costs nothing here.
   const wantsVector = useVectors && embeddingsEnabled() && !!text;
-  const vector = wantsVector ? (await embedder.ask(() => vectorsFor([text]), QUERY_VECTOR_MS))?.[0] : undefined;
-  if (!text) return { q, vertical, total: 0, hits: [], stages: { pages: 0, passages: 0, vectors: 0, reranked: false } };
+  // A second vector for the question, where there is one, or for the query under another name.
+  const vectors = wantsVector
+    ? await embedder.ask(() => vectorsFor([text, ...(asked ? [asked] : otherwise.slice(0, 1))]), QUERY_VECTOR_MS)
+    : undefined;
+  const vector = vectors?.[0];
+  const vectorOtherwise = vectors?.[1];
 
   const searches: Array<[string, Record<string, unknown>]> = [];
   const usePages = vertical !== 'source' && vertical !== 'figures';
@@ -501,6 +526,12 @@ async function retrieveRanked(
   if (usePages) searches.push([INDEX.pages, pagesQuery(text, pageFilters)]);
   searches.push([INDEX.passages, passagesQuery(text, wordedPassages)]);
   if (vector) searches.push([INDEX.passages, vectorQuery(vector, passageFilters, text)]);
+  for (const said of otherwise) {
+    if (usePages) searches.push([INDEX.pages, pagesQuery(said, pageFilters)]);
+    searches.push([INDEX.passages, passagesQuery(said, wordedPassages)]);
+  }
+  if (vectorOtherwise)
+    searches.push([INDEX.passages, vectorQuery(vectorOtherwise, passageFilters, asked || otherwise[0]!)]);
   // The same two searches again within the source the question names, once for each way of saying which it is (namedFilters).
   for (const only of shape.named ?? []) {
     searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only])]);
@@ -516,6 +547,11 @@ async function retrieveRanked(
   const near = () =>
     ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>).filter((h) => h._score >= floor);
   const semantic = vector ? near() : [];
+  const saidOtherwise = otherwise.map(() => ({
+    pages: usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [],
+    lexical: (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>,
+  }));
+  const semanticOtherwise = vectorOtherwise ? near() : [];
   // Within the named source: what the strictest way of saying which it is found, or the next.
   let ofNamed: { lexical: Array<OsHit<PassageSrc>>; semantic: Array<OsHit<PassageSrc>> } | undefined;
   for (const _only of shape.named ?? []) {
@@ -575,14 +611,18 @@ async function retrieveRanked(
     return c;
   };
   const norm = normName(text);
-  pages.forEach((h, rank) => {
-    const c = get('article', h._source.article_id);
-    c.rrf += 1 / (RRF_K + rank + 1);
-    c.grounded ||= matchedFully(h);
-    c.worded = true;
-    c.pageSnippet = joinMarks(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0]);
-    c.leadSnippet = joinMarks(h.highlight?.lead?.[0]);
-  });
+  const addPages = (list: Array<OsHit<PageSrc>>) =>
+    list.forEach((h, rank) => {
+      const c = get('article', h._source.article_id);
+      c.rrf += 1 / (RRF_K + rank + 1);
+      c.grounded ||= matchedFully(h);
+      c.worded = true;
+      c.pageSnippet ??= joinMarks(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0]);
+      c.leadSnippet ??= joinMarks(h.highlight?.lead?.[0]);
+    });
+  addPages(pages);
+  // Under another of its names, a page or passage counts as one found under the name asked for: a list of its own.
+  for (const other of saidOtherwise) addPages(other.pages);
   const addPassages = (
     list: Array<OsHit<PassageSrc>>,
     weight: number,
@@ -617,6 +657,8 @@ async function retrieveRanked(
   };
   addPassages(lexical, 1, matchedFully, true);
   addPassages(semantic, 0.8, () => true, false);
+  for (const other of saidOtherwise) addPassages(other.lexical, 1, matchedFully, true);
+  addPassages(semanticOtherwise, 0.8, () => true, false);
   // The named source's passages stand in lists of their own, so that it is among the results however many
   // sources like it there are: ten firms' reports on one company share nearly every word of a question about it.
   if (ofNamed) {
@@ -828,7 +870,8 @@ async function retrieveRanked(
         judgedPassage.push(p);
       }
     });
-    const judged = await judge(text, texts, shape.deep === true);
+    // The cross-encoder is told the other names too: it cannot know that the roster's 합동참모의장 is the 합참의장 asked about.
+    const judged = await judge(judgedBy, texts, shape.deep === true);
     if (!judged) unjudged = true;
     const scores = judged && head.map((_, k) => Math.max(...judged.filter((_s, i) => owner[i] === k)));
     if (judged) {
@@ -868,6 +911,7 @@ async function retrieveRanked(
         list.slice(0, DEEPEN_RESULTS),
         list.slice(DEEPEN_RESULTS, DEEPEN_GIVEN),
         text,
+        judgedBy,
         vector,
         wordedPassages,
         passageFilters,

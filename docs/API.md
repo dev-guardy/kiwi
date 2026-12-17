@@ -169,10 +169,10 @@ compressed where it takes them.
 
 ## Connected AI
 
-`GET /api/agent/search?q=…&k=…` (and `collection`, `type`, `issuer`, `from`, `to`) and
+`GET /api/agent/search?q=…&k=…` (and `collection`, `type`, `issuer`, `from`, `to`, `question`) and
 `GET /api/agent/open?ref=…`, or the same two as MCP tools at `POST /mcp` (Streamable HTTP,
 stateless). The MCP tool `search` takes `query`, `limit` (results for each thing the query asks, default 10, the most;
-REST's `k` defaults to 6), `from`, `to`, `issuer` (who issued the source, named exactly as passages name it) and `plan` (`false` searches the query exactly as given, as one search, for a caller that has already split and phrased its queries; by default the query is read first and may become several searches, which costs a model call for queries of five words or more). The MCP tools answer in text written for a model to read, unless
+REST's `k` defaults to 6), `from`, `to`, `issuer` (who issued the source, named exactly as passages name it) `plan` (`false` searches the query exactly as given, as one search, for a caller that has already split and phrased its queries; by default the query is read first and may become several searches, which costs a model call for queries of five words or more) and `question` (the person's question word for word, where the query is a search the assistant made of it: it is searched as well, and passages are judged by how well they answer it, so that "합참의장" searched for "합참의장 누구야" still puts the roster that names the chairman first). A part of a query that is the title or an alias of a page the reader may open is also searched as that page's other names ("합참의장" as "합동참모의장", "CISA" as the agency's full name). The MCP tools answer in text written for a model to read, unless
 `format: "json"` is asked for; REST answers with JSON, unless `format=text` is asked for.
 
 The MCP `search` also takes `scope`: `knowledge` (the default: the wiki and the documents, what an answer is drawn

@@ -70,6 +70,12 @@ export interface SearchRequest {
    * the passages of that source are searched for on their own as well, beside the open search (`namedFilters`).
    */
   named?: NamedSource;
+  /**
+   * The question a person asked, where an assistant made the query of it in words of its own: it is searched as well,
+   * and the cross-encoder judges what is found by it. An assistant's query drops what the question asks about its
+   * subject ("합참의장" for "합참의장 누구야", who holds the post) or puts in what it does not (its duties and powers).
+   */
+  question?: string;
 }
 
 export interface PassageHit {
