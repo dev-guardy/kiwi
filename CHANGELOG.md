@@ -467,6 +467,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Pictures were read at their own size: a screenshot's 13-pixel Korean put two or three letters in each of the vision
+  model's tiles, and an 8B model misread names (an organisation's name read as another body's). A page, a figure and
+  a drawn slide are now drawn large enough for their letters before they are read (shorter side 1,400 pixels, three
+  times at the most), a very large photograph smaller to fit, and a long screenshot is read in bands cut on blank rows.
+  Pages read the old way are read again the next time their file is.
+- An agent answering a person who said a passage read off a picture was wrong held the person to the misreading. It
+  now looks at the picture again: where the picture bears the person out, the misread words are corrected in the kept
+  reading (and in any later reading of the same picture), the file is read again and its pages follow; where it bears
+  the reading out, the agent is told what the picture prints.
 - Without an embedding model, every new edition was read against what is known again every two minutes, without end:
   the reading waited for passage vectors that never come. It now goes by lineage and relation alone there.
 - A file's reading process was held to its memory limit in the old generation only; V8 sized the young one from the

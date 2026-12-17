@@ -1370,6 +1370,17 @@ JSON 하나만 출력한다: {"kind":"…","description":"…","text":"…"}`,
         user: (context: string) => `[문서 맥락]\n${context || '(없음)'}`,
       },
       /** A second look at a picture read as a photo or a document: is it only there to decorate (llm/vision.ts)? */
+      /** A second look at a picture whose reading a person said is wrong (social/reading.ts). */
+      recheck: {
+        system: `그림에서 기계가 읽어 옮긴 글을 사람이 틀렸다고 했다. 그림을 직접 다시 보고, 사람이 가리키는 곳에 실제로 무엇이 적혀 있는지 확인한다.
+
+- [기계가 읽은 글]은 틀렸을 수 있다. 그 글이나 [사람의 말] 어느 쪽도 믿지 말고 그림에 적힌 것만 따른다.
+- printed: 사람이 가리키는 곳에 그림이 적은 글자를, 그 앞뒤 몇 낱말과 함께 보이는 그대로 옮긴다. 찾지 못하면 빈 문자열.
+- reading_right: [기계가 읽은 글]이 그 곳을 그림대로 옮겼으면 true, 잘못 옮겼으면 false.
+- fixes: false일 때, [기계가 읽은 글] 안에서 잘못 옮긴 부분("misread", 기계가 읽은 글에 있는 그대로)과 그림에 실제로 적힌 글자("printed")의 짝. 같은 글자를 같은 식으로 잘못 읽은 곳이 여러 군데면 모두 적는다. 맞게 읽은 부분은 넣지 않는다. true면 빈 배열.
+JSON 하나만 출력한다: {"printed": "…", "reading_right": true|false, "fixes": [{"misread": "…", "printed": "…"}]}`,
+        user: (passage: string, comment: string) => `[기계가 읽은 글]\n${passage}\n\n[사람의 말]\n${comment}`,
+      },
       decorative: {
         system: `문서에 들어 있는 그림을 다른 모델이 보고 적은 설명이다. 이 그림이 문서의 내용을 알려 주는 그림인지, 꾸미거나 표시하려고 넣은 그림인지 판단한다.
 decorative가 true인 것:

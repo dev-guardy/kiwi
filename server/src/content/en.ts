@@ -1215,6 +1215,16 @@ Output one JSON object and nothing else: {"kind":"…","description":"…","text
         here: '(the picture is here)',
         user: (context) => `[Document context]\n${context || '(none)'}`,
       },
+      recheck: {
+        system: `A person says that text a machine read off a picture is wrong. Look at the picture again and find what is really printed where the person points.
+
+- [Machine reading] may be wrong. Trust neither it nor [The person's words]: follow only what the picture prints.
+- printed: what the picture prints where the person points, with a few words before and after, copied exactly as shown. Empty if you cannot find it.
+- reading_right: true if [Machine reading] copied that place as the picture prints it, false if it misread it.
+- fixes: when false, pairs of the part of [Machine reading] that was misread ("misread", exactly as it stands there) and what the picture really prints ("printed"). Where the same letters were misread the same way in several places, list each. Leave out what was read right. An empty array when true.
+Reply with one JSON object only: {"printed": "…", "reading_right": true|false, "fixes": [{"misread": "…", "printed": "…"}]}`,
+        user: (passage: string, comment: string) => `[Machine reading]\n${passage}\n\n[The person's words]\n${comment}`,
+      },
       decorative: {
         system: `Another model looked at a picture in a document and wrote this description. Judge whether the picture tells something of the document's content, or is there to decorate or mark it.
 decorative is true for:

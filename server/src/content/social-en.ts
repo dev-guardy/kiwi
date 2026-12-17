@@ -413,6 +413,9 @@ Reply with one JSON object only: {"verdict": "...", "fix": "...", "reply": "..."
       answered: 'I could not find the answer in the sources directly; I will look further.',
       noted: 'Thank you for this. I will keep it in mind the next time the text is worked on.',
     },
+    misread: (printed) =>
+      `Looking at the picture again, it reads “${printed}”: its letters were misread at first. The reading is corrected and the source read again, and the text is being corrected to match.`,
+    looked: (printed) => `[A second look at the picture] It prints “${printed}” here, as the machine read it.`,
     instruction: (claim, fix) =>
       `A reader's comment, checked against the sources, shows this must be corrected: ${claim}\nThe corrected sentence could read: ${fix}\nWrite it only from what [Sources] say.`,
   },

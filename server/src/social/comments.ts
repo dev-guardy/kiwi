@@ -35,6 +35,7 @@ import { queueReplyFor } from './answer.ts';
 import { ground, plainOf } from './ground.ts';
 import { lensFor, permissionOf } from './lens.ts';
 import { citedBy, pagesFor, readable, searchFor, shownPassages } from './material.ts';
+import { lookAgain } from './reading.ts';
 import { addAgentComment, type CommentRow, indexThread, threadById, touchThread } from './threads.ts';
 import { keepVoice } from './voice.ts';
 
@@ -311,6 +312,21 @@ export async function handleComment(agent: Profile, c: CommentRow, taskId: strin
     24,
   );
   const numberOf = new Map(shown.ev.map((e, i) => [e.id, i + 1]));
+  // A passage read off a picture is a machine's reading: a person who says it is wrong is checked against the picture,
+  // not held to the reading (social/reading.ts).
+  const looked =
+    read.kind === 'correction'
+      ? await lookAgain(
+          c,
+          [...(aboutLine ? citedIds(aboutLine) : []), ...target.passages, ...shown.ev.map((e) => e.id)],
+          taskId,
+        )
+      : null;
+  if (looked && !looked.right) {
+    await misreadAnswered(agent, c, target, looked, taskId);
+    logDone('replied', { subject });
+    return;
+  }
   const checked = await chatJson(
     {
       purpose: 'comments.check',
@@ -323,7 +339,7 @@ export async function handleComment(agent: Profile, c: CommentRow, taskId: strin
         c.body,
         aboutLine ? localizeCitations(aboutLine, (id) => numberOf.get(id)) : read.about,
         shown.ev.length ? renderEvidence(shown.ev, shown.docs) : '(없음)',
-        await chainOf(c),
+        [looked?.printed ? words.looked(looked.printed) : '', await chainOf(c)].filter(Boolean).join('\n\n'),
       ),
     },
     CheckReply,
@@ -458,6 +474,48 @@ export async function handleComment(agent: Profile, c: CommentRow, taskId: strin
   if (c.target_type === 'thread') await indexThread(c.target_id);
   logDone('replied', { subject });
   log.info('comment answered', { comment: c.id, verdict: checked.verdict, state });
+}
+
+/**
+ * The answer when a second look at the picture bore the person out: what the picture prints, said in the agent's
+ * voice. The reading was corrected and the file is being read again, so a page or a post is written again from it, and
+ * the comment is settled once it has (followUpFixes); an answer in the community is left for its writer to amend.
+ */
+async function misreadAnswered(
+  agent: Profile,
+  c: CommentRow,
+  target: Target,
+  looked: { printed: string; corrected: boolean },
+  taskId: string,
+): Promise<void> {
+  const words = prompts.social.comments;
+  const body = (await keepVoice(words.misread(looked.printed), agent.dispositions.voice, taskId)).text;
+  const a = target.article;
+  const outcome: Record<string, unknown> = { verdict: 'supported', kind: 'correction', by: agent.id, misread: true };
+  let state: CommentRow['state'] = 'settled';
+  if (a && (target.kind === 'wiki' || target.kind === 'post')) {
+    // Written again from the reading as it now is: the file's new reading marks the pages that cite it, and this one
+    // is not left to wait for that.
+    if (target.kind === 'wiki') await enqueueWrite(a.topic_id, { force: true });
+    state = 'fixing';
+    Object.assign(outcome, { article_id: a.id, topic_id: a.topic_id, since: a.revision_id });
+  }
+  await settle(c.id, state, outcome);
+  await addAgentComment({
+    target_type: c.target_type,
+    target_id: c.target_id,
+    parent_id: c.id,
+    author_id: agent.id,
+    body,
+    role: 'outcome',
+    required_audiences: c.required_audiences,
+    level: c.level,
+    evidence_segment_ids: [],
+    evidence_document_ids: [],
+    meta: { verdict: 'supported', misread: true },
+  });
+  if (c.target_type === 'thread') await indexThread(c.target_id);
+  log.info('comment answered from a second look at the picture', { comment: c.id, corrected: looked.corrected });
 }
 
 /**

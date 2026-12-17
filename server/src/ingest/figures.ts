@@ -17,6 +17,7 @@ import { mediaKeyFor, putFile } from '../storage.ts';
 import { mapLimit } from '../util/concurrency.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normForHash } from '../util/text.ts';
+import { fixedReading, fixesFor, type ReadingFix } from './reading-fixes.ts';
 
 /** Raise when the instructions for reading a drawn slide change in a way that should redo the readings kept. */
 const SLIDE_READING = 3;
@@ -25,6 +26,11 @@ const SLIDE_READING = 3;
  * kept from before are made again at the next reading of their file, or in place (ingest/reread-figures.ts).
  */
 export const FIGURE_READING = 2;
+/**
+ * The same for a page that is a picture (a scan, a screenshot, a photographed notice). 2: drawn large enough for its
+ * letters to be read, a tall one in bands (llm/legible.ts); a screenshot read at its own size had names wrong.
+ */
+const PAGE_READING = 2;
 
 interface PageReading {
   kind: 'page';
@@ -115,11 +121,20 @@ export async function readFigures(
   const slideOf = new Map(
     parsed.lines.flatMap((l) => (l.figure?.slide ? [[l.figure.hash, l.figure.extracted ?? []] as const] : [])),
   );
+  // Words a person showed were misread, confirmed by a second look at the picture (social/reading.ts): a reading made
+  // again is held to them where it makes the same mistake.
+  const fixesOf = new Map(
+    [...known].flatMap(([hash, r]) => {
+      const kept = (r as { fixes?: ReadingFix[] } | null)?.fixes;
+      return kept?.length ? [[hash, kept] as const] : [];
+    }),
+  );
   // A reading made with older instructions for its kind is made again (and when nothing is to be read, it is what the passages were made of).
   for (const [hash, r] of known) {
     const v = (r as { v?: number } | null)?.v ?? 1;
     if (ctx.keptOnly || !r) continue;
-    if (slideOf.has(hash) ? v !== SLIDE_READING : r.kind !== 'page' && v < FIGURE_READING) known.set(hash, null);
+    if (slideOf.has(hash) ? v !== SLIDE_READING : r.kind === 'page' ? v < PAGE_READING : v < FIGURE_READING)
+      known.set(hash, null);
   }
   const todo = used.filter((h) => !known.get(h)).sort((a, b) => Number(scanOf.has(b)) - Number(scanOf.has(a)));
   stats.cached = used.length - todo.length;
@@ -143,7 +158,7 @@ export async function readFigures(
             ...(await readSlide({ mime: m.mime, data: m.data }, slide, ctx.taskId)),
           };
         else if (scanOf.has(hash))
-          reading = { kind: 'page', ...(await readPage({ mime: m.mime, data: m.data }, ctx.taskId)) };
+          reading = { kind: 'page', v: PAGE_READING, ...(await readPage({ mime: m.mime, data: m.data }, ctx.taskId)) };
         else {
           const i = at.get(hash) ?? 0;
           const text = (from: number, to: number) =>
@@ -168,6 +183,14 @@ export async function readFigures(
             v: FIGURE_READING,
             checked: true,
           };
+        }
+        const kept = fixesOf.get(hash);
+        if (kept) {
+          const texts =
+            'lines' in reading ? [...reading.lines, ...reading.figures] : [reading.text, reading.description];
+          reading = fixedReading(reading, fixesFor(texts, kept));
+          // The fixes stay with the reading even where this one read the place right.
+          (reading as { fixes?: ReadingFix[] }).fixes = kept;
         }
         await sql`update media set reading = ${sql.json(reading as never)}, read_model = ${config.vision.model ?? null} where id = ${hash}`;
         known.set(hash, reading);

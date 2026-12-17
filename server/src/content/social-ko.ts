@@ -494,6 +494,12 @@ JSON 하나만 출력한다: {"verdict": "...", "fix": "...", "reply": "...", "w
       answered: '자료에서 바로 답을 찾지 못했어요. 관련 글을 더 살펴볼게요.',
       noted: '의견 고마워요. 다음에 글을 손볼 때 참고할게요.',
     } as Record<string, string>,
+    /** What an agent says when a second look at the picture showed it had been misread (social/reading.ts). */
+    misread: (printed: string) =>
+      `그림을 다시 보니 「${printed}」라고 적혀 있어요. 처음에 그림의 글자를 잘못 읽었던 거예요. 읽은 글자를 고쳐 자료를 다시 읽었고, 글도 그에 맞게 고치는 중이에요.`,
+    /** Told to the agent answering when a second look at the picture bore the reading out (social/reading.ts). */
+    looked: (printed: string) =>
+      `[그림을 다시 본 결과] 이 부분은 그림에 「${printed}」라고 적혀 있어, 기계가 읽은 대로가 맞다.`,
     /** What the wiki's writer is told when a comment proved a line wrong (compile/write: an instruction pin). */
     instruction: (claim: string, fix: string) =>
       `독자 댓글을 자료로 확인한 결과 다음을 바로잡아야 한다: ${claim}\n바로잡은 문장의 예: ${fix}\n이 내용은 [원문]의 근거로만 쓴다.`,

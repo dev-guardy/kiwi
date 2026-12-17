@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { prompts, transcriptFigure } from '../content/index.ts';
 import { chat, chatJson } from './client.ts';
+import { legible } from './legible.ts';
 
 export const visionEnabled = () => !!config.vision.model;
 
@@ -51,12 +52,13 @@ export async function readFigure(
     context.caption ? say.caption(context.caption) : '',
     context.near ? say.near(context.near.slice(0, 1200)) : '',
   ].filter(Boolean);
+  const [shown = image] = await legible(image, { bands: false });
   const r = await chatJson(
     {
       purpose: 'vision.figure',
       system: say.system,
       user: say.user(lines.join('\n')),
-      images: [image],
+      images: [shown],
       maxTokens: 2500,
       temperature: 0.1,
       taskId,
@@ -64,6 +66,42 @@ export async function readFigure(
     Reading,
   );
   return { ...r, description: ownWords(r.description, `${r.text} ${context.caption ?? ''} ${context.near ?? ''}`) };
+}
+
+const Recheck = z.object({
+  printed: z.string().max(600).catch(''),
+  reading_right: z.boolean().catch(true),
+  fixes: z
+    .array(z.object({ misread: z.string().max(300).catch(''), printed: z.string().max(300).catch('') }))
+    .max(12)
+    .catch([]),
+});
+export type Recheck = z.infer<typeof Recheck>;
+
+/**
+ * A second look at a picture whose reading a person said is wrong: what the picture prints where they point, whether
+ * the reading had it, and where it did not, what was misread as what (social/reading.ts). The picture is drawn large
+ * enough to read (llm/legible.ts); the reading and the person are both told to be doubted.
+ */
+export async function recheckReading(
+  image: { mime: string; data: Uint8Array },
+  passage: string,
+  comment: string,
+  taskId?: string,
+): Promise<Recheck> {
+  const [shown = image] = await legible(image, { bands: false });
+  return chatJson(
+    {
+      purpose: 'vision.recheck',
+      system: prompts.vision.recheck.system,
+      user: prompts.vision.recheck.user(passage.slice(0, 4000), comment.slice(0, 1500)),
+      images: [shown],
+      maxTokens: 1200,
+      temperature: 0,
+      taskId,
+    },
+    Recheck,
+  );
 }
 
 const Decorative = z.object({ decorative: z.boolean().catch(false) });
@@ -176,12 +214,13 @@ export async function readSlide(
   taskId?: string,
 ): Promise<{ lines: string[]; figures: string[] }> {
   const user = prompts.vision.slide.user(extracted.join('\n').slice(0, 6000));
+  const [shown = image] = await legible(image, { bands: false });
   const page = await chatJson(
     {
       purpose: 'vision.slide',
       system: prompts.vision.slide.system,
       user,
-      images: [image],
+      images: [shown],
       maxTokens: 6000,
       temperature: 0,
       taskId,
@@ -205,15 +244,22 @@ export async function readPage(
   image: { mime: string; data: Uint8Array },
   taskId?: string,
 ): Promise<{ lines: string[]; figures: string[] }> {
-  const res = await chat({
-    purpose: 'vision.page',
-    system: prompts.vision.page.system,
-    user: prompts.vision.page.user,
-    images: [image],
-    maxTokens: 8000,
-    temperature: 0,
-    taskId,
-  });
+  // Drawn large enough to read its letters, and a long page in bands from the top (llm/legible.ts).
+  const bands = await legible(image, { bands: true });
+  const read = await Promise.all(
+    bands.map((band) =>
+      chat({
+        purpose: 'vision.page',
+        system: prompts.vision.page.system,
+        user: prompts.vision.page.user,
+        images: [band],
+        maxTokens: 8000,
+        temperature: 0,
+        taskId,
+      }),
+    ),
+  );
   // A transcript cut off by the output limit is still the top of the page, which is better than no page.
-  return linesOfTranscript(res.text);
+  const parts = read.map((res) => linesOfTranscript(res.text));
+  return { lines: parts.flatMap((p) => p.lines), figures: parts.flatMap((p) => p.figures) };
 }
