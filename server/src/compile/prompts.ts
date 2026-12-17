@@ -49,7 +49,9 @@ import { prompts } from '../content/index.ts';
 // with the lead's definition again under any heading ("Definition and Scope" restated the lead on most concept pages
 // of a wiki of ten NIST and CISA publications, 2026-12-17). Nor did the rule that an overview says what a page's part
 // lists where it is a list or a table, without writing out its items (a roster of thirty posts ran as one sentence
-// under a section of a document's overview, 2026-12-17).
+// under a section of a document's overview, 2026-12-17). Nor did the rule that a concept page's lead defines the
+// concept itself, not by a sentence defining another term that lists it ("'heads of units' means …, the chairman"
+// led a chairman's page and stood for it in search results and in its description to search engines, 2026-12-18).
 export const PROMPT_VERSION = '2026-12-13.1';
 
 /**

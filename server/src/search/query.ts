@@ -722,13 +722,17 @@ async function retrieveRanked(
   const asking = isQuestion(text);
   const [readers, opened] = await Promise.all([popularityOf([...aById.keys()]), clicksFor(q)]);
 
+  // Whether the reader has a page called what was searched, by its title or another name of it. A part of a
+  // source is found under a concept it covers (compile/write/publish.ts, syncConceptNames) as a way to the
+  // concept for a reader with no page of it; beside that page it is one more page that speaks of the concept.
+  const calledSo = [...aById.values()].some((a) => a.title_norm === norm || (a.other_names ?? []).includes(norm));
   const list: Candidate[] = [];
   for (const c of cands.values()) {
     if (c.type === 'article') {
       const a = aById.get(c.id);
       if (!a) continue;
       const titled = a.title_norm === norm;
-      c.exact = titled || (a.names ?? []).includes(norm);
+      c.exact = titled || (a.other_names ?? []).includes(norm) || (!calledSo && (a.names ?? []).includes(norm));
       // "DOCK" is first the page called DOCK, then the pages that mention it under that name. A short
       // query whose words are all in a whole page's title ("공유 킥보드 현황", "주차관리 규정") means
       // that page before its sections. A part of a source found under a name it covers ("JADC2" for the section on

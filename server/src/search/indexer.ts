@@ -467,16 +467,24 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
     if (refresh) await refreshIndices();
     return;
   }
-  // Every name the article answers to: the writer's aliases, former titles, and the
-  // concepts that redirect here.
+  // Every name the article answers to: the writer's aliases and former titles. The concepts a part
+  // of a source covers (compile/write/publish.ts, syncConceptNames) are not its names: the part a
+  // concept's passages fall in most may only mention it, and as many parts point at the concept as
+  // there are sources that speak of it. They are searched as what the page covers, with no match on
+  // the whole name (search/queries.ts), and leave the page named so to the concept's own page.
   const named = await sql<
-    { name: string }[]
-  >`select name from article_names where article_id = ${articleId} and kind <> 'title' order by kind, name`;
-  const aliases = [
-    ...new Map([...(a.meta?.aliases ?? []), ...named.map((n) => n.name)].map((x) => [normName(x), x])).entries(),
-  ]
-    .filter(([n]) => n && n !== a.title_norm)
-    .map(([, x]) => x);
+    { name: string; kind: string }[]
+  >`select name, kind from article_names where article_id = ${articleId} and kind <> 'title' order by kind, name`;
+  const distinct = (list: string[], taken: Set<string>) =>
+    [...new Map(list.map((x) => [normName(x), x])).entries()].filter(([n]) => n && !taken.has(n)).map(([, x]) => x);
+  const aliases = distinct(
+    [...(a.meta?.aliases ?? []), ...named.filter((n) => n.kind !== 'concept').map((n) => n.name)],
+    new Set([a.title_norm]),
+  );
+  const covers = distinct(
+    named.filter((n) => n.kind === 'concept').map((n) => n.name),
+    new Set([a.title_norm, ...aliases.map(normName)]),
+  );
   // What the page shows word for word is indexed with it, as each passage stands now (withQuotesShown).
   const quoted = [...new Set([...a.body.matchAll(QUOTE_MARK)].map((m) => m[1]!))];
   const shown = new Map(
@@ -520,6 +528,7 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
         title_exact: a.title_norm,
         aliases,
         aliases_exact: aliases.map(normName),
+        ...(covers.length ? { covers } : {}),
         questions: a.meta?.questions ?? [],
         headings: sections.map((s) => s.heading).filter(Boolean),
         lead: a.summary,

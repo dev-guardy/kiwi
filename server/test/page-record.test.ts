@@ -399,6 +399,32 @@ describe.skipIf(!db)('a page as data', () => {
     expect(names.every((n) => !n.display.startsWith('KS)'))).toBe(true);
   });
 
+  it('indexes a concept a section covers as what it covers, not as a name of it', async () => {
+    const { indexArticle } = await import('../src/search/indexer.ts');
+    const { normName } = await import('../src/util/text.ts');
+    await sql`insert into article_names (article_id, name, norm, kind) values
+      ('art_slash', 'Joint Chiefs Chairman', ${normName('Joint Chiefs Chairman')}, 'concept'),
+      ('art_slash', 'Sizing table', ${normName('Sizing table')}, 'alias')`;
+    try {
+      bulk.length = 0;
+      await indexArticle('art_slash', { refresh: false });
+      const page = bulk.find((l) => l.article_id === 'art_slash' && 'title_exact' in l) as {
+        aliases: string[];
+        aliases_exact: string[];
+        covers?: string[];
+      };
+      expect(page.aliases).toEqual(['Sizing table']);
+      expect(page.aliases_exact).toEqual([normName('Sizing table')]);
+      expect(page.covers).toEqual(['Joint Chiefs Chairman']);
+      // Nor is it offered as a way to the section while the reader types.
+      const offered = bulk.filter((l) => typeof l.display === 'string').map((l) => l.display);
+      expect(offered).toContain('Sizing table');
+      expect(offered).not.toContain('Joint Chiefs Chairman');
+    } finally {
+      await sql`delete from article_names where article_id = 'art_slash' and kind in ('concept', 'alias')`;
+    }
+  });
+
   describe('at its own addresses', () => {
     it('answers Markdown at /a/<id>.md for a guest, with its canonical page named', async () => {
       const res = await get('/a/art_open.md');

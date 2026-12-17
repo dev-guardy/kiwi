@@ -163,6 +163,13 @@ const partOf = () => ({
   marked: { type: 'text', index: false },
 });
 
+/**
+ * For a page, the concepts it is where a reader lands for without being called so: those a part of a source
+ * covers (compile/write/publish.ts, syncConceptNames). Searched as words, never as the page's name. Added to an
+ * index that lacks it like the fields above; `cli reindex` fills it.
+ */
+const covering = () => ({ covers: text({ bigram: true }) });
+
 const vector = {
   type: 'knn_vector',
   dimension: config.embedding.dims,
@@ -195,6 +202,7 @@ const definitions: Record<keyof typeof INDEX, unknown> = {
         title_exact: { type: 'keyword' },
         aliases: text({ code: true, bigram: true }),
         aliases_exact: { type: 'keyword' },
+        ...covering(),
         questions: text(),
         headings: text(),
         lead: text({ offsets: true }),
@@ -272,7 +280,9 @@ export async function ensureIndices(): Promise<void> {
     );
     if (exists) {
       if (key !== 'suggest')
-        await os('PUT', `/${alias}/_mapping`, { properties: { ...facets(), ...(key === 'passages' ? partOf() : {}) } });
+        await os('PUT', `/${alias}/_mapping`, {
+          properties: { ...facets(), ...(key === 'pages' ? covering() : {}), ...(key === 'passages' ? partOf() : {}) },
+        });
       continue;
     }
     const body = definitions[key] as Record<string, unknown>;

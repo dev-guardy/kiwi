@@ -467,6 +467,23 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A part of a source was found under the name of every concept whose passages fell in it most, as if it were that
+  concept's page. Searching a post's name put a travel rule that names the post once second, just under the post's
+  own page, and a list of generals said "Also known as" one of the posts it lists. Those names are now what the part
+  covers: searched as words, never as its name, and a part is found by such a name only where the reader has no page
+  called so. Its other names are its own aliases alone.
+- One thing stood twice under a full name and a shortened one ("Cybersecurity and Infrastructure Security Agency"
+  and "CISA"), since names were compared by the letters they share, and twins by their titles only. A name that
+  keeps some syllables of another in order, or the initials of its words, is now put to the model as a possible twin
+  when a source comes in and when twins are looked for, and twins are looked for by all their names ("JADC2 concept"
+  beside a page that answers to "JADC2"). Asked about forty pairs at once, the model had called every pair
+  different; it is now asked about eight at a time, shown each concept where a passage names it and what its source
+  is, and writes what each of the two is before it decides, so that a licence is no longer taken for its holder.
+- A concept page could open with a sentence that defines another term and names the concept as one case of it
+  ("'heads of units' means …"), which then stood for the page in search results and in its description to search
+  engines. The writer is now told what a definition is (what kind of thing the concept is and what it does) and to
+  say it from what the sources say of the concept where none defines it. A page keeps its lead until it is written
+  again; a small writing model still leans on such a sentence where the sources offer nothing better.
 - A table with a picture in each row (a column of portraits beside names, a flag beside each country) lost its
   pictures. A PDF's were joined into one strip of faces set apart from the rows; an HTML, Word or HWP table's were
   moved out after the table; the column came out empty. A picture in a row with words now stays in its cell (a

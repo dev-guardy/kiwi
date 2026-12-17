@@ -411,19 +411,27 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
           where t.kind = 'changes' and t.status = 'active' and t.version_id = any(${amendingVersions}) and x.status <> 'retired' and x.current_revision_id is not null`
       ).filter((x) => canSee(viewer, x))
     : [];
-  // Concepts that this page explains, shown as "also known as". A title the page had before its source was renamed
+  // The page's other names, shown as "also known as". A title the page had before its source was renamed
   // still leads here (ingest/identity.ts, renamePages) but is not another name of it: often the very misreading the
-  // rename put right (a line of a table of contents taken for the title).
+  // rename put right (a line of a table of contents taken for the title). Nor is a concept this part of a source
+  // covers (compile/write/publish.ts, syncConceptNames): a list of the generals holds each of their posts, and
+  // none of them is the list's name. Such a concept is only shown where it has a page of its own, as a way there.
   const names = await sql<
     { name: string; kind: string }[]
   >`select name, kind from article_names where article_id = ${a.id} and kind not in ('title', 'former') order by kind, name`;
   // A name that is the title of another page this reader can open is not another name of this
   // page: it is that page's, and is shown as a way to it. (To a reader who cannot open that
   // page the name still leads here, which is why it is kept with this one.)
-  const answersTo = new Map([...(r.meta.aliases ?? []), ...names.map((n) => n.name)].map((n) => [normName(n), n]));
-  answersTo.delete(normName(r.title));
-  answersTo.delete('');
-  const titled = answersTo.size
+  const keyed = (list: string[]) => {
+    const m = new Map(list.map((n) => [normName(n), n]));
+    m.delete(normName(r.title));
+    m.delete('');
+    return m;
+  };
+  const answersTo = keyed([...(r.meta.aliases ?? []), ...names.filter((n) => n.kind !== 'concept').map((n) => n.name)]);
+  const covered = keyed(names.filter((n) => n.kind === 'concept').map((n) => n.name));
+  const sought = [...new Set([...answersTo.keys(), ...covered.keys()])];
+  const titled = sought.length
     ? (
         await sql<
           {
@@ -438,7 +446,7 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
         >`
           select x.title_norm as norm, x.id, x.title, t.kind, x.required_audiences, x.level, x.inlinks
           from articles x join topics t on t.id = x.topic_id
-          where x.title_norm = any(${[...answersTo.keys()]}) and x.topic_id <> ${a.topic_id} and x.status <> 'retired' and x.current_revision_id is not null and ${fullest(viewer, 'x')}
+          where x.title_norm = any(${sought}) and x.topic_id <> ${a.topic_id} and x.status <> 'retired' and x.current_revision_id is not null and ${fullest(viewer, 'x')}
           order by x.inlinks desc, x.id`
       ).filter((x) => canSee(viewer, x))
     : [];

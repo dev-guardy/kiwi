@@ -18,9 +18,33 @@ export interface ConceptProposal {
   segmentIds: string[];
 }
 
+/**
+ * The model writes what the item and the candidate it comes closest to each are (a post, a body, a scheme,
+ * a document, a licence…), then how the one stands to the other, and only then a match: asked only "same or
+ * not?", a small model took a licence for the post it licenses, a table for the scheme it belongs to and an
+ * officer for the duty he is charged with. A match is taken only where it called the two one thing (`matchOf`).
+ */
 const Decisions = z.object({
-  decisions: z.array(z.object({ item: z.number().int(), match: z.number().int().nullable() })),
+  decisions: z.array(
+    z.object({
+      item: z.number().int(),
+      // What each of the two is, written before the relation (content/*.ts, resolve): not read here.
+      item_is: z.string().optional(),
+      candidate_is: z.string().optional(),
+      relation: z.string().optional(),
+      match: z.number().int().nullable(),
+    }),
+  ),
 });
+/**
+ * Items put to the model in one call. Few: shown forty pairs, a small model answered "different" to
+ * every one, a pair it called the same when shown with a few others; each item is read with what its
+ * sources are, and what each of the two is is written out before the answer.
+ */
+const ASKED_AT_ONCE = 8;
+/** The candidate an answer matched, where it called the two the same thing. */
+const matchOf = (d: { relation?: string; match: number | null }): number | null =>
+  d.relation === undefined || d.relation === 'same' ? d.match : null;
 
 /**
  * Attach concept proposals from one document to the global concept registry.
@@ -59,9 +83,76 @@ const CANDIDATES = 4;
 /** How much of a passage the model is shown to tell what a name stands for. */
 const PASSAGE_SHOWN = 240;
 
+/** The fewest letters a shortened name keeps: two ("합참", "UN") stand for too many things to be worth asking about. */
+const SHORTENED_MIN = 3;
+/** Letters that each stand for a syllable: a name written in them is shortened by keeping some of its syllables. */
+const SYLLABIC = /^[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u;
+/** Whether every letter of `short` is found in `long`, in the same order. */
+const keptInOrder = (short: string[], long: string[]): boolean => {
+  let i = 0;
+  for (const ch of long) if (ch === short[i]) i++;
+  return i === short.length;
+};
+
+/**
+ * Whether `short` may be a shortening of `long`, which trigrams cannot see: they share too few
+ * letters. In a script whose letters are syllables, some of its syllables kept in order from the
+ * first, with something left out between them ("합참의장" of "합동참모의장"; "국방부" is a part of
+ * "국방부장관", not a shortening of it). In one that spells words, the initials of some of its words
+ * from the first ("CISA" of "Cybersecurity and Infrastructure Security Agency"). Only a reason to
+ * ask: whether the two are one thing is for the model to say, shown what each stands for.
+ */
+export function mayShorten(short: string, long: string): boolean {
+  const s = [...normName(short)];
+  const l = [...normName(long)];
+  if (s.length < SHORTENED_MIN || s.length >= l.length || s[0] !== l[0]) return false;
+  if (SYLLABIC.test(s.join(''))) return !l.join('').includes(s.join('')) && keptInOrder(s, l);
+  if (!/^[\p{L}\p{N}]+$/u.test(s.join(''))) return false;
+  const initials = long
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((w) => [...w][0]!);
+  return initials.length >= s.length && keptInOrder(s, initials);
+}
+
+/** Of `names`, the pairs of ids where one name may be a shortening of the other (mayShorten), each pair once. */
+export function shortenedPairs(names: Array<{ id: string; name: string }>): Array<[string, string]> {
+  // A shortening keeps the first letter, so only names that begin alike are compared.
+  const byFirst = new Map<string, Array<{ id: string; name: string }>>();
+  for (const n of names) {
+    const first = [...normName(n.name)][0];
+    if (first) byFirst.set(first, [...(byFirst.get(first) ?? []), n]);
+  }
+  const out = new Map<string, [string, string]>();
+  for (const group of byFirst.values())
+    for (const x of group)
+      for (const y of group)
+        if (x.id !== y.id && mayShorten(x.name, y.name)) {
+          const pair: [string, string] = x.id < y.id ? [x.id, y.id] : [y.id, x.id];
+          out.set(pair.join(' '), pair);
+        }
+  return [...out.values()];
+}
+
 /** Whether a concept that rests on `shared` of a proposal's `of` passages is a candidate for being the same concept. */
 export const restsOnSame = (shared: number, of: number): boolean =>
   shared >= SHARED_PASSAGES_MIN && shared >= of * SHARED_PASSAGES_SHARE;
+/**
+ * The words around where a concept is named in a passage it rests on, as SQL over the concept `t`:
+ * the passage that names it soonest, where a sentence is likeliest to be about it ("X는 …"), not
+ * the first by id, which may only list it among others. A passage that never names it (it goes by
+ * another name there) is taken when none does.
+ */
+const namedIn = (t: ReturnType<typeof sql>) => sql`
+  select substr(s.text, greatest(1, strpos(s.text, ${t}.name) - ${PASSAGE_SHOWN / 4}), ${PASSAGE_SHOWN})
+  from topic_evidence e join segments s on s.id = e.segment_id
+  where e.topic_id = ${t}.id and e.origin <> 'retrieval'
+  order by strpos(s.text, ${t}.name) = 0, strpos(s.text, ${t}.name), s.id limit 1`;
+/** A concept's descriptor, as SQL over the concept `t`: where it has none, the words around where it is named. */
+const described = (t: ReturnType<typeof sql>) => sql`coalesce(nullif(${t}.descriptor, ''), (${namedIn(t)}), '')`;
+
 export async function resolveConcepts(
   documentId: string,
   proposals: ConceptProposal[],
@@ -91,6 +182,13 @@ export async function resolveConcepts(
     titled.set(r.title_norm, [...(titled.get(r.title_norm) ?? []), { id: r.id, title: r.title }]);
   }
 
+  // Concepts going by a name that may be a shortening of a proposal's, or that it may shorten: a name
+  // only begins like another when one shortens the other, so those are the names read.
+  const firsts = [...new Set(proposals.flatMap((p) => [p.name, ...p.aliases].map((n) => [...normName(n)][0] ?? '')))];
+  const begunAlike = await sql<{ topic_id: string; name: string; norm: string }[]>`
+    select tn.topic_id, tn.name, tn.norm from topic_names tn join topics t on t.id = tn.topic_id
+    where t.kind = 'concept' and t.status = 'active' and left(tn.norm, 1) = any(${firsts}) and char_length(tn.norm) >= ${SHORTENED_MIN}`;
+
   for (const p of proposals) {
     const norms = [...new Set([p.name, ...p.aliases].map(normName).filter((n) => n.length >= 2))];
     if (norms.length === 0) continue;
@@ -119,7 +217,7 @@ export async function resolveConcepts(
       apart.add(p);
     }
     const near = await sql<{ id: string; name: string; descriptor: string; sim: number; shared: number }[]>`
-      select t.id, t.name, t.descriptor, max(x.sim)::float as sim, max(x.shared)::int as shared
+      select t.id, t.name, ${described(sql`t`)} as descriptor, max(x.sim)::float as sim, max(x.shared)::int as shared
       from (
         select tn.topic_id, case when tn.norm = any(${norms}) then 1 else similarity(tn.norm, ${norms[0]!}) end as sim, 0 as shared
         from topic_names tn where tn.norm % ${norms[0]!} or tn.norm = any(${norms})
@@ -129,6 +227,17 @@ export async function resolveConcepts(
       ) x join topics t on t.id = x.topic_id
       where t.kind = 'concept' and t.status = 'active'
       group by t.id, t.name, t.descriptor`;
+    const said = [p.name, ...p.aliases];
+    const shortened = new Set(
+      begunAlike.filter((n) => said.some((x) => mayShorten(x, n.name) || mayShorten(n.name, x))).map((n) => n.topic_id),
+    );
+    const known = new Set(near.map((c) => c.id));
+    const more = [...shortened].filter((id) => !known.has(id));
+    if (more.length)
+      near.push(
+        ...(await sql<{ id: string; name: string; descriptor: string; sim: number; shared: number }[]>`
+          select t.id, t.name, ${described(sql`t`)} as descriptor, 0::float as sim, 0 as shared from topics t where t.id = any(${more})`),
+      );
     const candidates = [
       ...sameTitle.map((d) => ({
         id: `${SOURCE}${d.id}`,
@@ -137,7 +246,7 @@ export async function resolveConcepts(
         shared: 0,
       })),
       ...near
-        .filter((c) => c.sim >= NAME_NEAR || restsOnSame(c.shared, p.segmentIds.length))
+        .filter((c) => c.sim >= NAME_NEAR || restsOnSame(c.shared, p.segmentIds.length) || shortened.has(c.id))
         .sort((a, b) => b.shared - a.shared || b.sim - a.sim),
     ].slice(0, CANDIDATES);
     if (candidates.length) pending.push({ p, candidates });
@@ -164,43 +273,47 @@ export async function resolveConcepts(
     for (const c of pending.flatMap((x) => x.candidates))
       if (c.id.startsWith(SOURCE)) drawnFrom.set(c.id, c.id.slice(SOURCE.length));
     const about = await profileLines([documentId, ...drawnFrom.values()]);
-    const lines = pending.map(
-      (x, i) =>
-        `${prompts.resolve.item(i + 1, x.p.name, x.p.summary, opening.get(x.p.segmentIds[0]!) ?? '', about.get(documentId) ?? '')}\n` +
-        x.candidates
-          .map((c, k) =>
-            prompts.resolve.candidate(
-              k + 1,
-              c.name,
-              c.descriptor,
-              c.shared,
-              about.get(drawnFrom.get(c.id) ?? '') ?? '',
-            ),
-          )
-          .join('\n'),
-    );
-    try {
-      const out = await chatJson(
-        {
-          purpose: 'compile.resolve',
-          taskId,
-          maxTokens: 1500,
-          system: prompts.resolve.system,
-          user: lines.join('\n\n'),
-        },
-        Decisions,
+    for (let i = 0; i < pending.length; i += ASKED_AT_ONCE) {
+      const batch = pending.slice(i, i + ASKED_AT_ONCE);
+      const lines = batch.map(
+        (x, k) =>
+          `${prompts.resolve.item(k + 1, x.p.name, x.p.summary, opening.get(x.p.segmentIds[0]!) ?? '', about.get(documentId) ?? '')}\n` +
+          x.candidates
+            .map((c, n) =>
+              prompts.resolve.candidate(
+                n + 1,
+                c.name,
+                c.descriptor,
+                c.shared,
+                about.get(drawnFrom.get(c.id) ?? '') ?? '',
+              ),
+            )
+            .join('\n'),
       );
-      for (const d of out.decisions) {
-        const item = pending[d.item - 1];
-        const cand = d.match ? item?.candidates[d.match - 1] : undefined;
-        if (item && cand) {
-          if (cand.id.startsWith(SOURCE)) sources.add(item.p);
-          else resolved.set(item.p, cand.id);
+      try {
+        const out = await chatJson(
+          {
+            purpose: 'compile.resolve',
+            taskId,
+            maxTokens: 1500,
+            system: prompts.resolve.system,
+            user: lines.join('\n\n'),
+          },
+          Decisions,
+        );
+        for (const d of out.decisions) {
+          const item = batch[d.item - 1];
+          const match = matchOf(d);
+          const cand = match ? item?.candidates[match - 1] : undefined;
+          if (item && cand) {
+            if (cand.id.startsWith(SOURCE)) sources.add(item.p);
+            else resolved.set(item.p, cand.id);
+          }
         }
+      } catch (e) {
+        // Without a decision the proposals become new concepts; a later merge pass can join them.
+        log.warn('concept adjudication failed', { error: errorMessage(e) });
       }
-    } catch (e) {
-      // Without a decision the proposals become new concepts; a later merge pass can join them.
-      log.warn('concept adjudication failed', { error: errorMessage(e) });
     }
   }
 
@@ -462,6 +575,13 @@ export async function findTwins(
     taskId?: string;
   } = {},
 ): Promise<Twin[]> {
+  // Names one of which may be a shortening of the other: trigrams do not bring those together.
+  const shortened = shortenedPairs(
+    await sql<{ id: string; name: string }[]>`
+      select t.id, n.name from topics t
+      cross join lateral (select t.name union select tn.name from topic_names tn where tn.topic_id = t.id) n
+      where t.kind = 'concept' and t.status = 'active'`,
+  );
   const pairs = await sql<
     {
       a: string;
@@ -477,6 +597,10 @@ export async function findTwins(
       shared: number;
       sim: number;
       passage: string;
+      a_named: string;
+      b_named: string;
+      a_doc: string | null;
+      b_doc: string | null;
     }[]
   >`
     with own as (
@@ -487,16 +611,30 @@ export async function findTwins(
       select x.topic_id as a, y.topic_id as b, count(*)::int as shared, min(x.segment_id) as segment_id
       from own x join own y on y.segment_id = x.segment_id and y.topic_id > x.topic_id group by 1, 2
     ), named as (
-      select x.id as a, y.id as b, similarity(x.name_norm, y.name_norm)::float as sim
-      from topics x join topics y on y.id > x.id and y.name_norm % x.name_norm
-      where x.kind = 'concept' and x.status = 'active' and y.kind = 'concept' and y.status = 'active'
+      -- By any of their names, not their titles alone: "JADC2 개념" is near the other's alias "JADC2", not its title.
+      select a, b, max(sim)::float as sim from (
+        select x.id as a, y.id as b, similarity(x.name_norm, y.name_norm) as sim
+        from topics x join topics y on y.id > x.id and y.name_norm % x.name_norm
+        where x.kind = 'concept' and x.status = 'active' and y.kind = 'concept' and y.status = 'active'
+        union all
+        select x.topic_id, y.topic_id, similarity(x.norm, y.norm)
+        from topic_names x join topic_names y on y.topic_id > x.topic_id and y.norm % x.norm
+        join topics tx on tx.id = x.topic_id and tx.kind = 'concept' and tx.status = 'active'
+        join topics ty on ty.id = y.topic_id and ty.kind = 'concept' and ty.status = 'active'
+      ) s group by a, b
     )
     select ta.id as a, ta.name as a_name, ta.descriptor as a_summary, tb.id as b, tb.name as b_name, tb.descriptor as b_summary,
            coalesce(na.n, 0) as a_n, coalesce(nb.n, 0) as b_n, coalesce(c.shared, 0) as shared, coalesce(m.sim, 0) as sim,
            (select count(distinct document_id)::int from topic_evidence where topic_id = ta.id) as a_docs,
            (select count(distinct document_id)::int from topic_evidence where topic_id = tb.id) as b_docs,
-           coalesce((select left(s.text, ${PASSAGE_SHOWN}) from segments s where s.id = coalesce(c.segment_id, (select min(segment_id) from own where topic_id = ta.id))), '') as passage
-    from (select a, b from common union select a, b from named) p
+           coalesce((select left(s.text, ${PASSAGE_SHOWN}) from segments s where s.id = c.segment_id), '') as passage,
+           coalesce((${namedIn(sql`ta`)}), '') as a_named, coalesce((${namedIn(sql`tb`)}), '') as b_named,
+           (select min(e.document_id) from topic_evidence e where e.topic_id = ta.id and e.origin <> 'retrieval') as a_doc,
+           (select min(e.document_id) from topic_evidence e where e.topic_id = tb.id and e.origin <> 'retrieval') as b_doc
+    from (
+      select a, b from common union select a, b from named
+      union select least(a, b), greatest(a, b) from unnest(${shortened.map((x) => x[0])}::text[], ${shortened.map((x) => x[1])}::text[]) as s(a, b)
+    ) p
     join topics ta on ta.id = p.a join topics tb on tb.id = p.b
     left join common c on c.a = p.a and c.b = p.b left join named m on m.a = p.a and m.b = p.b
     left join n na on na.topic_id = p.a left join n nb on nb.topic_id = p.b
@@ -506,17 +644,22 @@ export async function findTwins(
     o.sharedMin === undefined && o.sharedShare === undefined
       ? restsOnSame(shared, of)
       : shared >= (o.sharedMin ?? SHARED_PASSAGES_MIN) && shared >= of * (o.sharedShare ?? SHARED_PASSAGES_SHARE);
+  const short = new Set(shortened.flatMap(([a, b]) => [`${a} ${b}`, `${b} ${a}`]));
   const asked = pairs
-    .filter((p) => (p.sim >= near || same(p.shared, Math.min(p.a_n, p.b_n))) && !o.skip?.(p.a, p.b))
+    .filter(
+      (p) =>
+        (p.sim >= near || same(p.shared, Math.min(p.a_n, p.b_n)) || short.has(`${p.a} ${p.b}`)) && !o.skip?.(p.a, p.b),
+    )
     .slice(0, o.pairs ?? Infinity);
+  // Each is shown as a new proposal is (resolveConcepts): where it is named, and what the document it was drawn from is.
+  const about = await profileLines([...new Set(asked.flatMap((p) => [p.a_doc, p.b_doc]).filter((d) => d !== null))]);
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
   const out: Twin[] = [];
-  /** Pairs to a call: each is two short lines, and a reply of a few dozen decisions stays well inside one answer. */
-  const BATCH = 40;
-  for (let i = 0; i < asked.length; i += BATCH) {
-    const batch = asked.slice(i, i + BATCH);
+  for (let i = 0; i < asked.length; i += ASKED_AT_ONCE) {
+    const batch = asked.slice(i, i + ASKED_AT_ONCE);
     const lines = batch.map(
       (p, k) =>
-        `${prompts.resolve.item(k + 1, p.a_name, p.a_summary, p.passage.replace(/\s+/g, ' ').trim())}\n${prompts.resolve.candidate(1, p.b_name, p.b_summary, p.shared)}`,
+        `${prompts.resolve.item(k + 1, p.a_name, p.a_summary, flat(p.passage || p.a_named), about.get(p.a_doc ?? '') ?? '')}\n${prompts.resolve.candidate(1, p.b_name, p.b_summary || flat(p.b_named), p.shared, about.get(p.b_doc ?? '') ?? '')}`,
     );
     const decided = await chatJson(
       {
@@ -528,7 +671,7 @@ export async function findTwins(
       },
       Decisions,
     );
-    const matched = new Set(decided.decisions.filter((d) => d.match === 1).map((d) => d.item));
+    const matched = new Set(decided.decisions.filter((d) => matchOf(d) === 1).map((d) => d.item));
     for (const [k, p] of batch.entries()) {
       out.push({
         a: { id: p.a, name: p.a_name, documents: p.a_docs },

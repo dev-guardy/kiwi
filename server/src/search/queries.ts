@@ -197,6 +197,8 @@ export function pagesQuery(q: string, filters: unknown[]): Record<string, unknow
   const fields = [
     'title^6',
     'aliases^5',
+    // What a part of a source covers counts as much as a heading of it, and is never the page's name (search/indexer.ts).
+    'covers^2',
     'questions^2.5',
     'headings^2',
     'lead^2',

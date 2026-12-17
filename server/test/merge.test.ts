@@ -20,7 +20,12 @@ Object.assign(process.env, {
 });
 
 /** What the stub model decides, and what it was asked. */
-const model = vi.hoisted(() => ({ match: null as number | null, same: false, asked: [] as string[] }));
+const model = vi.hoisted(() => ({
+  match: null as number | null,
+  relation: undefined as string | undefined,
+  same: false,
+  asked: [] as string[],
+}));
 vi.mock('../src/llm/client.ts', async (original) => {
   const real = await original<typeof import('../src/llm/client.ts')>();
   return {
@@ -31,7 +36,13 @@ vi.mock('../src/llm/client.ts', async (original) => {
       const pairs = [...o.user.matchAll(/^\S+ (\d+)$/gm)].map((m) => Number(m[1]));
       if (pairs.length) return { pairs: pairs.map((pair) => ({ pair, things: true, items: model.same, way: true })) };
       const items = [...o.user.matchAll(/^\S+ (\d+): /gm)].map((m) => Number(m[1]));
-      return { decisions: items.map((item) => ({ item, match: model.match })) };
+      return {
+        decisions: items.map((item) => ({
+          item,
+          ...(model.relation ? { relation: model.relation } : {}),
+          match: model.match,
+        })),
+      };
     }),
   };
 });
@@ -118,6 +129,7 @@ describe.skipIf(!db)('one thing under two names', () => {
   });
   beforeEach(async () => {
     model.match = null;
+    model.relation = undefined;
     model.same = false;
     model.asked = [];
     await sql`delete from tasks`;
@@ -166,6 +178,43 @@ describe.skipIf(!db)('one thing under two names', () => {
       expect(out.created).toBe(0);
       const [named] = await sql<{ topic_id: string }[]>`select topic_id from topic_names where norm = '당직제도'`;
       expect(['t_duty', 't_dutywork']).toContain(named?.topic_id);
+    });
+
+    it('asks about a concept whose name the proposal shortens, though the two share hardly a letter in a row', async () => {
+      await doc('d1');
+      await doc('d2');
+      await seg('s1', 'd1');
+      await seg('s2', 'd2');
+      await concept('t_ftc', '공정거래위원회', [['s1', 'd1']]);
+      model.match = 1;
+      const out = await resolve.resolveConcepts('d2', [
+        { name: '공정위', aliases: [], summary: '거래 질서를 감독하는 위원회', segmentIds: ['s2'] },
+      ]);
+      expect(model.asked).toHaveLength(1);
+      expect(model.asked[0]).toContain('공정거래위원회');
+      expect(out.created).toBe(0);
+      const [named] = await sql<{ topic_id: string }[]>`select topic_id from topic_names where norm = '공정위'`;
+      expect(named?.topic_id).toBe('t_ftc');
+    });
+
+    it('takes a name kept in some of its syllables or its initials for a possible shortening of another', () => {
+      expect(resolve.mayShorten('공정위', '공정거래위원회')).toBe(true);
+      expect(resolve.mayShorten('국정원', '국가정보원')).toBe(true);
+      expect(resolve.mayShorten('CISA', 'Cybersecurity and Infrastructure Security Agency')).toBe(true);
+      expect(resolve.mayShorten('DoD', 'Department of Defense')).toBe(true);
+      // Not the longer of the two, not a part of the name, not one that begins otherwise, nor two letters.
+      expect(resolve.mayShorten('공정거래위원회', '공정위')).toBe(false);
+      expect(resolve.mayShorten('공정거래', '공정거래위원회')).toBe(false);
+      expect(resolve.mayShorten('정보원', '국가정보원')).toBe(false);
+      expect(resolve.mayShorten('공위', '공정거래위원회')).toBe(false);
+      expect(resolve.mayShorten('NSA', 'Department of Defense')).toBe(false);
+      expect(
+        resolve.shortenedPairs([
+          { id: 'b', name: '국가정보원' },
+          { id: 'a', name: '국정원' },
+          { id: 'c', name: '국방부' },
+        ]),
+      ).toEqual([['a', 'b']]);
     });
 
     it('does not ask about a concept that shares one passage of several', async () => {
@@ -347,6 +396,57 @@ describe.skipIf(!db)('one thing under two names', () => {
       expect(t).toEqual({ status: 'merged', merged_into: 't_duty' });
     });
 
+    it('finds a pair one of which is a shortening of the other, resting on no passage in common', async () => {
+      await doc('d1');
+      await doc('d2');
+      await seg('s1', 'd1', '이 문서의 부칙이다.');
+      await seg('s0', 'd1', '공정거래위원회는 거래 질서를 감독한다.');
+      await seg('s2', 'd2');
+      await seg('s3', 'd2');
+      await concept('t_ftc', '공정거래위원회', [
+        ['s1', 'd1'],
+        ['s0', 'd1'],
+      ]);
+      await concept('t_ftc_short', '공정위', [
+        ['s2', 'd2'],
+        ['s3', 'd2'],
+      ]);
+      model.match = 1;
+      const twins = await resolve.findTwins(true);
+      expect(twins).toHaveLength(1);
+      expect(twins[0]).toMatchObject({ shared: 0, same: true });
+      // Each is shown where a passage names it, not by the first passage it rests on.
+      expect(model.asked[0]).toContain('공정거래위원회는 거래 질서를 감독한다.');
+      expect(model.asked[0]).not.toContain('부칙');
+      // The one fewer documents speak of goes into the other; level, the first of the pair stays.
+      const merged = await sql<{ id: string }[]>`select id from topics where status = 'merged'`;
+      expect(merged).toHaveLength(1);
+    });
+
+    it('finds a pair by any of their names, not by their titles alone', async () => {
+      await doc('d1');
+      await doc('d2');
+      await seg('s1', 'd1');
+      await seg('s2', 'd2');
+      await concept('t_full', '합동지휘망', [['s1', 'd1']]);
+      await sql`insert into topic_names (topic_id, name, norm, document_id) values ('t_full', 'JCN2', 'jcn2', 'd1')`;
+      await concept('t_short', 'JCN2 개념', [['s2', 'd2']]);
+      model.match = 1;
+      const twins = await resolve.findTwins(false);
+      expect(twins.map((t) => [t.a.id, t.b.id].sort())).toEqual([['t_full', 't_short']]);
+    });
+
+    it('joins nothing the model names a part of the other, whatever it gives as the match', async () => {
+      await duty();
+      model.match = 1;
+      model.relation = 'part';
+      const twins = await resolve.findTwins(true);
+      expect(twins.every((x) => !x.same)).toBe(true);
+      expect(await sql`select 1 from topics where status = 'merged'`).toHaveLength(0);
+      model.relation = 'same';
+      expect((await resolve.findTwins(true)).every((x) => x.same)).toBe(true);
+    });
+
     it('joins nothing the model calls different', async () => {
       await duty();
       model.match = null;
@@ -397,6 +497,15 @@ describe.skipIf(!db)('one thing under two names', () => {
       expect(a?.aliases).toEqual(['당직근무']);
       expect(a?.see_also).toEqual([]);
       expect((await views.loadArticle(personnel, 'art_duty'))?.see_also.map((x) => x.id)).toEqual(['art_dutywork']);
+    });
+
+    it('does not show a concept the page covers as another name of it', async () => {
+      await duty();
+      // Pointed here because its passages fall in this page most (compile/write/publish.ts, syncConceptNames).
+      await sql`insert into article_names (article_id, name, norm, kind) values ('art_duty', '당직표', '당직표', 'concept')`;
+      const a = await views.loadArticle(everyone, 'art_duty');
+      expect(a?.aliases).toEqual([]);
+      expect(a?.see_also.map((x) => x.id)).toEqual(['art_dutywork']);
     });
 
     it('lists the documents that speak of a concept and the page was not written from', async () => {
