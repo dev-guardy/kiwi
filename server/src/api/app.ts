@@ -1172,12 +1172,16 @@ app.get('/api/agent/search', async (c) => {
     Number(c.req.query('k')) || 6,
     filtersOf((name) => c.req.query(name)),
   ];
+  // The question the query was made of, as the MCP tool takes it (search/results.ts, `question`).
+  const question = c.req.query('question')?.trim().slice(0, 300);
+  const opts = question ? { question } : {};
   // As text a model reads (`format=text`, what the MCP tool gives), or as data.
   if (c.req.query('format') === 'text')
     return c.text(
-      (await agentSearchText(c.get('viewer'), q, k, baseUrl(c), filters)) ?? c.get('t')('agent.nothing', { query: q }),
+      (await agentSearchText(c.get('viewer'), q, k, baseUrl(c), filters, opts)) ??
+        c.get('t')('agent.nothing', { query: q }),
     );
-  return c.json(await agentSearch(c.get('viewer'), q, k, baseUrl(c), filters));
+  return c.json(await agentSearch(c.get('viewer'), q, k, baseUrl(c), filters, opts));
 });
 
 app.get('/api/agent/open', async (c) => {

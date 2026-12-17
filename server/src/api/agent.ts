@@ -457,7 +457,7 @@ async function topicLeads(viewer: Viewer, overview: From, place: number): Promis
 export async function passagesFor(
   viewer: Viewer,
   q: string,
-  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean },
+  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean; question?: string },
 ) {
   const { lists, searches, whole, brief, ...found } = await listsFor(viewer, q, o);
   return { searches, ...found, passages: await givenOf(lists, { searches, whole, brief, size: o.size, question: q }) };
@@ -471,7 +471,7 @@ export async function passagesFor(
 export async function listsFor(
   viewer: Viewer,
   q: string,
-  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean },
+  o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean; question?: string },
 ) {
   const record = o.record !== false;
   const started = Date.now();
@@ -494,6 +494,8 @@ export async function listsFor(
         passages: PASSAGES_PER_RESULT,
         ...(named?.[i] ? { named: named[i] } : {}),
         ...(o.locale ? { locale: o.locale } : {}),
+        // The question a caller's own query was made of (search/results.ts, `question`).
+        ...(o.question ? { question: o.question } : {}),
       }),
     ),
   );
@@ -776,7 +778,7 @@ export async function agentSearch(
   k = 6,
   base = '',
   filters?: SearchFilters,
-  opts: { record?: boolean; plan?: boolean } = {},
+  opts: { record?: boolean; plan?: boolean; question?: string } = {},
 ) {
   return asJson(await agentFound(viewer, q, k, base, filters, opts), base);
 }
@@ -788,7 +790,7 @@ export async function agentSearchText(
   k = 6,
   base = '',
   filters?: SearchFilters,
-  opts: { record?: boolean; plan?: boolean } = {},
+  opts: { record?: boolean; plan?: boolean; question?: string } = {},
 ): Promise<string | undefined> {
   const found = await agentFound(viewer, q, k, base, filters, opts);
   return found.kept.length || found.listed.length ? searchText(found, base).text : undefined;
@@ -826,7 +828,7 @@ async function agentFound(
   k: number,
   base: string,
   filters: SearchFilters | undefined,
-  opts: { record?: boolean; plan?: boolean },
+  opts: { record?: boolean; plan?: boolean; question?: string },
 ): Promise<AgentFound> {
   const record = opts.record !== false;
   const size = Math.max(1, Math.min(10, k));
@@ -837,7 +839,13 @@ async function agentFound(
     passages: kept,
     searched_for,
     degraded,
-  } = await passagesFor(viewer, q, { size, filters, record, plan: opts.plan });
+  } = await passagesFor(viewer, q, {
+    size,
+    filters,
+    record,
+    plan: opts.plan,
+    ...(opts.question ? { question: opts.question } : {}),
+  });
   // A section given with its citations where they stand lists them in the order its marks first stand.
   const shownCites = (x: Given) => (x.p.marked ? markedIds(x.p.marked) : citedBy(x)).slice(0, CITATIONS_PER_PASSAGE);
   const refs = await passageRefs(viewer, [...new Set(kept.flatMap(shownCites))], base);

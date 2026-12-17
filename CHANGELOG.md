@@ -140,6 +140,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
+- A query that names something by one of its names is searched under its other names too: "합참의장 누구야" also as
+  "합동참모의장 누구야", the words of the roster that answers it, and "CISA" as the agency's full name. The names are
+  those of pages the reader may open (titles, former titles, aliases), and the cross-encoder is told them.
+- The MCP tool `search` (and `GET /api/agent/search`) takes `question`: the person's question word for word, where
+  the query is one an assistant made of it in its own words. It is searched as well, and passages are judged by how
+  well they answer it. An assistant had searched "합참의장 누구야" as "합참의장" and "its duties and powers", and the
+  answer, who holds the post, was not among what it was given.
 - KiWi is licensed under the Apache License, Version 2.0 (`LICENSE`, `NOTICE`). The server and web images carry
   both files and the OCI label `org.opencontainers.image.licenses`.
 - Formatting and lint for the whole repository with Biome (`pnpm lint`, `pnpm format`), and a check for unused
@@ -479,6 +486,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   beside a page that answers to "JADC2"). Asked about forty pairs at once, the model had called every pair
   different; it is now asked about eight at a time, shown each concept where a passage names it and what its source
   is, and writes what each of the two is before it decides, so that a licence is no longer taken for its holder.
+- A page on a concept went source by source, so that the page on a post opened on its seal, its travel approvals and
+  its overtime rules and never said who held it, though a source listing the incumbent was among its own. A concept
+  page is now laid out in the order readers ask: who holds it or what state it is in now (as of when), how it comes
+  about, what it does, then each source's further rules, the incidental ones in one last section. Concept pages are
+  written again under the new layout.
 - A concept page could open with a sentence that defines another term and names the concept as one case of it
   ("'heads of units' means …"), which then stood for the page in search results and in its description to search
   engines. The writer is now told what a definition is (what kind of thing the concept is and what it does) and to

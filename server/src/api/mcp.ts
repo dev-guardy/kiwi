@@ -50,6 +50,11 @@ const TOOLS = [
       type: 'object',
       properties: {
         query: { type: 'string', description: 'What to look for. Terms the source text would use find it best.' },
+        question: {
+          type: 'string',
+          description:
+            'The question the person asked, word for word, when the query is a search you made of it in words of your own. It is searched as well, and passages are judged by how well they answer it: a query keeps the subject and may drop what is asked about it (who holds a post, when, how much)',
+        },
         limit: {
           type: 'integer',
           minimum: 1,
@@ -173,7 +178,12 @@ async function handle(req: RpcRequest, viewer: Viewer, t: Translate, base: strin
             return result(req.id, toolText(text ?? t('agent.nothing', { query })));
           }
           const filters = filtersOf((name) => (typeof args[name] === 'string' ? (args[name] as string) : undefined));
-          const opts = { plan: args.plan !== false };
+          const opts = {
+            plan: args.plan !== false,
+            ...(typeof args.question === 'string' && args.question.trim()
+              ? { question: args.question.trim().slice(0, 300) }
+              : {}),
+          };
           if (args.format === 'json') {
             const found = await agentSearch(viewer, query.slice(0, 300), limit, base, filters, opts);
             return result(req.id, toolText(found.results.length ? found : t('agent.nothing', { query })));
