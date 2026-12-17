@@ -604,7 +604,7 @@ This wiki is written in English: what you write for it is in English, whatever t
               : ''
           }${
             pages
-              ? `\n[Pages of this document] The pages written from this document, one subject each, and for each a passage that shows what it is about. Go through all of them in this order: give each a section headed (##) with its name as written here, and in a sentence or two say what that part of the document says, resting on its passage. Write about the subject, not about the page ("this page deals with …"). The detail is on the page itself: do not carry it over, and do not show the passage whole ({{source:…}}). Write no link to the page: the way to it is added under the section.\n${pages}`
+              ? `\n[Pages of this document] The pages written from this document, one subject each, and for each a passage that shows what it is about. Go through all of them in this order: give each a section headed (##) with its name as written here, and in a sentence or two say what that part of the document says, resting on its passage. Where that part is a list or a table, say what it lists, and do not write out its items (names, posts, rows). Write about the subject, not about the page ("this page deals with …"). The detail is on the page itself: do not carry it over, and do not show the passage whole ({{source:…}}). Write no link to the page: the way to it is added under the section.\n${pages}`
               : ''
           }`,
         block: (title, labels) => `- ${title}: ${labels.join(', ')}`,

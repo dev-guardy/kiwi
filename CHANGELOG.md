@@ -480,6 +480,19 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   still owed, opened a sentence with the passage it meant to show; and could show the same passage whole twice. A
   passage to be shown now always stands on a line of its own, and is shown once, where it is first shown, on pages
   written before as well.
+- A picture that is only words the file also gives as text (a title or a banner drawn in a box, as web pages saved
+  to PDF have) was shown as a figure, with a description of itself, and its words were lost to the text around it.
+  Read as a picture of words and holding no more than the file says inside it or beside it, it is now those words,
+  as a line of their own that no heading above runs on into. A picture the file names with a caption of its own stays
+  a figure.
+- Rulings drawn round text with nothing side by side in them (a banner whose emblem leaves its cell empty, a note in
+  a frame) were read as a table of one row, and shown as a box of one cell. In PDF, HTML, Word and HWP files they are
+  now read as the text they hold. In a web page, the cells of a table read as text no longer run their words
+  together ("AlphaBeta").
+- A document's overview could write out every row of a roster its pages hold, or show those pages' passages whole
+  where the checker held back a sentence about them. It now says what a page's list holds, without its items, and a
+  passage that stands for a page is never shown whole on the overview, whichever step would put it there. The way to
+  each page goes under the section named for it where two pages rest on one passage.
 - A file handed in showed nowhere in the drive until it had been read and filed, minutes later. It now shows at
   once where it was handed in, with its count, saying how far its reading has come; one that could not be read is
   read again or taken back from there. Pictures are marked IMG rather than IMAG.

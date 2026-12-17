@@ -44,5 +44,17 @@ export function expandCells(rows: TableCell[][]): string[][] {
   return grid.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
 }
 
+/**
+ * Whether each row holds one thing at most: a box drawn round text, not a table. Nothing in it stands beside
+ * anything else (a frame round a note, a banner whose emblem leaves its cell empty beside the title, a list set in
+ * rulings), so its rows are the lines of text they hold. `rows` gives what each cell holds, '' for nothing.
+ */
+export const oneThingEach = (rows: string[][]): boolean =>
+  rows.every((row) => new Set(row.map((c) => c.trim()).filter((c) => c && c !== '〃')).size <= 1);
+
+/** The one thing each row of a box drawn round text holds (oneThingEach), its rows of nothing left out. */
+export const boxedLines = (rows: string[][]): string[] =>
+  rows.flatMap((row) => row.map((c) => c.trim()).find((c) => c && c !== '〃') ?? []);
+
 /** A table row as one line of text. The same form is used in articles. */
 export const rowLine = (cells: string[]) => `| ${cells.map((c) => c.replace(/\|/g, '/')).join(' | ')} |`;

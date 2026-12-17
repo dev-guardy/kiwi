@@ -167,6 +167,22 @@ describe('a line the verifier passes', () => {
     expect(second.quotes).toEqual([{ segment_id: 'seg_a', quote: '시민안전과장이 임명한다', start: 7, end: 19 }]);
   });
 
+  it('is held back without its passage shown where an overview has that passage for a page of its own', async () => {
+    model.answer = (shown) => ({
+      lines: shown.map((line) => ({
+        line,
+        verdict: 'ok',
+        kind: 'fact',
+        quotes: [{ s: 1, quote: '시민안전과장이 지명한다' }],
+      })),
+    });
+    const forPage = ev.map((e) => ({ ...e, group: 'page:top_duty' }));
+    const v = await verify(lines.slice(0, 1), lead, forPage, docs, new Set(), 'task_test');
+    // The page says it all; shown here whole, the passage would only repeat it.
+    expect(v.lines[0]).toBeNull();
+    expect(v.held[0]?.why).toBe('unquoted');
+  });
+
   it('is asked with code’s reading of its numbers, not for the model to compare digits', async () => {
     await verify(['- 당직은 12명이 선다.[@seg_a]'], '', ev, docs, new Set(), 'task_test', false);
     expect(model.asked[0]!.stopWhenRepeating).toBe(true);

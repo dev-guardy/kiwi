@@ -302,9 +302,9 @@ export async function build(
   // will not say is shown whole, under the page, as left out (toQuote). An overview's passage standing for one of
   // its document's pages is taken out the same way: showing it tells a reader nothing the page does not, and leaves
   // the page unintroduced.
+  const standsFor = new Set(ev.filter((e) => e.group?.startsWith(PAGE_GROUP)).map((e) => e.id));
   if (!amended && topic.kind !== 'changes') {
     const byIdEv = new Map(ev.map((e) => [e.id, e]));
-    const standsFor = new Set(ev.filter((e) => e.group?.startsWith(PAGE_GROUP)).map((e) => e.id));
     lines = lines.filter((l) => {
       const shown = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(l);
       if (!shown || isHuman(l)) return true;
@@ -683,8 +683,16 @@ export async function build(
     repeatedLines = once.removed;
   }
 
-  // A passage shown whole is shown once.
-  body = tidy(showOnce(body.split('\n')).join('\n'));
+  // A passage shown whole is shown once, on a line of its own; and an overview's passage standing for one of its
+  // document's pages is not shown at all, whichever step put it there (the writer, a patch, a line held back).
+  const placed =
+    amended || topic.kind === 'changes'
+      ? body.split('\n')
+      : placeEmbeds(body.split('\n'), (id) => labelOf.get(id)).filter((l) => {
+          const shown = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(l)?.[1];
+          return !shown || isHuman(l) || !standsFor.has(shown);
+        });
+  body = tidy(showOnce(placed).join('\n'));
   // Whatever took lines out above, no heading is left standing over nothing.
   if (!human) body = withoutEmptyHeadings(body);
   const remaining = units(body);

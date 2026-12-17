@@ -363,6 +363,21 @@ describe('wrapped lines', () => {
       '도킹 스테이션에서 커패시터 업체의 역할은 순간 전력 부족을 막아 주는 완충 장치이며 그 수요는 계속 늘어날 것으로 본다.',
     ]);
   });
+
+  it('does not run a line into the words a picture drew in a box under it', () => {
+    const lines: Line[] = [
+      // A heading whose edit link reaches the margin, and the banner under it kept as its words (ingest/figures.ts).
+      { text: '4.2. 해안 경비', page: 2, full: true },
+      { text: '연안 경비 부대 [ 펼치기 · 접기 ]', page: 2, apart: true },
+      { text: '| 직책 | 이름 |', page: 2, table: true },
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n')
+      .split('\n');
+    expect(text).toContain('연안 경비 부대 [ 펼치기 · 접기 ]');
+    expect(text.some((t) => t.includes('해안 경비 연안'))).toBe(false);
+  });
 });
 
 describe('slides', () => {

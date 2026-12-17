@@ -3,13 +3,14 @@ import { dirname, join } from 'node:path';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { wrapGlue } from '../segment/segmenter.ts';
+import { picturesIn } from './cell-pictures.ts';
 import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
 import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
 import { collectRulings, findTables, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
-import { expandCells, rowLine } from './table.ts';
+import { boxedLines, expandCells, oneThingEach, rowLine } from './table.ts';
 import { type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -67,10 +68,15 @@ function cellText(runs: Item[], right: number, pageHeight: number): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-/** A table as lines of text, one per row. Rows with nothing in them are dropped. */
+/**
+ * A table as lines of text, one per row. Rows with nothing in them are dropped. Rulings round text with nothing side
+ * by side in them are a box, not a table: its lines are text (a picture in it keeps it a table, its cell's own).
+ */
 function tableLines(table: PdfTable, pageHeight: number): PageLine[] {
   const grid = expandCells(tableCells(table, (runs, _left, right) => cellText(runs, right, pageHeight)));
   const rel = 1 - table.top / pageHeight;
+  if (oneThingEach(grid) && !grid.some((row) => row.some((c) => picturesIn(c).length)))
+    return boxedLines(grid).map((text) => ({ text, rel, endsWithSpace: false, right: 0 }));
   return grid
     .filter((row) => row.some((c) => c && c !== '〃'))
     .map((row) => ({ text: rowLine(row), rel, endsWithSpace: false, right: 0, table: true }));

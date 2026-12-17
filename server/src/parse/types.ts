@@ -11,6 +11,8 @@ export interface Line {
   full?: boolean;
   /** PDF only: the visual line ended with a space character. */
   trailingSpace?: boolean;
+  /** The words stand apart from the lines around them, as the words a picture drew in a box do: never the rest of the line above. */
+  apart?: boolean;
   /**
    * PDF only: how many times larger than the document's body text the line is printed, given when
    * 1.2 or more, or 0.9 or less (small print). A cover's headline is told from the header

@@ -1,7 +1,7 @@
 import { cellPicture } from './cell-pictures.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { FigureSink } from './figures.ts';
-import { rowLine } from './table.ts';
+import { oneThingEach, rowLine } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
 
 export function parsePlain(data: Uint8Array, format: 'txt' | 'md'): ParsedFile {
@@ -67,11 +67,18 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
       .replace(/&quot;/g, '"')
       .replace(/\s+/g, ' ')
       .trim();
+  // A table with nothing side by side in it is a box drawn round text: its cells' paragraphs are read as they are.
+  const cellsOf = (row: string) => [...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => c[1]!);
+  const body = res.value.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table>/g, (whole, inner: string) => {
+    const rows = [...inner.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => cellsOf(r[1]!));
+    const holds = rows.map((row) => row.map((h, i) => strip(h) || (h.includes('<img') ? `\u0000${i}` : '')));
+    return rows.length && oneThingEach(holds) ? rows.flat().join('') : whole;
+  });
   const re = /<(h[1-6]|p|tr|li)\b[^>]*>([\s\S]*?)<\/\1>/g;
-  for (const m of res.value.matchAll(re)) {
+  for (const m of body.matchAll(re)) {
     const tag = m[1]!;
     if (tag === 'tr') {
-      const cellHtml = [...m[2]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => c[1]!);
+      const cellHtml = cellsOf(m[2]!);
       const cells = cellHtml.map(strip);
       // A row of pictures alone is a figure laid out in a grid: its pictures follow it.
       if (!cells.some(Boolean)) {

@@ -431,6 +431,7 @@ function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySi
       !!last &&
       !!prev?.full &&
       !line.heading &&
+      !line.apart &&
       !line.table &&
       !resized &&
       !row &&

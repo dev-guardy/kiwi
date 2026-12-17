@@ -72,6 +72,28 @@ describe('lines leading to the detail', () => {
     expect(body.split('\n').filter((l) => l.includes('[[교육자료/a|a]]'))).toHaveLength(1);
   });
 
+  it('go under the section headed with the name of their page where two pages rest on one passage', () => {
+    const parts = [
+      '## 명단 (1부)',
+      '',
+      '앞의 보직들을 다룬다.[@s7]',
+      '',
+      '## 명단 (2부)',
+      '',
+      '나머지 보직들을 다룬다.[@s7]',
+    ].join('\n');
+    const { body } = placeDetail(parts, [t('자료/명단 (1부)', ['s7']), t('자료/명단 (2부)', ['s7'])], words.more);
+    const lines = body.split('\n');
+    const under = (heading: string) => lines.slice(lines.indexOf(heading) + 1).find(isDetailLine);
+    expect(under('## 명단 (1부)')).toBe(`${words.more}: [[자료/명단 (1부)|명단 (1부)]]`);
+    expect(under('## 명단 (2부)')).toBe(`${words.more}: [[자료/명단 (2부)|명단 (2부)]]`);
+    // Its name alone takes no link where the section cites none of the page's passages.
+    const elsewhere = parts.replace('나머지 보직들을 다룬다.[@s7]', '나머지 보직들을 다룬다.[@s8]');
+    expect(placeDetail(elsewhere, [t('자료/명단 (2부)', ['s7'])], words.more).body.split('\n')[4]).toBe(
+      `${words.more}: [[자료/명단 (2부)|명단 (2부)]]`,
+    );
+  });
+
   it('leave out what the page links to already', () => {
     const linked = overview.replace('운영사는 신고를', '[[교육자료/이동과 조치|이동]] 결과 운영사는 신고를');
     expect(placeDetail(linked, targets, words.more).links.map((l) => l.target)).not.toContain('교육자료/이동과 조치');

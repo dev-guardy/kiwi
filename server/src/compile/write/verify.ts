@@ -26,7 +26,7 @@ import { citationAsWord, citedIds, localizeCitations, marksOf, resolveCitations,
 import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
 import { verifierMessage } from './calls.ts';
-import { numberSource, renderEvidence } from './evidence.ts';
+import { numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
 import { CITE, exempt, isTableRow, setCites } from './lines.ts';
 import type { DocInfo, Ev } from './types.ts';
 
@@ -187,7 +187,11 @@ export async function verify(
   const hold = (why: Held['why'], line: string, lead = false): string | null => {
     stats[why === 'unverified' ? 'unverified' : 'unquoted']++;
     if (held.length < 30) held.push({ why, line: line.replace(CITE, '').slice(0, 200) });
-    const id = lead || isTableRow(line) ? undefined : citedIds(line).find((x) => byId.has(x) && !shownWhole.has(x));
+    // Nor a passage an overview has for one of its document's pages: shown whole, it says nothing the page does not.
+    const id =
+      lead || isTableRow(line)
+        ? undefined
+        : citedIds(line).find((x) => byId.has(x) && !shownWhole.has(x) && !byId.get(x)!.group?.startsWith(PAGE_GROUP));
     if (!id) return null;
     shownWhole.add(id);
     return `{{원문:${id}}}`;

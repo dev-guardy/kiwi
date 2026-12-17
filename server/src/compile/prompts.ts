@@ -47,7 +47,9 @@ import { prompts } from '../content/index.ts';
 // 2026-12-17) came without a new version: a page written in a source's language before it is written again with
 // the next change to it, or at once with `cli rewrite`. So did the rule that a concept page's body does not open
 // with the lead's definition again under any heading ("Definition and Scope" restated the lead on most concept pages
-// of a wiki of ten NIST and CISA publications, 2026-12-17).
+// of a wiki of ten NIST and CISA publications, 2026-12-17). Nor did the rule that an overview says what a page's part
+// lists where it is a list or a table, without writing out its items (a roster of thirty posts ran as one sentence
+// under a section of a document's overview, 2026-12-17).
 export const PROMPT_VERSION = '2026-12-13.1';
 
 /**

@@ -13,7 +13,7 @@ import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { type FigureReading, looksDecorative, readFigure, readPage, readSlide, visionEnabled } from '../llm/vision.ts';
 import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
-import type { Line, ParsedFile } from '../parse/types.ts';
+import type { Figure, Line, ParsedFile } from '../parse/types.ts';
 import { mediaKeyFor, putFile } from '../storage.ts';
 import { mapLimit } from '../util/concurrency.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -47,6 +47,8 @@ export interface FigureStats {
   scans: number;
   slides: number;
   decoration: number;
+  /** Pictures of words the file gives as text, kept as that text (wordsOnly). */
+  asText: number;
   failed: number;
   /** Scanned pages turned into text, and those left as pictures (no vision model, a failure, the per-document limit). */
   scansRead: number;
@@ -72,6 +74,33 @@ export function readPoorly(lines: string[]): boolean {
   }
   return marks >= 3 && marks / Math.max(1, total) >= 0.02;
 }
+
+/** Two letters side by side, each pair once for each place it stands: what two spellings of the same words share. */
+const pairsOf = (s: string): string[] => Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2));
+
+/**
+ * Whether a picture is only words the file gives as text: read as a document, and what it was read to say is among
+ * the words the file attaches to it (those drawn inside it, its alternative text) and the text `beside` it. A title
+ * drawn in a box, a banner drawn around its own words: the words stay, as text, and the frame goes. A picture a
+ * caption of its own names is a figure the file means to show, whatever is written in it, and stays one.
+ */
+export function wordsOnly(figure: Figure, reading: FigureReading, beside = ''): boolean {
+  if (reading.kind !== 'document' || figure.words) return false;
+  const read = pairsOf(normForHash(reading.text));
+  if (read.length < 3) return false;
+  const given = new Set(pairsOf(normForHash(`${figure.caption ?? ''}\n${beside}`)));
+  return read.filter((p) => given.has(p)).length >= 0.9 * read.length;
+}
+
+/** The text of the lines before and after line `i`, pictures left out: what a reader sees around a picture. */
+const textAround = (lines: Line[], i: number, before: number, after: number): { before: string[]; after: string[] } => {
+  const text = (from: number, to: number) =>
+    lines
+      .slice(Math.max(0, from), to)
+      .filter((l) => !l.figure && l.text.trim())
+      .map((l) => l.text);
+  return { before: text(i - before, i), after: text(i + 1, i + 1 + after) };
+};
 
 /** Store the pictures the reading's table cells name. */
 async function keepCellPictures(lines: Line[], media: NonNullable<ParsedFile['media']>): Promise<void> {
@@ -100,6 +129,7 @@ export async function readFigures(
     scans: 0,
     slides: 0,
     decoration: 0,
+    asText: 0,
     failed: 0,
     scansRead: 0,
     scansUnread: 0,
@@ -176,12 +206,8 @@ export async function readFigures(
           reading = { kind: 'page', v: PAGE_READING, ...(await readPage({ mime: m.mime, data: m.data }, ctx.taskId)) };
         else {
           const i = at.get(hash) ?? 0;
-          const text = (from: number, to: number) =>
-            parsed.lines
-              .slice(Math.max(0, from), to)
-              .filter((l) => !l.figure && l.text.trim())
-              .map((l) => l.text);
-          const near = [...text(i - 4, i), prompts.vision.figure.here, ...text(i + 1, i + 3)].join('\n');
+          const around = textAround(parsed.lines, i, 4, 2);
+          const near = [...around.before, prompts.vision.figure.here, ...around.after].join('\n');
           const figure = parsed.lines[i]?.figure;
           // The words the page draws inside the picture go with its caption: the reader of a chart takes its figures from them.
           const caption = [figure?.caption, figure?.words].filter(Boolean).join('\n') || undefined;
@@ -225,7 +251,7 @@ export async function readFigures(
     return r && r.kind === 'page' && (r as PageReading).lines.length > 0 ? (r as PageReading) : undefined;
   };
   const lines: Line[] = [];
-  for (const l of parsed.lines) {
+  for (const [i, l] of parsed.lines.entries()) {
     if (!l.figure) {
       // Text that stood in for a drawn slide gives way to the reading of the drawing.
       const { fallbackFor, ...own } = l;
@@ -293,6 +319,14 @@ export async function readFigures(
     if (!r) stats.unread++;
     if (r?.kind === 'decoration') {
       stats.decoration++;
+      continue;
+    }
+    const around = textAround(parsed.lines, i, 4, 3);
+    if (r && wordsOnly(l.figure, r, [...around.before, ...around.after].join('\n'))) {
+      stats.asText++;
+      // Words that stood in a box of their own: the line above, however far it reached, does not run on into them.
+      if (l.figure.caption)
+        lines.push({ text: l.figure.caption, ...(l.page !== undefined ? { page: l.page } : {}), apart: true });
       continue;
     }
     lines.push(r ? { ...l, figure: { ...l.figure, reading: r } } : l);

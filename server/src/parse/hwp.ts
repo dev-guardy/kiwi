@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { words } from '../content/index.ts';
 import { CellStandIns, withoutPictures } from './cell-pictures.ts';
 import { FigureSink } from './figures.ts';
-import { expandCells, rowLine, type TableCell } from './table.ts';
+import { expandCells, oneThingEach, rowLine, type TableCell } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -190,7 +190,7 @@ export async function parseHwp(data: Uint8Array, format: 'hwp' | 'hwpx'): Promis
               if (line) pendingFigures.push(line);
             }
           };
-          if (width <= 1) {
+          if (width <= 1 || oneThingEach(grid)) {
             // A box drawn round text is no table: its pictures are figures.
             const texts = cells.flatMap((cell) => cell.paras);
             await after(texts.flatMap((t) => standIns.release(t)));

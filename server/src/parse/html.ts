@@ -18,7 +18,7 @@ import { words } from '../content/index.ts';
 import { CellStandIns } from './cell-pictures.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
-import { expandCells, rowLine, type TableCell } from './table.ts';
+import { expandCells, oneThingEach, rowLine, type TableCell } from './table.ts';
 import { type Line, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
 
 export interface HtmlNode {
@@ -547,9 +547,22 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
     const nested = rows.some((tr) =>
       cellsOf(tr).some((td) => [...elementsOf(td)].some((x) => x.name === 'table' || /^h[1-6]$/.test(x.name))),
     );
-    // A table used to lay out a page, or with one column, is read as the blocks in its cells.
-    if (nested || width <= 1 || rows.length * width > 200_000) {
-      for (const tr of rows) for (const td of cellsOf(tr)) walk(td, false);
+    // What a cell holds, for telling a box drawn round text from a table: its words, else a picture of its own.
+    const holds = (td: HtmlNode, i: number) =>
+      collapse(textOfNode(td)) || ([...elementsOf(td)].some((x) => x.name === 'img' && !hidden(x)) ? `\u0000${i}` : '');
+    // A table used to lay out a page, with one column, or with nothing side by side in it, is read as the blocks in its cells.
+    if (
+      nested ||
+      width <= 1 ||
+      rows.length * width > 200_000 ||
+      oneThingEach(rows.map((tr) => cellsOf(tr).map(holds)))
+    ) {
+      // Each cell a block of its own: the words of two cells never run together.
+      for (const tr of rows)
+        for (const td of cellsOf(tr)) {
+          walk(td, false);
+          flush();
+        }
       return;
     }
     if (caption) lines.push({ text: caption });

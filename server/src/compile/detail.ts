@@ -85,7 +85,10 @@ function blocksOf(lines: string[]): Block[] {
 /**
  * Write the detail lines into a body. Each target goes under the one section that cites most of
  * its passages (the earlier one on a tie), at most DETAIL_PER_SECTION under a section, the most
- * shared first. A page the body already links to is reachable already and is not repeated.
+ * shared first; a section headed with the target's own name, as an overview heads the section on
+ * each of its document's pages, comes first wherever it cites one of them (two pages resting on
+ * one passage each go under their own heading). A page the body already links to is reachable
+ * already and is not repeated.
  */
 export function placeDetail(
   body: string,
@@ -97,19 +100,24 @@ export function placeDetail(
   const blocks = blocksOf(lines);
   const linked = new Set(extractLinks(clean).map((l) => normName(l.target)));
   const under = new Map<number, Array<{ t: DetailTarget; n: number }>>();
+  const headings = blocks.map((b) => normName(/^##\s+(.+)$/.exec(lines[b.start] ?? '')?.[1] ?? ''));
   for (const t of targets) {
     if (linked.has(normName(t.title))) continue;
+    const names = new Set([normName(t.display), normName(t.title)]);
     let best = -1;
     let most = 0;
+    let shared = 0;
     blocks.forEach((b, i) => {
       const n = t.segments.filter((s) => b.cites.has(s)).length;
-      if (n > most) {
-        most = n;
+      const score = n > 0 && names.has(headings[i]!) ? n + t.segments.length : n;
+      if (score > most) {
+        most = score;
+        shared = n;
         best = i;
       }
     });
     if (best < 0) continue;
-    under.set(best, [...(under.get(best) ?? []), { t, n: most }]);
+    under.set(best, [...(under.get(best) ?? []), { t, n: shared }]);
   }
   if (under.size === 0) return { body: clean, links: [] };
   const links: DetailLink[] = [];
