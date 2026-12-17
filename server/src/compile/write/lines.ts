@@ -4,6 +4,7 @@
  */
 
 import { words } from '../../content/index.ts';
+import { PICTURE } from '../../parse/cell-pictures.ts';
 import { isHollow, mendTables } from '../amend.ts';
 import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, spreadDates } from '../markup.ts';
 import type { Built, Prior } from './types.ts';
@@ -85,6 +86,7 @@ export function inheritCites(
   // Cells compared with spacing, thousands separators and emphasis evened out.
   const flat = (t: string) =>
     t
+      .replace(PICTURE, '')
       .normalize('NFKC')
       .toLowerCase()
       .replace(/[\s,*_`]/g, '');
@@ -213,11 +215,20 @@ export function inheritCites(
  * A source embedded inside a sentence. The token is told to stand on a line of its own, where
  * the passage is shown whole; inside a sentence the writer meant either to show it after the
  * sentence or to name it ("{{원문:S1}}에 따른다"). So a token at the end of its line moves
- * under it, and one with words after it becomes the name of its passage, which the line then cites.
+ * under it, one that opens its line and stands apart from the words after it moves over them
+ * (the line break left out: "{{원문:S1}} 작전본부장은 …"), and one with words after it
+ * becomes the name of its passage, which the line then cites. Done to a draft, to what a
+ * patch adds, and to a stored page as it is read (api/views.ts), so no token stands as text.
  */
 export function placeEmbeds(lines: string[], labelOf: (id: string) => string | undefined): string[] {
   const token = /\{\{원문:([a-z0-9_]+)\}\}/g;
   return lines.flatMap((line) => {
+    // Tokens opening the line, each apart from what follows: shown above it.
+    const opening = /^\s*((?:\{\{원문:[a-z0-9_]+\}\}\s+)+)(?=\S)/.exec(line);
+    if (opening && line.slice(opening[0].length).replace(token, '').replace(CITE, '').trim()) {
+      const shown = [...opening[1]!.matchAll(token)].flatMap((m) => [m[0], '']);
+      return [...shown, ...placeEmbeds([line.slice(opening[0].length)], labelOf)];
+    }
     const ids = [...line.matchAll(token)].map((m) => m[1]!);
     if (
       ids.length === 0 ||
@@ -242,6 +253,22 @@ export function placeEmbeds(lines: string[], labelOf: (id: string) => string | u
       if (!below.includes(`{{원문:${id}}}`) && !text.includes(`[@${id}]`))
         text = setCites(text, [...citedIds(text), id]);
     return [text.replace(/[ \t]{2,}/g, ' ').trimEnd(), ...below];
+  });
+}
+
+/**
+ * A passage shown whole is shown once on a page, where it is first shown: a second box of the same words tells the
+ * reader nothing (a writer showed a roster's passage under two of its headings). Done to a built page and to a
+ * stored page as it is read (api/views.ts).
+ */
+export function showOnce(lines: string[]): string[] {
+  const shown = new Set<string>();
+  return lines.filter((l) => {
+    const id = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(l)?.[1];
+    if (!id) return true;
+    if (shown.has(id)) return false;
+    shown.add(id);
+    return true;
   });
 }
 

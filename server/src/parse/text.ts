@@ -1,5 +1,7 @@
+import { cellPicture } from './cell-pictures.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { FigureSink } from './figures.ts';
+import { rowLine } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
 
 export function parsePlain(data: Uint8Array, format: 'txt' | 'md'): ParsedFile {
@@ -69,9 +71,25 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
   for (const m of res.value.matchAll(re)) {
     const tag = m[1]!;
     if (tag === 'tr') {
-      const cells = [...m[2]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => strip(c[1]!));
-      if (cells.some(Boolean)) lines.push({ text: cells.join(' | '), table: true });
-      lines.push(...(await figuresIn(m[2]!)));
+      const cellHtml = [...m[2]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => c[1]!);
+      const cells = cellHtml.map(strip);
+      // A row of pictures alone is a figure laid out in a grid: its pictures follow it.
+      if (!cells.some(Boolean)) {
+        lines.push(...(await figuresIn(m[2]!)));
+        continue;
+      }
+      // In a row with words, a cell's pictures are its own, before its words (parse/cell-pictures.ts).
+      const shown: string[] = [];
+      for (const [i, h] of cellHtml.entries()) {
+        const own: string[] = [];
+        for (const img of h.matchAll(/<img\b[^>]*\bsrc="figure:(\d+)"/g)) {
+          const data = pictures[Number(img[1])];
+          const hash = data && (await sink.add(data, { cell: true }))?.figure?.hash;
+          if (hash) own.push(cellPicture(hash));
+        }
+        shown.push([...own, cells[i]].filter(Boolean).join(' '));
+      }
+      lines.push({ text: rowLine(shown), table: true });
       continue;
     }
     const text = strip(m[2]!);

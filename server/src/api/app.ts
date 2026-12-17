@@ -21,6 +21,7 @@ import { retryExtraction } from '../ingest/retry.ts';
 import { registerUpload } from '../ingest/upload.ts';
 import { statusOf } from '../knowledge/status.ts';
 import { chatStream, recordingHealth, rerankEnabled, rerankHealth } from '../llm/client.ts';
+import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import { acceptedExtensions, formatList } from '../parse/registry.ts';
 import { UnsupportedFormat } from '../parse/types.ts';
 import { searchChoices } from '../search/choices.ts';
@@ -831,11 +832,41 @@ app.get('/api/versions/:id/file', async (c) => {
  * can sit in two documents with different readers, and it is the document that decides.
  */
 app.get('/api/media/:segmentId', async (c) => {
-  const [m] = await sql<
-    { id: string; storage_key: string; mime: string; width: number; audience_id: string; level: number }[]
-  >`
+  const [m] = await sql<MediaRow[]>`
     select m.id, m.storage_key, m.mime, m.width, d.audience_id, d.level
     from segments s join media m on m.id = s.media_id join documents d on d.id = s.document_id where s.id = ${c.req.param('segmentId')}`;
+  return sendMedia(c, m);
+});
+
+/**
+ * A picture standing in a table cell of a passage (parse/cell-pictures.ts, compile/table-pictures.ts). Only a picture
+ * the passage's text names is given, on the passage's document's terms; digits that name two pictures name none.
+ */
+app.get('/api/media/:segmentId/:picture', async (c) => {
+  const picture = c.req.param('picture').toLowerCase();
+  if (!new RegExp(`^[0-9a-f]{${PICTURE_DIGITS}}$`).test(picture)) return notFound(c);
+  // The passage as it reads now: a page cites a passage of an earlier reading of its file by the id it had then (views.ts,
+  // segmentsByIds), and shows the pictures of where it went.
+  const [seg] = await sql<{ text: string; audience_id: string; level: number }[]>`
+    select s.text, d.audience_id, d.level from segments s join documents d on d.id = s.document_id
+    where s.id = passage_now(${c.req.param('segmentId')})`;
+  if (!seg || !picturesIn(seg.text).includes(picture)) return notFound(c);
+  const found = await sql<MediaRow[]>`
+    select id, storage_key, mime, width, ${seg.audience_id} as audience_id, ${seg.level}::int as level
+    from media where id like ${`${picture}%`} limit 2`;
+  return sendMedia(c, found.length === 1 ? found[0] : undefined);
+});
+
+interface MediaRow {
+  id: string;
+  storage_key: string;
+  mime: string;
+  width: number;
+  audience_id: string;
+  level: number;
+}
+
+async function sendMedia(c: Context<Env>, m: MediaRow | undefined) {
   if (!m || !canSee(c.get('viewer'), { required_audiences: [m.audience_id], level: m.level })) return notFound(c);
   const w = Number(c.req.query('w'));
   let data: Uint8Array = new Uint8Array(await getFile(m.storage_key));
@@ -855,7 +886,7 @@ app.get('/api/media/:segmentId', async (c) => {
     'cache-control': 'private, max-age=86400',
     'content-security-policy': "default-src 'none'; sandbox",
   });
-});
+}
 
 app.get('/api/collections', async (c) => {
   const viewer = c.get('viewer');

@@ -142,7 +142,15 @@ export interface AddOptions {
   scan?: boolean;
   /** Keep the picture whatever its size (a page rendered on purpose). */
   force?: boolean;
+  /**
+   * A picture in a table's cell (cell-pictures.ts): a tick or a flag is the cell's content however small, so only
+   * a speck is too small.
+   */
+  cell?: boolean;
 }
+
+/** The least side of a picture in a table's cell, in pixels: a 16-pixel icon is a cell's content, a 6-pixel dot is not. */
+const CELL_MIN_SIDE = 12;
 
 export class FigureSink {
   readonly media = new Map<string, StoredImage>();
@@ -172,7 +180,8 @@ export class FigureSink {
       const w = img.width;
       const h = img.height;
       if (!w || !h) throw new Error('no size');
-      if (!opts.force && (Math.min(w, h) < MIN_SIDE || w * h < MIN_AREA)) {
+      const small = opts.cell ? Math.min(w, h) < CELL_MIN_SIDE : Math.min(w, h) < MIN_SIDE || w * h < MIN_AREA;
+      if (!opts.force && small) {
         this.skipped.small++;
         return undefined;
       }

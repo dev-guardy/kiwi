@@ -12,6 +12,7 @@ import { config } from '../config.ts';
 import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { type FigureReading, looksDecorative, readFigure, readPage, readSlide, visionEnabled } from '../llm/vision.ts';
+import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import type { Line, ParsedFile } from '../parse/types.ts';
 import { mediaKeyFor, putFile } from '../storage.ts';
 import { mapLimit } from '../util/concurrency.ts';
@@ -72,6 +73,18 @@ export function readPoorly(lines: string[]): boolean {
   return marks >= 3 && marks / Math.max(1, total) >= 0.02;
 }
 
+/** Store the pictures the reading's table cells name. */
+async function keepCellPictures(lines: Line[], media: NonNullable<ParsedFile['media']>): Promise<void> {
+  const named = new Set(lines.flatMap((l) => (l.table || l.text.includes('{{') ? picturesIn(l.text) : [])));
+  if (named.size === 0) return;
+  for (const [hash, m] of media) {
+    if (!named.has(hash.slice(0, PICTURE_DIGITS))) continue;
+    const key = mediaKeyFor(hash, m.mime);
+    await putFile(key, m.data);
+    await sql`insert into media (id, mime, bytes, width, height, storage_key) values (${hash}, ${m.mime}, ${m.data.byteLength}, ${m.width}, ${m.height}, ${key}) on conflict do nothing`;
+  }
+}
+
 /**
  * `ctx.keptOnly`: use only the readings already kept, store nothing and ask no model (reading a
  * stored original again to recompute what was lost, cli quality backfill).
@@ -96,6 +109,8 @@ export async function readFigures(
   };
   const warnings: string[] = [];
   const media = parsed.media ?? new Map();
+  // Pictures in table cells are shown, not read: the row they stand in says what they are (parse/cell-pictures.ts).
+  if (!ctx.keptOnly) await keepCellPictures(parsed.lines, media);
   const used = [...new Set(parsed.lines.flatMap((l) => (l.figure ? [l.figure.hash] : [])))].filter((h) => media.has(h));
   if (used.length === 0)
     return { lines: parsed.lines.filter((l) => !l.figure).map(({ fallbackFor: _f, ...l }) => l), warnings, stats };

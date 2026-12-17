@@ -3,6 +3,7 @@ import { currentProfile } from '../agents/activity.ts';
 import { config } from '../config.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
+import { forModel } from '../parse/cell-pictures.ts';
 import { Semaphore, sleep } from '../util/concurrency.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens } from '../util/text.ts';
@@ -374,7 +375,9 @@ export function resetRecording(): void {
 const reportedCost = (u: Usage | undefined): number | null =>
   typeof u?.cost === 'number' && Number.isFinite(u.cost) ? u.cost : null;
 
-export async function chat(o: ChatOptions): Promise<ChatResult> {
+export async function chat(given: ChatOptions): Promise<ChatResult> {
+  // No model is shown a picture's token, whatever asks it: tokens are put back where pictures belong by code.
+  const o = { ...given, system: forModel(given.system), user: forModel(given.user) };
   const seeing = !!o.images?.length;
   const model = o.model ?? (seeing ? config.vision.model : undefined) ?? modelFor(stageOf(o.purpose));
   const baseUrl = (seeing ? config.vision.baseUrl : undefined) ?? config.llm.baseUrl;
@@ -464,10 +467,11 @@ export async function chat(o: ChatOptions): Promise<ChatResult> {
  * (the answer above search results); background work uses `chat`.
  */
 export async function chatStream(
-  o: ChatOptions,
+  given: ChatOptions,
   onDelta: (text: string) => void,
   signal?: AbortSignal,
 ): Promise<ChatResult> {
+  const o = { ...given, system: forModel(given.system), user: forModel(given.user) };
   const model = o.model ?? modelFor(stageOf(o.purpose));
   if (!config.llm.baseUrl || !model)
     throw new Error('LLM_BASE_URL and LLM_MODEL are not set: no model has been chosen for this instance.');

@@ -4,7 +4,7 @@ import { mendTables } from '../src/compile/amend.ts';
 import { localizeCitations, resolveCitations } from '../src/compile/markup.ts';
 import { titleLike } from '../src/compile/patrol.ts';
 import { leadRepeatsBody } from '../src/compile/write/lead.ts';
-import { inheritCites, placeEmbeds, sameWords, tidy } from '../src/compile/write/lines.ts';
+import { inheritCites, placeEmbeds, sameWords, showOnce, tidy } from '../src/compile/write/lines.ts';
 import {
   isNothing,
   isQuoteHeading,
@@ -433,5 +433,25 @@ describe('what holds whatever the writer said', () => {
     ]);
     // One that already stands alone, as a line or as a list item, is left as it is.
     expect(placeEmbeds(['{{원문:seg_a}}', '- {{원문:seg_a}}'], label)).toEqual(['{{원문:seg_a}}', '- {{원문:seg_a}}']);
+    // One opening a line, apart from the sentence after it, is the line break left out: shown above the sentence.
+    expect(placeEmbeds(['{{원문:seg_a}} 작전본부장은 육군 중장 강현우가 맡는다.[@seg_a]'], label)).toEqual([
+      '{{원문:seg_a}}',
+      '',
+      '작전본부장은 육군 중장 강현우가 맡는다.[@seg_a]',
+    ]);
+    // Held to its word by a particle, it is still the passage's name.
+    expect(placeEmbeds(['{{원문:seg_a}}에 따라 설치한다.'], label)).toEqual(['제4조(설치)에 따라 설치한다.[@seg_a]']);
+  });
+
+  it('shows a passage whole once on a page, where it is first shown', () => {
+    expect(showOnce(['## 가', '{{원문:seg_a}}', '', '## 나', '{{원문:seg_b}}', '', '{{원문:seg_a}}', '끝.'])).toEqual([
+      '## 가',
+      '{{원문:seg_a}}',
+      '',
+      '## 나',
+      '{{원문:seg_b}}',
+      '',
+      '끝.',
+    ]);
   });
 });

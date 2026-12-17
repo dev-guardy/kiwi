@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useT } from '../i18n';
 import { withoutPlace } from '../passage';
+import { PICTURE, pictureUrl, withoutPictures } from '../pictures';
 import { TableWrap } from './ui';
 
 /**
@@ -123,7 +124,8 @@ function Table({ rows, mark, head: given }: { rows: string[][]; mark: (s: string
                       [
                         c.text === '〃' ? 'ditto' : '',
                         c.rowSpan > 1 ? 'span' : '',
-                        c.text.length <= 12 ? 'short' : '',
+                        withoutPictures(c.text).length <= 12 ? 'short' : '',
+                        c.text !== withoutPictures(c.text) ? 'pictured' : '',
                         FIGURE_CELL(c.text) ? 'num' : '',
                         side(j) ? 'side' : '',
                       ]
@@ -417,10 +419,44 @@ function withoutLabel(lines: string[], label: string): string[] {
 export const holdsMoreThanName = (seg: { text: string; label?: string | null }): boolean =>
   (seg.label ? withoutLabel(seg.text.split('\n'), seg.label) : seg.text.split('\n')).some((l) => l.trim());
 
-export function SegText({ text, label, mark }: { text: string; label?: string; mark?: (s: string) => ReactNode }) {
+/** A picture that stood in a table cell, from the passage that holds it: nothing without the passage. */
+export function CellPicture({ segment, picture }: { segment?: string; picture: string }) {
+  if (!segment) return null;
+  return <img className="cell-picture" src={pictureUrl(segment, picture)} alt="" loading="lazy" decoding="async" />;
+}
+
+/** Text with the pictures its tokens name drawn where they stand, from `segment`; the words between are `mark`ed. */
+export function withPictures(text: string, segment: string | undefined, mark: (s: string) => ReactNode): ReactNode {
+  if (!text.includes('{{')) return mark(text);
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of text.matchAll(PICTURE)) {
+    const words = text.slice(at, m.index).trim();
+    if (words) out.push(<span key={`w${at}`}>{mark(words)}</span>);
+    out.push(<CellPicture key={`p${m.index}`} segment={segment} picture={m[1]!.toLowerCase()} />);
+    at = m.index + m[0].length;
+  }
+  const rest = text.slice(at).trim();
+  if (rest) out.push(<span key={`w${at}`}>{mark(rest)}</span>);
+  return out.length ? out : mark(text);
+}
+
+/** `id`: the passage the text is, whose pictures it shows where its table cells held them. */
+export function SegText({
+  text,
+  label,
+  mark,
+  id,
+}: {
+  text: string;
+  label?: string;
+  mark?: (s: string) => ReactNode;
+  id?: string;
+}) {
   const t = useT();
   const lines = label ? withoutLabel(text.split('\n'), label) : text.split('\n');
-  const m = mark ?? ((s: string) => s);
+  const plainMark = mark ?? ((s: string) => s);
+  const m = (s: string) => withPictures(s, id, plainMark);
   return (
     <div className="seg-text">
       {blocksOf(lines).map((b, i) => {

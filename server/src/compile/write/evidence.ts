@@ -8,6 +8,7 @@ import { config } from '../../config.ts';
 import { prompts } from '../../content/index.ts';
 import { sql } from '../../db.ts';
 import { profileLines } from '../../ingest/profile.ts';
+import { blankPictures } from '../../parse/cell-pictures.ts';
 import { looseSlideText } from '../../parse/office.ts';
 import { formatSpec } from '../../parse/registry.ts';
 import { rewordings } from '../../segment/reworded.ts';
@@ -88,8 +89,10 @@ export const asEv = (r: SegRow, group?: string): Ev => ({
   document_id: r.document_id,
   label: r.label,
   path: r.path,
-  text: r.text,
-  shown: figureForReader(r.text),
+  // A picture in a table's cell is not for the writer (parse/cell-pictures.ts): it is put back when the page is read
+  // (compile/table-pictures.ts). Blanked, the cell keeps its place and every offset a quote is found at.
+  text: blankPictures(r.text),
+  shown: figureForReader(blankPictures(r.text)),
   tokens: r.tokens,
   role: 'current',
   group,

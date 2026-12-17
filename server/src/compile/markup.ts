@@ -18,7 +18,9 @@
  * syntax and are stored the same in every content language; only the form a model is shown
  * and writes ({{source:S3}} in English) follows the language pages are written in.
  */
+
 import { isNothing, LOCAL_CALC, LOCAL_EMBED, STRAY_EMBED, words } from '../content/index.ts';
+import { PICTURE } from '../parse/cell-pictures.ts';
 import { asPageTitle } from '../util/text.ts';
 
 export interface ParsedArticle {
@@ -358,7 +360,8 @@ export function units(body: string): Unit[] {
  * List markers and citation numbers are not included.
  */
 export function factualNumbers(text: string): string[] {
-  const cleaned = spreadDates(text.replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/, ' '))
+  // A picture's token names it by hex digits, which are no figure of anything (parse/cell-pictures.ts).
+  const cleaned = spreadDates(text.replace(PICTURE, ' ').replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/, ' '))
     .replace(/\[@[a-z0-9_]+\]/g, ' ')
     .replace(/\[\[[^\]]*\]\]/g, (m) => m.replace(/[[\]|]/g, ' '))
     .replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/, ' ');

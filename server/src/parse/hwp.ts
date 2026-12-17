@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { words } from '../content/index.ts';
+import { CellStandIns, withoutPictures } from './cell-pictures.ts';
 import { FigureSink } from './figures.ts';
 import { expandCells, rowLine, type TableCell } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
@@ -173,19 +174,33 @@ export async function parseHwp(data: Uint8Array, format: 'hwp' | 'hwpx'): Promis
             }
             continue;
           }
-          // Pictures placed inside cells come out of the table as embedded images.
-          for (const m of html.matchAll(/<img\b[^>]*\bsrc="data:image\/[a-z0-9.+-]+;base64,([^"]+)"/gi)) {
-            const line = await sink.add(new Uint8Array(Buffer.from(m[1]!, 'base64')), { page });
-            if (line) pendingFigures.push(line);
-          }
-          const { grid, cells } = tableGrid(html);
+          // Pictures placed inside cells come out of the table as embedded images. Each stands in its cell first;
+          // in a row with words it stays there (parse/cell-pictures.ts), and otherwise it follows the table.
+          const standIns = new CellStandIns();
+          const marked = html.replace(
+            /<img\b[^>]*\bsrc="data:image\/[a-z0-9.+-]+;base64,([^"]+)"[^>]*>/gi,
+            (_m, b64: string) => ` ${standIns.add(new Uint8Array(Buffer.from(b64, 'base64')))} `,
+          );
+          const { grid, cells } = tableGrid(marked);
           const width = grid[0]?.length ?? 0;
+          const keep = async (data: Uint8Array) => (await sink.add(data, { page, cell: true }))?.figure?.hash;
+          const after = async (figures: Uint8Array[]) => {
+            for (const data of figures) {
+              const line = await sink.add(data, { page });
+              if (line) pendingFigures.push(line);
+            }
+          };
           if (width <= 1) {
-            for (const cell of cells) for (const t of cell.paras) lines.push(page ? { text: t, page } : { text: t });
+            // A box drawn round text is no table: its pictures are figures.
+            const texts = cells.flatMap((cell) => cell.paras);
+            await after(texts.flatMap((t) => standIns.release(t)));
+            for (const t of texts.map((x) => withoutPictures(x).trim()).filter(Boolean))
+              lines.push(page ? { text: t, page } : { text: t });
             continue;
           }
-          for (const row of grid)
-            if (row.some((x) => x)) lines.push({ text: rowLine(row), table: true, ...(page ? { page } : {}) });
+          const settled = await standIns.settle(grid.filter((row) => row.some((x) => x)).map(rowLine), keep);
+          await after(settled.figures);
+          for (const row of settled.rows) lines.push({ text: row, table: true, ...(page ? { page } : {}) });
         }
         // After the table they were in, so the rows stay together.
         lines.push(...pendingFigures.splice(0));

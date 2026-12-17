@@ -29,11 +29,13 @@
  * What supports a line is stored by the line's wording and the passage (claim_support), so it
  * holds wherever the line stands unchanged: in later revisions, in a proposal, after approval.
  */
+
 import { z } from 'zod';
 import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { profilesOf } from '../ingest/profile.ts';
 import { extractJson, modelFor } from '../llm/client.ts';
+import { withoutPictures } from '../parse/cell-pictures.ts';
 import { normName, scriptOf } from '../util/text.ts';
 import { lineKey } from './human.ts';
 import { citedIds, factualNumbers, numberHaystack, units } from './markup.ts';
@@ -561,7 +563,8 @@ const CELL_WORDS_MIN = 2;
  * looked for. Undefined when some cell is not there. Pure.
  */
 export function rowSupport(row: string, passages: Array<{ id: string; text: string }>): Quote[] | undefined {
-  const cells = row
+  // A cell's picture is the passage's, put there by code (compile/table-pictures.ts): no word of the row.
+  const cells = withoutPictures(row)
     .replace(/\[@[a-z0-9_]+\]/g, '')
     .trim()
     .replace(/^\|/, '')

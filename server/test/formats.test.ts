@@ -857,7 +857,12 @@ describe('formats read through a converter', () => {
   });
 
   const cases: Array<[string, FileFormat, (p: ParsedFile) => void]> = [
-    ['sample.doc', 'doc', (p) => expect(rows(p.lines)).toEqual(['구분 | 일자 | 장소', '집결 | 12월 7일 | 시험장'])],
+    // A Word table's rows are written as every format's are (table.ts, rowLine).
+    [
+      'sample.doc',
+      'doc',
+      (p) => expect(rows(p.lines)).toEqual(['| 구분 | 일자 | 장소 |', '| 집결 | 12월 7일 | 시험장 |']),
+    ],
     [
       'sample.odt',
       'odt',
@@ -870,8 +875,8 @@ describe('formats read through a converter', () => {
         expect(texts(p.lines)).toEqual([
           '시험 공문 (가상)',
           'RTF 변환 시험용 본문입니다.',
-          '항목 | 내용',
-          '장소 | 시험장',
+          '| 항목 | 내용 |',
+          '| 장소 | 시험장 |',
           '끝.',
         ]),
     ],

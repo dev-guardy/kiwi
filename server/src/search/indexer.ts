@@ -2,6 +2,7 @@ import { asOfArticle } from '../as-of.ts';
 import { citedIds, stripMarks } from '../compile/markup.ts';
 import { isDetailLine } from '../content/index.ts';
 import { sql } from '../db.ts';
+import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
 import { chosungKey, jamoKey, syllableKey } from '../util/hangul.ts';
 import { normName } from '../util/text.ts';
 import { type BulkOp, bulk, os } from './os.ts';
@@ -154,7 +155,10 @@ export async function indexDocument(
     // A long passage is an entry for each of its parts (search/parts.ts). A picture with nothing to learn from (a
     // cover, a logo, a stamp: what the planner skips, compile/plan.ts) stays in its document and is not found.
     const found = segs.filter((s) => s.kind !== 'figure' || s.material);
-    const entries = found.flatMap((s) => entriesOf(`seg:${s.id}`, partsOf(s.text)).map((e) => ({ s, ...e })));
+    // A picture in a table cell is shown, not searched: its token is no word of the passage.
+    const entries = found.flatMap((s) =>
+      entriesOf(`seg:${s.id}`, partsOf(withoutPictures(s.text))).map((e) => ({ s, ...e })),
+    );
     kept = entries.map((e) => e.id);
     const about = await aboutOf(doc.id);
     const vectors = await vectorsFor(
@@ -322,7 +326,9 @@ function withoutMarkup(md: string, keepCitations = false): string {
   )
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/\[\[([^\]]+)\]\]/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '');
+    .replace(/^#{1,6}\s+/gm, '')
+    // A picture in a table cell is shown, not searched (parse/cell-pictures.ts).
+    .replace(PICTURE, '');
   return keepCitations ? text : text.replace(CITATION, '');
 }
 

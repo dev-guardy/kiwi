@@ -427,7 +427,7 @@ function Passage({
       {s.media ? (
         <Figure id={s.id} media={s.media} text={s.text} />
       ) : (
-        <SegText text={s.text} label={heading ? s.label : undefined} />
+        <SegText text={s.text} label={heading ? s.label : undefined} id={s.id} />
       )}
       {s.articles.length > 0 && (
         <div className="seg-used">
@@ -513,7 +513,7 @@ export function StructureView({ doc, unit }: { doc: DocumentView; unit: Unit }) 
                   .join(' ')}
               </p>
             )}
-            <SegText text={block} />
+            <SegText text={block} id={s.id} />
           </figure>
         ))}
       </section>

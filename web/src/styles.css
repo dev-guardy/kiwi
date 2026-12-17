@@ -3369,6 +3369,26 @@ a.agent-name:hover {
   vertical-align: top;
   text-align: left;
 }
+/* A photograph or an icon that stood in a table cell (pictures.ts): a few lines tall, in the row it belongs to. A
+   table that holds them sets its rows on their middles, as the names beside the faces are printed. */
+.cell-picture {
+  display: block;
+  height: 4.5rem;
+  width: auto;
+  max-width: 6rem;
+  object-fit: cover;
+  border-radius: var(--r-1);
+  background: var(--bg-soft);
+}
+.prose td:has(> .cell-picture),
+.seg-table td.pictured {
+  width: 1%;
+  min-width: 0;
+}
+.prose table:has(.cell-picture) td,
+.seg-table:has(.cell-picture) td {
+  vertical-align: middle;
+}
 /* "anywhere" lets a column shrink until "(9,380)" breaks in the middle. In a table a
    word keeps its width and the frame scrolls instead. */
 .prose th,

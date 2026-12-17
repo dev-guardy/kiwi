@@ -20,12 +20,13 @@ import { useT } from '../i18n';
 import type { Key } from '../i18n/locales/en';
 import { usePresence } from '../motion';
 import { passageName, sourcedName, unitOfFormat } from '../passage';
+import { PICTURE, pictureSources } from '../pictures';
 import { rehypeKeepDots } from '../typeset';
 import { fmtDate, normName, slug, stripMarkup } from '../util';
 import { Alert, Chevron, Pencil } from './icons';
 import { headingsIn, numberHeadings, type OutlineItem, setFolded, useFoldContext } from './Outline';
 import { HeadingLock } from './SectionLocks';
-import { Figure, holdsMoreThanName, SegText } from './SegText';
+import { CellPicture, Figure, holdsMoreThanName, SegText } from './SegText';
 import { SourceRef } from './SourceRef';
 import { TableWrap } from './ui';
 
@@ -91,6 +92,34 @@ export function citationOrder(...texts: string[]): string[] {
 }
 
 /**
+ * A table whose rows all rest on exactly the same sources, and each on them alone, carries the marks once, at the end
+ * of its head: the same mark at the end of every row ("공사 39기¹", "육사 47기¹", …) says nothing the one mark does not,
+ * and reads as if each row had a note of its own. A row that cites anything else keeps every mark where it was.
+ */
+export function collapseTableCitations(text: string): string {
+  if (!text.includes('|')) return text;
+  const lines = text.split('\n');
+  const marksOf = (row: string) => [...row.matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => splitMark(m[1]!));
+  for (let i = 0; i + 1 < lines.length; i++) {
+    if (!lines[i]!.trimStart().startsWith('|') || !TABLE_RULE.test(lines[i + 1]!) || !lines[i + 1]!.includes('|'))
+      continue;
+    let end = i + 2;
+    while (end < lines.length && lines[end]!.trimStart().startsWith('|')) end++;
+    const body = lines.slice(i + 2, end);
+    const keys = body.map((r) => [...new Set(marksOf(r).map((m) => m.id))].sort().join(' '));
+    if (body.length >= 2 && keys[0] && keys.every((k) => k === keys[0]) && marksOf(lines[i]!).length === 0) {
+      const carried = new Map<string, number[]>();
+      for (const r of body) for (const m of marksOf(r)) carried.set(m.id, [...(carried.get(m.id) ?? []), ...m.marks]);
+      const run = [...carried].map(([id, marks]) => `[@${id}${marks.length ? `__${marks.join('_')}` : ''}]`).join('');
+      lines[i] = lines[i]!.replace(/\s*\|\s*$/, ` ${run} |`);
+      for (let k = i + 2; k < end; k++) lines[k] = lines[k]!.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
+    }
+    i = end - 1;
+  }
+  return lines.join('\n');
+}
+
+/**
  * Sentences in a row that rest on exactly the same sources carry the mark once, after the last of
  * them, as a footnote at the end of a run of text covers that run. The stored text keeps a mark
  * on every sentence (the Markdown and agent views show them all); this is only how a page reads.
@@ -135,7 +164,7 @@ export function collapseRepeatedCitations(text: string): string {
 const toMarkdown = (text: string, marks?: Marks, numberOf?: CiteApi['numberOf']) =>
   inNumberOrder(
     collapseRepeatedCitations(
-      amendmentMarks(withTableHeads(text), marks).replace(
+      amendmentMarks(collapseTableCitations(withTableHeads(text)), marks).replace(
         /((?:[ \t]*\[@[a-z0-9_]+\])+)[ \t]*([.,])(?=\s|$|\|)/gm,
         (_, cites: string, stop: string) => `${stop}${cites.replace(/[ \t]+/g, '')}`,
       ),
@@ -149,6 +178,8 @@ const toMarkdown = (text: string, marks?: Marks, numberOf?: CiteApi['numberOf'])
         `[${number}](calc:${encodeURIComponent(formula.trim()).replace(/\(/g, '%28').replace(/\)/g, '%29')})`,
     )
     .replace(CALC_LEFT, '')
+    // A picture a table cell of a cited passage held, where the page copied its token (pictures.ts).
+    .replace(PICTURE, (_, picture: string) => `[pic](pic:${picture.toLowerCase()})`)
     .replace(/\[@([a-z0-9_]+)\]/g, (_, id: string) => `[c](cite:${id})`)
     .replace(/(?<=\(cite:[a-z0-9_]+\))\[c\]\(cite:/g, '[+](cite:')
     .replace(
@@ -247,6 +278,15 @@ function amendmentMarks(text: string, marks: Marks | undefined): string {
 }
 
 const HumanContext = createContext<HumanLine[]>([]);
+
+/** Which cited passage holds each picture a page's tables show (pictures.ts). */
+const PicturesContext = createContext<Map<string, string>>(new Map());
+
+/** A picture in a page's table, from the cited passage that holds it; none when no passage the reader may see does. */
+function PagePicture({ picture }: { picture: string }) {
+  const sources = useContext(PicturesContext);
+  return <CellPicture segment={sources.get(picture)} picture={picture} />;
+}
 
 /**
  * Put a marker at the end of each line a person edited. Only lines that are drawn as
@@ -488,6 +528,7 @@ const Chunk = memo(function Chunk({
           if (href?.startsWith('calc:'))
             return <Computed formula={decodeURIComponent(href.slice(5))}>{children}</Computed>;
           if (href?.startsWith('am:')) return <AmendMark id={href.slice(3)} />;
+          if (href?.startsWith('pic:')) return <PagePicture picture={href.slice(4)} />;
           if (href?.startsWith('hu:')) return <HumanMark index={Number(href.slice(3))} />;
           if (href?.startsWith('wiki:')) {
             const hit = article.links[normName(decodeURIComponent(href.slice(5)))];
@@ -688,7 +729,7 @@ function Verbatim({ seg, api, tag }: { seg: Segment; api: CiteApi; tag: string }
         </button>
       </div>
       <div className="verbatim-body" id={id} ref={body}>
-        <SegText text={seg.text} label={seg.label} />
+        <SegText text={seg.text} label={seg.label} id={seg.id} />
       </div>
     </div>
   );
@@ -914,22 +955,25 @@ export const ArticleBody = memo(function ArticleBody({
     for (const line of article.body.split('\n')) for (const m of line.matchAll(MARK)) after.set(m[2]!, readable(line));
     return new Map(article.amendments.map((a) => [a.id, { ...a, after: after.get(a.id) }]));
   }, [article.amendments, article.body, showAmendments]);
+  const pictures = useMemo(() => pictureSources(article.segments ?? []), [article.segments]);
   return (
     <MarksContext.Provider value={marks}>
-      <HumanContext.Provider value={article.human ?? EMPTY}>
-        {split ? (
-          <div className="prose numbered">
-            <Pieces text={split.before} article={article} api={api} />
-            {split.sections.map((s) => (
-              <Section key={s.item.id} node={s} article={article} api={api} />
-            ))}
-          </div>
-        ) : (
-          <div className="prose">
-            <Pieces text={text} article={article} api={api} />
-          </div>
-        )}
-      </HumanContext.Provider>
+      <PicturesContext.Provider value={pictures}>
+        <HumanContext.Provider value={article.human ?? EMPTY}>
+          {split ? (
+            <div className="prose numbered">
+              <Pieces text={split.before} article={article} api={api} />
+              {split.sections.map((s) => (
+                <Section key={s.item.id} node={s} article={article} api={api} />
+              ))}
+            </div>
+          ) : (
+            <div className="prose">
+              <Pieces text={text} article={article} api={api} />
+            </div>
+          )}
+        </HumanContext.Provider>
+      </PicturesContext.Provider>
     </MarksContext.Provider>
   );
 });

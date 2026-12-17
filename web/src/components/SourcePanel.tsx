@@ -233,7 +233,11 @@ function NeighbourText({ n, unit, source }: { n: Neighbour; unit: PlaceUnit; sou
         {passageName(t, n, unit, source)}
         {printed && <span> · {printed}</span>}
       </div>
-      {n.media ? <Figure id={n.id} media={n.media} text={n.text} compact /> : <SegText text={n.text} label={n.label} />}
+      {n.media ? (
+        <Figure id={n.id} media={n.media} text={n.text} compact />
+      ) : (
+        <SegText text={n.text} label={n.label} id={n.id} />
+      )}
     </div>
   );
 }
@@ -319,7 +323,7 @@ function Opened({
         {s.media ? (
           <Figure id={s.id} media={s.media} text={s.text} mark={mark} compact />
         ) : (
-          <SegText text={s.text} label={s.label} mark={mark} />
+          <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
         )}
       </div>
       {ctx.after.length > 0 && (

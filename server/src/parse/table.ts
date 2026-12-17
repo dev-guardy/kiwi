@@ -1,4 +1,5 @@
 /** Table helpers shared by the formats that can tell where a table's cells are. */
+import { withoutPictures } from './cell-pictures.ts';
 
 export interface TableCell {
   /** Paragraphs of the cell, in order. */
@@ -29,10 +30,12 @@ export function expandCells(rows: TableCell[][]): string[][] {
     for (const cell of row) {
       while (line[c] !== undefined) c++;
       const value = cell.paras.join(' ');
+      // A picture is shown once, where its cell starts; the rows it also covers repeat only its words.
+      const words = withoutPictures(value).trim();
       for (let dr = 0; dr < cell.rowSpan; dr++) {
         const target = rowAt(r + dr);
         for (let dc = 0; dc < cell.colSpan; dc++)
-          target[c + dc] = (dr === 0 && dc === 0) || value.length <= 30 ? value : '〃';
+          target[c + dc] = dr === 0 && dc === 0 ? value : words.length <= 30 ? words : '〃';
       }
       c += cell.colSpan;
     }

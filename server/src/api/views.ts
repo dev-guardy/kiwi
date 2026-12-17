@@ -8,6 +8,8 @@ import { type HumanRecord, locate, standing } from '../compile/human.ts';
 import { citedIds, extractLinks, markIds } from '../compile/markup.ts';
 import { otherMentions } from '../compile/mentions.ts';
 import { pageKindOfTopic, seeAlsoPages } from '../compile/synthesis.ts';
+import { placeCellPictures } from '../compile/table-pictures.ts';
+import { placeEmbeds, showOnce } from '../compile/write/lines.ts';
 import { sql } from '../db.ts';
 import { sourceIdentities } from '../ingest/identity.ts';
 import { processingState, stateColumns } from '../ingest/state.ts';
@@ -320,6 +322,10 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
   r.body = mendTables(r.body.split('\n')).join('\n');
   const cited = citedIds(`${r.summary}\n${r.body}`);
   const segs = await segmentsByIds([...new Set([...cited, ...r.evidence_segment_ids])]);
+  // A passage shown whole stands on a line of its own, never as text in a sentence, and once (compile/write/lines.ts); the
+  // pictures of the tables the page copied stand where they stood in its passages' tables (compile/table-pictures.ts).
+  const labelOf = new Map(segs.map((s) => [s.id, s.label]));
+  r.body = placeCellPictures(showOnce(placeEmbeds(r.body.split('\n'), (id) => labelOf.get(id))).join('\n'), segs);
   const citedSet = new Set(cited);
   const docs = r.evidence_document_ids.length
     ? await sql<

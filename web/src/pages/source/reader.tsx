@@ -268,7 +268,7 @@ function TextReader({
                 {s.kind === 'figure' && s.media ? (
                   <Figure id={s.id} media={s.media} text={s.text} mark={mark} />
                 ) : (
-                  <SegText text={s.text} label={s.label} mark={mark} />
+                  <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
                 )}
               </div>
             </div>

@@ -11,6 +11,7 @@
  *
  * Tables drawn without rulings are not detected and stay ordinary text.
  */
+import { cellPicture } from './cell-pictures.ts';
 import type { TableCell } from './table.ts';
 
 /** A text run with its position in PDF page space (origin bottom-left, y up). */
@@ -44,7 +45,20 @@ export interface PdfTable {
   top: number;
   bottom: number;
   /** Rows of cells, each with the text runs that fall inside it. */
-  rows: Array<Array<{ rowSpan: number; colSpan: number; left: number; right: number; runs: TextRun[] }>>;
+  rows: PdfCell[][];
+}
+
+export interface PdfCell {
+  rowSpan: number;
+  colSpan: number;
+  left: number;
+  right: number;
+  /** How far the cell runs up and down the page, where that is known. */
+  top?: number;
+  bottom?: number;
+  runs: TextRun[];
+  /** The hashes of the pictures standing in the cell, cut out each by itself (pdf.ts). */
+  pictures?: string[];
 }
 
 type Matrix = [number, number, number, number, number, number];
@@ -388,6 +402,8 @@ export function findTables(
         colSpan: b.c1 - b.c0 + 1,
         left: xs[b.c0]!,
         right: xs[b.c1 + 1]!,
+        top: ys[b.r0]!,
+        bottom: ys[b.r1 + 1]!,
         runs: b.runs,
       });
     }
@@ -511,7 +527,8 @@ export function tableCells(table: PdfTable, text: CellText): TableCell[][] {
     row.map((c) => ({
       rowSpan: c.rowSpan,
       colSpan: c.colSpan,
-      paras: [text(c.runs, c.left, c.right)].filter(Boolean),
+      // A picture stands above the words of its cell, as a photograph above a caption.
+      paras: [...(c.pictures ?? []).map(cellPicture), text(c.runs, c.left, c.right)].filter(Boolean),
     })),
   );
 }

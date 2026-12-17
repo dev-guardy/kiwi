@@ -193,6 +193,8 @@ export function layoutTables(page: PageLayout, runs: TextRun[], taken: Set<TextR
               colSpan: Math.min(cell.colSpan, t.cols - k),
               left: cell.box.x1,
               right: cell.box.x2,
+              top: cell.box.y2,
+              bottom: cell.box.y1,
               runs: filled.get(cell) ?? [],
             });
           continue;
@@ -202,6 +204,8 @@ export function layoutTables(page: PageLayout, runs: TextRun[], taken: Set<TextR
           colSpan: 1,
           left: colBand[k]?.[0] ?? t.box.x1,
           right: colBand[k]?.[1] ?? t.box.x2,
+          top: rowBand[r]?.[1],
+          bottom: rowBand[r]?.[0],
           runs: filled.get(`${r},${k}`) ?? [],
         });
       }

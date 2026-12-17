@@ -12,8 +12,10 @@
  * themselves, stray end tags are ignored. Its cost is linear in the size of the file,
  * with the depth and the number of elements capped.
  */
+
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { CellStandIns } from './cell-pictures.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { expandCells, rowLine, type TableCell } from './table.ts';
@@ -502,17 +504,21 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
     buf = '';
     if (t && !/^(?:-|\d+\))$/.test(t)) lines.push({ text: t });
   };
-  const picture = (el: HtmlNode) => {
+  /** A picture's bytes, when they are in the file; one that lives elsewhere is counted and not fetched. */
+  const bytesOf = (el: HtmlNode): Uint8Array | undefined => {
     const src = (el.attrs.src ?? '').trim();
-    if (!src) return;
-    let data: Uint8Array | undefined;
+    if (!src) return undefined;
     const inline = /^data:image\/[\w.+-]+;base64,/i.exec(src);
-    if (inline) data = new Uint8Array(Buffer.from(src.slice(inline[0].length), 'base64'));
-    else data = opts.resolve?.(src);
-    if (!data) {
-      linked++;
-      return;
-    }
+    const data = inline ? new Uint8Array(Buffer.from(src.slice(inline[0].length), 'base64')) : opts.resolve?.(src);
+    if (!data) linked++;
+    return data;
+  };
+  // Pictures standing in the cells of rows with words: their cells' own (parse/cell-pictures.ts).
+  const standIns = new CellStandIns();
+  const inCells = new Set<HtmlNode>();
+  const picture = (el: HtmlNode) => {
+    const data = bytesOf(el);
+    if (!data) return;
     const alt = collapse(el.attrs.alt ?? el.attrs.title ?? '');
     pictures.push({
       data,
@@ -547,17 +553,30 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
       return;
     }
     if (caption) lines.push({ text: caption });
-    const grid: TableCell[][] = rows.map((tr, r) =>
-      cellsOf(tr).map((td) => ({
-        paras: [collapse(textOfNode(td))],
-        rowSpan: Math.max(1, Math.min(Number(td.attrs.rowspan) || 1, rows.length - r)),
-        colSpan: Math.max(1, Math.min(Number(td.attrs.colspan) || 1, 50)),
-      })),
-    );
+    const grid: TableCell[][] = rows.map((tr, r) => {
+      const worded = cellsOf(tr).some((td) => collapse(textOfNode(td)));
+      return cellsOf(tr).map((td) => {
+        // In a row with words, a cell's pictures stand in it, before its words.
+        const own = worded
+          ? [...elementsOf(td)].flatMap((x) => {
+              if (x.name !== 'img' || hidden(x)) return [];
+              const data = bytesOf(x);
+              inCells.add(x);
+              return data ? [standIns.add(data)] : [];
+            })
+          : [];
+        return {
+          paras: [[...own, collapse(textOfNode(td))].filter(Boolean).join(' ')],
+          rowSpan: Math.max(1, Math.min(Number(td.attrs.rowspan) || 1, rows.length - r)),
+          colSpan: Math.max(1, Math.min(Number(td.attrs.colspan) || 1, 50)),
+        };
+      });
+    });
     for (const row of expandCells(grid)) if (row.some(Boolean)) lines.push({ text: rowLine(row), table: true });
-    // Pictures inside cells follow the table.
+    // Pictures in rows of nothing else follow the table, as figures.
     for (const tr of rows)
-      for (const td of cellsOf(tr)) for (const x of elementsOf(td)) if (x.name === 'img' && !hidden(x)) picture(x);
+      for (const td of cellsOf(tr))
+        for (const x of elementsOf(td)) if (x.name === 'img' && !hidden(x) && !inCells.has(x)) picture(x);
   };
 
   const walk = (node: HtmlNode, pre: boolean, list?: { ordered: boolean; n: number }): void => {
@@ -636,6 +655,14 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
   const out: Line[] = [];
   const kept = new Map<number, Line | undefined>();
   for (const l of lines) {
+    if (l.table) {
+      const settled = await standIns.settle(
+        [l.text],
+        async (data) => (await sink.add(data, { cell: true }))?.figure?.hash,
+      );
+      out.push({ ...l, text: settled.rows[0]! });
+      continue;
+    }
     const f = /^\u0000figure:(\d+)$/.exec(l.text);
     if (!f) {
       out.push(l);

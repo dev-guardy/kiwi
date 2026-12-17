@@ -892,7 +892,7 @@ export function EditPage() {
                           <Chevron size={13} />
                         </button>
                       )}
-                      {on && seg && <SegText text={seg.text} label={seg.label} />}
+                      {on && seg && <SegText text={seg.text} label={seg.label} id={seg.id} />}
                     </li>
                   );
                 })}

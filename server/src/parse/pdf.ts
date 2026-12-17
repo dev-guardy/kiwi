@@ -5,7 +5,7 @@ import { words } from '../content/index.ts';
 import { wrapGlue } from '../segment/segmenter.ts';
 import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
-import { type Box, collectPainted, FIGURE_CAPTION, figureRegions } from './pdf-figures.ts';
+import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
 import { collectRulings, findTables, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
@@ -755,8 +755,12 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       try {
         const chars = items.reduce((n, it) => n + it.str.trim().length, 0);
         const painted = collectPainted(ops, OPS);
+        // A table's photographs and icons are its cells' own: each is cut out by itself and put in its cell.
+        const held = unreadable
+          ? { cells: [], rest: painted.images }
+          : picturesInCells(painted.images, tables, viewport);
         let regions = figureRegions(
-          painted,
+          { ...painted, images: held.rest },
           viewport,
           chars,
           tables.map((t) => ({
@@ -795,7 +799,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
             );
             if (!overlaps) regions.push({ ...box, kind: 'drawing' });
           }
-        if (regions.length) {
+        if (regions.length || held.cells.length) {
           const scan = regions.find((r) => r.kind === 'scan');
           // A scan is read by a model: give it the resolution small print needs. A figure is for looking at.
           const scale = scan ? Math.min(3, 2000 / Math.max(viewport.width, viewport.height)) : 2;
@@ -848,6 +852,24 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
               line: sink.keep(stored, { page: p, scan: r.kind === 'scan', caption: inner || undefined }),
               box: r,
             });
+          }
+          for (const c of scan ? [] : held.cells) {
+            // Inside the cell's rulings: a hair in from the box, so that no line of the table is cut out with it.
+            const x = Math.max(0, Math.ceil(c.x1 * scale) + 1);
+            const y = Math.max(0, Math.ceil((viewport.height - c.y2) * scale) + 1);
+            const w = Math.min(sheet.width - x, Math.floor((c.x2 - c.x1) * scale) - 2);
+            const h = Math.min(sheet.height - y, Math.floor((c.y2 - c.y1) * scale) - 2);
+            if (w < 16 || h < 16) continue;
+            const cut = createCanvas(w, h);
+            cut.getContext('2d').drawImage(sheet, x, y, w, h, 0, 0, w, h);
+            if (await isBlank(cut, w, h)) {
+              sink.skipped.blank++;
+              continue;
+            }
+            const stored = { data: new Uint8Array(cut.toBuffer('image/png')), mime: 'image/png', width: w, height: h };
+            const hash = sink.keep(stored, { page: p }).figure!.hash;
+            const cell = tables[c.table]!.rows[c.row]![c.cell]!;
+            cell.pictures = [...(cell.pictures ?? []), hash];
           }
         }
       } catch {

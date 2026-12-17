@@ -467,6 +467,19 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A table with a picture in each row (a column of portraits beside names, a flag beside each country) lost its
+  pictures. A PDF's were joined into one strip of faces set apart from the rows; an HTML, Word or HWP table's were
+  moved out after the table; the column came out empty. A picture in a row with words now stays in its cell (a
+  small one too: a tick or a flag is a cell's content), and a row of pictures alone is still a figure. No model is
+  shown the pictures, which it read as figures and dropped or wrote out as sentences: a page's table is written from
+  the words, and when the page is read each row it copied gets its source row's picture back, in the column the page
+  kept for it or one put back where the source had it. A reader who may not open the source does not get the picture.
+  A table whose rows all rest on the same source is marked once, at the end of its head, not on every row. A Word
+  table's rows are now written as every other format's (`| a | b |`), so they are found as tables.
+- A page could show a source's markup as text ("{{원문:…}} 작전본부장은 …") where the writer, adding what a page
+  still owed, opened a sentence with the passage it meant to show; and could show the same passage whole twice. A
+  passage to be shown now always stands on a line of its own, and is shown once, where it is first shown, on pages
+  written before as well.
 - A file handed in showed nowhere in the drive until it had been read and filed, minutes later. It now shows at
   once where it was handed in, with its count, saying how far its reading has come; one that could not be read is
   read again or taken back from there. Pictures are marked IMG rather than IMAG.

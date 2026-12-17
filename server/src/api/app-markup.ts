@@ -631,7 +631,7 @@ export interface ArticleHeadView {
     author_name: string | null;
   } | null;
   sources: Array<{ issued?: string | null; issuer?: string | null }>;
-  segments: Array<{ id: string; document_id?: string; current?: boolean }>;
+  segments: Array<{ id: string; document_id?: string; current?: boolean; text?: string }>;
   as_of: string | null;
   version_id?: string | null;
   /** A post: when it was first written, and its blogger, form and length (social/posts.ts, postFacts). */

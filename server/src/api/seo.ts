@@ -31,6 +31,7 @@ import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
 import { statusOf } from '../knowledge/status.ts';
 import { articleImage, type CardWords, siteImage, threadImage } from '../og/pages.ts';
 import { CARD } from '../og/size.ts';
+import { PICTURE, picturesIn } from '../parse/cell-pictures.ts';
 import { esc } from '../util/html.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
@@ -130,6 +131,33 @@ export interface CiteMarks {
   label: (n: number) => string;
   /** A passage no longer in its source's current version: drawn apart, as the app draws it. */
   old?: (id: string) => boolean;
+  /** The cited passage that holds a picture a table cell shows (parse/cell-pictures.ts). */
+  picture?: (digits: string) => string | undefined;
+}
+
+/**
+ * A table whose rows all rest on exactly the same sources, and each on them alone, carries the marks once, at the end
+ * of its head (web ArticleBody.tsx, collapseTableCitations; keep the two in step).
+ */
+export function collapseTableCitations(text: string): string {
+  if (!text.includes('|')) return text;
+  const lines = text.split('\n');
+  const idsOf = (row: string) => [...row.matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => m[1]!);
+  const rule = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+  for (let i = 0; i + 1 < lines.length; i++) {
+    if (!lines[i]!.trimStart().startsWith('|') || !rule.test(lines[i + 1]!) || !lines[i + 1]!.includes('|')) continue;
+    let end = i + 2;
+    while (end < lines.length && lines[end]!.trimStart().startsWith('|')) end++;
+    const body = lines.slice(i + 2, end);
+    const keys = body.map((r) => [...new Set(idsOf(r))].sort().join(' '));
+    if (body.length >= 2 && keys[0] && keys.every((k) => k === keys[0]) && idsOf(lines[i]!).length === 0) {
+      const run = [...new Set(body.flatMap(idsOf))].map((id) => `[@${id}]`).join('');
+      lines[i] = lines[i]!.replace(/\s*\|\s*$/, ` ${run} |`);
+      for (let k = i + 2; k < end; k++) lines[k] = lines[k]!.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
+    }
+    i = end - 1;
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -202,7 +230,15 @@ const inline = (text: string, cites?: CiteMarks): string => {
   const held = (cites ? placeMarks(text, cites.number) : text).replace(/(?:\[@[a-z0-9_]+\])+/g, (run) =>
     cites ? `\uE000${runs.push(run) - 1}\uE001` : '',
   );
-  const html = esc(held.replace(/\{\{[^{}]*\}\}/g, ''))
+  // A picture of a table cell, from the cited passage that holds it, drawn as the app draws it (SegText.tsx, CellPicture).
+  const pictures: string[] = [];
+  const shown = held.replace(PICTURE, (_m, digits: string) => {
+    const segment = cites?.picture?.(digits.toLowerCase());
+    if (!segment) return '';
+    const src = `/api/media/${segment}/${digits.toLowerCase()}`;
+    return `\uE002${pictures.push(`<img class="cell-picture" src="${src}" alt="" loading="lazy" decoding="async">`) - 1}\uE003`;
+  });
+  const html = esc(shown.replace(/\{\{[^{}]*\}\}/g, ''))
     .replace(
       /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
       (_m, target: string, display?: string) =>
@@ -210,6 +246,7 @@ const inline = (text: string, cites?: CiteMarks): string => {
     )
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\uE000(\d+)\uE001/g, (_m, i: string) => citeRun(runs[Number(i)]!, cites!))
+    .replace(/\uE002(\d+)\uE003/g, (_m, i: string) => pictures[Number(i)]!)
     .trim();
   return keepDots(html);
 };
@@ -361,7 +398,7 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     closeTable();
     closeQuote();
   };
-  for (const raw of stripMarks(markup).split('\n')) {
+  for (const raw of collapseTableCitations(stripMarks(markup)).split('\n')) {
     const line = raw.trim();
     const heading = /^(#{2,5})\s+(.*)$/.exec(line);
     const item = /^(?:([-*+])|(\d{1,3})[.)])\s+(.*)$/.exec(line);
@@ -805,12 +842,16 @@ function articlePage(t: Translate, base: string, a: ArticleRow, head?: ArticleHe
     (head?.segments ?? []).flatMap((s) => (s.document_id ? [[s.id, s.document_id] as const] : [])),
   );
   const old = new Set((head?.segments ?? []).filter((s) => s.current === false).map((s) => s.id));
+  const pictureAt = new Map<string, string>();
+  for (const s of head?.segments ?? [])
+    for (const p of picturesIn(s.text ?? '')) if (!pictureAt.has(p)) pictureAt.set(p, s.id);
   const cites: CiteMarks | undefined = head
     ? {
         number: (id) => numbers.get(id),
         href: (id) => (sourceOf.has(id) ? `/d/${sourceOf.get(id)}#${id}` : undefined),
         label: (n) => t('page.article.cite', { n }),
         old: (id) => old.has(id),
+        picture: (digits) => pictureAt.get(digits),
       }
     : undefined;
   return {
@@ -1259,7 +1300,14 @@ pages.get('/a/:ref', async (c) => {
     articlePage(
       t,
       baseUrl(c),
-      { ...a, sources, as_of: head?.as_of ?? null, content_changed: head?.content_revision?.created_at ?? null },
+      // The body as the app reads it: a table's pictures put back (compile/table-pictures.ts).
+      {
+        ...a,
+        body: head?.body ?? a.body,
+        sources,
+        as_of: head?.as_of ?? null,
+        content_changed: head?.content_revision?.created_at ?? null,
+      },
       head,
     ),
   );
@@ -1535,7 +1583,12 @@ pages.get('/blog/:ref', async (c) => {
   const base = baseUrl(c);
   const read = await loadArticle(guest, a.id);
   const head = read ? { ...read, knowledge: (await statusOf(guest, 'post', [read.id])).get(read.id) ?? null } : read;
-  const page = articlePage(t, base, { ...a, content_changed: head?.content_revision?.created_at ?? null }, head);
+  const page = articlePage(
+    t,
+    base,
+    { ...a, body: head?.body ?? a.body, content_changed: head?.content_revision?.created_at ?? null },
+    head,
+  );
   const post = a.meta.post ?? {};
   const description = describe(a.summary || a.body);
   return send(c, {

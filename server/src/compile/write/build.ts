@@ -75,6 +75,7 @@ import {
   inText,
   linesOfHeadings,
   placeEmbeds,
+  showOnce,
   stripMarksKeepLines,
   tidy,
 } from './lines.ts';
@@ -400,7 +401,16 @@ export async function build(
       );
       if (p.added.size) {
         added = true;
-        lines = rewriteLinks(p.body, offered).split('\n');
+        // What the patch wrote is placed as a draft is: a passage shown whole stands on a line of its own.
+        const placed = new Set<string>();
+        lines = rewriteLinks(p.body, offered)
+          .split('\n')
+          .flatMap((l) => {
+            const out = placeEmbeds([l], (id) => labelOf.get(id));
+            if (p.added.has(l)) for (const o of out) if (o.trim()) placed.add(o);
+            return out;
+          });
+        p.added = placed;
         if (config.compile.verify) {
           // Second check, on the added lines only.
           const others = new Set<number>();
@@ -673,6 +683,8 @@ export async function build(
     repeatedLines = once.removed;
   }
 
+  // A passage shown whole is shown once.
+  body = tidy(showOnce(body.split('\n')).join('\n'));
   // Whatever took lines out above, no heading is left standing over nothing.
   if (!human) body = withoutEmptyHeadings(body);
   const remaining = units(body);
