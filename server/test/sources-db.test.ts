@@ -281,6 +281,37 @@ describe.skipIf(!db)('files becoming sources', () => {
     expect(await sql`select count(*)::int as n from documents`).toEqual([{ n: 1 }]);
   });
 
+  it('keeps an edition handed in by one who may only hand files in out of a source another brought', async () => {
+    // A collection of its own, so the sources here are no candidates of the rest.
+    const col = 'col_handed';
+    await sql`insert into collections (id, name, audience_id, level) values (${col}, '받은 자료', 'aud_all', 0)`;
+    await sql`insert into users (id, login, name, password_hash) values ('usr_member', 'member', '회원', 'x')`;
+    const takeAs = async (filename: string, text: string, userId: string, handIn = false) => {
+      const r = await upload.registerUpload({
+        collectionId: col,
+        filename,
+        data: new TextEncoder().encode(text),
+        userId,
+        ...(handIn ? { handIn } : {}),
+      });
+      await parse.parseTask({ versionId: r.versionId }, { id: '1' });
+      return ((await link.linkTask({ versionId: r.versionId })) as { documentId: string }).documentId;
+    };
+    // Another unit's regulation: articles the sources above share would be text many sources carry, told nothing by.
+    const anotherUnit = (text: string) => text.replaceAll('시험부대', '훈련부대').replaceAll('보안점검', '장비점검');
+    const theirs = await takeAs('rule-1.txt', anotherUnit(EDITION_1), 'usr_editor');
+    const [before] = await sql`select current_version_id, title from documents where id = ${theirs}`;
+    // The amended edition, handed in by a member: a source of its own, the editor's saying what it said.
+    const handed = await takeAs('rule-2.txt', anotherUnit(EDITION_2), 'usr_member', true);
+    expect(handed).not.toBe(theirs);
+    expect(await sql`select current_version_id, title from documents where id = ${theirs}`).toEqual([before]);
+    expect(await relations.relationBetween(handed, theirs)).toMatchObject({ kind: 'revision_of', status: 'confirmed' });
+    // Their next edition joins the source of their own.
+    expect(await takeAs('rule-3.txt', anotherUnit(EDITION_3), 'usr_member', true)).toBe(handed);
+    expect((await editions(handed)).length).toBe(2);
+    expect((await editions(theirs)).length).toBe(1);
+  });
+
   let reportA: string;
   let reportB: string;
 

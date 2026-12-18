@@ -22,6 +22,7 @@ export const shell = {
   'user.account': 'Account: {name}',
   'user.loginAdmin': '{login} · administrator',
   'user.admin': 'Admin',
+  'user.upload': 'Upload files',
   'user.export': 'Export pages (ZIP)',
   'user.export.hint': 'Every page you may read, as Markdown files in one ZIP archive',
   'user.signOut': 'Sign out',

@@ -2,8 +2,8 @@
  * Upload (/files): choosing where files go and who will read them, checking every file before a
  * byte is sent, sending them one by one, and following what the server does with each.
  *
- * Only people who may add files reach this page (administrators, unless an administrator
- * opened it to members).
+ * Only people who may hand files in reach this page (administrators, unless an administrator
+ * opened it to members). What is sent from here waits among the unsorted files, and the agents file it.
  */
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';

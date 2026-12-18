@@ -344,6 +344,7 @@ export const document = {
   'doc.proc.intake.uploader': 'Uploaded by (shown to administrators)',
   'doc.proc.intake.after': 'Recorded after the file was taken in',
   'doc.proc.via.upload': 'Upload',
+  'doc.proc.via.platform': 'Connected chat service',
   'doc.proc.via.watch': 'Watched folder',
   'doc.proc.via.archive': 'ZIP archive',
   'doc.proc.via.mail': 'Mail attachment',

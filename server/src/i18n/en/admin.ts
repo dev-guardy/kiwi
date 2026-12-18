@@ -57,7 +57,7 @@ export const admin = {
   'order.rewriteDocumentKept':
     'Rewrite the pages of “{title}” ({pages}; {edited} edited by people are left as they are)',
 
-  'admin.settings.uploadBy': 'upload_by must be admins or members.',
+  'admin.settings.uploadBy': 'upload_by must be admins, unsorted or members.',
   'admin.settings.editBy': 'edit_by must be admins or members.',
   'admin.settings.budgetTokens': 'The daily budget must be a number of tokens, 0 or more. 0 means no limit.',
   'admin.settings.budgetReserve': 'The reserve must be between 0 and {max} percent.',

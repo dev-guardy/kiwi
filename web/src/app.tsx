@@ -53,8 +53,10 @@ interface Session {
   user: User | null;
   /** Who this is has not been answered yet: nothing that depends on the person is drawn. */
   pending: boolean;
-  /** Whether this person may add files. By default only administrators. */
+  /** Whether this person may add files anywhere and arrange the drive. By default only administrators. */
   canUpload: boolean;
+  /** Whether this person may hand files in to what is not filed yet (/files): whoever may upload, and members when opened to them. */
+  canHandIn: boolean;
   /** Whether this person may edit the pages they can read. Never a guest. */
   canEdit: boolean;
   signIn: () => void;
@@ -139,6 +141,7 @@ export function App() {
   // Whether the server lets people read without signing in.
   const [guests, setGuests] = useState(false);
   const [canUpload, setCanUpload] = useState(false);
+  const [canHandIn, setCanHandIn] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   // Interface language configured by the deployment.
   const [locale, setLocale] = useState<string | null>(null);
@@ -158,12 +161,18 @@ export function App() {
 
   const whoAmI = useCallback(
     () =>
-      get<{ user: User | null; guest_access?: boolean; can_upload?: boolean; can_edit?: boolean; locale?: string }>(
-        '/api/me',
-      )
+      get<{
+        user: User | null;
+        guest_access?: boolean;
+        can_upload?: boolean;
+        can_hand_in?: boolean;
+        can_edit?: boolean;
+        locale?: string;
+      }>('/api/me')
         .then((r) => {
           setGuests(!!r.guest_access);
           setCanUpload(!!r.can_upload);
+          setCanHandIn(!!(r.can_hand_in ?? r.can_upload));
           setCanEdit(!!r.can_edit);
           setDown(false);
           rememberShell(!!r.user || !!r.guest_access);
@@ -227,7 +236,7 @@ export function App() {
     return (
       <LocaleProvider fallback={locale}>
         <SessionContext.Provider
-          value={{ user: null, pending: true, canUpload: false, canEdit: false, signIn, signOut }}
+          value={{ user: null, pending: true, canUpload: false, canHandIn: false, canEdit: false, signIn, signOut }}
         >
           <Shell theme={theme} toggleTheme={toggleTheme}>
             {null}
@@ -255,7 +264,7 @@ export function App() {
 
   return (
     <LocaleProvider fallback={locale}>
-      <SessionContext.Provider value={{ user, pending: false, canUpload, canEdit, signIn, signOut }}>
+      <SessionContext.Provider value={{ user, pending: false, canUpload, canHandIn, canEdit, signIn, signOut }}>
         <Shell theme={theme} toggleTheme={toggleTheme}>
           <PageGuarded>
             <Suspense fallback={null}>
@@ -287,7 +296,7 @@ export function App() {
                 <Route path="/d/:id/compare/:versionId" element={<pages.compare.Page />} />
                 <Route
                   path="/files"
-                  element={canUpload ? <pages.files.Page /> : user ? <AdminsOnly /> : <SignInFirst onSignIn={signIn} />}
+                  element={canHandIn ? <pages.files.Page /> : user ? <AdminsOnly /> : <SignInFirst onSignIn={signIn} />}
                 />
                 <Route path="/recent" element={<pages.recent.Page />} />
                 <Route path="/office" element={<pages.office.Page />} />
@@ -876,7 +885,7 @@ function NotificationsMenu() {
 /** The signed-in person, with sign-out one step away so a stray click does not end the session. */
 function UserMenu({ user, theme, toggleTheme }: { user: User; theme: Theme; toggleTheme: () => void }) {
   const t = useT();
-  const { signOut } = useSession();
+  const { signOut, canHandIn } = useSession();
   const { open, shown, leaving, close, toggle, box, onKeyDown, onBlur } = useMenu();
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys, Escape and focus leaving the menu are caught here as they come up from its button and items
@@ -903,6 +912,12 @@ function UserMenu({ user, theme, toggleTheme }: { user: User; theme: Theme; togg
           {user.is_admin && (
             <Link to="/admin" role="menuitem" onClick={close}>
               {t('user.admin')}
+            </Link>
+          )}
+          {/* A member who may hand files in has no drive: the upload page is theirs, reached from here. */}
+          {!user.is_admin && canHandIn && (
+            <Link to="/files" role="menuitem" onClick={close}>
+              {t('user.upload')}
             </Link>
           )}
           <div className="label">{t('appearance.text')}</div>

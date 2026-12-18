@@ -32,7 +32,7 @@ import { requestPage } from '../search/query-log.ts';
 import { FORMER_VERTICALS, VERTICALS } from '../search/results.ts';
 import { suggest } from '../search/suggest.ts';
 import { amendedNote } from '../segment/amended.ts';
-import { mayEdit, mayUpload } from '../settings.ts';
+import { mayEdit, mayHandIn, mayUpload } from '../settings.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
 import { getFile, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
@@ -257,7 +257,8 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
   const foreign = !!origin && !!host && safeHost(origin) !== host;
   let viewer: Viewer | undefined;
   let token = bearer || getCookie(c, COOKIE);
-  if (bearer && isServiceToken(bearer)) {
+  const platform = !!bearer && isServiceToken(bearer);
+  if (platform) {
     // A browser never holds the service token; a request carrying it from a web page is not the platform.
     if (origin) return refuse(c, 403, 'auth.forbidden');
     const onBehalfOf = headerText(c.req.header('x-kiwi-user'));
@@ -279,6 +280,7 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
   }
   c.set('viewer', viewer);
   c.set('token', token);
+  c.set('platform', platform);
   return next();
 };
 // Which ways to sign in exist, and single sign-on: open before there is a session, like the login above.
@@ -297,6 +299,8 @@ app.get('/api/me', async (c) =>
     user: publicUser(c.get('viewer')),
     guest_access: config.guestAccess,
     can_upload: await mayUpload(c.get('viewer')),
+    // Hand files in to what is not filed yet (settings.ts): everyone who may upload, and members when it is opened to them.
+    can_hand_in: await mayHandIn(c.get('viewer')),
     can_edit: await mayEdit(c.get('viewer')),
     locale: defaultLocale(),
   }),
@@ -905,10 +909,33 @@ app.get('/api/collections', async (c) => {
     select c.id, c.name, c.description, c.audience_id, c.level, a.name as audience, 'all' = any(a.principals) as everyone,
            (select count(*)::int from documents d where d.collection_id = c.id) as documents
     from collections c join audiences a on a.id = c.audience_id order by c.created_at`;
+  const seen = rows.filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level }));
+  // For one who may hand files in, the folders made for it, with who will read what is dropped in each: the members
+  // of its security groups, or with none the collection's readers (drive/security.ts).
+  const inboxes =
+    seen.length && (await mayHandIn(viewer))
+      ? await sql<{ id: string; collection_id: string; name: string; groups: string[] }[]>`
+          select f.id, f.collection_id, f.name,
+                 coalesce((select array_agg(g.name order by g.name) from groups g where g.id = any(f.security)), '{}') as groups
+          from folders f where f.area = 'inbox' and f.collection_id = any(${seen.map((r) => r.id)})
+          order by f.name_norm, f.id`
+      : undefined;
   return c.json({
-    collections: rows
-      .filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level }))
-      .map(({ audience_id: _a, ...r }) => r),
+    collections: seen.map(({ audience_id: _a, ...r }) => ({
+      ...r,
+      ...(inboxes
+        ? {
+            inboxes: inboxes
+              .filter((f) => f.collection_id === r.id)
+              .map((f) => ({
+                id: f.id,
+                name: f.name,
+                readers: f.groups.length ? f.groups.join(' · ') : r.audience,
+                everyone: f.groups.length === 0 && r.everyone,
+              })),
+          }
+        : {}),
+    })),
   });
 });
 
@@ -945,8 +972,10 @@ const UNREADABLE = { format: 1, legacyOffice: 1, encrypted: 1, archive: 1, image
 
 app.post('/api/collections/:id/upload', async (c) => {
   const viewer = c.get('viewer');
-  // What goes in decides what the wiki says. By default only administrators add files.
-  if (!(await mayUpload(viewer))) return refuse(c, 403, 'upload.adminsOnly');
+  // What goes in decides what the wiki says. By default only administrators add files; an administrator may let
+  // members hand files in to what is not filed yet, or add them anywhere (settings.ts, upload.by).
+  if (!(await mayHandIn(viewer))) return refuse(c, 403, 'upload.adminsOnly');
+  const arranges = await mayUpload(viewer);
   const [col] = await sql<
     { id: string; audience_id: string; level: number }[]
   >`select id, audience_id, level from collections where id = ${c.req.param('id')}`;
@@ -963,8 +992,13 @@ app.post('/api/collections/:id/upload', async (c) => {
     .split('/')
     .map((x) => x.trim())
     .filter(Boolean);
-  if (at && !(await sql`select 1 from folders where id = ${at} and collection_id = ${col.id}`).length)
-    return notFound(c);
+  const [chosen] = at
+    ? await sql<{ area: 'tree' | 'inbox' }[]>`select area from folders where id = ${at} and collection_id = ${col.id}`
+    : [];
+  if (at && !chosen) return notFound(c);
+  // One who may only hand files in leaves them where they wait to be filed: loose, or in a folder made for handing
+  // files in. Making folders, or putting a file in the agents' tree, is arranging the drive.
+  if (!arranges && (path.length > 0 || chosen?.area === 'tree')) return refuse(c, 403, 'upload.unsortedOnly');
   const folderId = path.length ? await ensurePath(viewer.userId, col.id, at || null, path) : at || null;
   // Into the agents' tree: a person's placement. Into a folder where files are handed in: it waits to be filed,
   // marked with that folder's security groups (drive/security.ts).
@@ -996,14 +1030,21 @@ app.post('/api/collections/:id/upload', async (c) => {
         mime: f.type || undefined,
         ...(placed ? { folderId, filedBy: 'person' as const } : {}),
         ...(into?.area === 'inbox' ? { folderId, security: into.security } : {}),
+        ...(arranges ? {} : { handIn: true }),
+        ...(c.get('platform') ? { platform: true } : {}),
       });
+      // The same bytes already here, as a source this person may not read: they are told it is here, not which it is.
+      const hidden = await unreadableDuplicates(viewer, [
+        ...(r.duplicate && r.versionId ? [r.versionId] : []),
+        ...(r.members ?? []).flatMap((m) => (m.duplicate && m.versionId ? [m.versionId] : [])),
+      ]);
       // A ZIP's documents and a mail's attachments are uploads of their own, listed under it.
       const members = r.members?.map(
         (m): Result => ({
           filename: m.filename,
           ok: m.ok,
           duplicate: m.duplicate,
-          version_id: m.versionId,
+          version_id: m.versionId && !hidden.has(m.versionId) ? m.versionId : undefined,
           error:
             m.reason && m.reason in UNREADABLE
               ? c.get('t')(`upload.unreadable.${m.reason as keyof typeof UNREADABLE}`)
@@ -1014,7 +1055,7 @@ app.post('/api/collections/:id/upload', async (c) => {
         filename: f.name,
         ok: true,
         duplicate: r.duplicate,
-        version_id: r.versionId || undefined,
+        version_id: r.versionId && !hidden.has(r.versionId) ? r.versionId : undefined,
         ...(members ? { members } : {}),
       });
     } catch (e) {
@@ -1033,11 +1074,18 @@ app.post('/api/collections/:id/upload', async (c) => {
   return c.json({ results });
 });
 
+/** Of these files already in a collection, the ones the viewer may not read. */
+async function unreadableDuplicates(viewer: Viewer, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const readable = await readableVersions(viewer, ids);
+  return new Set(ids.filter((id) => !readable.has(id)));
+}
+
 // Before anything is stored: what would happen to each file of a batch (ingest/preflight.ts). The files are sent as for
 // an upload (their bytes are looked at and dropped), or only described: {"files": [{"name", "size", "sha256"}]}.
 app.post('/api/collections/:id/preflight', async (c) => {
   const viewer = c.get('viewer');
-  if (!(await mayUpload(viewer))) return refuse(c, 403, 'upload.adminsOnly');
+  if (!(await mayHandIn(viewer))) return refuse(c, 403, 'upload.adminsOnly');
   const [col] = await sql<
     { id: string; audience_id: string; level: number }[]
   >`select id, audience_id, level from collections where id = ${c.req.param('id')}`;
@@ -1066,7 +1114,7 @@ app.post('/api/collections/:id/preflight', async (c) => {
     );
   }
   if (files.length === 0) return refuse(c, 400, 'upload.noFile');
-  const out = await preflight(col.id, files);
+  const out = await preflight(col.id, files, viewer, { handIn: !(await mayUpload(viewer)) });
   if (!out) return notFound(c);
   const t = c.get('t');
   // Each file with what it says to the person uploading: why it would not be taken, and what would happen to it.

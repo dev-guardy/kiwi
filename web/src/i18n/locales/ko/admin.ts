@@ -876,12 +876,16 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.settings.upload': '자료를 올릴 수 있는 사람',
   'admin.settings.upload.admins': '관리자만 (기본)',
   'admin.settings.upload.admins.note': '관리자가 올릴 자료를 고름',
+  'admin.settings.upload.unsorted': '로그인한 사용자는 정리 안 된 자료에만',
+  'admin.settings.upload.unsorted.note':
+    '누구나 자기가 읽을 수 있는 자료 묶음의 정리 안 된 자료에 파일을 올림. 폴더 정리는 에이전트와 관리자 몫이고, 올린 파일은 남이 올린 자료의 새 판으로 합쳐지지 않음',
   'admin.settings.upload.members': '로그인한 모든 사용자',
   'admin.settings.upload.members.note':
-    '누구나 자기가 읽을 수 있는 자료 묶음에 파일을 올림. 올린 사람은 자기 파일만 지울 수 있음',
+    '누구나 자기가 읽을 수 있는 자료 묶음에 파일을 올리고 폴더도 정리. 올린 사람은 자기 파일만 지울 수 있음',
   'admin.settings.upload.hint':
     '로그인하지 않은 사람은 어느 쪽이든 올릴 수 없음. 서버 감시 폴더의 파일은 이 설정과 상관없이 올라감',
   'admin.settings.upload.saved.admins': '이제 관리자만 자료를 올릴 수 있음',
+  'admin.settings.upload.saved.unsorted': '이제 로그인한 사용자가 정리 안 된 자료에 파일을 올릴 수 있음',
   'admin.settings.upload.saved.members': '이제 로그인한 모든 사용자가 자료를 올릴 수 있음',
   'admin.settings.saveFailed': '설정을 바꾸지 못함',
   'admin.settings.edited': '확인할 줄: <a>사람이 편집한 글</a>',
@@ -920,6 +924,7 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.settings.key.ai.explore': '에이전트가 살피는 자료 묶음',
   'admin.settings.key.ai.discovery': '새 주제를 찾는 방식',
   'admin.settings.value.admins': '관리자만',
+  'admin.settings.value.unsorted': '로그인한 사용자는 정리 안 된 자료에만',
   'admin.settings.value.members': '로그인한 모든 사용자',
   'admin.settings.value.paused': '멈춤',
   'admin.settings.value.running': '작동 중',

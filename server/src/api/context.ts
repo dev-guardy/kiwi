@@ -18,7 +18,11 @@ import {
   type Vars,
 } from '../i18n/index.ts';
 
-export type Env = { Variables: { viewer: Viewer; token: string; locale: Locale; t: Translate } };
+/**
+ * `platform`: the request came with the service token, from the platform acting for its user (api/app.ts,
+ * authenticate). What it hands in is recorded as having come that way.
+ */
+export type Env = { Variables: { viewer: Viewer; token: string; platform: boolean; locale: Locale; t: Translate } };
 export type Ctx = Context<Env>;
 
 /** An event stream cannot set headers from a browser, so the language may also come as `?lang=`. */

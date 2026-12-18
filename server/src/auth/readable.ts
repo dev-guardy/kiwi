@@ -9,15 +9,29 @@
 import { sql } from '../db.ts';
 import { canSee, type Viewer } from './acl.ts';
 
-/** Of these uploaded files, the ones this viewer may read: by their source's readers, or their collection's before they are one. */
+/**
+ * Of these uploaded files, the ones this viewer may read: by their source's readers; before they are one, by their
+ * collection's, or, dropped in a security folder, by the members of its groups and the person who dropped it.
+ */
 export async function readableVersions(viewer: Viewer, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await sql<{ id: string; audience_id: string; level: number }[]>`
-    select v.id, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level
+  const rows = await sql<
+    { id: string; audience_id: string; level: number; marked: string[]; uploaded_by: string | null }[]
+  >`
+    select v.id, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level,
+           case when d.id is null then v.security else '{}' end as marked, v.uploaded_by
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     where v.id = any(${[...new Set(ids)]})`;
   return new Set(
-    rows.filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level })).map((r) => r.id),
+    rows
+      .filter(
+        (r) =>
+          canSee(viewer, { required_audiences: [r.audience_id], level: r.level }) &&
+          (r.marked.length === 0 ||
+            (!!viewer.userId && r.uploaded_by === viewer.userId) ||
+            r.marked.some((g) => viewer.principals.includes(`group:${g}`))),
+      )
+      .map((r) => r.id),
   );
 }
 

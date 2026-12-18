@@ -53,7 +53,7 @@ export const admin: Record<keyof typeof en, string> = {
   'order.rewriteDocument': '‘{title}’의 글 {pages}편 다시 쓰기',
   'order.rewriteDocumentKept': '‘{title}’의 글 {pages}편 다시 쓰기 (사람이 편집한 {edited}편은 그대로 둠)',
 
-  'admin.settings.uploadBy': '자료를 올릴 수 있는 사람은 admins 또는 members 중 하나',
+  'admin.settings.uploadBy': '자료를 올릴 수 있는 사람은 admins, unsorted, members 중 하나',
   'admin.settings.editBy': '글을 편집할 수 있는 사람은 admins 또는 members 중 하나',
   'admin.settings.budgetTokens': '하루 예산은 0 이상의 토큰 수여야 함. 0은 제한 없음',
   'admin.settings.budgetReserve': '예비분은 0~{max}% 사이여야 함',
