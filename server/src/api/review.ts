@@ -48,6 +48,7 @@ import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { FILING_KEY, filing, queueFiling } from '../drive/librarian.ts';
 import { TRASH_DAYS_KEY, trashDays } from '../drive/trash.ts';
+import { WEEDING_KEY, weeding } from '../drive/weed.ts';
 import { pauseState, setPause } from '../pause.ts';
 import { reviewFor } from '../review/view.ts';
 import {
@@ -500,6 +501,8 @@ async function aiSettings(viewer: Viewer) {
     unsettled: await unsettledPublish(),
     // The drive (drive/): who files what arrives, and how long the trash keeps a source.
     filing: await filing(),
+    // Whether the agents put in the trash what arrives saying nothing new (drive/weed.ts).
+    weeding: await weeding(),
     trash_days: await trashDays(),
     // The blog's and the community's agents (social/clock.ts): whether they take turns, and how often each does.
     social: { ...(await socialSettings()), post_hours: POST_HOURS, visit_minutes: VISIT_MINUTES },
@@ -538,6 +541,11 @@ aiAdmin.patch('/settings', async (c) => {
     log.info('filing changed', { filing: b.filing, by: viewer.login });
     // Turned back on: what waited meanwhile is filed now.
     if (b.filing === 'agent') await queueFiling();
+  }
+  if (b.weeding !== undefined) {
+    if (b.weeding !== 'trash' && b.weeding !== 'keep') throw new Refuse(400, 'error.badRequest');
+    await setSetting(WEEDING_KEY, b.weeding, viewer.userId);
+    log.info('weeding changed', { weeding: b.weeding, by: viewer.login });
   }
   if (b.social_on !== undefined) {
     if (typeof b.social_on !== 'boolean') throw new Refuse(400, 'error.badRequest');

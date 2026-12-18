@@ -168,6 +168,17 @@ export function AiWorkTab({ onOpen }: { onOpen: OpenTab }) {
                   ['person', 'admin.ai.filing.person', 'admin.ai.filing.person.note'],
                 ]}
               />
+              <Choice
+                field="weeding"
+                value={settings.data.weeding}
+                onSaved={settings.reload}
+                title="admin.ai.weeding"
+                lead="admin.ai.weeding.lead"
+                options={[
+                  ['trash', 'admin.ai.weeding.trash', 'admin.ai.weeding.trash.note'],
+                  ['keep', 'admin.ai.weeding.keep', 'admin.ai.weeding.keep.note'],
+                ]}
+              />
               <TrashDays settings={settings.data} onSaved={settings.reload} />
               <SocialPace settings={settings.data} onSaved={settings.reload} />
               <ByCollection settings={settings.data} onSaved={settings.reload} />
@@ -930,7 +941,7 @@ function Folds({ onChanged }: { onChanged: () => Promise<void> }) {
 
 // ───────── how they publish ─────────
 
-type ChoiceField = 'publish' | 'important' | 'approval' | 'unsettled' | 'filing';
+type ChoiceField = 'publish' | 'important' | 'approval' | 'unsettled' | 'filing' | 'weeding';
 
 /** One wiki-wide choice among a few, saved as soon as it is made. */
 function Choice<V extends string>({

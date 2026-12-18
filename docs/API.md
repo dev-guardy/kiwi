@@ -309,7 +309,7 @@ an edition of another's source stands as a source of its own, related to it. A f
 user (the service token with `X-KiWi-User`) is recorded with `intake.via: "platform"` and that user as its uploader.
 
 Groups are made, renamed, given a colour (`color`: `pine`, `blue`, `violet`, `rose`, `amber`, `teal`, `brown`, `slate`)
-and filled at `/api/admin/groups`. `GET /api/admin/ai/settings` carries `filing` and `trash_days`, and
+and filled at `/api/admin/groups`. `GET /api/admin/ai/settings` carries `filing`, `weeding` (`trash`, the default: what arrives saying nothing new goes to the trash before it is filed; or `keep`) and `trash_days`, and
 `social` (whether the blog and the community take turns, `post_hours` and `visit_minutes`), changed with `PATCH`. `DELETE /api/documents/:id` puts the source in the trash and
 answers `trash: {id, days}`.
 

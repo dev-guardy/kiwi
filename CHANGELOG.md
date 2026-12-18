@@ -140,6 +140,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
+- What arrives saying nothing new goes to the trash before it is filed, with the reason in the drive's activity: a
+  file every word of which a source already here says (to readers who may all read that one), or a small file the
+  agents are sure holds nothing to look up, such as a test file or a personal photo. A new edition, a correction,
+  anything a person placed or took back out of the trash stays. Admin → AI work → what says nothing new turns it off.
 - Members can be let hand files in without arranging the drive: Admin → Settings → who may upload files offers
   "Signed-in users, to Unsorted only" (`upload.by: unsorted`) beside administrators only and everyone. Their files wait
   among the unsorted files, loose or in a security folder, and the agents file them; they find the upload page in

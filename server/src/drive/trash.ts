@@ -42,10 +42,18 @@ export interface Trashed {
   rewritten: number;
 }
 
-/** Put a source in the trash. Undefined when there is no such source. Who may is the caller's to check (api/views.ts, mayRemove). */
-export async function trashSource(documentId: string, by: string): Promise<Trashed | undefined> {
+/**
+ * Put a source in the trash. Undefined when there is no such source. Who may is the caller's to check (api/views.ts,
+ * mayRemove). `by`: the person; null with `actor`, an agent's change (drive/weed.ts), recorded with its reason.
+ */
+export async function trashSource(
+  documentId: string,
+  by: string | null,
+  o: { actor?: Actor; reason?: string } = {},
+): Promise<Trashed | undefined> {
   const id = randomId('trs');
-  const removed = await removeDocument(documentId, by, async (tx) => {
+  const actor: Actor = o.actor ?? { type: 'person', id: by };
+  const removed = await removeDocument(documentId, by ?? actor.id ?? actor.type, async (tx) => {
     const [d] = await tx<
       {
         collection_id: string;
@@ -79,22 +87,17 @@ export async function trashSource(documentId: string, by: string): Promise<Trash
       insert into trashed_files (trash_id, seq, filename, format, bytes, sha256, storage_key, uploaded_by, uploaded_at)
       select ${id}, (row_number() over (order by v.created_at, v.id))::int, v.filename, v.format, v.bytes, v.sha256, v.storage_key, v.uploaded_by, v.created_at
       from (select distinct on (storage_key) * from document_versions where document_id = ${documentId} order by storage_key, created_at, id) v`;
-    await record(
-      tx,
-      newBatch(),
-      { id: d.collection_id, audience_id: d.audience_id, level: d.level },
-      { type: 'person', id: by },
-      [
-        {
-          kind: 'trashed',
-          document: documentId,
-          title: d.title,
-          from: d.folder_id,
-          before: { trash_id: id },
-          readers: { audience: d.audience_id, level: d.level },
-        },
-      ],
-    );
+    await record(tx, newBatch(), { id: d.collection_id, audience_id: d.audience_id, level: d.level }, actor, [
+      {
+        kind: 'trashed',
+        document: documentId,
+        title: d.title,
+        from: d.folder_id,
+        before: { trash_id: id },
+        readers: { audience: d.audience_id, level: d.level },
+        ...(o.reason ? { reason: o.reason } : {}),
+      },
+    ]);
   });
   if (!removed) return undefined;
   await sql`update trashed_sources set pages = ${removed.articles}, rewritten = ${removed.rewritten} where id = ${id}`;
@@ -153,6 +156,8 @@ export async function restoreSource(trashId: string, by: string): Promise<Restor
         ...(t.filed_by === 'none' ? {} : { filedBy: whose }),
         // Read by the same groups as before it went.
         ...(t.security.length ? { security: t.security } : {}),
+        // Taken back by a person: theirs to keep, not the agents' to weed again (drive/weed.ts).
+        restoredFrom: trashId,
       });
       if (r.duplicate) already++;
       else again++;

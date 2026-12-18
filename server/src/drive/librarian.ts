@@ -17,6 +17,10 @@
  * sources have been filed since the last time: a tree that moves under its readers is worse than
  * one that is a little off.
  *
+ * First, a round weighs what waits (drive/weed.ts): a source that says nothing new, every word of it said already
+ * by a source here before it or nothing in it a reader would look up, goes to the trash with its reason instead of
+ * into a folder.
+ *
  * Nothing here moves a source between collections, so nothing here changes who may read it.
  */
 import { z } from 'zod';
@@ -47,6 +51,7 @@ import {
   readArrangement,
 } from './plan.ts';
 import { type Actor, type Applied, applyOps, depthIn, type FolderRow, foldersOf } from './store.ts';
+import { weed } from './weed.ts';
 
 /** Who keeps the sources in folders: the agents (the default), or people alone. */
 export type FilingBy = 'agent' | 'person';
@@ -205,6 +210,8 @@ const ArrangeReply = z.object({
 });
 
 interface Round {
+  /** Sources put in the trash for saying nothing new. */
+  trashed: number;
   filed: number;
   moved: number;
   folders: number;
@@ -403,8 +410,23 @@ export async function fileTask(payload: Record<string, unknown>, task: { id: str
   if (!col) return { skipped: 'no such collection' };
   const agent = await workingAs();
   const actor: Actor = { type: 'agent', id: agent.id, taskId: task.id };
-  const round: Round = { filed: 0, moved: 0, folders: 0, removed: 0, batches: [] };
+  const round: Round = { trashed: 0, filed: 0, moved: 0, folders: 0, removed: 0, batches: [] };
   report('filing', { subject: null });
+
+  // What says nothing new goes before anything is filed: it should not shape the tree.
+  const arrived = (await sourcesOf(collectionId)).filter((s) => s.filed_by === 'none');
+  if (arrived.length) {
+    const facts = await factsOf(arrived.map((s) => s.id));
+    const lines = new Map(arrived.map((s) => [s.id, truncate(facts.get(s.id)?.line ?? '', 240)]));
+    round.trashed = (
+      await weed(
+        collectionId,
+        arrived.map((s) => s.id),
+        lines,
+        actor,
+      )
+    ).length;
+  }
 
   const stateKey = `drive.arranged.${collectionId}`;
   const state = (await readState<ArrangeState>(stateKey)) ?? { at: 0, filed: 0 };
@@ -465,10 +487,11 @@ export async function fileTask(payload: Record<string, unknown>, task: { id: str
   else await writeState(stateKey, state);
 
   const result = { collection: col.name, ...round, arranged, ...(strained ? { strained } : {}) };
-  if (round.filed + round.moved + round.folders + round.removed > 0)
+  if (round.trashed + round.filed + round.moved + round.folders + round.removed > 0)
     logDone('filed', {
       subject: null,
       facts: [
+        ...(round.trashed ? ([['trashed', round.trashed]] as const) : []),
         ...(round.filed ? ([['filed', round.filed]] as const) : []),
         ...(round.moved ? ([['moved', round.moved]] as const) : []),
         ...(round.folders ? ([['folders', round.folders]] as const) : []),

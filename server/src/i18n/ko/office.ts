@@ -70,6 +70,8 @@ export const office: Record<keyof typeof en, string> = {
   'office.fact.created': '새 자료',
   'office.fact.current': '새 버전으로 교체',
   'office.fact.archived': '이전 버전으로 보관',
+  'office.fact.trashed_one': '새 내용 없는 자료 {n}건 휴지통으로',
+  'office.fact.trashed_other': '새 내용 없는 자료 {n}건 휴지통으로',
   'office.fact.filed_one': '자료 {n}건 분류',
   'office.fact.filed_other': '자료 {n}건 분류',
   'office.fact.moved_one': '{n}건 이동',
