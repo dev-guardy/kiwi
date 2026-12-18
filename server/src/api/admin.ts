@@ -14,7 +14,7 @@ import { GROUP_COLORS, groupColor } from '../drive/security.ts';
 import { defaultLocale, type Key, type Translate, translator } from '../i18n/index.ts';
 import { retryExtraction, versionsToRetry } from '../ingest/retry.ts';
 import type { ExtractionStatus } from '../parse/types.ts';
-import { editBy, setSetting, uploadBy } from '../settings.ts';
+import { editBy, setSetting, UPLOAD_BY, type UploadBy, uploadBy } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { taskCounts } from '../tasks/retention.ts';
 import { BAND, backlog, getBudget, RESERVE_MAX_PERCENT, setBudget } from '../tasks/schedule.ts';
@@ -1069,7 +1069,7 @@ admin.get('/settings', async (c) => {
 admin.patch('/settings', async (c) => {
   const b = await readBody(c);
   if (b.upload_by !== undefined) {
-    if (b.upload_by !== 'admins' && b.upload_by !== 'members') throw new Refuse(400, 'admin.settings.uploadBy');
+    if (!UPLOAD_BY.includes(b.upload_by as UploadBy)) throw new Refuse(400, 'admin.settings.uploadBy');
     await setSetting('upload.by', b.upload_by, c.get('viewer').userId);
     log.info('upload rule changed', { upload_by: b.upload_by, by: c.get('viewer').login });
   }

@@ -140,6 +140,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
+- Members can be let hand files in without arranging the drive: Admin → Settings → who may upload files offers
+  "Signed-in users, to Unsorted only" (`upload.by: unsorted`) beside administrators only and everyone. Their files wait
+  among the unsorted files, loose or in a security folder, and the agents file them; they find the upload page in
+  their account menu. A file handed in that way never becomes a new edition of a source another person brought: it
+  stands on its own, related to it. `GET /api/me` says `can_hand_in`, and `GET /api/collections` lists where files
+  can be handed in and who will read them. A file the platform hands in for its user is marked as come that way.
 - A query that names something by one of its names is searched under its other names too: "합참의장 누구야" also as
   "합동참모의장 누구야", the words of the roster that answers it, and "CISA" as the agency's full name. The names are
   those of pages the reader may open (titles, former titles, aliases), and the cross-encoder is told them.
@@ -778,6 +784,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Security
 
+- Checking files before an upload no longer names sources the person may not read: not as the source the same bytes
+  already are, nor as what a file of a like name may be a new version of, nor in the trash. Uploading the same bytes
+  again says they are there without saying which source they are.
+- A file dropped in a security folder is, until it is read into a source, read only by the members of the folder's
+  groups and the person who dropped it, as the source will be. It was read by the collection's readers meanwhile.
 - The model stack (`compose.models.yaml`) no longer reports usage to the model servers' developers
   (`VLLM_NO_USAGE_STATS`, `DO_NOT_TRACK`, `HF_HUB_DISABLE_TELEMETRY`).
 - The web server's access log no longer records query strings, where search text and one-time sign-in

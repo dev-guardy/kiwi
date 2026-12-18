@@ -468,19 +468,32 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
       { name: '보고/.DS_Store', data: 'x' },
       { name: '보고/안.zip', data: makeZip([{ name: 'a.txt', data: 'a' }]) },
     ]);
-    const out = await preflight('col1', [
-      { name: '인원(2).csv', data: csv },
-      { name: '새 회의록.md', data: fresh },
-      { name: '사본/새 회의록.md', data: fresh },
-      { name: '옛문서.doc', data: fixture('sample.doc') },
-      { name: '암호.pdf', data: fixture('encrypted.pdf') },
-      { name: '스캔.pdf', data: fixture('scanned.pdf') },
-      { name: '묶음.zip', data: zip },
-      { name: '실행.exe', data: new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]) },
-      { name: '큰 보고서.pdf', size: 3_000_000 },
-      { name: '인원.csv', size: csv.byteLength, sha256: sha256(csv) },
-      { name: '빈.txt', data: new Uint8Array() },
-    ]);
+    const reader = {
+      userId: 'usr_checker',
+      login: 'checker',
+      name: '점검자',
+      isAdmin: false,
+      clearance: 0,
+      principals: ['all'],
+      audiences: ['aud_all'],
+    };
+    const out = await preflight(
+      'col1',
+      [
+        { name: '인원(2).csv', data: csv },
+        { name: '새 회의록.md', data: fresh },
+        { name: '사본/새 회의록.md', data: fresh },
+        { name: '옛문서.doc', data: fixture('sample.doc') },
+        { name: '암호.pdf', data: fixture('encrypted.pdf') },
+        { name: '스캔.pdf', data: fixture('scanned.pdf') },
+        { name: '묶음.zip', data: zip },
+        { name: '실행.exe', data: new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]) },
+        { name: '큰 보고서.pdf', size: 3_000_000 },
+        { name: '인원.csv', size: csv.byteLength, sha256: sha256(csv) },
+        { name: '빈.txt', data: new Uint8Array() },
+      ],
+      reader,
+    );
     expect(out).toBeDefined();
     const by = Object.fromEntries(out!.items.map((i) => [i.path ?? i.name, i]));
     expect(by['인원(2).csv']).toMatchObject({
@@ -512,7 +525,7 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
     expect(out!.vision_available).toBe(false);
     // Nothing was stored.
     expect((await sql<Array<{ n: number }>>`select count(*)::int as n from document_versions`)[0]!.n).toBe(before);
-    expect(await preflight('no_such_collection', [])).toBeUndefined();
+    expect(await preflight('no_such_collection', [], reader)).toBeUndefined();
   });
 
   it('answers the upload page: the check before, the state of each file, reading again', async () => {

@@ -331,6 +331,7 @@ export const document: Record<keyof typeof en, string> = {
   'doc.proc.intake.uploader': '올린 사람 (관리자에게만 보임)',
   'doc.proc.intake.after': '파일을 받은 뒤에 기록함',
   'doc.proc.via.upload': '올리기',
+  'doc.proc.via.platform': '연결된 채팅 서비스',
   'doc.proc.via.watch': '감시 폴더',
   'doc.proc.via.archive': 'ZIP 압축 파일',
   'doc.proc.via.mail': '메일 첨부',

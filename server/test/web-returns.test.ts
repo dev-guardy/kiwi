@@ -243,7 +243,15 @@ describe.skipIf(!db)('a web page that goes back to earlier content', () => {
       duplicate: true,
     });
     expect(await versions()).toHaveLength(3);
-    const pre = await preflight(col, [{ name: 'hours.html', data: bytes }]);
+    const pre = await preflight(col, [{ name: 'hours.html', data: bytes }], {
+      userId: 'usr_checker',
+      login: 'checker',
+      name: '점검자',
+      isAdmin: false,
+      clearance: 0,
+      principals: ['all'],
+      audiences: ['aud_all'],
+    });
     expect(pre!.items[0]!.duplicate).toMatchObject({
       version_id: expect.stringMatching(new RegExp(`^(${ids[0]}|${ids[2]})$`)),
     });

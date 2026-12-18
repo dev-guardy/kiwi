@@ -14,7 +14,13 @@
  * name, size and hash, so that a large batch can be checked before it is sent. Nothing
  * here writes to the database or to storage. A PDF is looked at in a process of its own
  * (parse/isolate.ts), like every reading of untrusted bytes.
+ *
+ * What it names of what is there already is what the person checking may read: a source they may not read is never
+ * named, by its title or its file's. The same bytes are said to be there (the upload would be refused as a duplicate
+ * all the same), under the name the person gave them.
  */
+import { canSee, type Viewer } from '../auth/acl.ts';
+import { readableVersions } from '../auth/readable.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { visionEnabled } from '../llm/vision.ts';
@@ -81,7 +87,7 @@ export interface PreflightItem {
   supported: boolean;
   reason?: PreflightReason;
   /** The same bytes are already in this collection: the file would not be processed again. */
-  duplicate?: { version_id: string; source_id: string | null; title: string | null; filename: string };
+  duplicate?: { version_id?: string; source_id: string | null; title: string | null; filename: string };
   /** The same bytes appear earlier in this batch (that file's name and path): they would be taken once. */
   repeated_in_batch?: { name: string; path?: string };
   /** A source in this collection this file may be a new version of, judged by name only. Reading the file decides. */
@@ -163,7 +169,16 @@ function formatByName(name: string): FileFormat | undefined {
   return FORMATS.find((f) => f.extensions.includes(ext))?.id;
 }
 
-export async function preflight(collectionId: string, files: PreflightFile[]): Promise<Preflight | undefined> {
+/**
+ * `handIn`: the person may only hand files in (settings.ts, 'unsorted'), so a file of theirs becomes a new version only
+ * of a source of their own (ingest/link-task.ts): only those are candidates.
+ */
+export async function preflight(
+  collectionId: string,
+  files: PreflightFile[],
+  viewer: Viewer,
+  o: { handIn?: boolean } = {},
+): Promise<Preflight | undefined> {
   const [col] = await sql<
     {
       id: string;
@@ -312,6 +327,10 @@ export async function preflight(collectionId: string, files: PreflightFile[]): P
         from document_versions v left join documents d on d.id = v.document_id
         where v.collection_id = ${col.id} and v.sha256 = any(${hashes})`
     : [];
+  const readableIds = await readableVersions(
+    viewer,
+    existing.map((e) => e.id),
+  );
   const removed = hashes.length
     ? new Set(
         (
@@ -324,18 +343,27 @@ export async function preflight(collectionId: string, files: PreflightFile[]): P
   const byHash = new Map(existing.map((e) => [e.sha256, e]));
   const trashed = new Map(
     (hashes.length
-      ? await sql<{ sha256: string; trash_id: string; title: string }[]>`
-          select distinct on (f.sha256) f.sha256, t.id as trash_id, t.title
+      ? await sql<{ sha256: string; trash_id: string; title: string; audience_id: string; level: number }[]>`
+          select distinct on (f.sha256) f.sha256, t.id as trash_id, t.title, t.audience_id, t.level
           from trashed_files f join trashed_sources t on t.id = f.trash_id
           where t.collection_id = ${col.id} and f.sha256 = any(${hashes}) order by f.sha256, t.trashed_at desc`
       : []
-    ).map((r) => [r.sha256, { trash_id: r.trash_id, title: r.title }]),
+    )
+      .filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level }))
+      .map((r) => [r.sha256, { trash_id: r.trash_id, title: r.title }]),
   );
   // Candidates for a new version: sources in the collection whose file name or title has the same stem.
+  // Of those the person may read; for one who may only hand files in, of their own.
   const known = await sql<{ document_id: string; title: string; filename: string }[]>`
     select distinct on (d.id) d.id as document_id, d.title, v.filename
     from documents d join document_versions v on v.document_id = d.id
-    where d.collection_id = ${col.id} order by d.id, v.created_at desc limit 20000`;
+    where d.collection_id = ${col.id} and d.audience_id = any(${viewer.audiences}::text[]) and d.level <= ${viewer.clearance}
+      ${
+        o.handIn
+          ? sql`and not exists (select 1 from document_versions o where o.document_id = d.id and o.uploaded_by is distinct from ${viewer.userId})`
+          : sql``
+      }
+    order by d.id, v.created_at desc limit 20000`;
   const stems = new Map<string, (typeof known)[number]>();
   for (const k of known)
     for (const s of [nameStem(k.filename), nameStem(k.title)]) if (s.length >= 3 && !stems.has(s)) stems.set(s, k);
@@ -345,7 +373,9 @@ export async function preflight(collectionId: string, files: PreflightFile[]): P
     if (hash) {
       const dup = byHash.get(hash);
       if (dup)
-        item.duplicate = { version_id: dup.id, source_id: dup.document_id, title: dup.title, filename: dup.filename };
+        item.duplicate = readableIds.has(dup.id)
+          ? { version_id: dup.id, source_id: dup.document_id, title: dup.title, filename: dup.filename }
+          : { source_id: null, title: null, filename: item.name };
       else if (firstOf.has(hash)) {
         const first = firstOf.get(hash)!;
         item.repeated_in_batch = { name: first.name, ...(first.path ? { path: first.path } : {}) };

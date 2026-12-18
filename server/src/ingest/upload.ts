@@ -45,6 +45,13 @@ interface UploadInput {
   userId?: string;
   /** Taken from the watched folder, not handed in by a person. */
   unattended?: boolean;
+  /**
+   * Handed in by someone who may only hand files in (settings.ts, 'unsorted'), not arrange the drive: it does not join
+   * a source someone else brought as a new edition of it (link-task.ts).
+   */
+  handIn?: boolean;
+  /** Handed in through the platform acting for its user (the service token, api/app.ts). */
+  platform?: boolean;
   /** The media type the file was sent with, if any: kept as it was told, never trusted. */
   mime?: string;
   /** For the watched folder: the file's path there, relative to the folder. */
@@ -93,9 +100,14 @@ export interface Intake {
   bytes: number;
   sha256: string;
   received_at: string;
-  /** How it came: uploaded by a person, found in the watched folder, or taken out of an archive or a mail. */
-  via: 'upload' | 'watch' | 'archive' | 'mail' | 'web';
+  /**
+   * How it came: uploaded by a person, through the platform for its user, found in the watched folder, taken out of an
+   * archive or a mail, or collected from the web.
+   */
+  via: 'upload' | 'platform' | 'watch' | 'archive' | 'mail' | 'web';
   uploaded_by: string | null;
+  /** Handed in by someone who may only hand files in (UploadInput.handIn). */
+  hand_in?: true;
   source?: string;
   container?: UploadInput['container'];
   /** For via 'web': the fetch, as WebIntake says. The server's Last-Modified is kept as it said; it is not the date the source changed. */
@@ -156,8 +168,11 @@ async function registerOne(input: UploadInput, format: FileFormat): Promise<Uplo
     bytes: input.data.byteLength,
     sha256: hash,
     received_at: new Date().toISOString(),
-    via: input.container?.kind ?? (input.web ? 'web' : input.unattended ? 'watch' : 'upload'),
+    via:
+      input.container?.kind ??
+      (input.web ? 'web' : input.unattended ? 'watch' : input.platform ? 'platform' : 'upload'),
     uploaded_by: input.userId ?? null,
+    ...(input.handIn ? { hand_in: true as const } : {}),
     ...(input.source ? { source: input.source } : {}),
     ...(input.container ? { container: input.container } : {}),
     ...(input.web ?? {}),

@@ -77,8 +77,15 @@ function AiLink({ onOpen }: { onOpen: OpenTab }) {
 
 const UPLOADERS: Array<[value: OpsSettings['upload_by'], label: Key, note: Key]> = [
   ['admins', 'admin.settings.upload.admins', 'admin.settings.upload.admins.note'],
+  ['unsorted', 'admin.settings.upload.unsorted', 'admin.settings.upload.unsorted.note'],
   ['members', 'admin.settings.upload.members', 'admin.settings.upload.members.note'],
 ];
+
+const SAVED: Record<OpsSettings['upload_by'], Key> = {
+  admins: 'admin.settings.upload.saved.admins',
+  unsorted: 'admin.settings.upload.saved.unsorted',
+  members: 'admin.settings.upload.saved.members',
+};
 
 /** Who may add files to the wiki. */
 function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSaved: () => Promise<void> }) {
@@ -99,9 +106,7 @@ function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSav
     try {
       const r = await patch<{ upload_by: OpsSettings['upload_by'] }>('/api/admin/settings', { upload_by: next });
       setShown(r.upload_by);
-      notify(
-        t(r.upload_by === 'admins' ? 'admin.settings.upload.saved.admins' : 'admin.settings.upload.saved.members'),
-      );
+      notify(t(SAVED[r.upload_by]));
       void onSaved();
     } catch (e) {
       setShown(before);

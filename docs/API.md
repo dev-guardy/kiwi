@@ -294,7 +294,19 @@ the trash, the right to remove it.
 directory handed in whole, the folders down to it: `A/B`), made where they are missing. A place given among the
 agents' folders is the uploader's; into a folder where files are handed in, the file waits there with its groups; with
 neither, it waits outside any folder. `POST /api/collections/:id/preflight` checks files by their SHA-256 before they
-are sent (`{"files": [{"name", "size", "sha256"}]}`): one already there, or in the trash, is not sent again.
+are sent (`{"files": [{"name", "size", "sha256"}]}`): one already there, or in the trash, is not sent again. Neither
+names a source the person may not read: the same bytes as such a source are said to be there under the name the
+person gave them (`duplicate` without `source_id`, `title` or `version_id`, and an upload's result without
+`version_id`), and only sources they may read are offered as what a file may be a new version of.
+
+Who may add files is the setting `upload.by` (`PATCH /api/admin/settings` `{"upload_by"}`): `admins` (the default),
+`unsorted`, or `members`. With `unsorted` a member hands files in: `GET /api/me` answers `can_hand_in: true` beside
+`can_upload: false`, and an upload is taken loose or into a folder where files are handed in, while a `folder` among
+the agents' folders or a `path` is refused (403) and the drive's other routes stay closed. `GET /api/collections` then
+lists for each collection its `inboxes`, `[{id, name, readers, everyone}]`: who will read what is dropped in each.
+A file handed in that way is marked `intake.hand_in` and becomes a new edition only of a source of the same person's;
+an edition of another's source stands as a source of its own, related to it. A file the platform hands in for its
+user (the service token with `X-KiWi-User`) is recorded with `intake.via: "platform"` and that user as its uploader.
 
 Groups are made, renamed, given a colour (`color`: `pine`, `blue`, `violet`, `rose`, `amber`, `teal`, `brown`, `slate`)
 and filled at `/api/admin/groups`. `GET /api/admin/ai/settings` carries `filing` and `trash_days`, and

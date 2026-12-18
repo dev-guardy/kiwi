@@ -91,7 +91,7 @@ export interface UsageReport {
 }
 
 export interface OpsSettings {
-  upload_by: 'admins' | 'members';
+  upload_by: 'admins' | 'unsorted' | 'members';
   /** enabled: seats switched on. live: seats a worker process is sitting at right now. */
   agents: { enabled: number; live: number; max: number };
 }

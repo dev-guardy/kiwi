@@ -47,6 +47,9 @@ interface VersionRow {
   filed_by: 'agent' | 'person' | null;
   /** Security groups the source it starts is marked with (drive/security.ts). */
   security: string[];
+  uploaded_by: string | null;
+  /** Handed in by someone who may only hand files in (upload.ts, `hand_in`). */
+  hand_in: boolean;
 }
 
 /** Authority prior by kind of rule: higher wins when sources disagree. */
@@ -98,6 +101,30 @@ interface SortKey {
   date: string | null;
   rule: number[];
   created: number;
+}
+
+/**
+ * The candidates an edition may join. One handed in by someone who may only hand files in joins as a new edition
+ * only a source of their own, every edition of it theirs: a source another person brought keeps saying what it says
+ * until an administrator puts the edition there (placement.ts). The same text in another format joins any source, as
+ * a rendition, which changes nothing the source says.
+ */
+async function joinable(tx: Tx, v: VersionRow, judged: Judged[]): Promise<Judged[]> {
+  if (!v.hand_in) return judged;
+  const editions = [
+    ...new Set(judged.filter((j) => j.decision?.kind === 'revision_of').map((j) => j.candidate.documentId)),
+  ];
+  const own =
+    editions.length && v.uploaded_by
+      ? new Set(
+          (
+            await tx<{ document_id: string }[]>`
+              select document_id from document_versions where document_id = any(${editions})
+              group by document_id having bool_and(uploaded_by is not distinct from ${v.uploaded_by})`
+          ).map((r) => r.document_id),
+        )
+      : new Set<string>();
+  return judged.filter((j) => j.decision?.kind !== 'revision_of' || own.has(j.candidate.documentId));
 }
 
 /**
@@ -311,7 +338,7 @@ export async function linkInside(
 ): Promise<Linked | undefined> {
   const [v] = await tx<VersionRow[]>`
     select id, document_id, collection_id, filename, title, meta, issued_date, effective_date, created_at, intake->>'same_as' as same_as,
-           folder_id, filed_by, security
+           folder_id, filed_by, security, uploaded_by, coalesce(intake->>'hand_in' = 'true', false) as hand_in
     from document_versions where id = ${versionId}`;
   if (!v) return undefined;
   const header = v.meta.header ?? {};
@@ -329,7 +356,7 @@ export async function linkInside(
     const edition = await loadEdition(versionId, tx, { passages: drafts });
     if (edition)
       judged = await relateEdition(edition, await candidatesFor(edition, { collection: v.collection_id }, tx), {}, tx);
-    joined = sourceToJoin(judged);
+    joined = sourceToJoin(await joinable(tx, v, judged));
     documentId = joined?.candidate.documentId;
   }
   const created = !documentId;

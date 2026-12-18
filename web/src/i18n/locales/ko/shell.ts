@@ -24,6 +24,7 @@ export const shell: Record<keyof typeof en, string> = {
   'user.account': '{name} 계정',
   'user.loginAdmin': '{login} · 관리자',
   'user.admin': '관리',
+  'user.upload': '자료 올리기',
   'user.export': '글 내보내기 (ZIP)',
   'user.export.hint': '읽을 수 있는 모든 글을 마크다운 파일로 ZIP 하나에 담아 내려받기',
   'user.signOut': '로그아웃',

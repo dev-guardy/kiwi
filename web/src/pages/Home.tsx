@@ -92,13 +92,13 @@ function ScopeChooser({ collections }: { collections: Array<{ id: string; name: 
 /** Nothing has been uploaded yet: what the wiki does, and how to give it its first source. */
 function FirstSource() {
   const t = useT();
-  const { canUpload } = useSession();
+  const { canHandIn } = useSession();
   return (
     <section className="home-first" aria-labelledby="home-first">
       <KiwiWriting width={196} />
       <h2 id="home-first">{t('home.empty.title')}</h2>
       <p>{t('home.empty.body')}</p>
-      {canUpload ? (
+      {canHandIn ? (
         <Link className="btn primary" to="/files">
           {t('home.empty.upload')}
         </Link>

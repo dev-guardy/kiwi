@@ -41,17 +41,34 @@ export async function setSetting(key: string, value: unknown, by: string | null)
   cache.set(key, { value, at: Date.now() });
 }
 
-/** Who may add files. Administrators always; members only when an administrator has opened it to them. */
-export type UploadBy = 'admins' | 'members';
+/**
+ * Who may add files. Administrators always. An administrator opens it to members in one of two ways:
+ * 'unsorted', members hand files in to what is not filed yet and the agents file them, with nothing else of the
+ * drive theirs to change; or 'members', members add files anywhere and change the drive as administrators do.
+ */
+export const UPLOAD_BY = ['admins', 'unsorted', 'members'] as const;
+export type UploadBy = (typeof UPLOAD_BY)[number];
 
 export async function uploadBy(): Promise<UploadBy> {
-  return (await getSetting<UploadBy>('upload.by', 'admins')) === 'members' ? 'members' : 'admins';
+  const v = await getSetting<UploadBy>('upload.by', 'admins');
+  return UPLOAD_BY.includes(v) ? v : 'admins';
 }
 
+/** Whether this person may add files anywhere in a collection they read, and change its drive (folders, moves, the trash). */
 export async function mayUpload(viewer: { isAdmin: boolean; guest?: boolean }): Promise<boolean> {
   if (viewer.isAdmin) return true;
   if (viewer.guest) return false;
   return (await uploadBy()) === 'members';
+}
+
+/**
+ * Whether this person may hand files in to a collection they read: loose among what is not filed yet, or into a
+ * folder made for handing files in. Whoever may upload may; with 'unsorted', so may every member.
+ */
+export async function mayHandIn(viewer: { isAdmin: boolean; guest?: boolean }): Promise<boolean> {
+  if (viewer.isAdmin) return true;
+  if (viewer.guest) return false;
+  return (await uploadBy()) !== 'admins';
 }
 
 /**

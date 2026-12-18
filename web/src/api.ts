@@ -869,7 +869,7 @@ export interface Intake {
   bytes?: number;
   sha256?: string;
   received_at?: string;
-  via?: 'upload' | 'watch' | 'archive' | 'mail' | 'web';
+  via?: 'upload' | 'platform' | 'watch' | 'archive' | 'mail' | 'web';
   /** Administrators only: who uploaded it, and their name. */
   uploaded_by?: string;
   uploaded_by_name?: string | null;
