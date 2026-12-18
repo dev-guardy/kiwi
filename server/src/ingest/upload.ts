@@ -52,6 +52,8 @@ interface UploadInput {
   handIn?: boolean;
   /** Handed in through the platform acting for its user (the service token, api/app.ts). */
   platform?: boolean;
+  /** Taken back out of the trash (drive/trash.ts): the trashed source it was. */
+  restoredFrom?: string;
   /** The media type the file was sent with, if any: kept as it was told, never trusted. */
   mime?: string;
   /** For the watched folder: the file's path there, relative to the folder. */
@@ -108,6 +110,8 @@ export interface Intake {
   uploaded_by: string | null;
   /** Handed in by someone who may only hand files in (UploadInput.handIn). */
   hand_in?: true;
+  /** Taken back out of the trash by a person (UploadInput.restoredFrom). */
+  restored_from?: string;
   source?: string;
   container?: UploadInput['container'];
   /** For via 'web': the fetch, as WebIntake says. The server's Last-Modified is kept as it said; it is not the date the source changed. */
@@ -173,6 +177,7 @@ async function registerOne(input: UploadInput, format: FileFormat): Promise<Uplo
       (input.web ? 'web' : input.unattended ? 'watch' : input.platform ? 'platform' : 'upload'),
     uploaded_by: input.userId ?? null,
     ...(input.handIn ? { hand_in: true as const } : {}),
+    ...(input.restoredFrom ? { restored_from: input.restoredFrom } : {}),
     ...(input.source ? { source: input.source } : {}),
     ...(input.container ? { container: input.container } : {}),
     ...(input.web ?? {}),

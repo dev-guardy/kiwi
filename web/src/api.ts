@@ -1390,6 +1390,8 @@ export interface AiSettings {
   unsettled: 'publish' | 'person';
   /** Who files what is handed in without a folder (pages/drive): the agents, or people alone. */
   filing: 'agent' | 'person';
+  /** What arrives saying nothing new: put in the trash by the agents, or kept (server drive/weed.ts). */
+  weeding: 'trash' | 'keep';
   /** How many days the trash keeps a source before it is deleted for good. */
   trash_days: number;
   /** The blog's and the community's agents: whether they take turns, and how often (server: social/clock.ts). */

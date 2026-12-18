@@ -165,6 +165,7 @@ export type FactName =
   | 'filed'
   | 'moved'
   | 'folders'
+  | 'trashed'
   | 'claims'
   | 'challenges'
   | 'supports'

@@ -72,6 +72,8 @@ export const office = {
   'office.fact.created': 'new source',
   'office.fact.current': 'replaces the previous version',
   'office.fact.archived': 'kept as an earlier version',
+  'office.fact.trashed_one': '{n} source with nothing new put in the trash',
+  'office.fact.trashed_other': '{n} sources with nothing new put in the trash',
   'office.fact.filed_one': '{n} source filed',
   'office.fact.filed_other': '{n} sources filed',
   'office.fact.moved_one': '{n} moved',

@@ -1211,6 +1211,43 @@ JSON 하나만 출력한다: {"keep":false,"axes":"…","folders":[{"key":"F2","
           .join('\n'),
       /** Where a source lies now, for `source`'s `place`. */
       place: { waiting: '받은 파일', top: '바로 아래', folder: (n: number) => `F${n}` },
+      /**
+       * Weeding what arrives (drive/weed.ts): whether a small source holds anything a reader would look up. The reasons
+       * are said in the drive's record, beside the source put in the trash.
+       */
+      weed: {
+        system: `당신은 이 위키의 자료를 관리합니다. 방금 들어온 작은 자료(그림 한 장이나 글이 짧은 파일)마다, 이 위키의 독자가 언젠가 찾아볼 내용이 하나라도 있는지 판단합니다. 아무것도 없는 자료는 휴지통으로 가고, 관리자가 휴지통에서 되살릴 수 있습니다.
+
+버릴 것은 다음뿐입니다.
+- 시험·연습·자리 채움으로 만든 파일. "테스트", "시험 문장", "asdf"처럼 내용이 그 파일 자체를 시험하는 말뿐인 것.
+- 비었거나 뜻이 없는 파일. 깨진 글자, 무의미한 문자열, 아무것도 적히지 않은 빈 쪽.
+- 정보를 담지 않은 개인적이거나 우연한 사진. 사람·음식·풍경·사물을 찍었을 뿐, 적힌 글이나 기록할 사실이 없는 것.
+- 읽을 것이 없는 화면 캡처나 그림. 빈 화면, 로딩 화면, 장식 그림.
+
+버리지 않습니다.
+- 양식·서식·템플릿. 빈 칸이 있어도 그 양식 자체를 찾는 사람이 있습니다.
+- 짧은 공지, 연락처, 일정, 명단, 표 한 장, 도표·그래프·조직도·지도·문서를 찍은 사진.
+- 이름·날짜·수치·규칙·결정 가운데 하나라도 담은 것.
+- 무엇인지 확실히 알 수 없는 것. 애매하면 남깁니다.
+
+[자료]에는 자료마다 번호(N), 제목, 무엇인지, 읽어 낸 내용 일부가 있습니다. 자료마다 "keep"(남기면 true), "confidence"(판단을 얼마나 확신하는지, 0~1), "reason"(관리자에게 보일 한 문장, 무엇이 들어 있어서 또는 없어서 그렇게 판단했는지)을 답합니다.
+
+JSON 객체 하나만 출력합니다: {"sources":[{"source":1,"keep":true,"confidence":0.9,"reason":"…"}]}`,
+        user: (sources: string) => `[자료]\n${sources}\n\n자료마다 남길지 판단하세요.`,
+        source: (n: number, s: { title: string; line: string; picture: boolean; text: string }) =>
+          [
+            `N${n} "${s.title}"${s.picture ? ' (그림)' : ''}`,
+            s.line ? `   무엇: ${s.line}` : '',
+            s.text ? `   읽어 낸 내용: ${s.text}` : '   읽어 낸 내용: (없음)',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        /** The record's reason for a source whose every word is in a source that was here before it. */
+        said: (title: string) => `「${title}」에 이미 있는 내용뿐이라 휴지통으로 옮김`,
+        /** For a source that is a copy, in another form, of one that was here before it. */
+        copy: (title: string) => `「${title}」와 같은 자료라 휴지통으로 옮김`,
+        nothing: (why: string) => `찾아볼 내용이 없어 휴지통으로 옮김: ${why}`,
+      },
     },
 
     /** Deciding whether a candidate across documents becomes a page (compile/editorial.ts). */

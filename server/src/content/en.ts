@@ -1066,6 +1066,37 @@ Output a single JSON object: {"keep":false,"axes":"…","folders":[{"key":"F2","
           .filter(Boolean)
           .join('\n'),
       place: { waiting: 'the inbox', top: 'directly under', folder: (n) => `F${n}` },
+      weed: {
+        system: `You keep this wiki's sources. For each small source that has just arrived (a single picture, or a file with little text), decide whether it holds anything a reader of this wiki would ever look up. A source that holds nothing goes to the trash, from which an administrator can take it back.
+
+Only these go
+- Files made to test, practise or fill a place: "test", "sample sentence", "asdf", text that only speaks of testing the file itself.
+- Empty or meaningless files: broken characters, strings that mean nothing, a blank page.
+- Personal or incidental photographs that record no information: people, food, scenery or things photographed, with no writing on them and no fact worth keeping.
+- Screenshots or pictures with nothing to read: a blank screen, a loading screen, decoration.
+
+These stay
+- Forms and templates, even with empty fields: someone looks for the form itself.
+- Short notices, contacts, schedules, lists, a single table, and photographs of charts, diagrams, organisation charts, maps or documents.
+- Anything holding a name, a date, a figure, a rule or a decision.
+- Anything you cannot tell for sure. When in doubt, keep it.
+
+[Sources] gives each source a number (N), its title, what it is and part of what was read of it. For each, answer "keep" (true to keep it), "confidence" (how sure you are, 0 to 1) and "reason" (one sentence an administrator will read: what is in it, or not, that decided it).
+
+Output a single JSON object: {"sources":[{"source":1,"keep":true,"confidence":0.9,"reason":"…"}]}`,
+        user: (sources) => `[Sources]\n${sources}\n\nDecide for each source whether it stays.`,
+        source: (n, s) =>
+          [
+            `N${n} "${s.title}"${s.picture ? ' (picture)' : ''}`,
+            s.line ? `   What: ${s.line}` : '',
+            s.text ? `   Read of it: ${s.text}` : '   Read of it: (nothing)',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        said: (title) => `Moved to the trash: everything in it is in "${title}" already.`,
+        copy: (title) => `Moved to the trash: the same source as "${title}".`,
+        nothing: (why) => `Moved to the trash, nothing to look up in it: ${why}`,
+      },
     },
 
     /** Deciding whether a candidate across documents becomes a page (compile/editorial.ts). */

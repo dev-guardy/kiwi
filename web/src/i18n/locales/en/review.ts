@@ -416,6 +416,13 @@ export const review = {
     'They read each source, put it in a folder, and draw the folders again when new material no longer fits. What a person placed stays.',
   'admin.ai.filing.person': 'People',
   'admin.ai.filing.person.note': 'Files wait in the inbox until someone moves them. The agents change no folder.',
+  'admin.ai.weeding': 'What says nothing new',
+  'admin.ai.weeding.lead': 'When a file handed in only repeats a source already here, or holds nothing to look up:',
+  'admin.ai.weeding.trash': 'Into the trash (default)',
+  'admin.ai.weeding.trash.note':
+    'Before filing, the agents move it to the trash with the reason. Only small files (test files, personal photos) are judged by what they hold. What a person placed or took back out of the trash stays.',
+  'admin.ai.weeding.keep': 'Keep it',
+  'admin.ai.weeding.keep.note': 'Every file handed in is filed and written up.',
   'admin.ai.trash': 'Trash',
   'admin.ai.trash.lead': 'How long a source stays in the trash before it is deleted for good, with its files.',
   'admin.ai.trash.days': 'Days',

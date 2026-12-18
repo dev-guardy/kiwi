@@ -400,6 +400,13 @@ export const review: Record<keyof typeof en, string> = {
     '자료를 읽고 폴더에 넣고, 새 자료가 지금 구조와 맞지 않으면 폴더를 다시 짬. 사람이 정한 자리는 그대로 둠',
   'admin.ai.filing.person': '사람',
   'admin.ai.filing.person.note': '누군가 옮길 때까지 받은 파일에 둠. 에이전트는 폴더를 바꾸지 않음',
+  'admin.ai.weeding': '새 내용 없는 자료',
+  'admin.ai.weeding.lead': '받은 파일이 이미 있는 자료와 같은 내용뿐이거나 찾아볼 내용이 없을 때:',
+  'admin.ai.weeding.trash': '휴지통으로 (기본)',
+  'admin.ai.weeding.trash.note':
+    '에이전트가 정리하기 전에 사유를 남기고 휴지통으로 옮김. 시험 파일, 개인 사진처럼 작은 자료만 내용으로 판단. 사람이 둔 자료와 휴지통에서 되살린 자료는 그대로 둠',
+  'admin.ai.weeding.keep': '그대로 두기',
+  'admin.ai.weeding.keep.note': '받은 파일은 모두 정리하고 문서로 만듦',
   'admin.ai.trash': '휴지통',
   'admin.ai.trash.lead': '휴지통에 넣은 자료를 파일과 함께 영구 삭제하기까지의 기간',
   'admin.ai.trash.days': '일수',

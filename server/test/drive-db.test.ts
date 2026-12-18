@@ -148,6 +148,8 @@ describe.skipIf(!db)('the drive', () => {
     const { createUser, login } = await import('../src/auth/session.ts');
     await createUser({ login: 'keeper', name: 'Keeper', password: 'keeper-password-1', isAdmin: true });
     admin = (await login('keeper', 'keeper-password-1'))!.token;
+    // Filing on its own: what arrives saying nothing new is weighed in weed-db.test.ts.
+    await (await import('../src/settings.ts')).setSetting('drive.weeding', 'keep', null);
   });
   afterAll(async () => {
     await sql?.end({ timeout: 2 });
