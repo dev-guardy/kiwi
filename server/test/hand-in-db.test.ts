@@ -49,7 +49,10 @@ describe.skipIf(!db)('members handing files in', () => {
 
   // biome-ignore lint/suspicious/noExplicitAny: answers of many shapes come back here, checked by the expect calls
   type Answer = { status: number; body: Record<string, any> };
-  const answer = async (res: Response): Promise<Answer> => ({ status: res.status, body: await res.json() });
+  const answer = async (res: Response): Promise<Answer> => ({
+    status: res.status,
+    body: (await res.json()) as Answer['body'],
+  });
   const as = (token: string) => ({ authorization: `Bearer ${token}`, 'accept-language': 'en' });
   const get = async (token: string, path: string) => answer(await app.request(path, { headers: as(token) }));
   const post = async (token: string, path: string, body: unknown) =>
