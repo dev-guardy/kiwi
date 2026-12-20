@@ -327,6 +327,18 @@ describe('a passage that is a listing', () => {
     // An index read out of its columns: scraps of words, an entry and its pages among them.
     expect(listingLike('있는지 행위에\n// 331\n수\n될\n손상시키는\n기능을\n·········· 28-216 그\n또는')).toBe(true);
     expect(listingLike('······························ 33-208\n군사시설보호법\n및')).toBe(true);
+    // An index whose entries ran together, each followed by its volume and page, with hardly a leader.
+    expect(
+      listingLike(
+        '입영훈련 중인 사관후보생의 보수지급 대상 23-41명예전역수당 지급 범위 2-60실종자의 봉급 및 연금지급 6-35공상군인의 요양비 지급기간 32-99가람시 공무원의 연가 일수 산정 14-123당직 근무 후 휴무일 처리 9-17예비군 훈련 기간의 근속 산입 11-30군용지 취득 절차 13-88',
+      ),
+    ).toBe(true);
+    // Text that cites a page or two is text.
+    expect(
+      listingLike(
+        '질의 결과는 질의응답집 23-41에 실렸고, 같은 취지의 해석은 2-60에도 있다. 연가는 근무 일수에 포함된다.',
+      ),
+    ).toBe(false);
     // Text with one leader in it is text.
     expect(
       listingLike(

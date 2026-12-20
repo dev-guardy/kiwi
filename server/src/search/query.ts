@@ -27,7 +27,7 @@ import { clicksFor, popularityOf } from '../popularity.ts';
 import { amendedNote, amendmentsOf } from '../segment/amended.ts';
 import { chosungKey, isChosungOnly, jamoKey, qwertyToHangul } from '../util/hangul.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { normName, plainSnippet, withinEdits } from '../util/text.ts';
+import { listingLike, normName, plainSnippet, withinEdits } from '../util/text.ts';
 import { aclFilters, viewerScope } from './acl-filter.ts';
 import { Breaker } from './breaker.ts';
 import { resultCache } from './cache.ts';
@@ -1060,7 +1060,11 @@ async function retrieveRanked(
     // query's words in it, then the page's own best fragment, then the best passage at all. A page asked
     // for by its name is shown by its summary, which says what it is.
     // A sentence before a row of figures: a table's row matches a query's words and tells nothing on a results page.
-    const matching = passages.filter((p) => p.snippet.includes('<mark>')).map((p) => p.snippet);
+    // An index or a table of contents matches a query's words too, and shows only entries and their pages: a passage
+    // that is text is shown where one matched.
+    const marked = passages.filter((p) => p.snippet.includes('<mark>'));
+    const prose = marked.filter((p) => !p.text || !listingLike(p.text));
+    const matching = (prose.length ? prose : marked).map((p) => p.snippet);
     const answering = matching.find(reads) ?? matching[0];
     if (c.type === 'article') {
       const a = aById.get(c.id)!;

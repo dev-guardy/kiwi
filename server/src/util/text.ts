@@ -202,6 +202,11 @@ export function plainSnippet(html: string): string {
     .trim();
 }
 
+/** References to where entries are, at the least, for a text to be an index. */
+const INDEX_REFERENCES = 8;
+/** An index has a reference to every this many letters, or more often. */
+const INDEX_LETTERS = 40;
+
 /**
  * Whether a passage is a listing (an index, a table of contents) rather than text: runs of dot leaders between its
  * entries and the pages they are on make up much of it ("건축물에 ········ 33-197"), or an entry and its pages stand
@@ -209,6 +214,10 @@ export function plainSnippet(html: string): string {
  * (web: components/ArticleBody.tsx, listingLike).
  */
 export function listingLike(text: string): boolean {
+  // An index: entries each followed by where they are, as a volume and a page ("… 보수지급 대상인지 23-41"), one
+  // reference to every forty letters or so. Prose cites a page now and then; an index does after every entry.
+  const references = text.match(/(?<![\d.,])\d{1,2}-\d{1,4}(?![\d.,])/g)?.length ?? 0;
+  if (references >= INDEX_REFERENCES && references * INDEX_LETTERS >= text.replace(/\s+/g, '').length) return true;
   const leaders = text.match(/[·.…‥ㆍ]{6,}/g) ?? [];
   if (leaders.length === 0) return false;
   // Leaders make up much of it: a fifth with two or more entries, a third with one.

@@ -505,6 +505,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Numbered headings are set at the depth their numbers say: a run that starts again at 1 under an item with text lies
+  within it ("14. …" holding "1. 문제의 제기" … "3. 결론"), the next item goes back beside it, and a chapter holds
+  the items numbered in it. A sub-item is named with the item it stands in ("14. 해당 진급연도의… › 3. 결론")
+  wherever a passage is named. A heading printed larger may run past sixty characters, wrapped over lines.
+- An index whose entries are followed by their volume and page ("… 대상인지 23-41") is a listing, as a table of
+  contents is: no agent reads it as text, and a search result shows a passage of text before it.
 - A book of rulings or any text that quotes articles as it reasons is no longer cut as a regulation from the first
   article it quotes: a document is cut by the statute grammar only from articles that run in order. One such book had
   dozens of pages under a single quoted article; each of its rulings is now a passage named by its question, a number

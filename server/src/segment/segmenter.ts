@@ -515,19 +515,20 @@ function wordsWritten(lines: readonly Line[]): Written {
   for (const l of lines) {
     if (l.figure || !l.text) continue;
     const all = l.text.split(/\s+/).map(bareWord);
+    // A space is a space wherever it stands on the line: every two words side by side are a pair.
+    for (let i = 1; i < all.length; i++) if (all[i - 1] && all[i]) written.pairs.add(`${all[i - 1]} ${all[i]}`);
     const whole = l.table ? all : all.slice(1, -1);
-    whole.forEach((w, i) => {
-      if (!w) return;
+    for (const w of whole) {
+      if (!w) continue;
       written.words.add(w);
-      if (i > 0 && whole[i - 1]) written.pairs.add(`${whole[i - 1]} ${w}`);
-      [...w].forEach((c, k) => {
-        if (!isHangulish(c)) return;
+      for (const [k, c] of [...w].entries()) {
+        if (!isHangulish(c)) continue;
         const n = written.opens.get(c) ?? { first: 0, inside: 0 };
         if (k === 0) n.first++;
         else n.inside++;
         written.opens.set(c, n);
-      });
-    });
+      }
+    }
   }
   return written;
 }
@@ -991,6 +992,14 @@ function numberedHeading(text: string): boolean {
   return !!m && /\p{L}/u.test(m[1]!) && figuresIn(m[1]!) < 2 && !VALUE_FIRST.test(text);
 }
 
+/** A chapter or a part, as a text that is no regulation heads its parts ("제 2 장 인 사"): above the items numbered in it. */
+const DIVISION_HEADING = /^제\s*\d+\s*[편장]/;
+const DIVISION_LEVEL = 1;
+/** The number of an item numbered "N." ("14. 해당 진급연도의 …", "3.단기복무장교"): what tells its place among the others. */
+const itemNumber = (t: string): number | undefined => {
+  const m = /^(\d{1,2})\.(?!\d)/.exec(t.trim());
+  return m ? Number(m[1]) : undefined;
+};
 /** How deep a heading recognised by its numbering lies: "3.1", a box bullet, an article or a section come under what is above them. */
 const numberedLevel = (t: string) =>
   /^\d{1,2}\.\d/.test(t) || /^[□■◆●]/.test(t) || /^(?:article|section|clause)\s/i.test(t) ? 3 : 2;
@@ -1139,7 +1148,7 @@ function placeLabel(printed: string | undefined, paras: Para[], part: number): s
 function segmentGeneric(paras: Para[], maxTokens: number, slides = false): SegmentDraft[] {
   const out: SegmentDraft[] = [];
   let ordinal = 0;
-  const path: Array<{ level: number; text: string; given?: boolean }> = [];
+  const path: Array<{ level: number; text: string; given?: boolean; n?: number; division?: boolean }> = [];
   let buf: Para[] = [];
   let tokens = 0;
   let part = 0;
@@ -1224,11 +1233,17 @@ function segmentGeneric(paras: Para[], maxTokens: number, slides = false): Segme
   const followedByText = new Set(
     paras.filter((_, i) => paras.slice(i + 1, i + 4).some((q) => !q.figure && !q.table && letters(q.text) >= 15)),
   );
-  const numberedLine = (p: Para) =>
-    p.text.length <= 60 &&
-    !/[.다]$/.test(p.text) &&
-    numberedHeading(p.text) &&
-    (!/^\d+\.\d+\s/.test(p.text) || followedByText.has(p));
+  // A heading printed larger than the text may run long, wrapped over lines (a ruling named by its whole question);
+  // one printed at the text's size is short, or it is a sentence that happens to open with a number.
+  const numberedLine = (p: Para) => {
+    const large = (p.scale ?? 1) >= HEADING_SCALE;
+    return (
+      p.text.length <= (large ? HEADING_LONGEST : 60) &&
+      !/[.다]$/.test(p.text) &&
+      numberedHeading(large ? p.text.slice(0, 60) : p.text) &&
+      (!/^\d+\.\d+\s/.test(p.text) || followedByText.has(p))
+    );
+  };
   const isHeading = (p: Para) => !!p.heading || numberedLine(p);
   const { blocks, footnotes } = blocksOf(paras, isHeading);
 
@@ -1262,14 +1277,38 @@ function segmentGeneric(paras: Para[], maxTokens: number, slides = false): Segme
         add(block);
         continue;
       }
+      // Whether the heading in force had text under it: a run of headings with none between them is a list of them
+      // (contents printed at the top of a page), and a "1." after it starts the text, not a part of the last heading.
+      const textUnder = part > 0 || buf.length > 1;
       flush();
       // A heading the file itself marks (a slide, a styled heading) outranks one recognised by its numbering,
       // which opens a part within it and does not end it.
       const given = [...path].reverse().find((h) => h.given);
-      let level = explicit ?? numberedLevel(p.text);
+      const division = !explicit && DIVISION_HEADING.test(p.text);
+      const n = explicit || division ? undefined : itemNumber(p.text);
+      let level = explicit ?? (division ? DIVISION_LEVEL : numberedLevel(p.text));
       if (!explicit && given) level = Math.max(level, given.level + 1);
+      if (!explicit && !division) {
+        // Items numbered "1.", "2.", … go by their numbers: one that goes on from an item above is its sibling, and a
+        // run that starts again at 1 under an item lies within it ("14. …" holding "1. 문제의 제기", "2. …", "3. 결론",
+        // then "15. …" beside "14."). A chapter above them holds them all.
+        const chapter = [...path].reverse().find((h) => h.division);
+        if (chapter) level = Math.max(level, chapter.level + 1);
+        if (n !== undefined) {
+          const numbered = [...path].reverse().filter((h) => h.n !== undefined);
+          const before = numbered.find((h) => h.n! + 1 === n);
+          if (before) level = before.level;
+          else if (n === 1 && numbered[0] && textUnder) level = numbered[0].level + 1;
+        }
+      }
       while (path.length && path[path.length - 1]!.level >= level) path.pop();
-      path.push({ level, text: p.text.replace(/\s+/g, ' '), given: !!explicit });
+      path.push({
+        level,
+        text: p.text.replace(/\s+/g, ' '),
+        given: !!explicit,
+        ...(n === undefined ? {} : { n }),
+        ...(division ? { division } : {}),
+      });
       part = 0;
       add(block);
       continue;

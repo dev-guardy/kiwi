@@ -529,3 +529,63 @@ describe('a line break', () => {
     expect(box).toContain('시가총액 786,111십억원\n발행주식수 712,702천주');
   });
 });
+
+describe('the depth of numbered headings', () => {
+  const body = (page: number) => prose(2, page);
+
+  it('puts a run that starts again at 1 within the item above, and the next item beside that item', () => {
+    const lines: Line[] = [
+      { text: '제 2 장 인 사', page: 1, scale: 1.6, room: 20 },
+      { text: '14. 가람시 공무원의 연가가 휴직 기간에 포함되는지 여부', page: 1, scale: 1.6, room: 20 },
+      ...body(1),
+      { text: '1. 문제의 제기', page: 2 },
+      ...body(2),
+      { text: '2. 검토', page: 2 },
+      ...body(2),
+      { text: '15. 당직 근무 후 휴무일이 연가에 해당하는지 여부', page: 3, scale: 1.6, room: 20 },
+      ...body(3),
+    ];
+    const seg = segmentFile(file(lines));
+    const at = (label: string) => seg.segments.find((s) => s.label === label)!;
+    expect(at('1. 문제의 제기').path).toEqual([
+      '제 2 장 인 사',
+      '14. 가람시 공무원의 연가가 휴직 기간에 포함되는지 여부',
+    ]);
+    expect(at('2. 검토').path).toEqual(['제 2 장 인 사', '14. 가람시 공무원의 연가가 휴직 기간에 포함되는지 여부']);
+    expect(at('15. 당직 근무 후 휴무일이 연가에 해당하는지 여부').path).toEqual(['제 2 장 인 사']);
+  });
+
+  it('does not put the text under the last of a list of headings with nothing between them', () => {
+    const lines: Line[] = [
+      { text: '8. 기타', page: 1 },
+      { text: '9. 관련 문서', page: 1 },
+      { text: '1. 개요', page: 1 },
+      ...body(1),
+      { text: '2. 연혁', page: 1 },
+      ...body(1),
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.segments.find((s) => s.label === '1. 개요')!.path).toEqual([]);
+    expect(seg.segments.find((s) => s.label === '2. 연혁')!.path).toEqual([]);
+  });
+
+  it('takes a long heading printed larger, wrapped over lines, for one heading', () => {
+    const lines: Line[] = [
+      ...body(1),
+      {
+        text: '15. 직장예비군 지휘관이 명예퇴직 후, 임명권자의 임명 없이 직장에',
+        page: 2,
+        scale: 1.6,
+        room: 0.1,
+        full: true,
+      },
+      { text: '계약직으로 채용되어 지휘관 임무수행이 가능한지', page: 2, scale: 1.6, room: 9 },
+      { text: '【질의요지】', page: 2 },
+      ...body(2),
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.segments.map((s) => s.label)).toContain(
+      '15. 직장예비군 지휘관이 명예퇴직 후, 임명권자의 임명 없이 직장에 계약직으로 채용되어 지휘관 임무수행이 가능한지',
+    );
+  });
+});

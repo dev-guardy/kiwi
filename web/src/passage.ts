@@ -12,6 +12,7 @@
  * unknown. The place is said in the file's own unit: pages, or slides.
  */
 import type { Translate } from './i18n';
+import { withinItem } from './item-names';
 
 /** A label the cutting made up: "본문 7", "Part 7". */
 const INTERNAL = /^(?:본문|part)\s*\d+$/i;
@@ -80,6 +81,8 @@ export interface Named {
   page: number | null;
   page_end?: number | null;
   media?: unknown;
+  /** The headings above the passage, outermost first. */
+  path?: string[] | null;
 }
 
 /** Where a passage is, in its file's unit: "3–5쪽", "슬라이드 2". A sheet is named by the label already. */
@@ -139,7 +142,8 @@ export function passageParts(
     if (of !== undefined && figure && !meaningful(of)) return { name: figure, place };
   }
   if (!meaningful(label) || namesTheSource(label, source)) return { name: '', place };
-  return { name: piece ? `${label} ${piece}` : label, place };
+  const named = withinItem(label, meaningfulPath(s.path));
+  return { name: piece ? `${named} ${piece}` : named, place };
 }
 
 /** A passage as one line: "매출액 (슬라이드 3)", "제20조(회신) (12쪽)", "3–5쪽", "근거 구간". */
