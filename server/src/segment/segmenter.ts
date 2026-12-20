@@ -1376,45 +1376,67 @@ const NOTE_OPENS = /^(?:\d{1,3}\)|\(\d{1,3}\)|[*※†‡]|주\s*\d{0,2}\)|[¹²
 const SMALL_PRINT = 0.9;
 
 /**
- * Notes printed at the foot of a page, put after the paragraph they stand in. A sentence that runs over the page's
- * end goes on at the top of the next page, below the notes: read in print order, the notes cut it in two ("…업무배제를
- * 이유" / "16) 직위해제처분은 …" / "로 직위해제한 후 …"). Where the text above the notes runs on (its last line reaches
- * the margin) and the next page goes on with it, the notes are moved to where that paragraph ends; notes under a
- * paragraph that ended stay where they are.
+ * What stands in the middle of a paragraph in print order, put after it: the notes printed at the foot of a page, and
+ * a picture set between two lines of a sentence, on the same page or on a page of its own. A sentence that runs over
+ * the page's end goes on at the top of the next page, below the notes, or on the page after a chart that takes a page
+ * ("…업무배제를 이유" / "16) 직위해제처분은 …" / "로 직위해제한 후 …"): read as printed, they cut it in two. Where
+ * the line before them runs to the margin without ending a sentence, and the text after them goes on with it (text at
+ * the text's size that opens nothing of its own: no heading, item or clause), they are moved to where that paragraph
+ * ends. Notes or a picture under a paragraph that ended stay where they are.
  */
-function notesAfterTheirParagraph(lines: Line[]): Line[] {
+function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
   const out = [...lines];
+  // A picture is moved only where the break is plainly inside a sentence: the line after it opens with a particle or
+  // an ending, the two halves are a word the document writes whole, or a Latin word goes on. A chart's title above
+  // it, or a caption, runs to the margin as well, and is no sentence the text below goes on with.
+  const inside = (a: string, b: string) => {
+    const left = bareWord(a.slice(a.lastIndexOf(' ') + 1));
+    const right = bareWord(b.split(' ', 1)[0]!);
+    return PARTICLE_START.test(b) || !!written?.words.has(left + right) || (/\p{Ll}$/u.test(a) && /^\p{Ll}/u.test(b));
+  };
   const small = (l: Line) => !!l.scale && l.scale <= SMALL_PRINT && !l.table && !l.figure;
-  for (let i = 0; i < out.length; i++) {
+  // The notes at a page's foot: small print opening with a note's mark, and only small print after it on the page.
+  const footNotes = (i: number) => {
     const page = out[i]!.page;
-    // The run of small print at the foot of this page, opening with a note's mark.
-    if (page === undefined || !small(out[i]!) || !NOTE_OPENS.test(out[i]!.text.trim())) continue;
+    if (page === undefined || !small(out[i]!) || !NOTE_OPENS.test(out[i]!.text.trim())) return false;
+    for (let k = i + 1; k < out.length && out[k]!.page === page; k++)
+      if (!small(out[k]!) && !out[k]!.figure) return false;
+    return true;
+  };
+  const goesOn = (l: Line | undefined) =>
+    !!l &&
+    !l.scale &&
+    !l.heading &&
+    !l.table &&
+    !l.figure &&
+    !l.apart &&
+    !opensItem(l.text) &&
+    !numberedHeading(l.text) &&
+    !ARTICLE.test(l.text.trim()) &&
+    !DIVISION.test(l.text.trim());
+  for (let i = 1; i < out.length; i++) {
+    if (!out[i]!.figure && !footNotes(i)) continue;
+    // The run of what stands between: pictures, and the notes and small print around them.
     let end = i;
-    while (end + 1 < out.length && out[end + 1]!.page === page && small(out[end + 1]!)) end++;
-    const next = out[end + 1];
-    const above = out[i - 1];
-    // The next page goes on with the paragraph: its first line is text at the text's size, and opens nothing of its
-    // own (a heading, an item, a clause). A paragraph that ended at the margin is followed by such a thing.
-    const goesOn =
-      !!next &&
-      next.page !== page &&
-      !next.scale &&
-      !next.heading &&
-      !next.table &&
-      !next.figure &&
-      !opensItem(next.text) &&
-      !numberedHeading(next.text) &&
-      !ARTICLE.test(next.text.trim()) &&
-      !DIVISION.test(next.text.trim());
-    if (!goesOn || !above || above.page !== page || !above.full) {
+    while (end + 1 < out.length && (out[end + 1]!.figure || small(out[end + 1]!))) end++;
+    const above = out[i - 1]!;
+    const after = out[end + 1];
+    if (
+      above.figure ||
+      above.table ||
+      !above.full ||
+      SENTENCE_END.test(above.text.trim()) ||
+      !goesOn(after) ||
+      (!footNotes(i) && !inside(above.text.trim(), after!.text.trim()))
+    ) {
       i = end;
       continue;
     }
-    // Where the paragraph that ran on ends on the next page: its first line that stops short of the margin.
+    // Where that paragraph ends: its first line that stops short of the margin.
     let to = end + 1;
-    while (to + 1 < out.length && out[to]!.page === next.page && out[to]!.full && !small(out[to + 1]!)) to++;
-    const notes = out.splice(i, end - i + 1);
-    out.splice(to - notes.length + 1, 0, ...notes);
+    while (to + 1 < out.length && out[to]!.full && goesOn(out[to + 1]) && out[to + 1]!.page !== undefined) to++;
+    const aside = out.splice(i, end - i + 1);
+    out.splice(to - aside.length + 1, 0, ...aside);
     i = to;
   }
   return out;
@@ -1460,13 +1482,14 @@ const genericUnit = (t: string) => numberedHeading(t) && t.length <= 60;
 export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {}): Segmented {
   const maxTokens = opts.maxTokens ?? 1800;
   const header = readHeader(parsed.lines, parsed.titleHint);
-  const lines = withoutRepeatedHeads(notesAfterTheirParagraph(stripContents(parsed.lines)));
+  const stripped = stripContents(parsed.lines);
+  // Only a PDF breaks its lines where the page ends them; its words written whole decide how a break is joined.
+  const written = parsed.format === 'pdf' ? wordsWritten(stripped) : undefined;
+  const lines = withoutRepeatedHeads(asidesAfterTheirParagraph(stripped, written));
   const slides = /^pptx?$/.test(parsed.format);
   const from = statuteStart(lines);
   const before = from === -1 ? lines : lines.slice(0, from);
   const statute = from === -1 ? [] : lines.slice(from);
-  // Only a PDF breaks its lines where the page ends them; its words written whole decide how a break is joined.
-  const written = parsed.format === 'pdf' ? wordsWritten(lines) : undefined;
   const generic = before.length
     ? segmentGeneric(toParagraphs(before, genericUnit, true, written), maxTokens, slides)
     : [];

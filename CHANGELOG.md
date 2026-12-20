@@ -509,8 +509,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   on the page it starts on to its end on the page it runs on to, and the file opens where the passage starts. The
   shading followed only the first page, and stopped at the first letter the read text and the printed runs disagree
   on; it now takes the passage up again after a note, a page number or a quotation mark printed otherwise.
-- Text that runs over a page goes on past the notes printed at the foot of the page: the notes are moved to where
-  the paragraph ends, so a sentence no longer reads cut in two by them. Notes under a paragraph that ended stay.
+- Text that runs over a page goes on past the notes printed at the foot of the page, and past a picture set between
+  two halves of a sentence (on the page, or on a page of its own before the text goes on): they are moved to where the
+  paragraph ends, so a sentence no longer reads cut in two. A picture is moved only where the break is plainly inside
+  a sentence; notes, a chart's title and a caption under a paragraph that ended stay where they are.
 - A table that runs over a page is read once: the head printed again over its rest is taken out.
 - Note marks set against a word in Korean print ("것임19).", "인바,16)17)") are set small and raised as well.
 - Numbered headings are set at the depth their numbers say: a run that starts again at 1 under an item with text lies

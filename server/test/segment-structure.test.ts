@@ -624,6 +624,39 @@ describe('text that runs over a page', () => {
     expect(text.indexOf('1) 교신저자')).toBeLessThan(text.indexOf('Ⅰ. 서론'));
   });
 
+  it('goes on past a chart that takes the page between, where the sentence was cut inside a word', () => {
+    const figure = { hash: 'f'.repeat(64), mime: 'image/png', width: 400, height: 300, caption: '그림 2. 출하 추이' };
+    const lines: Line[] = [
+      { text: '시장 참여자 다수는 하반기에도 수요가 전망한다 는 보고서를 냈다.', page: 5 },
+      {
+        text: '하반기 출하는 서버 수요 회복에 힘입어 늘어나고 재고도 정상 범위로 내려올 것으로 전',
+        page: 5,
+        full: true,
+      },
+      { text: '', page: 6, figure },
+      { text: '망한다.', page: 7 },
+      ...prose(1, 7),
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text).toContain('정상 범위로 내려올 것으로 전망한다.');
+  });
+
+  it("does not run a chart's title above it into the text below it", () => {
+    const figure = { hash: 'e'.repeat(64), mime: 'image/png', width: 400, height: 300 };
+    const lines: Line[] = [
+      ...prose(1, 5),
+      { text: '가람전자: 조립 공정에서 사람과 함께 작업하는 협동로봇', page: 5, full: true },
+      { text: '', page: 5, figure },
+      { text: '둘째, 두 회사는 로봇 훈련에 필요한 데이터센터 사업을 하고 있다.', page: 5 },
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text).not.toContain('협동로봇둘째');
+  });
+
   it('reads a table that runs over a page once, without the head printed again over its rest', () => {
     const lines: Line[] = [
       ...prose(1, 3),
