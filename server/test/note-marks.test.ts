@@ -1,0 +1,40 @@
+/**
+ * The note numbers in a source's text, set small and raised where the source set them (web/src/note-marks.ts): only
+ * figures in brackets right after what they annotate; the notes themselves, bracketed words and links stay text.
+ */
+import { describe, expect, it } from 'vitest';
+import { noteMarks } from '../../web/src/note-marks.ts';
+
+describe('note marks in a source', () => {
+  it('takes apart the numbers a transcript wrote after a word', () => {
+    expect(noteMarks('통합을 전제로 한 것이다[1,2]. 각 군의 노력을 조정했다[3, 4].')).toEqual([
+      { words: '통합을 전제로 한 것이다' },
+      { note: '1,2' },
+      { words: '. 각 군의 노력을 조정했다' },
+      { note: '3,4' },
+      { words: '.' },
+    ]);
+  });
+
+  it('takes the mark a printed encyclopedia page and Markdown set after a sentence', () => {
+    expect(noteMarks('1998년에 창설되었다.[12]')).toEqual([{ words: '1998년에 창설되었다.' }, { note: '12' }]);
+    expect(noteMarks('위원회가 정한다[^2]')).toEqual([{ words: '위원회가 정한다' }, { note: '2' }]);
+    expect(noteMarks('예규 제3–5호를 따른다[3–5]')).toEqual([{ words: '예규 제3–5호를 따른다' }, { note: '3–5' }]);
+  });
+
+  it('leaves the note itself, bracketed words, a link and a spaced bracket as text', () => {
+    for (const text of [
+      '[1] 국방부, 2026년 업무계획',
+      '[별표 1]에 따른다',
+      '근거[1](https://example.org)',
+      '목록 [2]',
+      '배열[a]',
+    ])
+      expect(noteMarks(text)).toEqual([{ words: text }]);
+  });
+
+  it('gives back text with no mark as it is', () => {
+    expect(noteMarks('')).toEqual([{ words: '' }]);
+    expect(noteMarks('제3조(목적)')).toEqual([{ words: '제3조(목적)' }]);
+  });
+});

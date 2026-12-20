@@ -1278,11 +1278,17 @@ Output one JSON object and nothing else: {"decorative": true|false}`,
           `[Document] ${o.title || '(unknown)'}\n[Kind] ${o.kind}\n[Description] ${o.description}\n[Letters in it] ${o.text || '(none)'}\n[Text around it]\n${o.context || '(none)'}`,
       },
       page: {
-        system: `Look at a photographed or scanned page of a document and copy out the text on it exactly (character recognition). Answer in Markdown only.
+        system: `Look at a photographed or scanned page of a document, or a picture of a screen, and copy out the text on it exactly (character recognition). Answer in Markdown only.
+
+A picture of a screen (a web page, an app, a messenger, an editor) is copied only for the writing the screen is there to show: the title of a post, who wrote it and when, its text, what it quotes, its tables, the text of answers and comments. Do not copy:
+- words that are there to work the screen: menus, tabs, the names of buttons and links ("Reply", "Share", "Show more"), the hint inside an input box, sort buttons, the address bar
+- marks that only count something: "2 comments", "1 view", "3 votes"
+- boxes set beside or around the main writing: lists of boards or menus, lists of other posts, rules of use, advertisements, profile boxes
 
 - One paragraph (or one item) is one line. Where a sentence runs over several lines in the picture, write it as one line. Leave an empty line between paragraphs.
 - Titles, clause numbers ("Article 3 (Purpose)") and the marks of paragraphs and items (①, 1., (a)) stay at the start of the line as they appear. Do not put # before a title.
 - A table is copied as a Markdown table: one row to a line, as "| cell | cell |", and the content of a merged cell is repeated in every row it covers.
+- A note or source number set small and raised after a word is kept apart from it in square brackets: a raised 1 and 2 after "as reported" is written "as reported[1,2]".
 - Do not copy page numbers, headers and footers, watermarks, or the text of stamps and signatures.
 - Do not correct, summarise or add to the text. Write □ for a character you cannot read. Take particular care with numbers, dates and amounts.
 - Where the page has a photograph, a chart or a drawing, write "[Figure: one or two sentences on what it shows]" on one line at that place.

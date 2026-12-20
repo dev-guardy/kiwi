@@ -3,45 +3,91 @@
  *
  * A vision model sees a picture in tiles of a fixed number of pixels (Qwen3-VL: 32 by 32 to a token), whatever the
  * size of what is printed in it. A screenshot of a post sets its text 13 pixels high, so a tile holds two or three
- * Korean letters, and an 8B model then reads names wrong: at 702 by 757 pixels it read the name of an
- * agency with one syllable dropped and once as another body's name altogether, 결심 as "검사"; drawn twice as large the same model read
- * every one of them right. So a picture is drawn larger until its shorter side is READ_SIDE pixels (three times at
- * the most: past that nothing is gained), and smaller where it would not fit the model's window beside the transcript.
- * A picture much taller than it is wide (a long screenshot, a scrolled page) is not shrunk to fit: it is read in
- * bands, each cut where a row of the picture is blank, between two lines of text, and each band drawn at full size.
+ * Korean letters, and an 8B model then reads names wrong: at 702 by 757 pixels it read the name of an agency with one
+ * syllable dropped and once as another body's name altogether; drawn twice as large the same model read every one of
+ * them right.
+ *
+ * How much larger is told by the letters themselves where the picture holds lines of text. Lines are found as runs of
+ * rows with ink between blank rows, in narrow strips down the picture so that columns set side by side do not run
+ * together, and the picture is drawn so that a line is READ_LETTER pixels high. Drawn by its shorter side instead, a
+ * screenshot of a wide window (2,000 by 947, its text 14 pixels high) came out 1.45 times as large, and the same model
+ * wrote its Korean out in Latin letters ("ilda bo ni" for 읽다 보니); with its lines 28 pixels high it read them as
+ * written. A picture with no lines to measure, as a photograph has none, is drawn until its shorter side is READ_SIDE
+ * pixels. Three times at the most either way: past that nothing is gained.
+ *
+ * The blank margin around what a picture draws is cut away first: it costs pixels and says nothing. A picture that
+ * would then be too large for the model's window beside the transcript is read in bands, whatever its proportions,
+ * each cut where a row of the picture is blank, between two lines of text; one so wide that a band would hold only a
+ * few lines is drawn smaller instead.
  */
 
-/** The shorter side a picture is drawn to, at least, for reading. */
+/** The shorter side a picture with no lines of text to measure is drawn to, at least, for reading. */
 export const READ_SIDE = 1400;
+/** The height a line of text is drawn to for reading, in pixels: about one of the model's tiles to a letter. */
+export const READ_LETTER = 28;
 /** Drawn larger by this much at the most. */
 export const READ_MAX_SCALE = 3;
 /** Pixels in one picture shown to the model, at the most: about 3,900 tokens of Qwen3-VL, a quarter of its window. */
 export const READ_MAX_PIXELS = 4_000_000;
-/** A picture this many times taller than wide is read in bands rather than drawn smaller. */
+/** A picture with no lines measured is read in bands only when it is this many times taller than wide. */
 const TALL = 1.6;
+/** Bands are read only when they draw letters this much larger than the whole picture would be drawn. */
+const BAND_GAIN = 1.15;
+/** A band holds this many lines of text at the least (a line and the space under it: twice its letters' height). */
+const BAND_LINES = 8;
 /** How far from an even cut a band may end, as a share of a band's height, to end on a blank row. */
 const CUT_SLACK = 0.2;
+/** Strips a picture is measured in, down its width. */
+const STRIPS = 6;
+/** Runs of ink this many rows high are counted as lines of text; shorter is a rule or noise, taller a picture. */
+const LINE_MIN = 4;
+const LINE_MAX = 160;
+/** Lines of text found, at the least, for their height to be trusted. */
+const LINES_MIN = 6;
+/** A strip with fewer blank rows than this share is a picture's (a photograph's texture), not lines of text. */
+const BLANK_MIN = 0.25;
+/** A margin is cut away only when that leaves less than this share of the picture. */
+const TRIM_BELOW = 0.85;
+/** A row or column with less drawn on it than this share of its length is blank, for finding the margin. */
+const EDGE_INK = 0.005;
+/** A run along the edge this thin (a share of the side), set off by a blank this wide, is a frame, not what is drawn. */
+const EDGE_THIN = 0.015;
+const EDGE_GAP = 0.03;
+/** A frame touches the edge: it starts within this many rows or columns of it. */
+const EDGE_TOUCH = 2;
 
-/** Whether a picture is too tall to read whole at a legible size, and is read in bands. Pure. */
-export function readInBands(width: number, height: number): boolean {
-  const up = Math.min(READ_MAX_SCALE, Math.max(1, READ_SIDE / Math.max(1, Math.min(width, height))));
-  return height >= width * TALL && width * height * up * up > READ_MAX_PIXELS;
+/** How much larger a picture is to be drawn for its letters to be read, before the model's window is counted. Pure. */
+export function wantedScale(width: number, height: number, letter?: number): number {
+  const up = letter ? READ_LETTER / letter : READ_SIDE / Math.max(1, Math.min(width, height));
+  return Math.min(READ_MAX_SCALE, Math.max(1, up));
 }
 
-/** How much larger (above 1) or smaller a picture of this size is drawn for reading. Pure. */
-export function readingScale(width: number, height: number): number {
-  const up = Math.min(READ_MAX_SCALE, Math.max(1, READ_SIDE / Math.max(1, Math.min(width, height))));
-  return Math.min(up, Math.sqrt(READ_MAX_PIXELS / Math.max(1, width * height)));
+/** The scale at which the whole picture fills the model's window. */
+const fitting = (width: number, height: number) => Math.sqrt(READ_MAX_PIXELS / Math.max(1, width * height));
+
+/** How much larger (above 1) or smaller a picture of this size is drawn when it is read whole. Pure. */
+export function readingScale(width: number, height: number, letter?: number): number {
+  return Math.min(wantedScale(width, height, letter), fitting(width, height));
 }
 
 /**
- * Where a tall picture is cut into bands, as rows of the picture (none: it is read whole), and the scale each band is
- * drawn at. `ink` says how much is drawn on each row: a band ends on the emptiest row near an even cut. Pure.
+ * Where a picture is cut into bands, as rows of the picture (none: it is read whole), and the scale each band is drawn
+ * at. `ink` says how much is drawn on each row: a band ends on the emptiest row near an even cut. `letter`: the height
+ * of its lines of text, when they were measured. Pure.
  */
-export function bandsOf(width: number, height: number, ink: readonly number[]): { cuts: number[]; scale: number } {
-  if (!readInBands(width, height)) return { cuts: [], scale: readingScale(width, height) };
-  const up = Math.min(READ_MAX_SCALE, Math.max(1, READ_SIDE / Math.max(1, Math.min(width, height))));
-  const n = Math.ceil((width * height * up * up) / READ_MAX_PIXELS);
+export function bandsOf(
+  width: number,
+  height: number,
+  ink: readonly number[],
+  letter?: number,
+): { cuts: number[]; scale: number } {
+  const whole = readingScale(width, height, letter);
+  let scale = wantedScale(width, height, letter);
+  if (scale <= whole * BAND_GAIN || (!letter && height < width * TALL)) return { cuts: [], scale: whole };
+  // A band holds enough lines to be read as text: a picture too wide for that at the scale wanted is drawn smaller.
+  if (letter) scale = Math.min(scale, Math.sqrt(READ_MAX_PIXELS / (width * 2 * letter * BAND_LINES)));
+  if (scale <= whole * BAND_GAIN) return { cuts: [], scale: whole };
+  const n = Math.ceil((width * height * scale * scale) / READ_MAX_PIXELS);
   // Bands a little shorter than an even share, so that one ending a little late still fits.
   const step = height / n;
   const slack = Math.floor(step * CUT_SLACK);
@@ -60,14 +106,94 @@ export function bandsOf(width: number, height: number, ink: readonly number[]): 
   const edges = [0, ...cuts, height];
   const tallest = Math.max(...edges.slice(1).map((end, i) => end - edges[i]!));
   // The band that came out tallest still fits the model's window.
-  return { cuts, scale: Math.min(up, Math.sqrt(READ_MAX_PIXELS / (width * tallest))) };
+  return { cuts, scale: Math.min(scale, Math.sqrt(READ_MAX_PIXELS / (width * tallest))) };
+}
+
+/**
+ * The height of a picture's lines of text, in its own pixels, from how much is drawn on each row of each strip down
+ * it: the middle height of the runs of drawn rows between blank ones. None when too few lines are found to trust, as
+ * in a photograph, whose strips have hardly a blank row. Pure.
+ */
+export function letterHeight(strips: readonly (readonly number[])[]): number | undefined {
+  const runs: number[] = [];
+  for (const rows of strips) {
+    if (rows.length === 0 || rows.filter((n) => n === 0).length < rows.length * BLANK_MIN) continue;
+    let run = 0;
+    for (const n of [...rows, 0]) {
+      if (n > 0) run++;
+      else {
+        if (run >= LINE_MIN && run <= LINE_MAX) runs.push(run);
+        run = 0;
+      }
+    }
+  }
+  if (runs.length < LINES_MIN) return undefined;
+  runs.sort((a, b) => a - b);
+  return runs[Math.floor(runs.length / 2)];
+}
+
+/** A part of a picture, in its pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Where what is drawn along one side of a picture starts, from `drawn` (how much is drawn on each row or column, in
+ * order from that side): past a thin run touching the very edge that a wide blank stands between it and the rest, as
+ * a window's frame or a scroll bar stands. A last line of text has a margin under it, and stays. -1 when nothing is
+ * drawn. Pure.
+ */
+function firstDrawn(drawn: readonly number[], least: number): number {
+  const at = (from: number) => {
+    for (let i = from; i < drawn.length; i++) if (drawn[i]! > least) return i;
+    return -1;
+  };
+  const thin = Math.max(2, Math.round(drawn.length * EDGE_THIN));
+  const gap = Math.max(4, Math.round(drawn.length * EDGE_GAP));
+  const start = at(0);
+  if (start < 0 || start > EDGE_TOUCH) return start;
+  let end = start;
+  while (end < drawn.length && drawn[end]! > least) end++;
+  const next = at(end);
+  return end - start > thin || next < 0 || next - end < gap ? start : next;
+}
+
+/**
+ * What a picture draws, less the blank margin around it, with a little of the margin kept. `rows` and `cols` say how
+ * much is drawn on each row and each column (`cols` measured across `across` columns standing for the picture's
+ * width); a row or column with hardly anything drawn on it is blank. The whole picture when the margin is narrow or
+ * nothing is drawn. Pure.
+ */
+export function contentBox(
+  rows: readonly number[],
+  cols: readonly number[],
+  width: number,
+  height: number,
+  across = cols.length,
+): Box {
+  const whole = { x: 0, y: 0, w: width, h: height };
+  const top = firstDrawn(rows, cols.length * EDGE_INK);
+  const left = firstDrawn(cols, rows.length * EDGE_INK);
+  if (top < 0 || left < 0) return whole;
+  const bottom = rows.length - firstDrawn([...rows].reverse(), cols.length * EDGE_INK);
+  const right = cols.length - firstDrawn([...cols].reverse(), rows.length * EDGE_INK);
+  const pad = Math.round(Math.max(8, 0.01 * Math.max(width, height)));
+  const per = width / Math.max(1, across);
+  const x = Math.max(0, Math.floor(left * per) - pad);
+  const y = Math.max(0, top - pad);
+  const w = Math.min(width, Math.ceil(right * per) + pad) - x;
+  const h = Math.min(height, bottom + pad) - y;
+  return w * h < width * height * TRIM_BELOW ? { x, y, w, h } : whole;
 }
 
 type Picture = { mime: string; data: Uint8Array };
 
 /**
- * The picture as the model is shown it: one picture, or the bands of a tall one in reading order. A picture already
- * the size it would be drawn at is passed as it is; one this process cannot open is too.
+ * The picture as the model is shown it: one picture, or the bands of a large one in reading order. A picture already
+ * the size it would be drawn at, with no margin to cut, is passed as it is; one this process cannot open is too.
  */
 export async function legible(image: Picture, opts: { bands: boolean }): Promise<Picture[]> {
   const { createCanvas, loadImage } = await import('@napi-rs/canvas');
@@ -79,15 +205,19 @@ export async function legible(image: Picture, opts: { bands: boolean }): Promise
   }
   const { width, height } = img;
   if (!width || !height) return [image];
-  const plan = opts.bands && readInBands(width, height) ? bandsOf(width, height, await inkByRow(img)) : null;
-  const scale = plan ? plan.scale : readingScale(width, height);
-  const cuts = plan?.cuts ?? [];
-  if (cuts.length === 0 && Math.abs(scale - 1) < 0.05) return [image];
+  const ink = await inkOf(img);
+  const box = contentBox(ink.rows, ink.cols, width, height);
+  const letter = letterHeight(ink.strips.map((s) => s.slice(box.y, box.y + box.h)));
+  const { scale, cuts } = opts.bands
+    ? bandsOf(box.w, box.h, ink.rows.slice(box.y, box.y + box.h), letter)
+    : { cuts: [], scale: readingScale(box.w, box.h, letter) };
+  const trimmed = box.w !== width || box.h !== height;
+  if (cuts.length === 0 && !trimmed && Math.abs(scale - 1) < 0.05) return [image];
   const photo = image.mime === 'image/jpeg';
-  const edges = [0, ...cuts, height];
+  const edges = [0, ...cuts, box.h];
   return edges.slice(1).map((end, i) => {
     const top = edges[i]!;
-    const w = Math.max(1, Math.round(width * scale));
+    const w = Math.max(1, Math.round(box.w * scale));
     const h = Math.max(1, Math.round((end - top) * scale));
     const c = createCanvas(w, h);
     const g = c.getContext('2d');
@@ -95,7 +225,7 @@ export async function legible(image: Picture, opts: { bands: boolean }): Promise
     // A transparent picture is read on white, as it is shown.
     g.fillStyle = '#fff';
     g.fillRect(0, 0, w, h);
-    g.drawImage(img, 0, top, width, end - top, 0, 0, w, h);
+    g.drawImage(img, box.x, box.y + top, box.w, end - top, 0, 0, w, h);
     // A photograph stays a JPEG; a screenshot or a scan keeps its sharp edges as a PNG.
     return photo
       ? { mime: 'image/jpeg', data: new Uint8Array(c.toBuffer('image/jpeg', 92)) }
@@ -103,12 +233,17 @@ export async function legible(image: Picture, opts: { bands: boolean }): Promise
   });
 }
 
-/** How much differs from the page's own colour on each row of a picture: a blank row between lines is near 0. */
-async function inkByRow(img: import('@napi-rs/canvas').Image): Promise<number[]> {
+/**
+ * How much differs from the picture's own colour: on each row, on each row of each of STRIPS strips down it, and in
+ * each column. A blank row between lines is near 0. Rows are counted at the picture's own height, where a line's
+ * height is told; across, at most 800 columns stand for its width, enough to tell where columns of text stand.
+ */
+async function inkOf(
+  img: import('@napi-rs/canvas').Image,
+): Promise<{ rows: number[]; strips: number[][]; cols: number[] }> {
   const { createCanvas } = await import('@napi-rs/canvas');
   const { width, height } = img;
-  // Read across at most 400 pixels: enough to tell a blank row, and a tall picture is read quickly.
-  const w = Math.min(width, 400);
+  const w = Math.min(width, 800);
   const c = createCanvas(w, height);
   const g = c.getContext('2d');
   g.fillStyle = '#fff';
@@ -116,15 +251,19 @@ async function inkByRow(img: import('@napi-rs/canvas').Image): Promise<number[]>
   g.drawImage(img, 0, 0, width, height, 0, 0, w, height);
   const px = g.getImageData(0, 0, w, height).data;
   const lum = (o: number) => (px[o]! * 299 + px[o + 1]! * 587 + px[o + 2]! * 114) / 1000;
-  // The page's colour: the commonest brightness, in steps of 8.
+  // The picture's own colour: the commonest brightness, in steps of 8.
   const counts = new Array<number>(33).fill(0);
   for (let o = 0; o < px.length; o += 4 * 7) counts[Math.round(lum(o) / 8)]!++;
   const ground = counts.indexOf(Math.max(...counts)) * 8;
-  const ink: number[] = [];
-  for (let y = 0; y < height; y++) {
-    let n = 0;
-    for (let x = 0; x < w; x++) if (Math.abs(lum((y * w + x) * 4) - ground) > 40) n++;
-    ink.push(n);
-  }
-  return ink;
+  const rows = new Array<number>(height).fill(0);
+  const cols = new Array<number>(w).fill(0);
+  const strips = Array.from({ length: STRIPS }, () => new Array<number>(height).fill(0));
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < w; x++)
+      if (Math.abs(lum((y * w + x) * 4) - ground) > 40) {
+        rows[y]!++;
+        cols[x]!++;
+        strips[Math.min(STRIPS - 1, Math.floor((x * STRIPS) / w))]![y]!++;
+      }
+  return { rows, strips, cols };
 }

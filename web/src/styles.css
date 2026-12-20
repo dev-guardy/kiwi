@@ -3759,6 +3759,15 @@ del.struck {
 }
 /* A unit, a source, a note under a table: in small print, as the source sets it. */
 /* The caption a document gives a table or a figure, over it. */
+/* A note number the source set small and raised after a word: raised again, quieter than the text. */
+.seg-text .seg-note {
+  margin-left: 1px;
+  color: var(--text-3);
+  font-size: 0.72em;
+  font-variant-numeric: tabular-nums;
+  line-height: 0;
+  vertical-align: super;
+}
 .seg-text p.caption {
   margin: var(--sp-6) 0 var(--sp-3);
   font-weight: 600;

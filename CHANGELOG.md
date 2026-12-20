@@ -11,6 +11,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- A picture read for its text (a screenshot, a photographed notice, a scanned page) is drawn for the vision model by
+  the height of its lines of text, with its blank margin cut away, and read in bands when that makes it too large
+  for the model's window, whatever its proportions. A screenshot of a wide window was drawn by its shorter side and
+  read with words dropped or written out in Latin letters; drawn this way the same model reads it as written. A picture
+  of a screen is copied for what it shows, without the screen's buttons, counts ("2 comments") and side boxes, and a
+  raised note number is written apart (`[1,2]`) instead of being run into the word before it. Readings of such
+  pictures made before are made again when their files are read again (`cli reparse`).
+- Note numbers in a source's text ("…이다[1,2]", "[12]" after a sentence of a printed encyclopedia page, a Markdown
+  note's mark) are set small and raised where the source shows the text, as the original set them.
 - Search has tabs for what people look for: all, wiki, blog, community, images and files. A file opens as the file
   itself, at the page the result or a citation points to, with the passage shaded and the words searched for marked,
   in the app's own viewer (Word files, decks and workbooks are printed to PDF for it). Readers no longer see how a

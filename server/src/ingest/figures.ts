@@ -29,9 +29,12 @@ const SLIDE_READING = 3;
 export const FIGURE_READING = 2;
 /**
  * The same for a page that is a picture (a scan, a screenshot, a photographed notice). 2: drawn large enough for its
- * letters to be read, a tall one in bands (llm/legible.ts); a screenshot read at its own size had names wrong.
+ * letters to be read, a tall one in bands (llm/legible.ts); a screenshot read at its own size had names wrong. 3: drawn
+ * by the height of its lines of text, its blank margin cut away, a large one in bands whatever its proportions; a
+ * screenshot copied for what it shows, without the screen's buttons, counts and side boxes; a raised note number kept
+ * apart in brackets.
  */
-const PAGE_READING = 2;
+const PAGE_READING = 3;
 
 interface PageReading {
   kind: 'page';

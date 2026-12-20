@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useT } from '../i18n';
+import { noteMarks } from '../note-marks';
 import { withoutPlace } from '../passage';
 import { PICTURE, pictureUrl, withoutPictures } from '../pictures';
 import { TableWrap } from './ui';
@@ -441,6 +442,23 @@ export function withPictures(text: string, segment: string | undefined, mark: (s
   return out.length ? out : mark(text);
 }
 
+/** Text with its note numbers set small and raised, as they stand in the original; the words between are `mark`ed. */
+function withNoteMarks(text: string, mark: (s: string) => ReactNode): ReactNode {
+  const parts = noteMarks(text);
+  if (parts.length === 1 && 'words' in parts[0]!) return mark(text);
+  return parts.map((p, k) =>
+    'note' in p ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the runs of one line of text, in order
+      <sup key={k} className="seg-note">
+        {p.note}
+      </sup>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the runs of one line of text, in order
+      <span key={k}>{mark(p.words)}</span>
+    ),
+  );
+}
+
 /** `id`: the passage the text is, whose pictures it shows where its table cells held them. */
 export function SegText({
   text,
@@ -455,7 +473,8 @@ export function SegText({
 }) {
   const t = useT();
   const lines = label ? withoutLabel(text.split('\n'), label) : text.split('\n');
-  const plainMark = mark ?? ((s: string) => s);
+  const given = mark ?? ((s: string) => s);
+  const plainMark = (s: string) => withNoteMarks(s, given);
   const m = (s: string) => withPictures(s, id, plainMark);
   return (
     <div className="seg-text">
