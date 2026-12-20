@@ -501,6 +501,18 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A book of rulings or any text that quotes articles as it reasons is no longer cut as a regulation from the first
+  article it quotes: a document is cut by the statute grammar only from articles that run in order. One such book had
+  dozens of pages under a single quoted article; each of its rulings is now a passage named by its question, a number
+  set against the word after it ("3.단기복무장교") read as a heading.
+- Tables of contents are taken out wherever they stand, as a run of entries with leader dots and pages (an ellipsis
+  counted as three dots), entries that wrapped onto a second line and, under a contents marker, the chapter and article
+  names listed without a page. Their entries had become passage names ("18. … ……… 44").
+- A word broken at a line's end is joined by what the document writes where no line breaks it, rather than always
+  glued between two Hangul letters: "수있는", "필요가있는", "것으로전망한다" and the like read "수 있는", "필요가 있는",
+  "것으로 전망한다" across the regulations and reports tried. A heading printed larger that wrapped is one heading again
+  (its next line opening with a word that did not fit), a date broken after its month goes on with its day instead of
+  opening item "28.", and words a PDF draws twice in one place are read once ("목목 차차").
 - A page brought up to date after one of its sources was read again keeps its citations. Lines citing a passage that
   the new reading cut differently lost their citations when the page was revised, as if the source had dropped them;
   they are now cited as the passage that holds the text now, as the page already showed them. This holds for blog

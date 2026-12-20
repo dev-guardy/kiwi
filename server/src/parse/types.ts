@@ -20,6 +20,11 @@ export interface Line {
    * it where the file marks none (segment/segmenter.ts, printedHeadings), which may be small print.
    */
   scale?: number;
+  /**
+   * PDF only, for a line printed larger than the body: how many of its own letters would still fit before the right
+   * margin. A heading that wrapped left less room than the word its next line opens with (segment/segmenter.ts).
+   */
+  room?: number;
   /** This line stands for a picture at this place in the reading order. `text` is its caption, or empty. */
   figure?: Figure /** This text stands in for the picture with this hash until the picture has been read; then the reading replaces it. */;
   fallbackFor?: string;

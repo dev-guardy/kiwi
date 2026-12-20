@@ -406,3 +406,126 @@ describe('lines of a wrapped paragraph joined again', () => {
     expect(wrapGlue('Section 3 -', 'the scope')).toBe(' ');
   });
 });
+
+describe('a book of rulings', () => {
+  // A ruling's reasons quote the articles they rest on, in no order: no regulation starts there.
+  const ruling = (n: number, title: string, quoted: number[]): Line[] => [
+    { text: `${n}.${title}`, page: n, scale: 1.6, room: 1 },
+    { text: '해당하는지 여부', page: n, scale: 1.6, room: 30 },
+    { text: '【질의요지】', page: n },
+    ...prose(2, n),
+    ...quoted.map((q) => ({
+      text: `제${q}조(휴가) ① 이 조는 질의에서 인용한 조문의 내용이며 답변의 근거가 된다.`,
+      page: n,
+    })),
+    ...prose(2, n),
+  ];
+  const lines: Line[] = [
+    { text: '서 문', page: 1, scale: 1.6, room: 20 },
+    ...prose(3, 1),
+    { text: '목 차', page: 2 },
+    { text: '제 1 장 인 사 …………………… 1', page: 2 },
+    { text: '1.가람시 공무원의 연가 사용이 휴직 기간에 포함되는지', page: 2 },
+    { text: '여부 ……………………………… 3', page: 2 },
+    { text: '2.당직 근무 후 휴무일이 연가에 해당하는지 여부 ……… 7', page: 2 },
+    { text: '3.예비군 훈련 기간이 근속에 포함되는지 여부 ………… 9', page: 2 },
+    { text: '제 1 장 인 사', page: 3, scale: 1.6, room: 20 },
+    ...ruling(1, '가람시 공무원의 연가 사용이 휴직 기간에 포함되는지', [20, 46]),
+    ...ruling(2, '당직 근무 후 휴무일이 연가에 해당하는지', [6, 31]),
+    ...ruling(3, '예비군 훈련 기간이 근속에 포함되는지', [12]),
+  ];
+  const seg = segmentFile(file(lines));
+  const labels = [...new Set(seg.segments.map((s) => s.label.replace(/\s*\(.*\)$/, '')))];
+
+  it('takes its contents out, entries that wrapped and leaders printed as ellipses included', () => {
+    expect(labels.some((l) => l.includes('…'))).toBe(false);
+    expect(seg.segments.some((s) => s.text.includes('…'))).toBe(false);
+    expect(labels).toContain('제 1 장 인 사');
+  });
+
+  it('cuts it by its rulings, each named whole, though its reasons quote articles', () => {
+    expect(seg.statuteFrom).toBeNull();
+    expect(labels).toEqual([
+      '서 문',
+      '제 1 장 인 사',
+      '1.가람시 공무원의 연가 사용이 휴직 기간에 포함되는지 해당하는지 여부',
+      '2.당직 근무 후 휴무일이 연가에 해당하는지 해당하는지 여부',
+      '3.예비군 훈련 기간이 근속에 포함되는지 해당하는지 여부',
+    ]);
+  });
+
+  it('keeps a regulation whose articles run in order a regulation, its contents taken out', () => {
+    const regulation: Line[] = [
+      { text: '시험부대 보안점검 규정', page: 1 },
+      { text: '목 차', page: 1 },
+      { text: '제 1 장 총칙', page: 1 },
+      { text: '제1조 (목적) ································ 1', page: 1 },
+      { text: '제2조 (정의) ································ 1', page: 1 },
+      { text: '제 2 장 점검', page: 1 },
+      { text: '제3조 (점검) ································ 2', page: 1 },
+      { text: '부 칙 ······································· 3', page: 1 },
+      { text: '제1장 총칙', page: 2 },
+      { text: '제1조(목적) 이 규정은 시험부대의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
+      { text: '제2조(정의) 이 규정에서 사용하는 용어의 뜻은 다음과 같다.', page: 2 },
+      { text: '제2장 점검', page: 2 },
+      { text: '제3조(점검) 부대장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
+      { text: '부 칙<제1호, 2026. 1. 2.>', page: 3 },
+      { text: '이 규정은 발령한 날부터 시행한다.', page: 3 },
+    ];
+    const cut = segmentFile(file(regulation));
+    expect(cut.segments.filter((s) => s.kind === 'article').map((s) => s.label)).toEqual([
+      '제1조(목적)',
+      '제2조(정의)',
+      '제3조(점검)',
+    ]);
+    expect(cut.segments.some((s) => s.text.includes('·····'))).toBe(false);
+  });
+});
+
+describe('a line break', () => {
+  it('is read by what the document writes where no line breaks it', () => {
+    const lines: Line[] = [
+      ...prose(1),
+      // The two halves written as one word elsewhere, and the two words written one after the other elsewhere.
+      { text: '이 조항에서 해당 진급연도의 전년도 12월에 정년전역일이 도래하는 장교를 정한다.', page: 1 },
+      { text: '국방부 내 조직으로 둘 수 있는지 검토한다는 의견이 있다.', page: 1 },
+      { text: '연도가 바뀌기 전 12월에 정년전역', page: 1, full: true },
+      { text: '일이 도래하는 장교의 경우를 본다. 이를 국방부 내 조직으로', page: 1, full: true },
+      { text: '둘 수 있는지가 쟁점이다.', page: 1 },
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text).toContain('12월에 정년전역일이 도래하는 장교의 경우를 본다. 이를 국방부 내 조직으로 둘 수 있는지가');
+  });
+
+  it('carries a date over to its day, and opens no item there', () => {
+    const lines: Line[] = [
+      ...prose(1),
+      { text: '이는 이중처벌금지의 원칙에 저촉되는 것이 아니다(대법원 2001. 7.', page: 1, full: true },
+      { text: '28. 선고 2000다1234 판결)', page: 1 },
+      ...prose(1),
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.segments.map((s) => s.label).some((l) => l.startsWith('28.'))).toBe(false);
+    expect(seg.segments.map((s) => s.text).join('\n')).toContain('(대법원 2001. 7. 28. 선고 2000다1234 판결)');
+  });
+
+  it('joins a numbered heading wrapped where its line ran out, and no row of a box under a heading', () => {
+    const lines: Line[] = [
+      { text: '1.가람시 공공기관 해당 여부와 그에 따른', page: 1, scale: 1.6, room: 1.2 },
+      { text: '적용 범위', page: 1, scale: 1.6, room: 30 },
+      ...prose(2),
+      // A box of labels and values printed larger, each line short of the margin.
+      { text: '2.주요 지표', page: 2, scale: 1.3, room: 20 },
+      { text: '시가총액 786,111십억원', page: 2, scale: 1.2, room: 4.6 },
+      { text: '발행주식수 712,702천주', page: 2, scale: 1.2, room: 4.6 },
+      ...prose(2, 2),
+    ];
+    const seg = segmentFile(file(lines));
+    expect(seg.segments[0]!.label).toBe('1.가람시 공공기관 해당 여부와 그에 따른 적용 범위');
+    const box = seg.segments.map((s) => s.text).join('\n');
+    expect(box).toContain('2.주요 지표\n');
+    expect(box).toContain('시가총액 786,111십억원\n발행주식수 712,702천주');
+  });
+});

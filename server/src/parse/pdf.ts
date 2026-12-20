@@ -857,16 +857,23 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     const garbled = garbledFonts(texts.map((it) => ({ str: it.str, font: it.fontName })));
     let unreadable = garbled.unreadable;
     const items: Item[] = [];
+    // Words drawn twice in the same place (a heading printed again over itself, a page drawn over its template) are
+    // read once: read twice they come out letter by letter in turn ("목목 차차").
+    const drawn = new Set<string>();
     for (const it of unreadable ? [] : texts) {
       if (garbled.fonts.has(it.fontName)) continue;
       const t = upright ? along(upright, it.transform as Matrix) : (it.transform as number[]);
-      items.push({
+      const item = {
         str: it.str,
         x: t[4] ?? 0,
         y: t[5] ?? 0,
         w: it.width ?? 0,
         h: (upright ? Math.hypot(t[2] ?? 0, t[3] ?? 0) : it.height) || Math.abs(t[3] ?? 0) || 10,
-      });
+      };
+      const at = `${item.str}\u0000${Math.round(item.x * 2)}\u0000${Math.round(item.y * 2)}\u0000${Math.round(item.h)}`;
+      if (drawn.has(at)) continue;
+      drawn.add(at);
+      items.push(item);
     }
     // Tables are found from the lines drawn on the page; their text leaves the normal flow.
     let tables: PdfTable[] = [];
@@ -1346,12 +1353,15 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       const flattened = numbersWithoutTable(l.text);
       // Small print is recorded too: a heading over notes set smaller than the body stands out against them, not against the body.
       const marked = (scale >= 1.2 || (scale > 0 && scale <= 0.9)) && !echoes(l);
+      // A heading's room left on its line, in its own letters: what decides whether its next line is its rest.
+      const room = scale >= 1.2 && l.size ? Math.max(0, Math.round(((edge - l.right) / l.size) * 10) / 10) : undefined;
       out.push({
         text: l.text,
         page,
         full,
         trailingSpace: l.endsWithSpace,
         ...(marked ? { scale } : {}),
+        ...(marked && room !== undefined ? { room } : {}),
         ...(flattened ? { quality: ['table_flattened' as const] } : {}),
       });
     }

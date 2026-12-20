@@ -76,8 +76,10 @@ const ADDENDUM = /^부\s*칙(?:\s*[<〈(（[].*)?$/;
 const ADDENDUM_INLINE = /^부\s*칙\s+(?:[①1]\s*)?이\s+[가-힣]{2,6}[은는]\s.{4,}/;
 const APPENDIX =
   /^[[［【<〈]?\s*(별표|별지|별첨|서식|붙임)\s*(?:제?\s*(\d+)\s*호?(?:\s*의\s*(\d+))?)?\s*(?:서식)?\s*[\]］】>〉]?/;
+// An item's number or letter is followed by a space, or set straight against the Hangul after it, as a PDF that
+// prints no space after its marks has it ("3.단기복무장교", "가.국방정보본부장").
 const PARAGRAPH_START =
-  /^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}\.\s|\d{1,2}\)\s|[가나다라마바사아자차카타파하]\.\s|[가나다라마바사아자차카타파하]\)\s|[-•∙◦○●□■◆◇▶※*]\s?|<[^>]{2,40}>$)/;
+  /^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}\.(?:\s|(?=[가-힣「『‘“]))|\d{1,2}\)\s|[가나다라마바사아자차카타파하]\.(?:\s|(?=[가-힣「『‘“]))|[가나다라마바사아자차카타파하]\)\s|[-•∙◦○●□■◆◇▶※*]\s?|<[^>]{2,40}>$)/;
 
 /** Whether a line opens an item or a paragraph of its own (a number, a letter, a mark): never the rest of the line above. */
 export const opensItem = (text: string): boolean => PARAGRAPH_START.test(text.trim());
@@ -140,6 +142,10 @@ const squash = (s: string) => s.replace(/\s+/g, '');
  * issuing ministry's own file, which lists every enactment and amendment
  * ("제정 가람시 훈령 제N호(날짜)" … "개정 가람시 훈령 제M호(날짜)") above the title.
  */
+/** Leader dots drawn at least this long, and a page at the end, make a line of a table of contents. */
+const CONTENTS_DOTS = 6;
+/** Entries of a table of contents one after another, at the least, for it to be taken out whole. */
+const CONTENTS_RUN = 3;
 /** A run of leader dots, as a table of contents sets between a name and its page. A title has none. */
 const LEADERS = /[·•.․‥…ㆍ･]{4,}/;
 
@@ -293,12 +299,76 @@ export function readHeader(lines: Line[], titleHint?: string): DocumentHeader {
   return header;
 }
 
+/** How long the longest run of leader dots in a line is drawn: "…" is three dots and "‥" two. */
+function leaderDots(t: string): number {
+  let most = 0;
+  for (const m of t.matchAll(/[·.․‥…•ㆍ･]+/g))
+    most = Math.max(
+      most,
+      [...m[0]].reduce((n, c) => n + (c === '…' ? 3 : c === '‥' ? 2 : 1), 0),
+    );
+  return most;
+}
+
+/** A line of a table of contents: a run of leader dots, and the page it names at its end ("… 44", "··· 33-3", "··· 1 9"). */
+const contentsEntry = (t: string) =>
+  leaderDots(t) >= CONTENTS_DOTS && /\d{1,4}(?:\s*[-–]\s*\d{1,4})?\s*$/.test(t) && /\p{L}/u.test(t);
+/** A wrapped entry's first line goes on in the next: the next line is its tail, opening without a number of its own. */
+const opensEntry = (t: string) => /^(?:제\s*\d+|\d{1,3}[.)]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|[가나다라마바사아자차카타파하][.)])/.test(t);
+
+/**
+ * A table of contents wherever it stands: three entries or more one after another, each a name, leader dots and a page
+ * ("18. 세계군인체육대회에 참가하기 위한 현역병의 복무기간 연장가능성 ……… 44"), with the first lines of entries
+ * that wrapped onto a second. Taken out whole: its entries would otherwise be read as headings with nothing under them.
+ * A single line with leaders in the text (a total and its figure) stays.
+ */
+function withoutContentsRuns(lines: Line[]): Line[] {
+  const drop = new Set<number>();
+  for (let i = 0; i < lines.length; ) {
+    if (!contentsEntry(lines[i]!.text.trim())) {
+      i++;
+      continue;
+    }
+    const run = [i];
+    let j = i + 1;
+    while (j < lines.length) {
+      const t = lines[j]!.text.trim();
+      if (contentsEntry(t)) run.push(j++);
+      // The first line of an entry that wrapped: the line after it is that entry's tail.
+      else if (
+        j + 1 < lines.length &&
+        t.length <= 80 &&
+        contentsEntry(lines[j + 1]!.text.trim()) &&
+        !opensEntry(lines[j + 1]!.text.trim())
+      )
+        run.push(j++);
+      else break;
+    }
+    const entries = run.filter((k) => contentsEntry(lines[k]!.text.trim())).length;
+    if (entries >= CONTENTS_RUN) {
+      // An entry wrapped across the run's start: its first line stands just before.
+      const first = lines[i]!.text.trim();
+      if (
+        i > 0 &&
+        !opensEntry(first) &&
+        lines[i - 1]!.text.trim().length <= 80 &&
+        opensEntry(lines[i - 1]!.text.trim())
+      )
+        drop.add(i - 1);
+      for (const k of run) drop.add(k);
+    }
+    i = j;
+  }
+  return drop.size ? lines.filter((_, k) => !drop.has(k)) : lines;
+}
+
 /**
  * Drops a table of contents. Its entries look like headings ("제 1 조 목적 5") and
  * would otherwise be cut into empty segments. The body starts where the numbering
  * restarts: the second "제1장", or the second "제1조" when there are no chapters.
  */
-function stripContents(input: Line[]): Line[] {
+function stripContents(given: Line[]): Line[] {
+  const input = withoutContentsRuns(given);
   // Entries with a page number or dot leaders are contents lines wherever they are.
   const entry = (t: string) =>
     /^(?:제\s*\d+\s*[조장절편관]|부\s*칙|별표|별지|[[［【<〈]\s*별[표지])/.test(t) &&
@@ -317,6 +387,42 @@ function stripContents(input: Line[]): Line[] {
   // followed by text, or the first ordinary sentence.
   const toc = lines.findIndex((l, i) => i < 150 && /^목\s*차$/.test(l.text.trim()));
   if (toc === -1) return lines;
+  // Contents set with leaders and pages are gone already, as a run (withoutContentsRuns). What is left of them under
+  // the marker are the headings they named without a page ("제 2 장 위험관리 제도의 수립 및 운영"), each printed again
+  // in the body: they go while what follows is printed again further on. The body's own headings are printed once.
+  const marker = given.indexOf(lines[toc]!);
+  if (given.slice(marker + 1, marker + 6).some((l) => contentsEntry(l.text.trim()))) {
+    // The leftovers are the run of division headings under the marker, as far as the last of them printed again
+    // further on (a heading worded otherwise in the body does not end the run); a book whose body begins under the
+    // marker with a chapter printed once keeps it. Only headings go: a text printed twice over keeps its body.
+    // An article is known by its number and its name, whatever the body writes after them on the same line.
+    const keyOf = (line: string) => {
+      const t = line
+        .trim()
+        .replace(/\s*[<〈].*$/, '')
+        .replace(/[·.…‥\s]+\d{1,4}$/, '');
+      return (ARTICLE.exec(t)?.[0] ?? t).replace(/[^\p{L}\p{N}]/gu, '');
+    };
+    const lastAt = new Map<string, number>();
+    for (const [i, l] of lines.entries()) lastAt.set(keyOf(l.text), i);
+    // A division, an addendum, an appendix, or an article named and nothing more ("제1조 (목적)"), as contents list them.
+    const division = (line: string) => {
+      // Its page, where contents give one after a mark or two ("제50조(…) · 17"), aside.
+      const t = line.replace(/[·.…‥\s]+\d{1,4}$/, '');
+      const article = ARTICLE.exec(t);
+      return (
+        DIVISION.test(t) || ADDENDUM.test(t) || APPENDIX.test(t) || (!!article && t.length - article[0].length <= 2)
+      );
+    };
+    let end = toc;
+    for (let k = toc + 1; k < lines.length && division(lines[k]!.text.trim()); k++)
+      if ((lastAt.get(keyOf(lines[k]!.text)) ?? -1) > k) end = k;
+    let from = end + 1;
+    // The headings that open the body ("제1장 총칙") sit just above its first article, printed again in a copy of it.
+    if (from < lines.length && ARTICLE.test(lines[from]!.text.trim()))
+      while (from - 1 > toc && /^제\s*1\s*(?:장|절|편|관)(?!\s*의)/.test(lines[from - 1]!.text.trim())) from--;
+    return [...lines.slice(0, toc), ...lines.slice(from)];
+  }
   const headingLike = (t: string) =>
     /^(?:제\s*\d+\s*(?:조|장|절|편|관)|부\s*칙|[[［【<〈]?\s*별[표지]|\d{1,4}$)/.test(t);
   const prose = (t: string) => {
@@ -354,7 +460,7 @@ const WORD_END = /[은는을를의에와과고며면여및,.;:)\]」』”"·]$/
  * "high-level", never "high- level"): whether the hyphen was the word's own or the
  * typesetter's, a space would split the word in two.
  */
-export function wrapGlue(prev: string, next: string, trailingSpace?: boolean): '' | ' ' {
+export function wrapGlue(prev: string, next: string, trailingSpace?: boolean, written?: Written): '' | ' ' {
   if (/\p{Script=Latin}-$/u.test(prev) && /^\p{Ll}/u.test(next)) return '';
   if (trailingSpace) return ' ';
   const a = prev[prev.length - 1];
@@ -362,11 +468,72 @@ export function wrapGlue(prev: string, next: string, trailingSpace?: boolean): '
   if (!a || !b) return '';
   if (isHangulish(b) && PARTICLE_START.test(next)) return '';
   if (WORD_END.test(prev)) return ' ';
+  if (written && isHangulish(a) && isHangulish(b)) {
+    // What the document writes where no line breaks it decides: the two halves as one word ("정년전역" + "일이", as
+    // "정년전역일이" stands elsewhere), or the two as words one after the other ("조직으로 둘").
+    const left = bareWord(prev.slice(prev.lastIndexOf(' ') + 1));
+    const right = bareWord(next.split(' ', 1)[0]!);
+    if (written.words.has(left + right)) return '';
+    // A letter alone is no word to go by: forms set a label's letters apart ("범 위").
+    if ([...left].length >= 2 && written.pairs.has(`${left} ${right}`)) return ' ';
+    // Failing both, two words each written on its own are two when words open with the second's first letter more
+    // often than they hold it ("테슬라가" + "전기차"); a word that goes on a verb ("확산" + "될수록", "지정" + "하여야")
+    // opens with a letter words hold far more often than they open with.
+    const opens = written.opens.get(right[0] ?? '');
+    if (
+      [...left].length >= 2 &&
+      written.words.has(left) &&
+      written.words.has(right) &&
+      opens &&
+      opens.first + opens.inside >= OPENS_SEEN &&
+      opens.first > opens.inside
+    )
+      return ' ';
+  }
   if (/\d/.test(a) && isHangulish(b)) return '';
   if (isHangulish(a) && isHangulish(b)) return '';
   if (/[([「『“"]/.test(a)) return '';
   return ' ';
 }
+
+/** A word without the marks around it: quotes, brackets, punctuation. */
+const bareWord = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+/**
+ * What a document writes where no line breaks it, from each line's words but its first and its last (which may be the
+ * halves of a word a break cut) and every word of a table's row: the words, the pairs of words written one after the
+ * other, and for each letter how often a word opens with it against how often it stands inside one (wrapGlue).
+ */
+export interface Written {
+  words: Set<string>;
+  pairs: Set<string>;
+  opens: Map<string, { first: number; inside: number }>;
+}
+
+function wordsWritten(lines: readonly Line[]): Written {
+  const written: Written = { words: new Set(), pairs: new Set(), opens: new Map() };
+  for (const l of lines) {
+    if (l.figure || !l.text) continue;
+    const all = l.text.split(/\s+/).map(bareWord);
+    const whole = l.table ? all : all.slice(1, -1);
+    whole.forEach((w, i) => {
+      if (!w) return;
+      written.words.add(w);
+      if (i > 0 && whole[i - 1]) written.pairs.add(`${whole[i - 1]} ${w}`);
+      [...w].forEach((c, k) => {
+        if (!isHangulish(c)) return;
+        const n = written.opens.get(c) ?? { first: 0, inside: 0 };
+        if (k === 0) n.first++;
+        else n.inside++;
+        written.opens.set(c, n);
+      });
+    });
+  }
+  return written;
+}
+
+/** A letter seen this many times at the least tells whether words open with it. */
+const OPENS_SEEN = 5;
 
 interface Para {
   text: string;
@@ -404,9 +571,18 @@ const SPREAD = /\S {2,}\S/;
 
 /** The letters Korean documents number items with, in their order: "가.", "나.", … "하.". */
 const LETTERS = '가나다라마바사아자차카타파하';
-const LETTER_ITEM = /^([가나다라마바사아자차카타파하])[.)]\s/;
+const LETTER_ITEM = /^([가나다라마바사아자차카타파하])(?:[.)]\s|\.(?=[가-힣「『‘“]))/;
 
-function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySize = false): Para[] {
+/** A line that ends in a year and a month, the day still to come: "…(대법원 1992. 7.". */
+const DATE_TO_MONTH = /(?:^|\D)(?:19|20)\d{2}\s*\.\s*\d{1,2}\s*\.\s*$/;
+/** A line printed this many times larger than the body text is a heading's. */
+const HEADING_SCALE = 1.15;
+/** How wide a word is set, in the letters of a Hangul face: a Latin letter, a figure or a mark takes about half. */
+const lettersWide = (word: string) => [...word].reduce((n, c) => n + (isHangulish(c) ? 1 : 0.55), 0);
+/** A heading wrapped over lines holds this many characters at the most, all its lines together. */
+const HEADING_LONGEST = 120;
+
+function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySize = false, written?: Written): Para[] {
   const out: Para[] = [];
   let prev: Line | undefined;
   let lastLetter = -1;
@@ -429,7 +605,9 @@ function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySi
     // "다." opens an item only after "나.": a sentence wrapped after its stem ("상향 조정했" / "다. 도킹 …") is not a list.
     const letter = LETTER_ITEM.exec(text);
     const inTurn = !letter || LETTERS.indexOf(letter[1]!) === 0 || LETTERS.indexOf(letter[1]!) === lastLetter + 1;
-    const opens = PARAGRAPH_START.test(text) && inTurn;
+    // A date broken after its month ("(대법원 1992. 7." / "28. 선고 …") goes on with its day: no item opens there.
+    const dayOfDate = !!prev && DATE_TO_MONTH.test(prev.text) && /^\d{1,2}\.\s/.test(text);
+    const opens = PARAGRAPH_START.test(text) && inTurn && !dayOfDate;
     // A line set as runs far apart ("COMPANY UPDATE    가람전자", a label and its value) reaches the margin without
     // being wrapped: a wrapped line is one run. The PDF parser marks such a gap with two spaces.
     const spread = !!prev && (SPREAD.test(prev.text) || SPREAD.test(text));
@@ -442,11 +620,40 @@ function toParagraphs(lines: Line[], startsUnit: (text: string) => boolean, bySi
       !resized &&
       !row &&
       !spread &&
-      !startsUnit(text) &&
+      (!startsUnit(text) || dayOfDate) &&
       !opens;
+    // A heading printed larger than the text and wrapped where its measure ends goes on in a line of its own size that
+    // opens nothing ("1.군 보건의료기관이 ‘공공보건의료기관’에" / "해당하는지 여부"): its lines stop short of the margin,
+    // as a heading's do, and are one heading.
+    const headingGoesOn =
+      bySize &&
+      !!prev &&
+      !!last &&
+      !last.table &&
+      (prev.scale ?? 1) >= HEADING_SCALE &&
+      // It wrapped: the word this line opens with would not have fitted in the room left on the line above. Only a
+      // heading the text numbers or marks goes on so: a label and its value, an item of a list, a line that ends in a
+      // figure, are rows of a box.
+      prev.room !== undefined &&
+      startsUnit(last.text) &&
+      !spread &&
+      !/\d[\d,.%)]*$/.test(prev.text) &&
+      lettersWide(text.split(' ', 1)[0]!) > prev.room &&
+      Math.abs((line.scale ?? 1) - (prev.scale ?? 1)) < 0.05 &&
+      !line.table &&
+      !line.apart &&
+      !startsUnit(text) &&
+      !opens &&
+      last.text.length + text.length <= HEADING_LONGEST;
     if (letter && inTurn) lastLetter = LETTERS.indexOf(letter[1]!);
-    if (continues && last) {
-      last.text += wrapGlue(last.text, text, prev?.trailingSpace) + text;
+    if ((continues || headingGoesOn) && last) {
+      // A heading that left a letter's room or more and still went on below broke where a word ends: a setting that
+      // breaks anywhere would have filled the room with the word's next letters.
+      const glue =
+        headingGoesOn && !continues && (prev?.room ?? 0) >= 1
+          ? ' '
+          : wrapGlue(last.text, text, prev?.trailingSpace, written);
+      last.text += glue + text;
     } else
       out.push({
         text,
@@ -764,7 +971,7 @@ function segmentRegulation(paras: Para[], maxTokens: number): SegmentDraft[] {
 // Numbering that opens a part of a document: "제2장 …", "Ⅱ. …", "3. …", "3.1 …", and the divisions English
 // rules are written in ("Chapter 2 …", "Article 3 (Leave)", "Section 4. …").
 const GENERIC_HEADING =
-  /^(?:제\s*\d+\s*[장절편]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|[IVX]{1,4}\.\s|\d{1,2}\.\s|\d{1,2}(?:\.\d{1,2}){1,3}\.?\s|[□■◆●]\s?|(?:Chapter|Part|Article|Section|Clause|Annex|Appendix|Schedule|CHAPTER|PART|ARTICLE|SECTION|ANNEX|APPENDIX|SCHEDULE)\s+(?=(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])(?:[\s.:(—–-]|$)))(.{1,60})$/;
+  /^(?:제\s*\d+\s*[장절편]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|[IVX]{1,4}\.\s|\d{1,2}\.(?:\s|(?=[가-힣「『‘“]))|\d{1,2}(?:\.\d{1,2}){1,3}\.?\s|[□■◆●]\s?|(?:Chapter|Part|Article|Section|Clause|Annex|Appendix|Schedule|CHAPTER|PART|ARTICLE|SECTION|ANNEX|APPENDIX|SCHEDULE)\s+(?=(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])(?:[\s.:(—–-]|$)))(.{1,60})$/;
 
 /** A figure standing alone, with at most a unit or a mark: "40", "2.2배", "500,000원", "403.9만", "-3.5%", "4.0%p", "2026F", "▲3.1". */
 const FIGURE = /^[-+(▲▼△▽]?\d[\d.,]*(?:%p?|배|x|bp|[만억조천]?원|[만억조천]|[FE])?\)?$/i;
@@ -1092,6 +1299,16 @@ const PROSE_CHARS = 600;
 function statuteStart(lines: Line[]): number {
   const starts = lines.flatMap((l, i) => (ARTICLE.test(l.text.trim()) ? [i] : []));
   if (starts.length < 3) return -1;
+  // A regulation numbers its own articles in order: most steps from one to the next go up by one (제4조, 제5조) or to
+  // an article put in between (제5조의2). Articles a text quotes as it reasons (제20조, then 제46조, then 제6조, as a
+  // book of rulings does) stand in no order, and the text stays a text.
+  const numbers = starts
+    .filter((i) => !REFERENCE.test(lines[i]!.text.trim()))
+    .map((i) => Number(ARTICLE.exec(lines[i]!.text.trim())![1]));
+  let inOrder = 0;
+  for (let k = 1; k < numbers.length; k++)
+    if (numbers[k] === numbers[k - 1]! + 1 || numbers[k] === numbers[k - 1]) inOrder++;
+  if (numbers.length < 3 || inOrder < (numbers.length - 1) * ARTICLES_IN_ORDER) return -1;
   const first = starts.find((i) => !REFERENCE.test(lines[i]!.text.trim())) ?? starts[0]!;
   let prose = 0;
   let chars = 0;
@@ -1114,6 +1331,9 @@ function statuteStart(lines: Line[]): number {
   return at;
 }
 
+/** The share of steps between a regulation's articles that go up by one, at the least. */
+const ARTICLES_IN_ORDER = 0.5;
+
 const statuteUnit = (t: string) =>
   ARTICLE.test(t) || DIVISION.test(t) || ADDENDUM.test(t) || (APPENDIX.test(t) && /^[[［【<〈]/.test(t));
 const genericUnit = (t: string) => numberedHeading(t) && t.length <= 60;
@@ -1126,8 +1346,14 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
   const from = statuteStart(lines);
   const before = from === -1 ? lines : lines.slice(0, from);
   const statute = from === -1 ? [] : lines.slice(from);
-  const generic = before.length ? segmentGeneric(toParagraphs(before, genericUnit, true), maxTokens, slides) : [];
-  const articles = statute.length ? segmentRegulation(toParagraphs(statute, statuteUnit), maxTokens) : [];
+  // Only a PDF breaks its lines where the page ends them; its words written whole decide how a break is joined.
+  const written = parsed.format === 'pdf' ? wordsWritten(lines) : undefined;
+  const generic = before.length
+    ? segmentGeneric(toParagraphs(before, genericUnit, true, written), maxTokens, slides)
+    : [];
+  const articles = statute.length
+    ? segmentRegulation(toParagraphs(statute, statuteUnit, false, written), maxTokens)
+    : [];
   // Identical text can legitimately appear twice (two empty forms). Keep the first.
   const seen = new Set<string>();
   const unique = withFigures([...generic, ...articles.map((s) => ({ ...s, statute: true }))])

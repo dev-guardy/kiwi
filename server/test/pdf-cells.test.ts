@@ -122,3 +122,21 @@ describe('a page turned on its side', () => {
     ]);
   });
 });
+
+describe('words drawn twice in the same place', () => {
+  it('are read once, not letter by letter in turn', async () => {
+    const { makeTextPdf } = await import('./helpers/formats.ts');
+    const { parsePdf } = await import('../src/parse/pdf.ts');
+    // A heading printed again over itself, as a page drawn over its template is.
+    const heading = [
+      { x: 80, y: 700, text: 'Contents' },
+      { x: 80, y: 700, text: 'Contents' },
+    ];
+    const pdf = makeTextPdf([[...heading, { x: 80, y: 660, text: 'The harbour rules apply to every quay.' }]]);
+    const parsed = await parsePdf(pdf);
+    expect(parsed.lines.map((l) => l.text).filter((t) => /\w/.test(t))).toEqual([
+      'Contents',
+      'The harbour rules apply to every quay.',
+    ]);
+  });
+});
