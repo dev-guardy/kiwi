@@ -79,6 +79,7 @@ import type {
   TopPage,
   Vertical,
 } from './results.ts';
+import { markWeak } from './results.ts';
 import { INDEX } from './schema.ts';
 import { situationOf } from './situation.ts';
 import { keyWords } from './understand.ts';
@@ -229,7 +230,8 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
   // What each result on this page says about itself (search/facts.ts); read for these only, after ranking.
   // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
   const fold = req.group === true && !shape.deep && (vertical === 'all' || vertical === 'wiki');
-  const listed = fold ? foldBySource(ranked.hits) : ranked.hits;
+  // What the reranker judged to answer hardly at all, beside what it judged to answer, is marked: a page folds it away.
+  const listed = markWeak(fold ? foldBySource(ranked.hits) : ranked.hits);
   if (fold) ranked = { ...ranked, total: listed.length };
   const shown = listed.slice((page - 1) * size, page * size);
   const facts = await resultFacts(req.viewer, shown);

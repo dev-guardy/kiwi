@@ -11,6 +11,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Results the reranker judged to answer a query hardly at all (a tenth as well as the best or less), beside results it
+  judged to answer it, are folded at the end of the results page under "Less relevant results (n)". A query that
+  shares one word with a book's index no longer shows the index among the answers. Where nothing answers well, nothing
+  is folded; the API marks such results `weak`.
 - A picture read for its text (a screenshot, a photographed notice, a scanned page) is drawn for the vision model by
   the height of its lines of text, with its blank margin cut away, and read in bands when that makes it too large
   for the model's window, whatever its proportions. A screenshot of a wide window was drawn by its shorter side and

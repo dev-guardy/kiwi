@@ -172,6 +172,8 @@ export interface Hit {
   status?: string;
   score: number;
   exact?: boolean;
+  /** Judged to answer the query hardly at all beside a result that answers it: folded away at the end of the page. */
+  weak?: true;
   /** The query, when it is another name of this page rather than its title. */
   named_as?: string;
   /** A post's blogger and when it was written. */

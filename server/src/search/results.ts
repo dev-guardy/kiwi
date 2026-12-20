@@ -151,6 +151,30 @@ export interface SearchHit extends Partial<ResultFacts> {
   more?: MoreOfSource[];
   /** How many results of the source were folded under this one: `more` lists the first of them. */
   more_total?: number;
+  /**
+   * The reranker judged it to answer the query hardly at all, beside a result it judged to answer it (markWeak): a
+   * results page folds it away.
+   */
+  weak?: true;
+}
+
+/** The reranker's judgement a result must reach for those beside it to be weighed against it: one that answers. */
+export const STRONG = 0.5;
+/** A result judged to answer this share as well as the best or less, beside one that answers, is weak. */
+export const WEAK_SHARE = 0.1;
+
+/**
+ * Results the reranker judged to answer the query hardly at all, marked weak where another answers it: a query that
+ * shares one word with an index at the back of a book ("차량") finds that index, and it is no answer beside the rule
+ * that is. Where nothing answers well, nothing is weak: what there is, is what there is. A page asked for by name, or
+ * of the source the question names, is never weak. Pure.
+ */
+export function markWeak<H extends { relevance?: number; exact?: boolean; named?: true; weak?: true }>(hits: H[]): H[] {
+  const best = Math.max(0, ...hits.map((h) => h.relevance ?? 0));
+  if (best < STRONG) return hits;
+  return hits.map((h) =>
+    h.relevance !== undefined && !h.exact && !h.named && h.relevance < best * WEAK_SHARE ? { ...h, weak: true } : h,
+  );
 }
 
 /** A picture from a document (a chart, a diagram, a form, a photo) found by what was read in it. */

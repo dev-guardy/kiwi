@@ -1419,6 +1419,12 @@ export function SearchPage() {
         )}
       </div>
     ) : null;
+  // Results the reranker judged to answer hardly at all, at the end of a page that has some it judged to answer, are
+  // folded under one line: they are there for whoever looks, and do not stand among the answers.
+  const hits = res?.hits ?? [];
+  const firstWeak = hits.findIndex((h, i) => h.weak && hits.slice(i).every((x) => x.weak));
+  const answering = firstWeak > 0 ? hits.slice(0, firstWeak) : hits;
+  const weak = firstWeak > 0 ? hits.slice(firstWeak) : [];
   const result = (h: Hit, i: number) =>
     res && (
       <Result
@@ -1576,12 +1582,21 @@ export function SearchPage() {
               )}
               {modules ? (
                 <>
-                  {res.hits.slice(0, BEFORE_MODULES).map(result)}
+                  {answering.slice(0, BEFORE_MODULES).map(result)}
                   {modules}
-                  {res.hits.slice(BEFORE_MODULES).map((h, i) => result(h, i + BEFORE_MODULES))}
+                  {answering.slice(BEFORE_MODULES).map((h, i) => result(h, i + BEFORE_MODULES))}
                 </>
               ) : (
-                res.hits.map(result)
+                answering.map(result)
+              )}
+              {weak.length > 0 && (
+                <details className="results-weak">
+                  <summary>
+                    <Chevron size={14} />
+                    {t('search.weak', { n: weak.length })}
+                  </summary>
+                  {weak.map((h, i) => result(h, i + answering.length))}
+                </details>
               )}
               {v === 'community' && (res.threads ?? []).map((th) => <ThreadResult key={th.id} th={th} />)}
               {res.hits.length === 0 && (v !== 'community' || (res.threads ?? []).length === 0) && (

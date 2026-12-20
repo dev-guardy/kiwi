@@ -2598,6 +2598,39 @@ p.home-scope {
   text-decoration: none;
 }
 /* Above results that are passages of sources only: no page covers the query yet. */
+/* Results judged to answer the query hardly at all, folded under one quiet line at the end of the page. */
+.results-weak {
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.results-weak > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.results-weak > summary::-webkit-details-marker {
+  display: none;
+}
+.results-weak > summary:hover {
+  color: var(--text);
+}
+.results-weak > summary svg {
+  flex: none;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.results-weak[open] > summary svg {
+  transform: rotate(90deg);
+}
+.results-weak[open] > summary {
+  margin-bottom: var(--sp-4);
+}
 .results-note {
   display: flex;
   flex-wrap: wrap;
