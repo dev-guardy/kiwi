@@ -140,6 +140,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
+- Search reads what is asked about apart from how it is asked: "이종현 누구야", "합참의장이 누구인가요", "현재
+  지상작전사령부 참모장 알려줘" are searched by their key words, the question whole still judging the results. A name
+  is found however it is spaced in the source or in the query ("강신 철" in a table read from a PDF, "합참의장누구야"),
+  and with a particle on it ("진영승은"). A clause asked for by its source and number or heading ("국방 기록관리 훈령
+  제23조", "…훈령 기록물의 회수") comes first. On the development wiki, 441 queries for people and posts found the
+  answer first for 85% before and 94% after, and among the first six for 96% and 100%; 280 queries for sections and
+  clauses, 66% and 96% first. **Upgrade:** the index has a new view of each text field; run `cli reindex --drop`.
 - What arrives saying nothing new goes to the trash before it is filed, with the reason in the drive's activity: a
   file every word of which a source already here says (to readers who may all read that one), or a small file the
   agents are sure holds nothing to look up, such as a test file or a personal photo. A new edition, a correction,

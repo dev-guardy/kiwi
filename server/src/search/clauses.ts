@@ -41,7 +41,7 @@ type Read = 'word' | 'pair' | 'code';
 /** How a field is read, by its name as the schema gives it (search/schema.ts). */
 const readOf = (field: string): Read => {
   const name = field.split('^')[0]!;
-  return name.endsWith('.bigram') ? 'pair' : name.endsWith('.code') ? 'code' : 'word';
+  return name.endsWith('.bigram') || name.endsWith('.joined') ? 'pair' : name.endsWith('.code') ? 'code' : 'word';
 };
 
 /** The terms each way of reading makes of a text, at most. */

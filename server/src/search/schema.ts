@@ -7,9 +7,12 @@ import { os, SearchError } from './os.ts';
  * Korean analysis is configured by hand. The built-in `nori` analyzer drops
  * prefixes (비급여 → 급여, which inverts the meaning) and the `nori_number` filter
  * reads 조 as 10^12 (제12조 → 12000000000000), so neither is used. Each searchable
- * text field has three views: `ko` (morphemes), `.code` (identifiers kept whole:
- * 제12조, RD-200, 제2024-015호) and `.bigram` (a recall safety net for text the
- * morphological analyzer splits wrongly).
+ * text field has four views: `ko` (morphemes), `.code` (identifiers kept whole:
+ * 제12조, RD-200, 제2024-015호), `.bigram` (a recall safety net for text the
+ * morphological analyzer splits wrongly) and `.joined`, the pairs of letters of the text with the spaces
+ * between Hangul taken out. Korean is spaced loosely, and a file read from a PDF has spaces where a line
+ * wrapped inside a word ("강신 철" for 강신철 in a table cell): the pairs read either way the same, so a
+ * name or a post is found however it was spaced, in the source or in the query ("합참의장누구야").
  *
  * A wiki written in English (CONTENT_LANG=en) keeps the same tokenizer, which passes
  * words in Latin letters through whole, and adds English stemming to the main view, so
@@ -38,6 +41,12 @@ const analysis = {
       pattern: '[\\u318d\\u119e\\u00b7\\u2027\\uff65\\u2024\\u30fb\\u2219\\u2022\\u22c5]',
       replacement: ' ',
     },
+    // The spaces between two Hangul letters, for the pairs read regardless of spacing (`joined`).
+    hangul_join: {
+      type: 'pattern_replace',
+      pattern: '(?<=[\\uac00-\\ud7a3])\\s+(?=[\\uac00-\\ud7a3])',
+      replacement: '',
+    },
   },
   tokenizer: {
     ko_tok: { type: 'nori_tokenizer', decompound_mode: 'mixed', discard_punctuation: true },
@@ -46,7 +55,8 @@ const analysis = {
   filter: {
     ko_pos: {
       type: 'nori_part_of_speech',
-      // Endings, particles, adverbs and symbols. The prefix tag XPN is kept on purpose.
+      // Endings, particles, the copula (이다, 아니다: "누구야" is 누구 + 이 + 야), adverbs and symbols. The prefix
+      // tag XPN is kept on purpose.
       stoptags: [
         'EP',
         'EF',
@@ -76,6 +86,8 @@ const analysis = {
         'UNA',
         'NA',
         'VSV',
+        'VCP',
+        'VCN',
       ],
     },
     // Only where pages are written in English; they do nothing to a word that is not.
@@ -108,6 +120,7 @@ const analysis = {
     },
     code: { type: 'custom', tokenizer: 'whitespace', filter: ['code_parts', 'lowercase'] },
     bigram: { type: 'custom', char_filter: ['dots'], tokenizer: 'bigram_tok', filter: ['lowercase'] },
+    joined: { type: 'custom', char_filter: ['dots', 'hangul_join'], tokenizer: 'bigram_tok', filter: ['lowercase'] },
   },
 };
 
@@ -117,7 +130,9 @@ const text = (opts: { code?: boolean; bigram?: boolean; offsets?: boolean } = {}
   ...(opts.offsets ? { index_options: 'offsets' } : {}),
   fields: {
     ...(opts.code ? { code: { type: 'text', analyzer: 'code' } } : {}),
-    ...(opts.bigram ? { bigram: { type: 'text', analyzer: 'bigram' } } : {}),
+    ...(opts.bigram
+      ? { bigram: { type: 'text', analyzer: 'bigram' }, joined: { type: 'text', analyzer: 'joined' } }
+      : {}),
   },
 });
 
