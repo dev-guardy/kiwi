@@ -140,13 +140,14 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
-- Search reads what is asked about apart from how it is asked: "이종현 누구야", "합참의장이 누구인가요", "현재
-  지상작전사령부 참모장 알려줘" are searched by their key words, the question whole still judging the results. A name
-  is found however it is spaced in the source or in the query ("강신 철" in a table read from a PDF, "합참의장누구야"),
-  and with a particle on it ("진영승은"). A clause asked for by its source and number or heading ("국방 기록관리 훈령
-  제23조", "…훈령 기록물의 회수") comes first. On the development wiki, 441 queries for people and posts found the
-  answer first for 85% before and 94% after, and among the first six for 96% and 100%; 280 queries for sections and
-  clauses, 66% and 96% first. **Upgrade:** the index has a new view of each text field; run `cli reindex --drop`.
+- Search reads what is asked about apart from how it is asked. The morphological analyzer's parts of speech say which
+  words of a query those are (nouns, numbers, words in other scripts); pronouns, adverbs, verbs, endings and particles
+  are left to the meaning search and the cross-encoder, which still see the question whole. A name or a title is found
+  however it is spaced in the source or in the query (a name broken over two lines of a table cell read from a PDF, a
+  question typed without spaces). A part of a source asked for by the source's title and the part's key or heading
+  (a clause by its number) comes first. On the development wiki, 441 queries for people and posts found the answer
+  first for 85% before and 94% after (96% and 100% among the first six); 280 queries for sections and clauses, 66%
+  and 96% first. **Upgrade:** the index has a new view of each text field; run `cli reindex --drop`.
 - What arrives saying nothing new goes to the trash before it is filed, with the reason in the drive's activity: a
   file every word of which a source already here says (to readers who may all read that one), or a small file the
   agents are sure holds nothing to look up, such as a test file or a personal photo. A new edition, a correction,
@@ -157,13 +158,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   their account menu. A file handed in that way never becomes a new edition of a source another person brought: it
   stands on its own, related to it. `GET /api/me` says `can_hand_in`, and `GET /api/collections` lists where files
   can be handed in and who will read them. A file the platform hands in for its user is marked as come that way.
-- A query that names something by one of its names is searched under its other names too: "합참의장 누구야" also as
-  "합동참모의장 누구야", the words of the roster that answers it, and "CISA" as the agency's full name. The names are
+- A query that names something by one of its names is searched under its other names too: an abbreviated post as its
+  full title, the words of the roster that answers it, and an agency's acronym as its full name. The names are
   those of pages the reader may open (titles, former titles, aliases), and the cross-encoder is told them.
 - The MCP tool `search` (and `GET /api/agent/search`) takes `question`: the person's question word for word, where
   the query is one an assistant made of it in its own words. It is searched as well, and passages are judged by how
-  well they answer it. An assistant had searched "합참의장 누구야" as "합참의장" and "its duties and powers", and the
-  answer, who holds the post, was not among what it was given.
+  well they answer it. An assistant had searched a question about who holds a post as the post and "its duties and
+  powers", and the answer, who holds it, was not among what it was given.
 - KiWi is licensed under the Apache License, Version 2.0 (`LICENSE`, `NOTICE`). The server and web images carry
   both files and the OCI label `org.opencontainers.image.licenses`.
 - Formatting and lint for the whole repository with Biome (`pnpm lint`, `pnpm format`), and a check for unused
@@ -491,6 +492,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- In a table of a PDF printed from a browser or a word processor, a word cut by a narrow cell is whole again (a name
+  over two lines of a centred column), while a title that wrapped where its words end keeps its spaces, and a small
+  line over a large one (a number over a name) stays apart. Each table is read for how it breaks its lines.
 - A part of a source was found under the name of every concept whose passages fell in it most, as if it were that
   concept's page. Searching a post's name put a travel rule that names the post once second, just under the post's
   own page, and a list of generals said "Also known as" one of the posts it lists. Those names are now what the part

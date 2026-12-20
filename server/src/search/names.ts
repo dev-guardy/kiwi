@@ -2,7 +2,7 @@
  * The other names of what a query names, so that it is searched under each.
  *
  * A source writes a thing out where a person asks for it shortened, or the other way round: the
- * question "합참의장 누구야" names a post the roster that answers it calls 합동참모의장, and the two
+ * question "기조실장 누구야" names a post the roster that answers it calls 기획조정실장, and the two
  * share no word, so the roster was not found at all ("CISA" and the agency's full name likewise). The
  * wiki already knows what those names are names of: a page answers to its title, its former titles and
  * the aliases its sources give it (compile/aliases.ts). A part of the query that is one of those names
@@ -35,7 +35,7 @@ const HANGUL = /\p{Script=Hangul}$/u;
 
 /**
  * The spans of the query that may be names, each as written and in its normal form. In Korean a word
- * carries its particle ("합참의장은", "합동참모의장에게"): where the whole word names nothing, the word without
+ * carries its particle ("기조실장은", "기획조정실장에게"): where the whole word names nothing, the word without
  * its last syllable is tried, as long as two are left, and without its last two, as long as three are (two
  * syllables left of four are as often a shorter name inside a longer one as a name and its particle).
  */
@@ -79,7 +79,7 @@ export async function otherNamesIn(text: string, viewer: Viewer): Promise<AlsoCa
   const seen = rows.filter((r) => canSee(viewer, r));
   const out: AlsoCalled[] = [];
   const taken = new Set<string>();
-  // The longest spans first: "합동참모본부 의장" before "의장".
+  // The longest spans first: "가람시 기획조정실장" before "실장".
   for (const span of [...spans].sort((a, b) => b.said.length - a.said.length)) {
     if (out.length >= NAMES) break;
     if ([...taken].some((t) => t.includes(span.said) || span.said.includes(t))) continue;

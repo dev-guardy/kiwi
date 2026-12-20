@@ -655,7 +655,7 @@ describe('a title a cover sets in capitals', () => {
   it('is left alone where no title of the file has its words, and a title in case is not touched', () => {
     expect(casedFrom('ZERO TRUST ARCHITECTURE', ['Something else'])).toBe('ZERO TRUST ARCHITECTURE');
     expect(casedFrom('Zero Trust Architecture', [own])).toBe('Zero Trust Architecture');
-    expect(casedFrom('국방 기록관리 훈령', [own])).toBe('국방 기록관리 훈령');
+    expect(casedFrom('가람시 기록관리 규정', [own])).toBe('가람시 기록관리 규정');
   });
   it('is renamed to that case when its source is read again, and a title in case is not set back in capitals', () => {
     expect(titleWorthReplacing('NIST PRIVACY FRAMEWORK', 'NIST Privacy Framework')).toBe(true);

@@ -25,20 +25,20 @@ describe('picture tokens', () => {
   });
 
   it('leaves search the words of a row, spaces closed up', () => {
-    expect(withoutPictures(`| 합동참모의장 | ${cellPicture(A)} | 공군 대장 |`)).toBe('| 합동참모의장 | | 공군 대장 |');
+    expect(withoutPictures(`| 기획조정실장 | ${cellPicture(A)} | 부이사관 |`)).toBe('| 기획조정실장 | | 부이사관 |');
   });
 
   it('shows a picture once where its cell starts, the rows it spans repeating only its words', () => {
     const cells = [
       [
-        { paras: [cellPicture(A), '육군'], rowSpan: 2, colSpan: 1 },
-        { paras: ['참모총장'], rowSpan: 1, colSpan: 1 },
+        { paras: [cellPicture(A), '가람구'], rowSpan: 2, colSpan: 1 },
+        { paras: ['구청장'], rowSpan: 1, colSpan: 1 },
       ],
-      [{ paras: ['참모차장'], rowSpan: 1, colSpan: 1 }],
+      [{ paras: ['부구청장'], rowSpan: 1, colSpan: 1 }],
     ];
     expect(expandCells(cells)).toEqual([
-      [`${cellPicture(A)} 육군`, '참모총장'],
-      ['육군', '참모차장'],
+      [`${cellPicture(A)} 가람구`, '구청장'],
+      ['가람구', '부구청장'],
     ]);
   });
 

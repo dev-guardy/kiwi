@@ -27,7 +27,7 @@ describe('the parts of a query that may be names', () => {
     expect(spans[0]!.norms).toEqual(['공정위는', '공정위']);
     // Two syllables are always left, three where two are cut, and a word in Latin letters is read only as written.
     expect(nameSpans('국정').map((s) => s.norms)).toEqual([['국정']]);
-    expect(nameSpans('합동참모의장에게')[0]!.norms).toEqual(['합동참모의장에게', '합동참모의장에', '합동참모의장']);
+    expect(nameSpans('기획조정실장에게')[0]!.norms).toEqual(['기획조정실장에게', '기획조정실장에', '기획조정실장']);
     expect(nameSpans('CISAs')[0]!.norms).toEqual(['cisas']);
   });
 

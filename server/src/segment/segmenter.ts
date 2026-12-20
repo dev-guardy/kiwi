@@ -78,6 +78,9 @@ const APPENDIX =
   /^[[［【<〈]?\s*(별표|별지|별첨|서식|붙임)\s*(?:제?\s*(\d+)\s*호?(?:\s*의\s*(\d+))?)?\s*(?:서식)?\s*[\]］】>〉]?/;
 const PARAGRAPH_START =
   /^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}\.\s|\d{1,2}\)\s|[가나다라마바사아자차카타파하]\.\s|[가나다라마바사아자차카타파하]\)\s|[-•∙◦○●□■◆◇▶※*]\s?|<[^>]{2,40}>$)/;
+
+/** Whether a line opens an item or a paragraph of its own (a number, a letter, a mark): never the rest of the line above. */
+export const opensItem = (text: string): boolean => PARAGRAPH_START.test(text.trim());
 const DIVISION_RANK: Record<string, number> = { 편: 0, 장: 1, 절: 2, 관: 3 };
 
 const isHangulish = (ch: string | undefined) => !!ch && /[㄰-㆏가-힣一-鿿]/.test(ch);
@@ -336,6 +339,9 @@ function stripContents(input: Line[]): Line[] {
 
 const PARTICLE_START =
   /^(?:은|는|이|가|을|를|의|에|와|과|도|로|으로|에서|에게|부터|까지|하여|한다|하고|하며|되는|된다)(?=[\s,.)」』]|$)/;
+
+/** Whether a line opens with a particle or an ending, which belongs to the word on the line before (wrapGlue). */
+export const opensWithParticle = (text: string): boolean => PARTICLE_START.test(text);
 const WORD_END = /[은는을를의에와과고며면여및,.;:)\]」』”"·]$/;
 
 /**

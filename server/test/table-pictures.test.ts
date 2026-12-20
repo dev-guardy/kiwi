@@ -15,10 +15,10 @@ const roster = {
   text: [
     '6.1. 대장',
     '| 직책 | 사진 | 이름 | 출신 |',
-    `| 합동참모의장 | ${P1} | 공군 대장 진영승 | 공사 39기 |`,
-    '| 겸 통합방위본부장[10] | | 공군 대장 진영승 | 공사 39기 |',
-    `| 육군참모총장 | ${P2} | 육군 대장 권대원 | 학군 30기[11] |`,
-    `| 해군참모총장 | ${P3} | 해군 대장 김경률 | 해사 47기 |`,
+    `| 기획조정실장 | ${P1} | 부이사관 한도윤 | 공채 39기 |`,
+    '| 겸 대변인[10] | | 부이사관 한도윤 | 공채 39기 |',
+    `| 행정국장 | ${P2} | 서기관 서지안 | 공채 30기[11] |`,
+    `| 재정국장 | ${P3} | 서기관 박하람 | 공채 47기 |`,
   ].join('\n'),
 };
 const cite = '[@seg_roster]';
@@ -30,9 +30,9 @@ describe('a table a page copied from a passage with pictures', () => {
       '',
       '| 직책 | 이름 | 출신 |',
       '|---|---|---|',
-      `| 합동참모의장 겸 통합방위본부장 | 공군 대장 진영승 | 공사 39기 ${cite} |`,
-      `| 육군참모총장 | 육군 대장 권대원 | 학군 30기 ${cite} |`,
-      `| 해군참모총장 | 해군 대장 김경률 | 해사 47기 ${cite} |`,
+      `| 기획조정실장 겸 대변인 | 부이사관 한도윤 | 공채 39기 ${cite} |`,
+      `| 행정국장 | 서기관 서지안 | 공채 30기 ${cite} |`,
+      `| 재정국장 | 서기관 박하람 | 공채 47기 ${cite} |`,
       '',
       `서열은 대통령령으로 고정되었다${cite}.`,
     ].join('\n');
@@ -42,9 +42,9 @@ describe('a table a page copied from a passage with pictures', () => {
         '',
         '| 직책 | 사진 | 이름 | 출신 |',
         '| --- | --- | --- | --- |',
-        `| 합동참모의장 겸 통합방위본부장 | ${P1} | 공군 대장 진영승 | 공사 39기 ${cite} |`,
-        `| 육군참모총장 | ${P2} | 육군 대장 권대원 | 학군 30기 ${cite} |`,
-        `| 해군참모총장 | ${P3} | 해군 대장 김경률 | 해사 47기 ${cite} |`,
+        `| 기획조정실장 겸 대변인 | ${P1} | 부이사관 한도윤 | 공채 39기 ${cite} |`,
+        `| 행정국장 | ${P2} | 서기관 서지안 | 공채 30기 ${cite} |`,
+        `| 재정국장 | ${P3} | 서기관 박하람 | 공채 47기 ${cite} |`,
         '',
         `서열은 대통령령으로 고정되었다${cite}.`,
       ].join('\n'),
@@ -55,13 +55,13 @@ describe('a table a page copied from a passage with pictures', () => {
     const body = [
       '| Post | Photo | Name |',
       '|---|---|---|',
-      `| 육군참모총장 | | 육군 대장 권대원 ${cite} |`,
-      `| 해군참모총장 | | 해군 대장 김경률 ${cite} |`,
+      `| 행정국장 | | 서기관 서지안 ${cite} |`,
+      `| 재정국장 | | 서기관 박하람 ${cite} |`,
     ].join('\n');
     const once = placeCellPictures(body, [roster]);
     expect(once.split('\n').slice(2)).toEqual([
-      `| 육군참모총장 | ${P2} | 육군 대장 권대원 ${cite} |`,
-      `| 해군참모총장 | ${P3} | 해군 대장 김경률 ${cite} |`,
+      `| 행정국장 | ${P2} | 서기관 서지안 ${cite} |`,
+      `| 재정국장 | ${P3} | 서기관 박하람 ${cite} |`,
     ]);
     expect(placeCellPictures(once, [roster])).toBe(once);
   });
@@ -76,11 +76,11 @@ describe('a table a page copied from a passage with pictures', () => {
     const elsewhere = [
       '| 직책 | 이름 | 출신 |',
       '|---|---|---|',
-      '| 육군참모총장 | 육군 대장 권대원 | 학군 30기 [@seg_other] |',
+      '| 행정국장 | 서기관 서지안 | 공채 30기 [@seg_other] |',
     ].join('\n');
     expect(placeCellPictures(elsewhere, [roster])).toBe(elsewhere);
     // Only the rank and the school are shared: another row, not this one.
-    const other = ['| 직책 | 이름 | 출신 |', '|---|---|---|', `| 군수사령관 | 대장 | 해사 47기 ${cite} |`].join('\n');
+    const other = ['| 직책 | 이름 | 출신 |', '|---|---|---|', `| 군수사령관 | 대장 | 공채 47기 ${cite} |`].join('\n');
     expect(placeCellPictures(other, [roster])).toBe(other);
   });
 
@@ -89,7 +89,7 @@ describe('a table a page copied from a passage with pictures', () => {
     const body = [
       '| 직책 | 사진 | 이름 | 출신 |',
       '|---|---|---|---|',
-      `| 겸 통합방위본부장 | | 공군 대장 진영승 | 공사 39기 ${cite} |`,
+      `| 겸 대변인 | | 부이사관 한도윤 | 공채 39기 ${cite} |`,
     ].join('\n');
     expect(placeCellPictures(body, [roster])).toBe(body);
   });

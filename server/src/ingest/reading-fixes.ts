@@ -19,8 +19,8 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The words a fix changes, each as a fix of its own: "대통령실보문부(이하 함함)" read for "합동참모본부(이하 합참)"
- * also says that "함함" is "합참" wherever else the picture's reading has it. Only where both sides have the same
+ * The words a fix changes, each as a fix of its own: "가랑시 기휙조정실(이하 기쪼실)" read for "가람시 기획조정실(이하 기조실)"
+ * also says that "기쪼실" is "기조실" wherever else the picture's reading has it. Only where both sides have the same
  * words in the same order, and only words of two letters or more. Pure.
  */
 export function wordFixes(f: ReadingFix): ReadingFix[] {
@@ -32,7 +32,7 @@ export function wordFixes(f: ReadingFix): ReadingFix[] {
 
 /**
  * Text with every misread string replaced by what the picture prints, longest first so a short one stays inside it;
- * then each misread word a fix holds, where a word starts with it ("함함은" is "합참은"). Pure.
+ * then each misread word a fix holds, where a word starts with it ("기쪼실은" is "기조실은"). Pure.
  */
 export function applyFixes(text: string, fixes: readonly ReadingFix[]): string {
   let out = text;

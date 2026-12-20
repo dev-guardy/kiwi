@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
-import { wrapGlue } from '../segment/segmenter.ts';
+import { opensItem, opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
 import { picturesIn } from './cell-pictures.ts';
 import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
@@ -26,6 +26,8 @@ interface PageLine {
   /** Position as a fraction of page height, 0 = top. */
   rel: number;
   endsWithSpace: boolean;
+  /** Where the line's words begin and end, in page units. */
+  left?: number;
   right: number;
   /** A table row, already in "| a | b |" form. */
   table?: boolean;
@@ -47,20 +49,122 @@ interface RawPage {
   figures: Array<{ line: Line; box: Box }>;
 }
 
+/** A column of a table by its edges. */
+const columnKey = (left: number, right: number) => `${Math.round(left)}:${Math.round(right)}`;
+
+/** How wide the first letter of a line is printed: a Hangul or Chinese letter about as wide as it is high, another half. */
+const letterWidth = (text: string, glyph: number) =>
+  /^[\p{Script=Hangul}\p{Script=Han}]/u.test(text) ? glyph : glyph * 0.55;
+
+/** How wide a word is printed, by the same measure. */
+const wordWidth = (word: string, glyph: number) =>
+  [...word].reduce((w, ch) => w + (/[\p{Script=Hangul}\p{Script=Han}]/u.test(ch) ? glyph * 0.95 : glyph * 0.55), 0);
+
+interface CellLines {
+  left: number;
+  right: number;
+  lines: PageLine[];
+  glyph: number;
+}
+
 /**
- * The text of one table cell. Lines inside a cell are joined with a space, except
- * where a line ran the full width of the cell: there the break may have fallen
- * inside a word, and the same inference as for body text decides.
+ * How the lines of a table's cells were broken, and the room a line had in each column.
+ *
+ * A page printed from a browser, or from a word processor, sets a cell's words in from its rulings, and in a narrow
+ * column in the middle of it: a line that wrapped never reaches the ruling. The room a line had is the column's
+ * width less the least that any of its lines stays clear of the rulings on either side (for a centred column, the
+ * widest line's margin). Then a table breaks its lines one of two ways, and its lines show which:
+ *   - by words: a line ends where a word ends, and a word is cut only when it is too long for a line of its own.
+ *     A line that wrapped then often stops short of its room ("가람시 기획조정실" over "정책기획관", room for two
+ *     more letters left);
+ *   - by letters: a line is filled to its last letter, wherever a word stands ("가람시 시민위원회 위원" over "장").
+ * A column with one cell in it shows nothing of its room (a box of two centred lines), and its lines are read as
+ * before: full where they reach the ruling.
  */
-function cellText(runs: Item[], right: number, pageHeight: number): string {
-  const lines = buildLines(runs, pageHeight);
+function cellLayout(table: PdfTable, pageHeight: number) {
+  const cells = new Map<Item[], CellLines>();
+  const pad = new Map<string, number>();
+  const filled = new Map<string, number>();
+  for (const row of table.rows)
+    for (const c of row) {
+      const lines = buildLines(c.runs, pageHeight);
+      const glyph = c.runs.reduce((m, r) => Math.max(m, r.h), 0) || 10;
+      cells.set(c.runs, { left: c.left, right: c.right, lines, glyph });
+      if (lines.length === 0) continue;
+      const k = columnKey(c.left, c.right);
+      filled.set(k, (filled.get(k) ?? 0) + 1);
+      for (const l of lines)
+        pad.set(k, Math.min(pad.get(k) ?? Number.POSITIVE_INFINITY, (l.left ?? c.left) - c.left, c.right - l.right));
+    }
+  const roomOf = (c: CellLines): number => {
+    const k = columnKey(c.left, c.right);
+    if ((filled.get(k) ?? 0) < 2) return 0;
+    return Math.max(0, c.right - c.left - 2 * Math.max(0, pad.get(k) ?? 0));
+  };
+  // A line that wrapped and stopped short of its room by more than a space and a letter ended where a word did.
+  let wrapped = 0;
+  let short = 0;
+  for (const c of cells.values()) {
+    const room = roomOf(c);
+    if (!room) continue;
+    for (let i = 0; i + 1 < c.lines.length; i++) {
+      const l = c.lines[i]!;
+      wrapped++;
+      if (room - (l.right - (l.left ?? l.right)) >= c.glyph * 0.3 + letterWidth(c.lines[i + 1]!.text, c.glyph)) short++;
+    }
+  }
+  // The words the table writes where no line breaks them: whether a line's first word stands on its own elsewhere.
+  const words = new Set<string>();
+  for (const c of cells.values())
+    c.lines.forEach((l, i) => {
+      const ws = l.text.split(/\s+/).filter(Boolean);
+      ws.forEach((w, j) => {
+        const atBreak = (j === 0 && i > 0) || (j === ws.length - 1 && i + 1 < c.lines.length);
+        if (!atBreak) words.add(w);
+      });
+    });
+  return { cells, roomOf, words, byWords: short > 0 && short >= wrapped * 0.25 };
+}
+
+/** Lines of a cell whose letters differ in size by this share are two units, not one wrapped. */
+const RESIZED = 0.2;
+
+/**
+ * The text of one table cell: its lines joined with a space where a line ended a word, and without one where the
+ * break fell inside a word (cellLayout says how the table broke its lines). A line that opens an item of a list
+ * stands apart.
+ */
+function cellText(
+  c: CellLines,
+  right: number,
+  room: number,
+  byWords: boolean,
+  standsAlone: (word: string) => boolean,
+): string {
   let out = '';
   let prev: PageLine | undefined;
-  for (const l of lines) {
+  for (const l of c.lines) {
     if (prev) {
-      const glyph = runs.reduce((m, r) => Math.max(m, r.h), 0) || 10;
-      const full = prev.right >= right - glyph * 0.75;
-      out += full ? wrapGlue(out, l.text, prev.endsWithSpace) : ' ';
+      const width = prev.right - (prev.left ?? prev.right);
+      // The room the line had: learned from its column, or, alone in it, the ruling it may reach.
+      const stoppedShort = room
+        ? room - width >= c.glyph * 0.3 + letterWidth(l.text, c.glyph) * 0.9
+        : prev.right < right - c.glyph * 0.75;
+      // A line printed at another size is another unit, not the rest of the line above (a small "No. 27" over a name).
+      const resized = !!prev.size && !!l.size && Math.abs(prev.size - l.size) >= RESIZED * Math.max(prev.size, l.size);
+      let glue: '' | ' ' = ' ';
+      if (opensItem(l.text) || stoppedShort || resized) glue = ' ';
+      else if (!byWords || !room) glue = wrapGlue(out, l.text, prev.endsWithSpace);
+      else {
+        // Broken by words: inside a word only where the word was too long for a line of its own (a three-letter name in a column
+        // two letters wide) and the next line does not open with a word the table writes on its own elsewhere
+        // ("육군특수전사령부" over "참모장"), or before a particle, which never stands alone.
+        const last = prev.text.split(/\s+/).pop() ?? '';
+        const first = l.text.split(/\s+/)[0] ?? '';
+        const tooLong = wordWidth(last + first, c.glyph) > room && !standsAlone(first);
+        glue = tooLong || opensWithParticle(l.text) ? '' : ' ';
+      }
+      out += glue;
     }
     out += l.text;
     prev = l;
@@ -69,11 +173,31 @@ function cellText(runs: Item[], right: number, pageHeight: number): string {
 }
 
 /**
+ * The words a document writes where no line breaks them, in its tables and its text: a word a line of a cell opens
+ * with that the document writes on its own elsewhere was a word of its own there too (cellText).
+ */
+function wordsWritten(raw: RawPage[]): Set<string> {
+  const words = new Set<string>();
+  for (const page of raw) {
+    for (const t of page.tables) for (const w of cellLayout(t, page.height).words) words.add(w);
+    // A line's first and last words may be the halves of a word its breaks cut.
+    for (const l of buildLines(page.items, page.height)) for (const w of l.text.split(/\s+/).slice(1, -1)) words.add(w);
+  }
+  return words;
+}
+
+/**
  * A table as lines of text, one per row. Rows with nothing in them are dropped. Rulings round text with nothing side
  * by side in them are a box, not a table: its lines are text (a picture in it keeps it a table, its cell's own).
  */
-function tableLines(table: PdfTable, pageHeight: number): PageLine[] {
-  const grid = expandCells(tableCells(table, (runs, _left, right) => cellText(runs, right, pageHeight)));
+export function tableLines(table: PdfTable, pageHeight: number, written: Set<string> = new Set()): PageLine[] {
+  const layout = cellLayout(table, pageHeight);
+  const grid = expandCells(
+    tableCells(table, (runs, _left, right) => {
+      const c = layout.cells.get(runs)!;
+      return cellText(c, right, layout.roomOf(c), layout.byWords, (w) => layout.words.has(w) || written.has(w));
+    }),
+  );
   const rel = 1 - table.top / pageHeight;
   if (oneThingEach(grid) && !grid.some((row) => row.some((c) => picturesIn(c).length)))
     return boxedLines(grid).map((text) => ({ text, rel, endsWithSpace: false, right: 0 }));
@@ -130,6 +254,7 @@ function buildLines(items: Item[], pageHeight: number): PageLine[] {
       text: text.replace(/ {3,}/g, '  ').trim(),
       rel: 1 - first.y / pageHeight,
       endsWithSpace: /\s$/.test(text),
+      left: first.x,
       right: last.x + last.w,
       // How large the line's words are printed: a bullet or a sign set larger than the words beside it ("•" at 12 pt before
       // 10 pt text) does not make the line larger, or the line under it would read as the start of something else.
@@ -929,6 +1054,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   }
   const columns: Array<{ page: number; lines: PageLine[] }> = [];
   let chars = 0;
+  const written = wordsWritten(raw);
   /** The lines of one flow of text, with its tables and pictures put in at the height where they start. */
   const place = (
     page: RawPage,
@@ -943,7 +1069,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       for (const l of lines) l.edge = edge;
     }
     for (const table of tables) {
-      const rows = tableLines(table, page.height);
+      const rows = tableLines(table, page.height, written);
       if (rows.length === 0) continue;
       let at = lines.findIndex((l) => !l.table && l.rel > rows[0]!.rel);
       if (at === -1) at = lines.length;

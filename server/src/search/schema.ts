@@ -11,8 +11,8 @@ import { os, SearchError } from './os.ts';
  * 제12조, RD-200, 제2024-015호), `.bigram` (a recall safety net for text the
  * morphological analyzer splits wrongly) and `.joined`, the pairs of letters of the text with the spaces
  * between Hangul taken out. Korean is spaced loosely, and a file read from a PDF has spaces where a line
- * wrapped inside a word ("강신 철" for 강신철 in a table cell): the pairs read either way the same, so a
- * name or a post is found however it was spaced, in the source or in the query ("합참의장누구야").
+ * wrapped inside a word (a name broken over two lines of a narrow table cell): the pairs read either way the same, so a
+ * name or a post is found however it was spaced, in the source or in the query (a question typed without spaces).
  *
  * A wiki written in English (CONTENT_LANG=en) keeps the same tokenizer, which passes
  * words in Latin letters through whole, and adds English stemming to the main view, so

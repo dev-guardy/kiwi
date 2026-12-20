@@ -3,7 +3,6 @@
  * question quotes, the section it names and the filters a reader narrowed it by.
  */
 import { normName } from '../util/text.ts';
-import { gramsOf, keyWords } from './asked.ts';
 import { lexicalFit } from './clauses.ts';
 import type { NamedSource } from './plan.ts';
 import { FILTER_DATE, type SearchFilters } from './results.ts';
@@ -190,39 +189,35 @@ export function namedFilters(n: NamedSource | undefined): unknown[][] {
   return [...(when.length ? [[...who, ...when]] : []), who, ...(issuer && title ? [called] : [])];
 }
 
-/** Fields read by pairs of letters (search/schema.ts): asked with the query's words cut of their particles. */
-const isPair = (field: string) => /\.(?:bigram|joined)(?:\^|$)/.test(field);
-
-/**
- * The lexical clause every result must meet: the query's words in the fields read by words, and the same words
- * without their particles in those read by pairs (search/asked.ts). One clause or the other is enough.
- */
-function wordsClause(fit: { q: string; fields: string[] }, grams: string): Record<string, unknown> {
-  const words = fit.fields.filter((f) => !isPair(f));
-  const pairs = fit.fields.filter(isPair);
-  const ask = (query: string, fields: string[]) => ({
-    multi_match: { query, fields, type: 'most_fields', operator: 'or', minimum_should_match: '2<70%' },
-  });
-  if (pairs.length === 0) return ask(fit.q, words);
-  return { bool: { should: [ask(fit.q, words), ask(grams, pairs)], minimum_should_match: 1 } };
+/** The lexical clause every result must meet: most of the query's key words, in one field or another. */
+function wordsClause(fit: { q: string; fields: string[] }): Record<string, unknown> {
+  return {
+    multi_match: {
+      query: fit.q,
+      fields: fit.fields,
+      type: 'most_fields',
+      operator: 'or',
+      minimum_should_match: '2<70%',
+    },
+  };
 }
 
 /** At most this many characters, spaces aside, of a query are asked for as one unbroken run of letters. */
 const RUN_MOST = 40;
 
 /**
- * What counts for a result that has the query's words as one unbroken run, however it is spaced: "지상작전사령부
- * 참모장" for "지상작전사령부참모장", "강신 철" in a table for 강신철 (search/schema.ts, `joined`). Each word of three
- * letters or more counts on its own as well, a name or a post above all, which the pairs otherwise find anywhere
- * in a long text: 진영 here and 영승 there.
+ * What counts for a result that holds the query's key words as one unbroken run of letters, however it is spaced
+ * (search/schema.ts, `joined`): a name or a title split by a line wrapped in a table cell, or typed without spaces.
+ * Each key word of three letters or more counts on its own as well, which the pairs otherwise find anywhere in a long
+ * text, half of it here and half there.
  */
-function runClauses(grams: string, fields: Array<[string, number]>): Record<string, unknown>[] {
-  const whole = grams.replace(/\s+/g, '');
-  if (!/[가-힣]/.test(whole) || whole.length < 2 || whole.length > RUN_MOST) return [];
-  const words = grams.split(/\s+/).filter((w) => /^[가-힣]{3,}$/.test(w));
+function runClauses(key: string, fields: Array<[string, number]>): Record<string, unknown>[] {
+  const whole = key.replace(/\s+/g, '');
+  if (!/\p{Script=Hangul}/u.test(whole) || whole.length < 2 || whole.length > RUN_MOST) return [];
+  const words = key.split(/\s+/).filter((w) => /^\p{Script=Hangul}{3,}$/u.test(w));
   const phrase = (query: string, field: string, boost: number) => ({ match_phrase: { [field]: { query, boost } } });
   return [
-    ...fields.map(([f, b]) => phrase(grams, f, b)),
+    ...fields.map(([f, b]) => phrase(key, f, b)),
     ...(words.length > 1 ? words.slice(0, 4).flatMap((w) => fields.map(([f, b]) => phrase(w, f, b / 2))) : []),
   ];
 }
@@ -231,10 +226,9 @@ function runClauses(grams: string, fields: Array<[string, number]>): Record<stri
 export const phraseFilters = (phrases: string[], fields: string[]) =>
   phrases.map((query) => ({ multi_match: { query, type: 'phrase', fields } }));
 
-export function pagesQuery(typed: string, filters: unknown[]): Record<string, unknown> {
-  // The words of what is asked about, not of how it is asked (search/asked.ts).
-  const q = keyWords(typed) || typed;
-  const grams = gramsOf(typed);
+/** `key`: the query's key words (search/understand.ts); the query itself when they are not known. */
+export function pagesQuery(typed: string, filters: unknown[], key = typed): Record<string, unknown> {
+  const q = key || typed;
   const fields = [
     'title^6',
     'aliases^5',
@@ -253,7 +247,8 @@ export function pagesQuery(typed: string, filters: unknown[]): Record<string, un
     'body.joined^0.2',
   ];
   if (codeLike(q)) fields.push('title.code^4', 'aliases.code^3', 'body.code^1.5');
-  const norm = normName(q);
+  // A title, a name or a phrase is matched as typed, particles and all, as well as by the key words.
+  const as = [...new Set([typed, q])];
   // A long question is asked of fewer fields, so that OpenSearch takes it (search/clauses.ts).
   const fit = lexicalFit(q, fields, ['title^3', 'aliases^3', 'headings', 'lead', 'body', 'issuers']);
   const marked = markedWords(q);
@@ -263,18 +258,20 @@ export function pagesQuery(typed: string, filters: unknown[]): Record<string, un
     query: {
       bool: {
         filter: filters,
-        must: [wordsClause(fit, fit.q === q ? grams : fit.q)],
+        must: [wordsClause(fit)],
         should: [
-          ...runClauses(grams, [
+          ...runClauses(q, [
             ['title.joined', 4],
             ['aliases.joined', 3],
             ['body.joined', 1.5],
           ]),
-          { term: { title_exact: { value: norm, boost: 30, _name: 'full.title' } } },
-          { term: { aliases_exact: { value: norm, boost: 18, _name: 'full.alias' } } },
-          { match_phrase: { title: { query: q, boost: 5 } } },
-          { match_phrase: { aliases: { query: q, boost: 4 } } },
-          { match_phrase: { body: { query: q, slop: 2, boost: 2 } } },
+          ...as.flatMap((t) => [
+            { term: { title_exact: { value: normName(t), boost: 30, _name: 'full.title' } } },
+            { term: { aliases_exact: { value: normName(t), boost: 18, _name: 'full.alias' } } },
+            { match_phrase: { title: { query: t, boost: 5 } } },
+            { match_phrase: { aliases: { query: t, boost: 4 } } },
+            { match_phrase: { body: { query: t, slop: 2, boost: 2 } } },
+          ]),
           // All words present counts for more than many repeats of one word.
           ...(fit.every.length
             ? [
@@ -304,9 +301,8 @@ export function pagesQuery(typed: string, filters: unknown[]): Record<string, un
   };
 }
 
-export function passagesQuery(typed: string, filters: unknown[], size = POOL): Record<string, unknown> {
-  const q = keyWords(typed) || typed;
-  const grams = gramsOf(typed);
+export function passagesQuery(typed: string, filters: unknown[], size = POOL, key = typed): Record<string, unknown> {
+  const q = key || typed;
   const fields = ['text', 'heading^2', 'title^1.5', 'about^1.5', 'issuers', 'text.bigram^0.2', 'text.joined^0.2'];
   if (codeLike(q)) fields.push('text.code^1.5', 'heading.code^3', 'title.code^2');
   const fit = lexicalFit(q, fields, ['text', 'heading', 'title', 'about', 'issuers']);
@@ -317,11 +313,13 @@ export function passagesQuery(typed: string, filters: unknown[], size = POOL): R
     query: {
       bool: {
         filter: filters,
-        must: [wordsClause(fit, fit.q === q ? grams : fit.q)],
+        must: [wordsClause(fit)],
         should: [
-          ...runClauses(grams, [['text.joined', 2]]),
-          { match_phrase: { text: { query: q, slop: 2, boost: 3 } } },
-          { match_phrase: { heading: { query: q, boost: 4 } } },
+          ...runClauses(q, [['text.joined', 2]]),
+          ...[...new Set([typed, q])].flatMap((t) => [
+            { match_phrase: { text: { query: t, slop: 2, boost: 3 } } },
+            { match_phrase: { heading: { query: t, boost: 4 } } },
+          ]),
           ...(fit.every.length
             ? [
                 {

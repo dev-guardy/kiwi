@@ -3,8 +3,8 @@
  *
  * A vision model sees a picture in tiles of a fixed number of pixels (Qwen3-VL: 32 by 32 to a token), whatever the
  * size of what is printed in it. A screenshot of a post sets its text 13 pixels high, so a tile holds two or three
- * Korean letters, and an 8B model then reads names wrong: at 702 by 757 pixels it read 합동참모본부 as
- * "합동참모부" and once as another body's name altogether, 결심 as "검사"; drawn twice as large the same model read
+ * Korean letters, and an 8B model then reads names wrong: at 702 by 757 pixels it read the name of an
+ * agency with one syllable dropped and once as another body's name altogether, 결심 as "검사"; drawn twice as large the same model read
  * every one of them right. So a picture is drawn larger until its shorter side is READ_SIDE pixels (three times at
  * the most: past that nothing is gained), and smaller where it would not fit the model's window beside the transcript.
  * A picture much taller than it is wide (a long screenshot, a scrolled page) is not shrunk to fit: it is read in

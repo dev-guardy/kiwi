@@ -101,7 +101,7 @@ interface Match {
 
 /** How a page's row (its cells flattened) says a passage's row. */
 function matchOf(row: PictureRow, cells: string[]): Match {
-  // A page cell says a passage cell when it holds it ("합동참모의장 겸 통합방위본부장" holds "합동참모의장"), or is most
+  // A page cell says a passage cell when it holds it ("기획조정실장 겸 대변인" holds "기획조정실장"), or is most
   // of it (a footnote or a rank left out); a short word inside a long cell ("대장") says nothing of which row it is.
   const found = row.words.filter((w) =>
     cells.some((c) => c.length >= 2 && (c.includes(w) || (w.includes(c) && c.length * 2 >= w.length))),
@@ -163,7 +163,7 @@ function placeInTable(table: string[], rowsOf: Map<string, PictureRow[]>): strin
   const rowTaken = new Set<number>();
   const sourceTaken = new Set<string>();
   // A passage row the page says in full: its picture goes to the page row that says most of it. A page row that
-  // joined two passage rows ("합동참모의장 겸 통합방위본부장") says both, and gets the picture either has.
+  // joined two passage rows ("기획조정실장 겸 대변인") says both, and gets the picture either has.
   for (const s of placeable) {
     let best = -1;
     let top = 0;

@@ -178,7 +178,7 @@ describe('words joined by a middle dot', () => {
       '군수품 잃어버렸다면? <span class="nb">손·망실</span> 보고 절차',
     );
     expect(keepJoined('인사·복무·병무 <안내>')).toBe('<span class="nb">인사·복무·병무</span> &lt;안내&gt;');
-    expect(keepJoined('국방 기록관리 훈령')).toBe('국방 기록관리 훈령');
+    expect(keepJoined('가람시 기록관리 규정')).toBe('가람시 기록관리 규정');
   });
 
   it('leaves a run longer than a short line free to break', () => {

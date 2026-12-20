@@ -29,7 +29,6 @@ import { chosungKey, isChosungOnly, jamoKey, qwertyToHangul } from '../util/hang
 import { errorMessage, log } from '../util/log.ts';
 import { normName, plainSnippet, withinEdits } from '../util/text.ts';
 import { aclFilters, viewerScope } from './acl-filter.ts';
-import { gramsOf, keyWords } from './asked.ts';
 import { Breaker } from './breaker.ts';
 import { resultCache } from './cache.ts';
 import { partsNamed } from './clause.ts';
@@ -82,6 +81,7 @@ import type {
 } from './results.ts';
 import { INDEX } from './schema.ts';
 import { situationOf } from './situation.ts';
+import { keyWords } from './understand.ts';
 import { vectorsFor } from './vectors.ts';
 
 /** Reciprocal rank fusion: a result at rank r of a retriever's list adds 1 / (RRF_K + r + 1) to its score. */
@@ -141,17 +141,14 @@ const WANTS_CHANGES =
  * likely ones meant; for a question they are only broader, and the page that answers comes first.
  */
 const QUESTION =
-  /[?？]|누가|누구|언제|어디|무엇|뭐|어떻게|어떤|왜|얼마|몇|나요|인가|는가|는지|려면|할 때|현재|지금|요즘|\b(?:who|when|where|what|how|why|which|current|now)\b/i;
+  /[?？]|누가|누구|언제|어디|무엇|뭐|어떻게|어떤|왜|얼마|몇|나요|인가|는가|는지|려면|할 때|\b(?:who|when|where|what|how|why|which)\b/i;
 
-/**
- * How near the cross-encoder must judge a section of a source to the source's overview for a question to be
- * answered by the section first (partsFirst).
- */
+/** How near the cross-encoder must judge a section of a source to the source's overview for the section to go first (partsFirst). */
 const PART_WITHIN = 0.05;
 
 /**
  * What a result gains when a passage the cross-encoder found relevant holds what was asked about as written, spaces
- * aside ("해군본부 정보화기획참모부장" in the roster's row), over results that only speak around it: the fused rank of a
+ * aside (the post asked about, in a roster's row), over results that only speak around it: the fused rank of a
  * long source is low however exactly one of its rows answers. For a short query only (`HOLDS_MOST` letters): a
  * question of many words is held by no passage word for word.
  */
@@ -377,7 +374,9 @@ async function deepen(
   if (lead.length === 0) return true;
   const byParent = new Map(lead.map((c) => [c.id, c]));
   const ofThese = { terms: { parent: [...byParent.keys()] } };
-  const searches: Array<Record<string, unknown>> = [passagesQuery(q, [...worded, ofThese], DEEPEN_POOL)];
+  const searches: Array<Record<string, unknown>> = [
+    passagesQuery(q, [...worded, ofThese], DEEPEN_POOL, await keyWords(q)),
+  ];
   if (vector) searches.push(vectorQuery(vector, [...byMeaning, ofThese], q, DEEPEN_POOL));
   const ndjson = `${searches.map((body) => `${JSON.stringify({ index: INDEX.passages })}\n${JSON.stringify(body)}`).join('\n')}\n`;
   const res = await os<{ responses: Array<OsSearch<unknown>> }>('POST', '/_msearch', ndjson, true).catch((e) => {
@@ -488,10 +487,9 @@ function pagesOf(vertical: Vertical): unknown[] {
 }
 
 /**
- * For a question, a source's section before the source's overview. The overview says what each section holds ("육군
- * 사단장 중 소장 보직의 현직 명단을 다룬다: 수도기계화보병사단장, 제5보병사단장, …"), and the cross-encoder finds it as
- * relevant as the section that holds the answer (the roster's row); judged about alike, the section comes first. An
- * overview asked for by its own name stays where it is.
+ * A source's section before the source's overview. The overview says what each section holds, naming the posts or
+ * the terms a section lists, and the cross-encoder finds it as relevant as the section that holds the answer (the
+ * roster's row); judged about alike, the section comes first. An overview asked for by its own name stays where it is.
  */
 export function partsFirst<C extends { exact: boolean; relevance?: number; score: number }>(
   list: C[],
@@ -543,14 +541,17 @@ async function retrieveRanked(
     ...(vertical === 'figures' ? [{ term: { type: 'segment' } }, { term: { kind: 'figure' } }] : []),
   ];
   if (!text) return { q, vertical, total: 0, hits: [], stages: { pages: 0, passages: 0, vectors: 0, reranked: false } };
-  // What is asked about, not how it is asked (search/asked.ts): a page is called that, and a source named by it.
-  const key = keyWords(text) || text;
-  // A part of a source asked for by the source and its number or heading: "국방 기록관리 훈령 제23조" (search/clause.ts).
+  // What is asked about, not how it is asked (search/understand.ts): a page is called that, and a source named by it.
+  const key = await keyWords(text);
+  // A part of a source asked for by the source and its key or heading: "가람시 기록관리 규정 제23조" (search/clause.ts).
+  // Its title and the part's heading are matched as typed, particles and all; failing that, by the key words.
   const partsAsked =
     phrases.length || vertical === 'wiki' || vertical === 'blog' || vertical === 'community'
       ? []
-      : await partsNamed(key, viewer).catch(() => []);
-  // What the query names, said otherwise: "합참의장 누구야" is also searched as "합동참모의장 누구야", the words of the
+      : await partsNamed(text, viewer)
+          .then(async (found) => (found.length || key === text ? found : await partsNamed(key, viewer)))
+          .catch(() => []);
+  // What the query names, said otherwise: "기조실장 누구야" is also searched as "기획조정실장 누구야", the words of the
   // roster that answers it (search/names.ts). Words in quotes are asked for as written.
   const also = phrases.length ? [] : await otherNamesIn(text, viewer).catch(() => []);
   // The question an assistant made the query of is searched too, under the other names of what it names as well.
@@ -577,18 +578,19 @@ async function retrieveRanked(
   const usePages = vertical !== 'source' && vertical !== 'figures';
   // A quoted phrase must be in the passage itself (or the heading or title it sits under).
   const wordedPassages = [...passageFilters, ...phraseFilters(phrases, ['text', 'heading', 'title'])];
-  if (usePages) searches.push([INDEX.pages, pagesQuery(text, pageFilters)]);
-  searches.push([INDEX.passages, passagesQuery(text, wordedPassages)]);
+  if (usePages) searches.push([INDEX.pages, pagesQuery(text, pageFilters, key)]);
+  searches.push([INDEX.passages, passagesQuery(text, wordedPassages, undefined, key)]);
   if (vector) searches.push([INDEX.passages, vectorQuery(vector, passageFilters, text)]);
-  for (const said of otherwise) {
-    if (usePages) searches.push([INDEX.pages, pagesQuery(said, pageFilters)]);
-    searches.push([INDEX.passages, passagesQuery(said, wordedPassages)]);
-  }
+  const saidKeys = await Promise.all(otherwise.map(keyWords));
+  otherwise.forEach((said, k) => {
+    if (usePages) searches.push([INDEX.pages, pagesQuery(said, pageFilters, saidKeys[k])]);
+    searches.push([INDEX.passages, passagesQuery(said, wordedPassages, undefined, saidKeys[k])]);
+  });
   if (vectorOtherwise)
     searches.push([INDEX.passages, vectorQuery(vectorOtherwise, passageFilters, asked || otherwise[0]!)]);
   // The same two searches again within the source the question names, once for each way of saying which it is (namedFilters).
   for (const only of shape.named ?? []) {
-    searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only])]);
+    searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only], undefined, key)]);
     if (vector) searches.push([INDEX.passages, vectorQuery(vector, [...passageFilters, ...only], text)]);
   }
   if (partsAsked.length)
@@ -682,8 +684,11 @@ async function retrieveRanked(
     }
     return c;
   };
-  // A page is called what is asked about, not how it is asked: "합참의장 누구야" names the page called 합참의장.
+  // A page is called what was typed, or what is asked about, not how it is asked: "기조실장 누구야" names the page
+  // called 기조실장, and a section's name typed whole names it, particles and all.
   const norm = normName(key);
+  const typedNorm = normName(text);
+  const named = (n: string | null | undefined) => !!n && (n === norm || n === typedNorm);
   const addPages = (list: Array<OsHit<PageSrc>>) =>
     list.forEach((h, rank) => {
       const c = get('article', h._source.article_id);
@@ -847,14 +852,14 @@ async function retrieveRanked(
   // Whether the reader has a page called what was searched, by its title or another name of it. A part of a
   // source is found under a concept it covers (compile/write/publish.ts, syncConceptNames) as a way to the
   // concept for a reader with no page of it; beside that page it is one more page that speaks of the concept.
-  const calledSo = [...aById.values()].some((a) => a.title_norm === norm || (a.other_names ?? []).includes(norm));
+  const calledSo = [...aById.values()].some((a) => named(a.title_norm) || (a.other_names ?? []).some(named));
   const list: Candidate[] = [];
   for (const c of cands.values()) {
     if (c.type === 'article') {
       const a = aById.get(c.id);
       if (!a) continue;
-      const titled = a.title_norm === norm;
-      c.exact = titled || (a.other_names ?? []).includes(norm) || (!calledSo && (a.names ?? []).includes(norm));
+      const titled = named(a.title_norm);
+      c.exact = titled || (a.other_names ?? []).some(named) || (!calledSo && (a.names ?? []).some(named));
       // "DOCK" is first the page called DOCK, then the pages that mention it under that name. A short
       // query whose words are all in a whole page's title ("공유 킥보드 현황", "주차관리 규정") means
       // that page before its sections. A part of a source found under a name it covers ("JADC2" for the section on
@@ -866,14 +871,14 @@ async function retrieveRanked(
           : whole
             ? 1
             : 0.8
-        : whole && norm.length >= 4 && wordsIn(key, a.title_norm)
+        : whole && norm.length >= 4 && (wordsIn(text, a.title_norm) || wordsIn(key, a.title_norm))
           ? 0.4
           : 0;
       // A section asked for by its source's title and its own name is named as surely as by its title;
       // with only a clear part of the source's title it still goes before any page that merely matches.
       const section =
         !c.exact && (a.kind === 'section' || a.kind === 'changes') && a.doc_title
-          ? namesSection(key, a.doc_title, a.topic_name)
+          ? (namesSection(text, a.doc_title, a.topic_name) ?? namesSection(key, a.doc_title, a.topic_name))
           : undefined;
       if (section === 'full') [c.exact, c.boost] = [true, 1.5];
       else if (section === 'part') c.boost = 1;
@@ -903,7 +908,7 @@ async function retrieveRanked(
     } else {
       const d = dById.get(c.id);
       if (!d) continue;
-      c.exact = d.title_norm === norm;
+      c.exact = named(d.title_norm);
       c.boost = c.exact ? 1 : 0;
       // The source of the part asked for (search/clause.ts): before the pages that only share its title's words.
       if (sourcesAsked.has(d.id)) [c.exact, c.boost] = [true, Math.max(c.boost, 1.2)];
@@ -952,7 +957,7 @@ async function retrieveRanked(
         judgedPassage.push(p);
       }
     });
-    // The cross-encoder is told the other names too: it cannot know that the roster's 합동참모의장 is the 합참의장 asked about.
+    // The cross-encoder is told the other names too: it cannot know that the roster's 기획조정실장 is the 기조실장 asked about.
     const judged = await judge(judgedBy, texts, shape.deep === true);
     if (!judged) unjudged = true;
     const scores = judged && head.map((_, k) => Math.max(...judged.filter((_s, i) => owner[i] === k)));
@@ -977,7 +982,7 @@ async function retrieveRanked(
         if (!wantsChanges && c.type === 'article' && aById.get(c.id)!.kind === 'changes')
           c.score = c.boost + (c.score - c.boost) * CHANGES_ASIDE;
       });
-      const sought = gramsOf(text).replace(/\s+/g, '').toLowerCase();
+      const sought = key.replace(/\s+/g, '').toLowerCase();
       if (sought.length >= HOLDS_LEAST && sought.length <= HOLDS_MOST)
         for (const c of head) {
           const held = [...c.passages.values()].some(
@@ -985,7 +990,7 @@ async function retrieveRanked(
           );
           if (held) c.score += HOLDS_BONUS;
         }
-      if (asking) partsFirst(head, (c) => (c.type === 'article' ? aById.get(c.id) : undefined));
+      partsFirst(head, (c) => (c.type === 'article' ? aById.get(c.id) : undefined));
       head.sort(byScore);
       // The fused list always has a nearest neighbour; the cross-encoder can say that none of
       // them answers the query. A page asked for by name stays whatever it says.
@@ -1097,7 +1102,7 @@ async function retrieveRanked(
         score: Number(c.score.toFixed(5)),
         exact: c.exact || undefined,
         relevance: relevanceOf(c),
-        ...(c.exact && (a.other_names ?? []).includes(norm) ? { named_as: text } : {}),
+        ...(c.exact && (a.other_names ?? []).some(named) ? { named_as: text } : {}),
         ...((a.kind === 'section' || a.kind === 'changes') && a.doc_title ? { part_of: a.doc_title } : {}),
         ...(a.kind === 'post'
           ? {
@@ -1136,7 +1141,7 @@ async function retrieveRanked(
   // other candidates; only its text is still to be read.
   const nameRank = (id: string) => {
     const a = aById.get(id)!;
-    return a.title_norm === norm ? 0 : a.kind === 'concept' ? 1 : a.kind === 'doc' ? 2 : 3;
+    return named(a.title_norm) ? 0 : a.kind === 'concept' ? 1 : a.kind === 'doc' ? 2 : 3;
   };
   const byName = list
     .filter((c) => c.type === 'article' && c.exact)

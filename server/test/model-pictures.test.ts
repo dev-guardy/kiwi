@@ -39,9 +39,9 @@ describe('a model call', () => {
     await chat({
       purpose: 'compile.write',
       system: '표를 옮긴다.',
-      user: '| 합동참모의장 | {{그림:501d87e9f959c8e1}} | 공군 대장 진영승 |',
+      user: '| 기획조정실장 | {{그림:501d87e9f959c8e1}} | 부이사관 한도윤 |',
     });
     const [sent] = asked;
-    expect(sent!.messages.map((m) => m.content)).toEqual(['표를 옮긴다.', '| 합동참모의장 |  | 공군 대장 진영승 |']);
+    expect(sent!.messages.map((m) => m.content)).toEqual(['표를 옮긴다.', '| 기획조정실장 |  | 부이사관 한도윤 |']);
   });
 });

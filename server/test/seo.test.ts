@@ -246,7 +246,7 @@ describe('words joined by a middle dot in the text of a page', () => {
       '<a href="/w/인사·복무"><span class="nb">인사·</span>복무</a> 규정',
     );
     expect(keepDots('보안 · 신원조사')).toBe('<span class="nb">보안 ·</span> 신원조사');
-    expect(keepDots('국방 기록관리 훈령')).toBe('국방 기록관리 훈령');
+    expect(keepDots('가람시 기록관리 규정')).toBe('가람시 기록관리 규정');
   });
 
   it('does so in a body the server writes', () => {

@@ -83,7 +83,7 @@ const CANDIDATES = 4;
 /** How much of a passage the model is shown to tell what a name stands for. */
 const PASSAGE_SHOWN = 240;
 
-/** The fewest letters a shortened name keeps: two ("합참", "UN") stand for too many things to be worth asking about. */
+/** The fewest letters a shortened name keeps: two ("기조", "UN") stand for too many things to be worth asking about. */
 const SHORTENED_MIN = 3;
 /** Letters that each stand for a syllable: a name written in them is shortened by keeping some of its syllables. */
 const SYLLABIC = /^[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u;
@@ -97,8 +97,8 @@ const keptInOrder = (short: string[], long: string[]): boolean => {
 /**
  * Whether `short` may be a shortening of `long`, which trigrams cannot see: they share too few
  * letters. In a script whose letters are syllables, some of its syllables kept in order from the
- * first, with something left out between them ("합참의장" of "합동참모의장"; "국방부" is a part of
- * "국방부장관", not a shortening of it). In one that spells words, the initials of some of its words
+ * first, with something left out between them ("기조실장" of "기획조정실장"; "가람시" is a part of
+ * "가람시장", not a shortening of it). In one that spells words, the initials of some of its words
  * from the first ("CISA" of "Cybersecurity and Infrastructure Security Agency"). Only a reason to
  * ask: whether the two are one thing is for the model to say, shown what each stands for.
  */

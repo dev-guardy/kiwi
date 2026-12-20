@@ -1,6 +1,6 @@
 /**
  * A passage read off a picture is a machine's reading of it, not the source. The vision model can misread a name, a
- * figure, a letter (a screenshot's 합동참모본부 was once read as another body's name, and the agent answering a
+ * figure, a letter (a screenshot's agency name was once read as another body's name, and the agent answering a
  * person who said so held the person to the misreading). So when a person says such a passage is wrong, the agent
  * looks at the picture again (llm/vision.ts, recheckReading), and the picture decides, not the reading:
  *
