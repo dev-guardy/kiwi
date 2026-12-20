@@ -15,11 +15,13 @@ import { logDone, report } from '../agents/activity.ts';
 import { workingAs } from '../agents/current.ts';
 import { blogParams, speechFor } from '../agents/params.ts';
 import type { Profile } from '../agents/profiles.ts';
+import { citedIds, citingNow } from '../compile/markup.ts';
 import { renderEvidence } from '../compile/write/evidence.ts';
 import { storeRevision } from '../compile/write/publish.ts';
 import { config } from '../config.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
+import { passagesNow } from '../ingest/successors.ts';
 import { chatJson, writerModel } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { indexArticle } from '../search/indexer.ts';
@@ -563,11 +565,14 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   });
   const comment = typeof payload.comment === 'string' ? payload.comment : null;
   const extra = Array.isArray(payload.passages) ? (payload.passages as string[]) : [];
+  // A passage read again since the post was written is cited as the passage that holds it now, as citedBy gives it:
+  // a line citing it keeps its citation instead of losing it as if the source had dropped it.
+  const body = citingNow(post.body, await passagesNow(citedIds(post.body)));
   const cited = await citedBy([post.revision_id], 60);
   const shown = await shownPassages(lens, [...extra, ...cited], PASSAGES_MAX);
   // The post's own marks are shown as the numbers of these passages, so that a line it keeps keeps its citation.
   const numberOf = new Map(shown.ev.map((e, i) => [e.id, i + 1]));
-  const local = post.body
+  const local = body
     .replace(/\[@([a-z0-9_]+)\]/g, (_, id: string) => (numberOf.has(id) ? `[S${numberOf.get(id)}]` : ''))
     .replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (_, id: string) =>
       numberOf.has(id) ? `{{원문:S${numberOf.get(id)}}}` : '',
@@ -618,13 +623,13 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   // The line that says a post was brought up to date is code's, not the model's: one for a source that changed, dated
   // today, saying what was corrected; none for a comment (the comment and its answer say so). Those it had stay.
   const note = readerNote(reply.note).slice(0, 200);
-  const had = new Set(post.body.split('\n').filter((l) => UPDATE_LINE.test(l)));
+  const had = new Set(body.split('\n').filter((l) => UPDATE_LINE.test(l)));
   const kept = grounded.text.split('\n').filter((l) => !UPDATE_LINE.test(l) || had.has(l));
   const update =
     payload.revise === 'comment' || !note ? [] : [`> ${prompts.social.blog.updated(localDay(), note)}`, ''];
   grounded.text = [...update, ...kept].join('\n').replace(/^\n+/, '').trim();
   // The same words make no revision: a post's history holds changes only.
-  if (normForHash(grounded.text) === normForHash(post.body)) {
+  if (normForHash(grounded.text) === normForHash(body)) {
     await settle({ fixed: false });
     return { revised: false, why: 'same words' };
   }

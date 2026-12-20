@@ -33,6 +33,7 @@ import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
 import { profileLines } from '../../ingest/profile.ts';
+import { passagesNow } from '../../ingest/successors.ts';
 import { writerModel } from '../../llm/client.ts';
 import { stopIfPaused } from '../../pause.ts';
 import { gateFor, queueReview } from '../../review/gate.ts';
@@ -52,7 +53,7 @@ import { correctionsOf, readableWith } from '../corrections.ts';
 import { detailTargets, placeDetail, withoutDetail } from '../detail.ts';
 import { standing } from '../human.ts';
 import { recountInlinks } from '../links.ts';
-import { citedIds } from '../markup.ts';
+import { citedIds, citingNow } from '../markup.ts';
 import { currentMemo } from '../memo.ts';
 import { findMentionsOfConcept } from '../mentions.ts';
 import { changeBetween } from '../note.ts';
@@ -570,6 +571,18 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       select a.id as article_id, r.id as revision_id, a.title, r.summary, r.body, r.meta, r.evidence_segment_ids, r.evidence_document_ids, r.created_at, r.input_hash, r.stats, a.status
       from articles a left join revisions r on r.id = a.current_revision_id
       where a.topic_id = ${topicId} and a.variant_key = ${variant.variant_key}`;
+    // Passages read again since the page was written are cited as the passages that hold them now, as the page is
+    // shown and the evidence gives them: its lines keep their citations instead of being withheld as retired text.
+    if (prior?.revision_id) {
+      const moved = await passagesNow([
+        ...new Set([...citedIds(`${prior.summary ?? ''}\n${prior.body ?? ''}`), ...(prior.evidence_segment_ids ?? [])]),
+      ]);
+      if (moved.size) {
+        prior.summary = prior.summary && citingNow(prior.summary, moved);
+        prior.body = prior.body && citingNow(prior.body, moved);
+        prior.evidence_segment_ids = [...new Set((prior.evidence_segment_ids ?? []).map((id) => moved.get(id) ?? id))];
+      }
+    }
     const vPins = pinsFor(variant);
     // A picture keeps its id when it is read again, so what it was read as is part of the input.
     // (Left out when there are no pictures, so pages without any keep the hash they have.)

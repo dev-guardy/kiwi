@@ -8,7 +8,7 @@
  * holds most of its text; citations are shown there (passage_now(), migration 041), and the revisions keep
  * the ids they were written with.
  */
-import type { Tx } from '../db.ts';
+import { sql, type Tx } from '../db.ts';
 import { figureWords, isFigureText } from '../segment/segmenter.ts';
 import { normForHash } from '../util/text.ts';
 
@@ -128,4 +128,17 @@ export async function recordSuccessors(
     await tx`insert into passage_successors (segment_id, successor_id, version_id, share) values (${f.segment_id}, ${f.successor_id}, ${versionId}, ${f.share})`;
   }
   return found.length;
+}
+
+/**
+ * Where these passages stand now: each read again since its page was written, and so in no edition, under the passage
+ * of the new reading that holds its text (passage_now(), migration 041). Only those that moved are returned. A page
+ * written again from its last revision cites them so (compile/markup.ts, citingNow): its lines then rest on passages
+ * the writer is shown, where they would otherwise lose their citations as if the source had dropped them.
+ */
+export async function passagesNow(ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await sql<{ id: string; now: string }[]>`
+    select s.id, passage_now(s.id) as now from segments s where s.id = any(${ids as string[]})`;
+  return new Map(rows.filter((r) => r.now !== r.id).map((r) => [r.id, r.now]));
 }

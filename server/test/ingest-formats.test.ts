@@ -404,6 +404,18 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
       id: after[0]!.segment_id,
       at: after[0]!.segment_id,
     });
+
+    // A page written again from its last revision cites the old passages as the passages that hold them now, so that
+    // its lines keep their citations; a passage still in an edition, and one cited twice side by side, are kept so.
+    const { passagesNow } = await import('../src/ingest/successors.ts');
+    const { citingNow } = await import('../src/compile/markup.ts');
+    const now = after[0]!.segment_id;
+    const moved = await passagesNow([old, now]);
+    expect(moved.get(old)).toBe(now);
+    expect(moved.has(now)).toBe(false);
+    expect(citingNow(`Revenue rose.[@${old}][@${now}]\n{{원문:${old}}}`, moved)).toBe(
+      `Revenue rose.[@${now}]\n{{원문:${now}}}`,
+    );
   });
 
   it('sets a passage out as its latest reading does when the words are the same', async () => {

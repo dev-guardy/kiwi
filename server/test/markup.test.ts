@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   citedIds,
   citedNumbers,
+  citingNow,
   dropProcessTalk,
   parseArticle,
   resolveCitations,
@@ -17,6 +18,20 @@ describe('citations', () => {
     expect(r.used).toEqual(['seg_a', 'seg_b']);
     expect(r.dropped).toBe(1);
     expect(r.text).not.toContain('[S');
+  });
+});
+
+describe('citations of passages read again', () => {
+  it('name the passage that holds them now, and two that come to name one are one', () => {
+    const moved = new Map([
+      ['seg_old1', 'seg_new1'],
+      ['seg_old2', 'seg_new1'],
+    ]);
+    expect(citingNow('보고 기한은 9월 30일이다.[@seg_old1][@seg_old2] 서식은 별지와 같다.[@seg_kept]', moved)).toBe(
+      '보고 기한은 9월 30일이다.[@seg_new1] 서식은 별지와 같다.[@seg_kept]',
+    );
+    expect(citingNow('{{원문:seg_old1}}', moved)).toBe('{{원문:seg_new1}}');
+    expect(citingNow('바뀐 것 없음.[@seg_a]', new Map())).toBe('바뀐 것 없음.[@seg_a]');
   });
 });
 

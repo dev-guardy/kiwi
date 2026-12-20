@@ -501,6 +501,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A page brought up to date after one of its sources was read again keeps its citations. Lines citing a passage that
+  the new reading cut differently lost their citations when the page was revised, as if the source had dropped them;
+  they are now cited as the passage that holds the text now, as the page already showed them. This holds for blog
+  posts and wiki pages alike.
 - A PDF whose pages are turned on their side (`/Rotate`) is read as it is shown. Such a page had been read word by
   word in the order of its own space, every word a line of its own; a book of 346 pages, 331 of them so, read as a heap
   of words. Run the files again (`cli reparse`) to read such PDFs anew.

@@ -229,6 +229,19 @@ export const citedIds = (text: string): string[] => [
   ...new Set([...text.matchAll(/\[@([a-z0-9_]+)\]|\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => (m[1] ?? m[2])!)),
 ];
 
+/**
+ * A page's text citing each passage in `moved` (an id it cites, and the id of the passage that holds its text now) as
+ * the passage now, as the page is shown (ingest/successors.ts). Two marks that come to name one passage side by side
+ * are one. Pure.
+ */
+export function citingNow(text: string, moved: ReadonlyMap<string, string>): string {
+  if (moved.size === 0) return text;
+  return text
+    .replace(/\[@([a-z0-9_]+)\]/g, (m, id: string) => (moved.has(id) ? `[@${moved.get(id)}]` : m))
+    .replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (m, id: string) => (moved.has(id) ? `{{원문:${moved.get(id)}}}` : m))
+    .replace(/(\[@[a-z0-9_]+\])(?:\1)+/g, '$1');
+}
+
 const CITATIONS = String.raw`(?:\[@[a-z0-9_]+\])+`;
 /** Words after which a citation can only be standing for a name: "according to [3]", "as [3] notes", "while [3] stresses", "source [3] lists". */
 const BEFORE_A_NAME = [
