@@ -1370,6 +1370,86 @@ function statuteStart(lines: Line[]): number {
   return at;
 }
 
+/** A note printed at the foot of a page opens with its mark: "16)", "(3)", "*", "※", "주1)", a raised figure. */
+const NOTE_OPENS = /^(?:\d{1,3}\)|\(\d{1,3}\)|[*※†‡]|주\s*\d{0,2}\)|[¹²³⁴⁵⁶⁷⁸⁹⁰]+)/;
+/** Small print: notes are set this many times the body's size or smaller. */
+const SMALL_PRINT = 0.9;
+
+/**
+ * Notes printed at the foot of a page, put after the paragraph they stand in. A sentence that runs over the page's
+ * end goes on at the top of the next page, below the notes: read in print order, the notes cut it in two ("…업무배제를
+ * 이유" / "16) 직위해제처분은 …" / "로 직위해제한 후 …"). Where the text above the notes runs on (its last line reaches
+ * the margin) and the next page goes on with it, the notes are moved to where that paragraph ends; notes under a
+ * paragraph that ended stay where they are.
+ */
+function notesAfterTheirParagraph(lines: Line[]): Line[] {
+  const out = [...lines];
+  const small = (l: Line) => !!l.scale && l.scale <= SMALL_PRINT && !l.table && !l.figure;
+  for (let i = 0; i < out.length; i++) {
+    const page = out[i]!.page;
+    // The run of small print at the foot of this page, opening with a note's mark.
+    if (page === undefined || !small(out[i]!) || !NOTE_OPENS.test(out[i]!.text.trim())) continue;
+    let end = i;
+    while (end + 1 < out.length && out[end + 1]!.page === page && small(out[end + 1]!)) end++;
+    const next = out[end + 1];
+    const above = out[i - 1];
+    // The next page goes on with the paragraph: its first line is text at the text's size, and opens nothing of its
+    // own (a heading, an item, a clause). A paragraph that ended at the margin is followed by such a thing.
+    const goesOn =
+      !!next &&
+      next.page !== page &&
+      !next.scale &&
+      !next.heading &&
+      !next.table &&
+      !next.figure &&
+      !opensItem(next.text) &&
+      !numberedHeading(next.text) &&
+      !ARTICLE.test(next.text.trim()) &&
+      !DIVISION.test(next.text.trim());
+    if (!goesOn || !above || above.page !== page || !above.full) {
+      i = end;
+      continue;
+    }
+    // Where the paragraph that ran on ends on the next page: its first line that stops short of the margin.
+    let to = end + 1;
+    while (to + 1 < out.length && out[to]!.page === next.page && out[to]!.full && !small(out[to + 1]!)) to++;
+    const notes = out.splice(i, end - i + 1);
+    out.splice(to - notes.length + 1, 0, ...notes);
+    i = to;
+  }
+  return out;
+}
+
+/** A table's head is this many rows at the most, where it is printed again over the rest of the table on a new page. */
+const HEAD_ROWS_MOST = 3;
+
+/**
+ * A table that runs over a page prints its head again at the top of the next: read on, the head stands again among
+ * the rows ("| 부서명(국) | 비공개 대상 정보 | 비공개 사유 |" in the middle of the list). Where the rows on a new page
+ * open with the table's first rows as they are, those are taken out; rows the same as the head elsewhere stay.
+ */
+function withoutRepeatedHeads(lines: Line[]): Line[] {
+  const drop = new Set<number>();
+  const same = (a: Line, b: Line) => squash(a.text) === squash(b.text);
+  for (let i = 0; i < lines.length; ) {
+    if (!lines[i]!.table) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end + 1 < lines.length && lines[end + 1]!.table) end++;
+    for (let k = i + 1; k <= end; k++) {
+      if (lines[k]!.page === lines[k - 1]!.page || !same(lines[k]!, lines[i]!)) continue;
+      // The head as far as it is printed again: its first row, and the rows under it that repeat too.
+      let n = 1;
+      while (n < HEAD_ROWS_MOST && k + n <= end && i + n < k && same(lines[k + n]!, lines[i + n]!)) n++;
+      for (let j = 0; j < n; j++) drop.add(k + j);
+    }
+    i = end + 1;
+  }
+  return drop.size ? lines.filter((_, k) => !drop.has(k)) : lines;
+}
+
 /** The share of steps between a regulation's articles that go up by one, at the least. */
 const ARTICLES_IN_ORDER = 0.5;
 
@@ -1380,7 +1460,7 @@ const genericUnit = (t: string) => numberedHeading(t) && t.length <= 60;
 export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {}): Segmented {
   const maxTokens = opts.maxTokens ?? 1800;
   const header = readHeader(parsed.lines, parsed.titleHint);
-  const lines = stripContents(parsed.lines);
+  const lines = withoutRepeatedHeads(notesAfterTheirParagraph(stripContents(parsed.lines)));
   const slides = /^pptx?$/.test(parsed.format);
   const from = statuteStart(lines);
   const before = from === -1 ? lines : lines.slice(0, from);

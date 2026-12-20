@@ -505,6 +505,14 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A passage that runs over pages is shaded on every page it covers when its file is shown at a citation, from its head
+  on the page it starts on to its end on the page it runs on to, and the file opens where the passage starts. The
+  shading followed only the first page, and stopped at the first letter the read text and the printed runs disagree
+  on; it now takes the passage up again after a note, a page number or a quotation mark printed otherwise.
+- Text that runs over a page goes on past the notes printed at the foot of the page: the notes are moved to where
+  the paragraph ends, so a sentence no longer reads cut in two by them. Notes under a paragraph that ended stay.
+- A table that runs over a page is read once: the head printed again over its rest is taken out.
+- Note marks set against a word in Korean print ("것임19).", "인바,16)17)") are set small and raised as well.
 - Numbered headings are set at the depth their numbers say: a run that starts again at 1 under an item with text lies
   within it ("14. …" holding "1. 문제의 제기" … "3. 결론"), the next item goes back beside it, and a chapter holds
   the items numbered in it. A sub-item is named with the item it stands in ("14. 해당 진급연도의… › 3. 결론")

@@ -589,3 +589,54 @@ describe('the depth of numbered headings', () => {
     );
   });
 });
+
+describe('text that runs over a page', () => {
+  it('goes on past the notes printed at the foot of the page, and the notes follow the paragraph', () => {
+    const lines: Line[] = [
+      ...prose(1, 21),
+      {
+        text: '판례는 직위해제 후 징계를 하는 것은 일사부재리 원칙에 반하지 않는다는 입장인바,16) 1차',
+        page: 21,
+        full: true,
+      },
+      { text: '16) 직위해제처분은 징계처분과 같은 성질의 처분이라고 볼 수 없다.', page: 21, scale: 0.7, full: true },
+      { text: '로 직위해제한 후 동일한 사유로 징계처분을 하는 것은 가능할 것임.', page: 22 },
+      { text: '다만 기소 시 퇴출과 관련해서는 신중한 접근을 요함.', page: 22 },
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text).toContain('입장인바,16) 1차로 직위해제한 후 동일한 사유로 징계처분을 하는 것은 가능할 것임.');
+    expect(text.indexOf('16) 직위해제처분은')).toBeGreaterThan(text.indexOf('가능할 것임.'));
+  });
+
+  it('leaves the notes where they are under a paragraph that ended, before a heading on the next page', () => {
+    const lines: Line[] = [
+      ...prose(1, 1),
+      { text: '이 논문은 한국군의 합동 지휘통제 전략을 다룬다.', page: 1, full: true },
+      { text: '1) 교신저자, 국제정치학박사', page: 1, scale: 0.7 },
+      { text: 'Ⅰ. 서론', page: 2, scale: 1.4, room: 20 },
+      ...prose(2, 2),
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text.indexOf('1) 교신저자')).toBeLessThan(text.indexOf('Ⅰ. 서론'));
+  });
+
+  it('reads a table that runs over a page once, without the head printed again over its rest', () => {
+    const lines: Line[] = [
+      ...prose(1, 3),
+      { text: '| 부서명 | 비공개 대상 정보 | 비공개 사유 |', table: true, page: 3 },
+      { text: '| 기획조정실 | 예산 편성 중인 자료 | 의사결정 과정 |', table: true, page: 3 },
+      { text: '| 부서명 | 비공개 대상 정보 | 비공개 사유 |', table: true, page: 4 },
+      { text: '| 감사관실 | 감사 진행 중인 사안 | 공정한 업무 수행 |', table: true, page: 4 },
+      ...prose(1, 4),
+    ];
+    const text = segmentFile(file(lines))
+      .segments.map((s) => s.text)
+      .join('\n');
+    expect(text.match(/\| 부서명 \|/g)).toHaveLength(1);
+    expect(text).toContain('| 감사관실 | 감사 진행 중인 사안 | 공정한 업무 수행 |');
+  });
+});

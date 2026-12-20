@@ -42,7 +42,11 @@ export function ReaderSource({
   const terms = useMemo(() => termsOf(params.get('q')), [params]);
   const asked = target.startsWith('seg_') ? doc.segments.find((s) => s.id === target) : undefined;
   const page = Math.max(0, Math.trunc(Number(params.get('page'))) || 0);
-  const mark = asked ? { page: asked.page, text: asked.text } : page ? { page, text: null } : undefined;
+  const mark = asked
+    ? { page: asked.page, end: asked.page_end, text: asked.text }
+    : page
+      ? { page, text: null }
+      : undefined;
   const date = doc.times?.as_of ?? doc.times?.effective ?? doc.times?.issued ?? shown?.issued ?? null;
   const view = shown?.view ?? (shown?.format === 'pdf' ? 'pdf' : 'text');
   // Pages the server could not draw are shown as text, with the way back to them.

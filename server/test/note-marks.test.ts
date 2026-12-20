@@ -22,6 +22,23 @@ describe('note marks in a source', () => {
     expect(noteMarks('예규 제3–5호를 따른다[3–5]')).toEqual([{ words: '예규 제3–5호를 따른다' }, { note: '3–5' }]);
   });
 
+  it('takes the marks Korean print sets against a word, a figure and a parenthesis', () => {
+    expect(noteMarks('입장인바,16)17)18) 1차로 직위해제한 후 가능할 것임19).')).toEqual([
+      { words: '입장인바,' },
+      { note: '16' },
+      { note: '17' },
+      { note: '18' },
+      { words: ' 1차로 직위해제한 후 가능할 것임' },
+      { note: '19' },
+      { words: '.' },
+    ]);
+  });
+
+  it('leaves an item numbered at the start of a line, a parenthesised figure and a year as text', () => {
+    for (const text of ['1) 첫째 사유', '다음 (2) 항목', '2026) 기준', '제3조 1) 적용'])
+      expect(noteMarks(text)).toEqual([{ words: text }]);
+  });
+
   it('leaves the note itself, bracketed words, a link and a spaced bracket as text', () => {
     for (const text of [
       '[1] 국방부, 2026년 업무계획',

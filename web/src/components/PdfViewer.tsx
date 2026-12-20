@@ -13,15 +13,8 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import * as pdfjs from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  coveredRuns,
-  type Loading,
-  PageFrame,
-  type PageMark,
-  type PageProps,
-  type PageSource,
-  type Size,
-} from './PageFrame';
+import { coveredRuns } from '../shading';
+import { type Loading, PageFrame, type PageMark, type PageProps, type PageSource, type Size } from './PageFrame';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
@@ -155,6 +148,7 @@ function PdfPage({
   left,
   near,
   mark,
+  continued,
   terms,
   onSize,
   onMarked,
@@ -221,12 +215,13 @@ function PdfPage({
     if (!drawn || !r) return;
     for (const d of r.divs) d.classList.remove('pdf-mark');
     if (!mark) return;
-    const hit = coveredRuns(r.strs, mark)
+    const hit = coveredRuns(r.strs, mark, continued)
       .map((i) => r.divs[i]!)
       .filter(Boolean);
     for (const d of hit) d.classList.add('pdf-mark');
-    if (hit[0]) onMarked(hit[0]);
-  }, [drawn, mark, onMarked]);
+    // Brought into view where it starts, not where it runs on.
+    if (hit[0] && !continued) onMarked(hit[0]);
+  }, [drawn, mark, continued, onMarked]);
 
   // The words searched for, marked where they stand on this page.
   useEffect(() => {

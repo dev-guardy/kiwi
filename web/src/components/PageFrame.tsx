@@ -34,6 +34,8 @@ export type Fit = 'width' | 'page' | number;
 export interface PageMark {
   /** The page the passage starts on (1-based), where the file gives one. */
   page?: number | null;
+  /** The page it ends on, where it runs on past the page it starts on. */
+  end?: number | null;
   /** The passage's words: shaded where they stand on the page. */
   text?: string | null;
 }
@@ -66,8 +68,10 @@ export interface PageProps {
   top: number;
   left: number;
   near: boolean;
-  /** The passage to shade on this page, where it is the page asked for. */
+  /** The passage to shade on this page, where it is the page asked for or a page the passage runs on to. */
   mark: string | null;
+  /** The passage began on a page before this one: it is taken up where this page goes on with it, and not scrolled to. */
+  continued: boolean;
   /** The words to mark (in lower case). */
   terms: string[];
   /** A page's own size, once it is read, where it differs from what was known. */
@@ -77,45 +81,8 @@ export interface PageProps {
   label: string;
 }
 
-/** Text as it is compared: no spacing, and no bars (a table's row is read as its cells with bars between). */
-const squash = (s: string) => s.replace(/[\s|]+/g, '');
-
-/**
- * Where a passage's words stand among a page's runs of text: the runs it covers, from the longest head of it the
- * page holds (a passage read from the file may differ from the printed runs in spacing and in its last words).
- * Pure: the runs' strings, the passage.
- */
-export function coveredRuns(runs: readonly string[], passage: string): number[] {
-  const needle = squash(passage);
-  if (needle.length < 4) return [];
-  const starts: number[] = [];
-  let joined = '';
-  for (const r of runs) {
-    starts.push(joined.length);
-    joined += squash(r);
-  }
-  let at = -1;
-  let len = 0;
-  for (const n of [needle.length, 160, 80, 40, 24, 12]) {
-    if (n > needle.length) continue;
-    const i = joined.indexOf(needle.slice(0, n));
-    if (i >= 0) {
-      at = i;
-      len = n;
-      break;
-    }
-  }
-  if (at < 0) return [];
-  let end = at + len;
-  while (end - at < needle.length && end < joined.length && joined[end] === needle[end - at]) end++;
-  const out: number[] = [];
-  runs.forEach((r, i) => {
-    const a = starts[i]!;
-    const b = a + squash(r).length;
-    if (b > at && a < end && b > a) out.push(i);
-  });
-  return out;
-}
+/** Pages a passage is shaded on, at the most: one cut where a page ends, or a long article. */
+const SPAN_MOST = 6;
 
 /** The words searched for, as they are looked for on a page: each once, the shortest dropped. */
 export function termsOf(q: string | null | undefined): string[] {
@@ -169,6 +136,8 @@ export function PageFrame({
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
   // Where the passage asked for stands, once known: its page, found in the file where none was given.
   const [target, setTarget] = useState<number | null>(mark?.page ?? null);
+  // A passage that runs on past its first page is shaded on each page it covers, a few at the most.
+  const lastMarked = target ? Math.min(Math.max(target, mark?.end ?? target), target + SPAN_MOST - 1) : 0;
   const arrived = useRef(false);
   // Where the reader is, kept as the page at the top of the screen and how far into it (and across the sheet):
   // what is restored when the pages change size.
@@ -587,7 +556,8 @@ export function PageFrame({
                 top: tops[i]!,
                 left: (sheetWidth - s.w * scale) / 2,
                 near: near.has(i + 1),
-                mark: target === i + 1 && mark?.text ? mark.text : null,
+                mark: target && i + 1 >= target && i + 1 <= lastMarked && mark?.text ? mark.text : null,
+                continued: !!target && i + 1 > target,
                 terms: marked,
                 onSize: pageSize,
                 onMarked,

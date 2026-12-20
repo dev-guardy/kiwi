@@ -16,7 +16,8 @@ import '@fontsource/nanum-myeongjo/400.css';
 import '@fontsource/nanum-myeongjo/700.css';
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { coveredRuns, type Loading, PageFrame, type PageMark, type PageProps, type PageSource } from './PageFrame';
+import { coveredRuns } from '../shading';
+import { type Loading, PageFrame, type PageMark, type PageProps, type PageSource } from './PageFrame';
 
 /** A run of a page's text: its letters, where it stands, its size, and where each letter starts within it. */
 type Run = [text: string, x: number, y: number, w: number, h: number, size: number, chars: number[]];
@@ -239,10 +240,11 @@ interface Shade {
 }
 
 /** The passage's runs as shades, run beside run on a line made one. */
-function passageShades(runs: Run[], passage: string): Shade[] {
+function passageShades(runs: Run[], passage: string, continued: boolean): Shade[] {
   const hit = coveredRuns(
     runs.map((r) => r[0]),
     passage,
+    continued,
   ).map((i) => runs[i]!);
   const out: Shade[] = [];
   for (const r of hit) {
@@ -281,7 +283,20 @@ function termShades(runs: Run[], terms: readonly string[]): Shade[] {
 }
 
 /** One page: its place kept at its size; its drawing, its text and its shades put in when it is near the screen. */
-function HwpPage({ id, n, size, scale, top, left, near, mark, terms, onMarked, label }: PageProps & { id: string }) {
+function HwpPage({
+  id,
+  n,
+  size,
+  scale,
+  top,
+  left,
+  near,
+  mark,
+  continued,
+  terms,
+  onMarked,
+  label,
+}: PageProps & { id: string }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLSpanElement>(null);
@@ -339,13 +354,13 @@ function HwpPage({ id, n, size, scale, top, left, near, mark, terms, onMarked, l
       }) ?? [],
     [runs],
   );
-  const passage = useMemo(() => (runs && mark ? passageShades(runs, mark) : []), [runs, mark]);
+  const passage = useMemo(() => (runs && mark ? passageShades(runs, mark, continued) : []), [runs, mark, continued]);
   const words = useMemo(() => (runs ? termShades(runs, terms) : []), [runs, terms]);
 
-  // The passage brought into view the first time it is shaded.
+  // The passage brought into view the first time it is shaded, where it starts, not where it runs on.
   useEffect(() => {
-    if (drawn && passage.length && first.current) onMarked(first.current);
-  }, [drawn, passage, onMarked]);
+    if (drawn && passage.length && first.current && !continued) onMarked(first.current);
+  }, [drawn, passage, continued, onMarked]);
 
   return (
     <div

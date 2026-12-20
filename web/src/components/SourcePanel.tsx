@@ -74,7 +74,7 @@ function Original({ s, doc, onShown }: { s: Segment; doc: SourceDoc | undefined;
   if (!id || (view !== 'pdf' && view !== 'pages' && view !== 'image')) return null;
   const title = doc?.title ?? s.doc_title;
   const file = `/api/versions/${encodeURIComponent(id)}/view`;
-  const mark = { page: s.page, text: s.text };
+  const mark = { page: s.page, end: s.page_end, text: s.text };
   const open = (
     <button
       type="button"
