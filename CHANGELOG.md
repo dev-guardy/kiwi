@@ -492,6 +492,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A PDF whose pages are turned on their side (`/Rotate`) is read as it is shown. Such a page had been read word by
+  word in the order of its own space, every word a line of its own; a book of 346 pages, 331 of them so, read as a heap
+  of words. Run the files again (`cli reparse`) to read such PDFs anew.
 - In a table of a PDF printed from a browser or a word processor, a word cut by a narrow cell is whole again (a name
   over two lines of a centred column, a label set a letter to a line), while a title that wrapped where its words end
   keeps its spaces, and a small line over a large one (a number over a name) stays apart. Each table is read for how

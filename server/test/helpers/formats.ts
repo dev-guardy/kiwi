@@ -186,7 +186,15 @@ export function makeXlsx(rows: Array<Array<string | number>>, opts: { name?: str
  */
 export function makeTextPdf(
   pages: Array<Array<{ x: number; y: number; text: string; size?: number }>>,
-  opts: { pageLabels?: string; rules?: Array<Array<[number, number, number, number]>> } = {},
+  opts: {
+    pageLabels?: string;
+    rules?: Array<Array<[number, number, number, number]>>;
+    /**
+     * Pages turned on their side (/Rotate 90), the text drawn turned the other way so that it reads upright as shown:
+     * each run's x, y is then where it stands in the page's own space, its letters running up the page.
+     */
+    rotate?: boolean;
+  } = {},
 ): Uint8Array {
   const objects: string[] = [
     `<< /Type /Catalog /Pages 2 0 R${opts.pageLabels ? ` /PageLabels ${opts.pageLabels}` : ''} >>`,
@@ -199,12 +207,13 @@ export function makeTextPdf(
     const rules = (opts.rules?.[p] ?? []).map(([x1, y1, x2, y2]) => `0.5 w ${x1} ${y1} m ${x2} ${y2} l S`);
     const content = [
       ...rules,
-      ...lines.map(
-        (l) => `BT /F1 ${l.size ?? 10} Tf ${l.x} ${l.y} Td (${l.text.replace(/[\\()]/g, (c) => `\\${c}`)}) Tj ET`,
-      ),
+      ...lines.map((l) => {
+        const at = opts.rotate ? `0 1 -1 0 ${l.x} ${l.y} Tm` : `${l.x} ${l.y} Td`;
+        return `BT /F1 ${l.size ?? 10} Tf ${at} (${l.text.replace(/[\\()]/g, (c) => `\\${c}`)}) Tj ET`;
+      }),
     ].join('\n');
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]${opts.rotate ? ' /Rotate 90' : ''} /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`,
     );
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   }

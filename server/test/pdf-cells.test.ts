@@ -105,3 +105,20 @@ describe('the words of a wrapped table cell', () => {
     ).toContain('가람시 시민참여 정책자문회의');
   });
 });
+
+describe('a page turned on its side', () => {
+  it('is read as it is shown, line by line, not word by word', async () => {
+    const { makeTextPdf } = await import('./helpers/formats.ts');
+    const { parsePdf } = await import('../src/parse/pdf.ts');
+    // Shown upright, each line runs left to right; in the page's own space it runs up the page, one run a word.
+    const words = (x: number, ws: string[]) => ws.map((text, i) => ({ x, y: 100 + i * 60, text }));
+    const pdf = makeTextPdf([[...words(120, ['Harbour', 'rules', 'apply']), ...words(140, ['to', 'every', 'quay'])]], {
+      rotate: true,
+    });
+    const parsed = await parsePdf(pdf);
+    expect(parsed.lines.map((l) => l.text).filter((t) => /\w/.test(t))).toEqual([
+      'Harbour rules apply',
+      'to every quay',
+    ]);
+  });
+});

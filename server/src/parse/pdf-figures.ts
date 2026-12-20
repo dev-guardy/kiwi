@@ -42,9 +42,10 @@ const at = (m: Matrix, x: number, y: number): [number, number] => [
 ];
 
 /** Where images and paths are painted on a page. */
-export function collectPainted(ops: OpList, OPS: Record<string, number>): Painted {
+/** `start`: where the page's own space is drawn from, for a page turned on its side (parse/pdf.ts, `upright`). */
+export function collectPainted(ops: OpList, OPS: Record<string, number>, start: Matrix = [1, 0, 0, 1, 0, 0]): Painted {
   const out: Painted = { images: [], paths: [] };
-  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let ctm: Matrix = start;
   const stack: Matrix[] = [];
   const imageOps = new Set(
     [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat].filter((n) => n !== undefined),

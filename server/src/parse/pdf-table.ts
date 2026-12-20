@@ -61,7 +61,7 @@ export interface PdfCell {
   pictures?: string[];
 }
 
-type Matrix = [number, number, number, number, number, number];
+export type Matrix = [number, number, number, number, number, number];
 
 const STRAIGHT = 0.8; // how far from axis-aligned a ruling may be, in points
 const SNAP = 2; // lines closer than this are the same ruling
@@ -96,7 +96,8 @@ interface OpList {
  * fraction of a point thick. Both are collected. Paths that only set a clipping
  * region paint nothing and are skipped, as are filled areas (cell shading).
  */
-export function collectRulings(ops: OpList, OPS: Record<string, number>): Rulings {
+/** `start`: where the page's own space is drawn from, for a page turned on its side (parse/pdf.ts, `upright`). */
+export function collectRulings(ops: OpList, OPS: Record<string, number>, start: Matrix = [1, 0, 0, 1, 0, 0]): Rulings {
   const strokes = new Set([
     OPS.stroke,
     OPS.closeStroke,
@@ -107,7 +108,7 @@ export function collectRulings(ops: OpList, OPS: Record<string, number>): Ruling
   ]);
   const fills = new Set([OPS.fill, OPS.eoFill]);
   const out: Rulings = { h: [], v: [] };
-  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let ctm: Matrix = start;
   const stack: Matrix[] = [];
 
   const line = (x1: number, y1: number, x2: number, y2: number) => {

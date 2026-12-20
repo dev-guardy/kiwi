@@ -8,7 +8,7 @@ import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
 import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
-import { collectRulings, findTables, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
+import { collectRulings, findTables, type Matrix, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
 import { boxedLines, expandCells, oneThingEach, rowLine } from './table.ts';
 import { type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
@@ -48,6 +48,16 @@ interface RawPage {
   /** Pictures cut from the page, with where they were. */
   figures: Array<{ line: Line; box: Box }>;
 }
+
+/** `m` applied first, then `outer`: a point of `m`'s space in `outer`'s. */
+const along = (outer: Matrix, m: Matrix): Matrix => [
+  m[0] * outer[0] + m[1] * outer[2],
+  m[0] * outer[1] + m[1] * outer[3],
+  m[2] * outer[0] + m[3] * outer[2],
+  m[2] * outer[1] + m[3] * outer[3],
+  m[4] * outer[0] + m[5] * outer[2] + outer[4],
+  m[4] * outer[1] + m[5] * outer[3] + outer[5],
+];
 
 /** Letters of scripts a word may be cut between without a hyphen. */
 const CUT_ANYWHERE = /[\p{Script=Hangul}\p{Script=Han}]/u;
@@ -835,6 +845,12 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   for (let p = 1; p <= readPages; p++) {
     const page = await doc.getPage(p);
     const viewport = page.getViewport({ scale: 1 });
+    // A page turned on its side (/Rotate 90 or 270) is read as it is shown: its text, rulings and pictures taken into
+    // the space of the page set upright, y up as the PDF has it. Read in its own space, each line of such a page
+    // stands on end and every word of it reads as a line of its own. A page not turned is read as it always was.
+    const upright: Matrix | undefined = page.rotate
+      ? along([1, 0, 0, -1, 0, viewport.height], viewport.transform as Matrix)
+      : undefined;
     const content = await page.getTextContent();
     const texts = content.items.flatMap((it) => ('str' in it && it.str ? [it] : []));
     // Text that is garbage is no text: a font that gave it is dropped, and a page that loses much to that is read from its picture instead.
@@ -843,13 +859,13 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     const items: Item[] = [];
     for (const it of unreadable ? [] : texts) {
       if (garbled.fonts.has(it.fontName)) continue;
-      const t = it.transform as number[];
+      const t = upright ? along(upright, it.transform as Matrix) : (it.transform as number[]);
       items.push({
         str: it.str,
         x: t[4] ?? 0,
         y: t[5] ?? 0,
         w: it.width ?? 0,
-        h: it.height || Math.abs(t[3] ?? 0) || 10,
+        h: (upright ? Math.hypot(t[2] ?? 0, t[3] ?? 0) : it.height) || Math.abs(t[3] ?? 0) || 10,
       });
     }
     // Tables are found from the lines drawn on the page; their text leaves the normal flow.
@@ -863,7 +879,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       ops = await page.getOperatorList();
       if (!unreadable)
         tables = findTables(
-          collectRulings(ops, OPS),
+          collectRulings(ops, OPS, upright),
           items,
           inTable,
           { width: viewport.width, height: viewport.height },
@@ -923,7 +939,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     if (ops) {
       try {
         const chars = items.reduce((n, it) => n + it.str.trim().length, 0);
-        const painted = collectPainted(ops, OPS);
+        const painted = collectPainted(ops, OPS, upright);
         // A table's photographs and icons are its cells' own: each is cut out by itself and put in its cell.
         const held = unreadable
           ? { cells: [], rest: painted.images }
