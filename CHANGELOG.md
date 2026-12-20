@@ -493,8 +493,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 ### Fixed
 
 - In a table of a PDF printed from a browser or a word processor, a word cut by a narrow cell is whole again (a name
-  over two lines of a centred column), while a title that wrapped where its words end keeps its spaces, and a small
-  line over a large one (a number over a name) stays apart. Each table is read for how it breaks its lines.
+  over two lines of a centred column, a label set a letter to a line), while a title that wrapped where its words end
+  keeps its spaces, and a small line over a large one (a number over a name) stays apart. Each table is read for how
+  it breaks its lines.
+- A citation shows its source's own file at the cited place: the page of a PDF, an office file or an HWP file with
+  the passage shaded, or the picture a passage was read from; the text read out of it is a click below. The page can
+  be read at its printed size in a wide sheet over the article, without leaving it.
 - A part of a source was found under the name of every concept whose passages fell in it most, as if it were that
   concept's page. Searching a post's name put a travel rule that names the post once second, just under the post's
   own page, and a list of generals said "Also known as" one of the posts it lists. Those names are now what the part

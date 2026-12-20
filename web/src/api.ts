@@ -531,6 +531,8 @@ export interface SourceDoc {
   version_id?: string | null;
   version_seq?: number | null;
   format?: string | null;
+  /** How its file is shown at a passage: as printed, as pages drawn on the server, as a picture, or as its text. */
+  view?: 'pdf' | 'pages' | 'image' | 'text';
   /** What kind of document it is ('규정', '보고서'…), as its reading named it. */
   doc_type?: string | null;
   /** From when the edition in force applies, and how many pages it has. */

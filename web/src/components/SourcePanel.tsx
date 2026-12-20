@@ -15,8 +15,10 @@
  */
 import {
   forwardRef,
+  lazy,
   memo,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -45,10 +47,96 @@ import type { CiteApi } from './ArticleBody';
 import { Check, Chevron, Doc, External, Link2, Lock, Quote as QuoteIcon } from './icons';
 import { KiwiMotion } from './KiwiMotion';
 import { Figure, SegText } from './SegText';
+import { Sheet } from './Sheet';
 import { SourceRef } from './SourceRef';
 import { Badge } from './ui';
 
 export type Quote = NonNullable<Article['quotes']>[number];
+
+// The viewers of a source's file are loaded when a citation shows one: pdf.js is no part of reading a page.
+const PdfViewer = lazy(() => import('./PdfViewer').then((m) => ({ default: m.PdfViewer })));
+const HwpViewer = lazy(() => import('./HwpViewer').then((m) => ({ default: m.HwpViewer })));
+
+/**
+ * The cited place in the source's own file, as the file shows it: the page of a printed file (a PDF, or an office
+ * file printed to one) or of an HWP file, with the passage shaded on it, or the picture a passage was read from (a
+ * screenshot of a post shows the post as it looked). What a reader checks a citation against is the source as it
+ * was made; the text read out of it comes below. Nothing for an older edition, or a file with no printed form.
+ */
+function Original({ s, doc, onShown }: { s: Segment; doc: SourceDoc | undefined; onShown: (shown: boolean) => void }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  // Read at the size it was printed, over the page, without leaving the article.
+  const [big, setBig] = useState(false);
+  const id = doc?.version_id;
+  const view = s.current && id && !failed ? doc?.view : undefined;
+  useEffect(() => onShown(view === 'pdf' || view === 'pages' || view === 'image'), [view, onShown]);
+  if (!id || (view !== 'pdf' && view !== 'pages' && view !== 'image')) return null;
+  const title = doc?.title ?? s.doc_title;
+  const file = `/api/versions/${encodeURIComponent(id)}/view`;
+  const mark = { page: s.page, text: s.text };
+  const open = (
+    <button
+      type="button"
+      className="pdf-btn"
+      onClick={() => setBig(true)}
+      title={t('article.panel.bigger')}
+      aria-label={t('article.panel.bigger')}
+    >
+      <External size={14} />
+    </button>
+  );
+  const whole = (compact: boolean) =>
+    view === 'image' ? (
+      <img src={file} alt={title} loading="lazy" onError={() => setFailed(true)} />
+    ) : (
+      <Suspense fallback={<div className="src-original-wait" aria-busy="true" />}>
+        {view === 'pdf' ? (
+          <PdfViewer src={file} title={title} mark={mark} tools={compact ? open : undefined} compact={compact} />
+        ) : (
+          <HwpViewer
+            id={id}
+            title={title}
+            mark={mark}
+            tools={compact ? open : undefined}
+            compact={compact}
+            onUnavailable={() => setFailed(true)}
+          />
+        )}
+      </Suspense>
+    );
+  return (
+    <>
+      {view === 'image' ? (
+        <figure className="src-original src-picture">
+          <button
+            type="button"
+            className="src-picture-open"
+            onClick={() => setBig(true)}
+            title={t('article.panel.bigger')}
+          >
+            {whole(true)}
+          </button>
+        </figure>
+      ) : (
+        <div className="src-original">{whole(true)}</div>
+      )}
+      <Sheet
+        open={big}
+        onClose={() => setBig(false)}
+        side="right"
+        modal
+        label={title}
+        title={title}
+        className="sheet-original"
+      >
+        <div className={view === 'image' ? 'sheet-original-body src-picture' : 'sheet-original-body'}>
+          {big && whole(false)}
+        </div>
+      </Sheet>
+    </>
+  );
+}
 
 interface Neighbour {
   id: string;
@@ -259,6 +347,10 @@ function Opened({
   const t = useT();
   const ctx = useContext(s.id);
   const chosen = new Set(activeMarks);
+  // With the file itself shown, the text read out of it is a step below, opened when asked for.
+  const [original, setOriginal] = useState(false);
+  const [readText, setReadText] = useState(false);
+  const textShown = !original || readText;
   // The words that support the sentence the reader came from first; those the page cites the passage for elsewhere, lighter.
   // Two sentences may rest on the same words: those are shown once.
   const own = quotes
@@ -283,6 +375,7 @@ function Opened({
       {(where || path.length > 0) && (
         <div className="src-where">{[path.join(' › '), where].filter(Boolean).join(' · ')}</div>
       )}
+      <Original s={s} doc={doc} onShown={setOriginal} />
       {own.length > 0 && (
         <blockquote className="src-quote">
           <span className="src-quote-label">{t('article.panel.quote')}</span>
@@ -295,65 +388,80 @@ function Opened({
           ))}
         </blockquote>
       )}
-      {ctx.before.length > 0 && (
+      {original && (
+        <button
+          type="button"
+          className="src-action src-text-toggle"
+          aria-expanded={readText}
+          onClick={() => setReadText((v) => !v)}
+        >
+          <Chevron size={12} />
+          {t(readText ? 'article.panel.hideText' : 'article.panel.readText')}
+        </button>
+      )}
+      {textShown && ctx.before.length > 0 && (
         <div className="src-context">
           {ctx.before.map((n) => (
             <NeighbourText key={n.id} n={n} unit={unit} source={doc?.title ?? s.doc_title} />
           ))}
         </div>
       )}
-      <div className="src-context-ask before">
-        {ctx.atStart ? (
-          <span className="src-edge">{t('article.panel.startOf')}</span>
-        ) : (
-          <button
-            type="button"
-            className="src-action"
-            disabled={!!ctx.busy}
-            aria-busy={ctx.busy === 'before' || undefined}
-            onClick={() => ctx.ask('before')}
-          >
-            {ctx.busy === 'before' ? <span className="spinner" /> : <Chevron size={12} />}
-            {t('article.panel.showBefore')}
-          </button>
-        )}
-      </div>
-      <div className="src-passage">
-        {own.length > 0 && <div className="src-passage-label">{t('article.panel.whole')}</div>}
-        {s.media ? (
-          <Figure id={s.id} media={s.media} text={s.text} mark={mark} compact />
-        ) : (
-          <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
-        )}
-      </div>
-      {ctx.after.length > 0 && (
-        <div className="src-context">
-          {ctx.after.map((n) => (
-            <NeighbourText key={n.id} n={n} unit={unit} source={doc?.title ?? s.doc_title} />
-          ))}
-        </div>
+      {textShown && (
+        <>
+          <div className="src-context-ask before">
+            {ctx.atStart ? (
+              <span className="src-edge">{t('article.panel.startOf')}</span>
+            ) : (
+              <button
+                type="button"
+                className="src-action"
+                disabled={!!ctx.busy}
+                aria-busy={ctx.busy === 'before' || undefined}
+                onClick={() => ctx.ask('before')}
+              >
+                {ctx.busy === 'before' ? <span className="spinner" /> : <Chevron size={12} />}
+                {t('article.panel.showBefore')}
+              </button>
+            )}
+          </div>
+          <div className="src-passage">
+            {own.length > 0 && <div className="src-passage-label">{t('article.panel.whole')}</div>}
+            {s.media ? (
+              <Figure id={s.id} media={s.media} text={s.text} mark={mark} compact />
+            ) : (
+              <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
+            )}
+          </div>
+          {ctx.after.length > 0 && (
+            <div className="src-context">
+              {ctx.after.map((n) => (
+                <NeighbourText key={n.id} n={n} unit={unit} source={doc?.title ?? s.doc_title} />
+              ))}
+            </div>
+          )}
+          <div className="src-context-ask after">
+            {ctx.atEnd ? (
+              <span className="src-edge">{t('article.panel.endOf')}</span>
+            ) : (
+              <button
+                type="button"
+                className="src-action"
+                disabled={!!ctx.busy}
+                aria-busy={ctx.busy === 'after' || undefined}
+                onClick={() => ctx.ask('after')}
+              >
+                {ctx.busy === 'after' ? <span className="spinner" /> : <Chevron size={12} />}
+                {t('article.panel.showAfter')}
+              </button>
+            )}
+            {ctx.failed && (
+              <span className="src-failed" role="alert">
+                {t('article.panel.contextFailed')}
+              </span>
+            )}
+          </div>
+        </>
       )}
-      <div className="src-context-ask after">
-        {ctx.atEnd ? (
-          <span className="src-edge">{t('article.panel.endOf')}</span>
-        ) : (
-          <button
-            type="button"
-            className="src-action"
-            disabled={!!ctx.busy}
-            aria-busy={ctx.busy === 'after' || undefined}
-            onClick={() => ctx.ask('after')}
-          >
-            {ctx.busy === 'after' ? <span className="spinner" /> : <Chevron size={12} />}
-            {t('article.panel.showAfter')}
-          </button>
-        )}
-        {ctx.failed && (
-          <span className="src-failed" role="alert">
-            {t('article.panel.contextFailed')}
-          </span>
-        )}
-      </div>
       <div className="src-actions">
         <Link className="src-action" to={`/d/${s.document_id}#${s.at ?? s.id}`}>
           <External size={14} />

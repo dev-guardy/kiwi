@@ -139,6 +139,7 @@ export function PageFrame({
   terms = [],
   tools,
   waiting,
+  compact = false,
 }: {
   /** What the file is, for the frame's label. */
   title: string;
@@ -153,6 +154,11 @@ export function PageFrame({
   tools?: ReactNode;
   /** What is said while a slow file is prepared. */
   waiting?: string;
+  /**
+   * A small frame beside something else (a citation in the source panel): the pages and the turning of them, without
+   * zoom or finding, which the full view of the file has.
+   */
+  compact?: boolean;
 }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
@@ -281,11 +287,14 @@ export function PageFrame({
       gone = true;
     };
   }, [source, mark?.page, mark?.text]);
-  // Opened at its page at once; the passage's own place is found once the page is drawn (onMarked).
+  // Opened at its page at once; the passage's own place is found once the page is drawn (onMarked). Not before the
+  // frame has its size: a frame opening in a sheet that slides in is no width at first, and a page placed then is
+  // placed nowhere.
+  const sized = room.w > 0 && room.h > 0;
   useEffect(() => {
-    if (!source || !target || arrived.current) return;
+    if (!source || !target || arrived.current || !sized) return;
     goTo(target, false);
-  }, [source, target, goTo]);
+  }, [source, target, goTo, sized]);
   const onMarked = useCallback((el: HTMLElement) => {
     const frame = box.current;
     if (!frame || arrived.current) return;
@@ -398,7 +407,7 @@ export function PageFrame({
   useEffect(() => setTyped(String(current)), [current]);
 
   return (
-    <section className="pdf" aria-label={title}>
+    <section className={compact ? 'pdf compact' : 'pdf'} aria-label={title}>
       <div className="pdf-bar" role="toolbar" aria-label={t('pdf.tools')}>
         <div className="pdf-bar-group">
           <button
@@ -441,101 +450,107 @@ export function PageFrame({
             <Chevron size={14} />
           </button>
         </div>
-        <div className="pdf-bar-group">
-          <button
-            type="button"
-            className="pdf-btn"
-            aria-label={t('pdf.zoomOut')}
-            disabled={!ready}
-            onClick={() => zoomBy(-1)}
-          >
-            −
-          </button>
-          <span className="pdf-zoom" aria-live="polite">
-            {ready ? `${Math.round(scale * 100)}%` : '–'}
-          </span>
-          <button
-            type="button"
-            className="pdf-btn"
-            aria-label={t('pdf.zoomIn')}
-            disabled={!ready}
-            onClick={() => zoomBy(1)}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="pdf-btn pdf-fit"
-            aria-pressed={fit === 'width'}
-            disabled={!ready}
-            onClick={() => setFit(fit === 'width' ? 'page' : 'width')}
-            title={t(fit === 'width' ? 'pdf.fitPage' : 'pdf.fitWidth')}
-          >
-            {t(fit === 'width' ? 'pdf.fitPage' : 'pdf.fitWidth')}
-          </button>
-        </div>
-        <div className="pdf-bar-group pdf-find" data-open={finding || found ? '' : undefined}>
-          {finding || found ? (
-            <form
-              className="pdf-find-form"
-              aria-busy={looking}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void runFind(find, 1);
-              }}
-            >
-              <Search size={14} />
-              <input
-                ref={findBox}
-                value={find}
-                placeholder={t('pdf.find')}
-                aria-label={t('pdf.find')}
-                onChange={(e) => setFind(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setFinding(false);
-                    setFound(null);
-                    setFind('');
-                  } else if (e.key === 'Enter' && e.shiftKey) {
-                    e.preventDefault();
-                    void runFind(find, -1);
-                  }
-                }}
-              />
-              {found && (
-                <span className="pdf-find-n" aria-live="polite">
-                  {found.pages.length ? t('pdf.found', { at: found.at + 1, n: found.pages.length }) : t('pdf.notFound')}
-                </span>
-              )}
+        {!compact && (
+          <>
+            <div className="pdf-bar-group">
               <button
                 type="button"
                 className="pdf-btn"
-                aria-label={t('pdf.findClose')}
-                onClick={() => {
-                  setFinding(false);
-                  setFound(null);
-                  setFind('');
-                }}
+                aria-label={t('pdf.zoomOut')}
+                disabled={!ready}
+                onClick={() => zoomBy(-1)}
               >
-                <X size={13} />
+                −
               </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              className="pdf-btn"
-              aria-label={t('pdf.find')}
-              title={t('pdf.find')}
-              disabled={!ready}
-              onClick={() => {
-                setFinding(true);
-                window.setTimeout(() => findBox.current?.focus(), 0);
-              }}
-            >
-              <Search size={14} />
-            </button>
-          )}
-        </div>
+              <span className="pdf-zoom" aria-live="polite">
+                {ready ? `${Math.round(scale * 100)}%` : '–'}
+              </span>
+              <button
+                type="button"
+                className="pdf-btn"
+                aria-label={t('pdf.zoomIn')}
+                disabled={!ready}
+                onClick={() => zoomBy(1)}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="pdf-btn pdf-fit"
+                aria-pressed={fit === 'width'}
+                disabled={!ready}
+                onClick={() => setFit(fit === 'width' ? 'page' : 'width')}
+                title={t(fit === 'width' ? 'pdf.fitPage' : 'pdf.fitWidth')}
+              >
+                {t(fit === 'width' ? 'pdf.fitPage' : 'pdf.fitWidth')}
+              </button>
+            </div>
+            <div className="pdf-bar-group pdf-find" data-open={finding || found ? '' : undefined}>
+              {finding || found ? (
+                <form
+                  className="pdf-find-form"
+                  aria-busy={looking}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runFind(find, 1);
+                  }}
+                >
+                  <Search size={14} />
+                  <input
+                    ref={findBox}
+                    value={find}
+                    placeholder={t('pdf.find')}
+                    aria-label={t('pdf.find')}
+                    onChange={(e) => setFind(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setFinding(false);
+                        setFound(null);
+                        setFind('');
+                      } else if (e.key === 'Enter' && e.shiftKey) {
+                        e.preventDefault();
+                        void runFind(find, -1);
+                      }
+                    }}
+                  />
+                  {found && (
+                    <span className="pdf-find-n" aria-live="polite">
+                      {found.pages.length
+                        ? t('pdf.found', { at: found.at + 1, n: found.pages.length })
+                        : t('pdf.notFound')}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="pdf-btn"
+                    aria-label={t('pdf.findClose')}
+                    onClick={() => {
+                      setFinding(false);
+                      setFound(null);
+                      setFind('');
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="pdf-btn"
+                  aria-label={t('pdf.find')}
+                  title={t('pdf.find')}
+                  disabled={!ready}
+                  onClick={() => {
+                    setFinding(true);
+                    window.setTimeout(() => findBox.current?.focus(), 0);
+                  }}
+                >
+                  <Search size={14} />
+                </button>
+              )}
+            </div>
+          </>
+        )}
         {tools && <div className="pdf-bar-group pdf-tools">{tools}</div>}
       </div>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the pages are scrolled and zoomed from the keyboard where they have the focus */}

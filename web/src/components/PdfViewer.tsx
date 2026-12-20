@@ -46,6 +46,7 @@ export function PdfViewer({
   mark,
   terms = [],
   tools,
+  compact,
 }: {
   src: string;
   /** What the file is, for the frame's label. */
@@ -55,6 +56,8 @@ export function PdfViewer({
   terms?: string[];
   /** The page's own actions (download, open elsewhere), at the end of the bar. */
   tools?: ReactNode;
+  /** A small frame beside something else (PageFrame.tsx). */
+  compact?: boolean;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [first, setFirst] = useState<Size | null>(null);
@@ -137,6 +140,7 @@ export function PdfViewer({
       mark={mark}
       terms={terms}
       tools={tools}
+      compact={compact}
     />
   );
 }

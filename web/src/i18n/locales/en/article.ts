@@ -101,6 +101,9 @@ export const article = {
   'article.panel.before': 'Earlier version',
   'article.panel.oldClause': 'from an earlier version',
   'article.panel.open': 'Open in the source',
+  'article.panel.bigger': 'Open the original larger',
+  'article.panel.readText': 'Show the text read from it',
+  'article.panel.hideText': 'Hide the text read from it',
   'article.panel.uncited_one': '{n} passage consulted but not cited',
   'article.panel.uncited_other': '{n} passages consulted but not cited',
 

@@ -608,7 +608,8 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
     overview,
     other_mentions: others,
     version_id: a.version_id,
-    sources: docs,
+    // How a reader is shown each source's file at a passage (the source panel): as printed, as pages, as a picture, or as text.
+    sources: docs.map((d) => ({ ...d, view: viewOf(d.format ?? '') })),
     segments: segs
       .sort((x, y) => x.doc_title.localeCompare(y.doc_title) || (x.ordinal ?? 1e9) - (y.ordinal ?? 1e9))
       .map((s) => ({

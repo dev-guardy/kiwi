@@ -5152,6 +5152,84 @@ del.struck {
   line-height: var(--lh-snug);
   color: var(--text-3);
 }
+/* The cited place in the source's own file: its page, the passage shaded, or the picture it was read from. */
+.src-original {
+  min-height: 0;
+}
+.src-original .pdf.compact {
+  height: 28rem;
+  min-height: 0;
+  border-radius: var(--r-2);
+}
+.src-original .pdf.compact .pdf-bar {
+  gap: var(--sp-3) var(--sp-6);
+  padding: var(--sp-2) var(--sp-4);
+}
+.src-original-wait {
+  height: 28rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+.src-picture {
+  margin: 0;
+}
+.src-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 32rem;
+  object-fit: contain;
+  object-position: top;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+.src-picture-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+/* The original read at the size it was printed: a wide sheet over the article, the article where it was left. */
+dialog.sheet-original {
+  --drawer-w: min(64rem, 94vw);
+}
+/* The sheet's body does not scroll here: the frame inside it does, bounded by it. */
+dialog.sheet-original .sheet-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+.sheet-original-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  padding: var(--sp-6);
+  overflow: hidden;
+}
+/* The pages scroll inside the frame, which the sheet's height bounds: only then can the frame go to the passage. */
+.sheet-original-body .pdf {
+  height: auto;
+  min-height: 0;
+}
+.sheet-original-body.src-picture {
+  display: block;
+  overflow: auto;
+}
+.sheet-original-body.src-picture img {
+  max-height: none;
+}
+.src-text-toggle {
+  justify-self: start;
+}
+.src-text-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
 /* The words that bear the sentence out: first, and marked again where they stand in the passage. */
 /* The passage that bears out the sentence: in the wash, the colour a found passage has everywhere. */
 .src-quote {

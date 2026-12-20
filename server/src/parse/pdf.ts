@@ -49,6 +49,9 @@ interface RawPage {
   figures: Array<{ line: Line; box: Box }>;
 }
 
+/** Letters of scripts a word may be cut between without a hyphen. */
+const CUT_ANYWHERE = /[\p{Script=Hangul}\p{Script=Han}]/u;
+
 /** A column of a table by its edges. */
 const columnKey = (left: number, right: number) => `${Math.round(left)}:${Math.round(right)}`;
 
@@ -109,8 +112,12 @@ function cellLayout(table: PdfTable, pageHeight: number) {
     if (!room) continue;
     for (let i = 0; i + 1 < c.lines.length; i++) {
       const l = c.lines[i]!;
+      const next = c.lines[i + 1]!.text;
+      // Only a break between two letters a word may be cut between says how the table breaks: before a Latin word,
+      // which no table cuts, a line stops short either way.
+      if (!CUT_ANYWHERE.test(l.text.slice(-1)) || !CUT_ANYWHERE.test(next.charAt(0))) continue;
       wrapped++;
-      if (room - (l.right - (l.left ?? l.right)) >= c.glyph * 0.3 + letterWidth(c.lines[i + 1]!.text, c.glyph)) short++;
+      if (room - (l.right - (l.left ?? l.right)) >= c.glyph * 0.3 + letterWidth(next, c.glyph)) short++;
     }
   }
   // The words the table writes where no line breaks them: whether a line's first word stands on its own elsewhere.
@@ -123,8 +130,13 @@ function cellLayout(table: PdfTable, pageHeight: number) {
         if (!atBreak) words.add(w);
       });
     });
-  return { cells, roomOf, words, byWords: short > 0 && short >= wrapped * 0.25 };
+  // Most of its wrapped lines stopping short: broken by words. A line a paragraph of the cell ends on stops short in
+  // any table, so a few such lines among lines filled to the last letter say nothing.
+  return { cells, roomOf, words, byWords: short * 2 > wrapped };
 }
+
+/** A column whose lines have room for fewer letters than this holds no word whole. */
+const NARROW_LETTERS = 3.5;
 
 /** Lines of a cell whose letters differ in size by this share are two units, not one wrapped. */
 const RESIZED = 0.2;
@@ -152,17 +164,35 @@ function cellText(
         : prev.right < right - c.glyph * 0.75;
       // A line printed at another size is another unit, not the rest of the line above (a small "No. 27" over a name).
       const resized = !!prev.size && !!l.size && Math.abs(prev.size - l.size) >= RESIZED * Math.max(prev.size, l.size);
+      // A column too narrow for any word (a label set one or two letters to a line, top to bottom): every break in it
+      // falls inside a word.
+      const narrow = room > 0 && room < NARROW_LETTERS * c.glyph;
       let glue: '' | ' ' = ' ';
-      if (opensItem(l.text) || stoppedShort || resized) glue = ' ';
-      else if (!byWords || !room) glue = wrapGlue(out, l.text, prev.endsWithSpace);
-      else {
+      if (narrow && !resized && CUT_ANYWHERE.test(prev.text.slice(-1)) && CUT_ANYWHERE.test(l.text.charAt(0)))
+        glue = '';
+      else if (opensItem(l.text) || stoppedShort || resized) glue = ' ';
+      else if (!byWords || !room) {
+        // Filled to the last letter where the table breaks anywhere: two words the document writes on their own
+        // elsewhere were two words here too; else the body text's inference decides.
+        const last = prev.text.split(/\s+/).pop() ?? '';
+        const first = l.text.split(/\s+/)[0] ?? '';
+        glue = standsAlone(last) && standsAlone(first) ? ' ' : wrapGlue(out, l.text, prev.endsWithSpace);
+      } else {
         // Broken by words: inside a word only where the word was too long for a line of its own (a three-letter name in a column
         // two letters wide) and the next line does not open with a word the table writes on its own elsewhere
         // ("육군특수전사령부" over "참모장"), or before a particle, which never stands alone.
         const last = prev.text.split(/\s+/).pop() ?? '';
         const first = l.text.split(/\s+/)[0] ?? '';
         const tooLong = wordWidth(last + first, c.glyph) > room && !standsAlone(first);
-        glue = tooLong || opensWithParticle(l.text) ? '' : ' ';
+        // Cut letter from letter only in a script written without hyphens (Hangul, Chinese); a Latin word or a mark
+        // after one ("[b]") goes by the body text's rule, which knows the hyphen.
+        const lettered = CUT_ANYWHERE.test(last.slice(-1)) && CUT_ANYWHERE.test(first.charAt(0));
+        glue =
+          (tooLong && lettered) || opensWithParticle(l.text)
+            ? ''
+            : lettered
+              ? ' '
+              : wrapGlue(out, l.text, prev.endsWithSpace);
       }
       out += glue;
     }
@@ -195,7 +225,15 @@ export function tableLines(table: PdfTable, pageHeight: number, written: Set<str
   const grid = expandCells(
     tableCells(table, (runs, _left, right) => {
       const c = layout.cells.get(runs)!;
-      return cellText(c, right, layout.roomOf(c), layout.byWords, (w) => layout.words.has(w) || written.has(w));
+      // A word of two letters or more the table or the document writes on its own: a single letter standing alone says
+      // nothing (a label set a letter to a line leaves single letters everywhere).
+      return cellText(
+        c,
+        right,
+        layout.roomOf(c),
+        layout.byWords,
+        (w) => [...w].length >= 2 && (layout.words.has(w) || written.has(w)),
+      );
     }),
   );
   const rel = 1 - table.top / pageHeight;

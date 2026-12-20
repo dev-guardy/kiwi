@@ -422,6 +422,7 @@ export function HwpViewer({
   terms = [],
   tools,
   onUnavailable,
+  compact,
 }: {
   /** The file version whose pages are shown. */
   id: string;
@@ -434,6 +435,8 @@ export function HwpViewer({
   tools?: ReactNode;
   /** The pages could not be drawn (not locked: the engine could not): the reader is shown the text instead. */
   onUnavailable?: () => void;
+  /** A small frame beside something else (PageFrame.tsx). */
+  compact?: boolean;
 }) {
   const t = useT();
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -504,6 +507,7 @@ export function HwpViewer({
       mark={mark}
       terms={terms}
       tools={tools}
+      compact={compact}
       waiting={t('pdf.drawing')}
     />
   );

@@ -91,6 +91,9 @@ export const article: Record<keyof typeof en, string> = {
   'article.panel.before': '이전 버전',
   'article.panel.oldClause': '이전 버전의 구간',
   'article.panel.open': '자료에서 보기',
+  'article.panel.bigger': '원본 크게 보기',
+  'article.panel.readText': '읽어 낸 글 보기',
+  'article.panel.hideText': '읽어 낸 글 접기',
   'article.panel.uncited_one': '집필에 참고했지만 인용하지 않은 구간 {n}개',
   'article.panel.uncited_other': '집필에 참고했지만 인용하지 않은 구간 {n}개',
 
