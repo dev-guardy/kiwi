@@ -35,7 +35,7 @@
  * Findings name the file, the line and the rule, never the value found.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,21 +192,28 @@ if (existsSync(join(root, '.env'))) {
 const MAX_BYTES = 20 * 1024 * 1024;
 for (const f of files) {
   const path = join(root, f);
-  let size;
+  // Measured and read through one handle: the file checked is the file read.
+  let fd;
   try {
-    size = statSync(path).size;
+    fd = openSync(path, 'r');
   } catch {
     continue; // deleted in the working tree
   }
-  if (size > MAX_BYTES) {
-    report(
-      f,
-      0,
-      `is ${(size / 1024 / 1024).toFixed(0)} MB: too large to check; a file this size is rarely source code`,
-    );
-    continue;
+  let data;
+  try {
+    const size = fstatSync(fd).size;
+    if (size > MAX_BYTES) {
+      report(
+        f,
+        0,
+        `is ${(size / 1024 / 1024).toFixed(0)} MB: too large to check; a file this size is rarely source code`,
+      );
+      continue;
+    }
+    data = readFileSync(fd);
+  } finally {
+    closeSync(fd);
   }
-  const data = readFileSync(path);
   for (const s of own) if (data.includes(s.bytes)) report(f, 0, `contains the value of ${s.name} from your .env`);
   const listed = PUBLISHED_DATA.find((d) => d.path === f);
   if (listed) checkPublishedData(f, data, listed);

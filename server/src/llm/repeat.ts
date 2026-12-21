@@ -14,6 +14,10 @@
  * first (indentation is not content), and the stretch is longer than such an entry: 500
  * characters, found three times in the last 4,000. A loop is then stopped after about a thousand
  * tokens of it rather than at the limit.
+ *
+ * A reply can also settle on one mark: the verifier, quoting a line of a table of contents, wrote its leader dots
+ * ("···") until the limit, thousands of them. Five hundred characters of one mark, spaces aside, are that and nothing
+ * else; a table's rule ("|---|---|") is two marks and is let be.
  */
 
 /** Length of the stretch at the end of the reply that is looked for again, spacing evened out. */
@@ -31,7 +35,8 @@ export function repeating(text: string, probe = REPEAT_PROBE, times = REPEAT_TIM
     .slice(-window);
   if (recent.length < probe * times) return false;
   const tail = recent.slice(-probe);
-  // A stretch of one or two characters (spaces, dashes) is padding, not a loop of words.
+  if (tail.length >= probe && new Set(tail.replace(/ /g, '')).size === 1) return true;
+  // A stretch of two characters (a table's rule, dashes and spaces) is padding, not a loop of words.
   if (new Set(tail).size < 3) return false;
   let n = 0;
   for (let at = recent.indexOf(tail); at !== -1; at = recent.indexOf(tail, at + 1)) if (++n >= times) return true;

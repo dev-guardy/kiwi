@@ -508,6 +508,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A blog post its blogger looked at again and left as it was is no longer handed back to them every ten minutes: the
   reasons it was due are answered once it has been weighed, and the patrol sees a post's own work waiting. One post
   of a development wiki had been weighed 64 times in two days.
+- A model reply stuck on one mark (a verifier copying a table of contents' leader dots) is stopped after 500 of them
+  instead of running to its token limit.
 - A long question (a paragraph pasted into search, an agent's question) is no longer refused by the search engine for
   having too many clauses: it is asked for as a phrase only when it is as short as a title or a name.
 - A search snippet's separators are cleaned up in linear time, "&amp;lt;" in a converted document stays "&lt;", and a

@@ -277,6 +277,15 @@ describe('a verifier’s reply', () => {
     );
     for (let end = 600; end <= sound.length; end += 200) expect(repeating(sound.slice(0, end))).toBe(false);
   });
+
+  it('a reply stuck on one mark is told, and a table of many columns is not', () => {
+    // A verifier quoting a table of contents wrote its leader dots until the limit.
+    const dots = `{"lines":[{"line":1,"quotes":[{"s":2,"quote":"제1장 총칙 `.concat('·'.repeat(2000));
+    expect(repeating(dots)).toBe(true);
+    expect(repeating(`제1장 총칙 ${'· '.repeat(1000)}`)).toBe(true);
+    const wide = `| ${Array.from({ length: 160 }, (_, i) => `열${i + 1}`).join(' | ')} |\n|${'---|'.repeat(160)}`;
+    expect(repeating(wide)).toBe(false);
+  });
 });
 
 describe('a computed value', () => {
