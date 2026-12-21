@@ -17,6 +17,7 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { withoutSecrets } from '../util/env.ts';
 import { log } from '../util/log.ts';
 import { layoutEnabled, type PdfLayout, pdfLayout } from './layout.ts';
 import type { Probe } from './probe.ts';
@@ -100,6 +101,7 @@ function isolated<T>(job: ReaderJob, format: FileFormat, opts: IsolateOptions): 
     execArgv: execArgv(opts.memoryMb ?? config.parse.memoryMb),
     serialization: 'advanced',
     stdio: ['ignore', 'inherit', 'pipe', 'ipc'],
+    env: withoutSecrets(),
   });
   // The process's log lines are passed on. What it says last is kept to tell running out of memory from
   // other deaths; V8's dump when it dies (heap statistics, a native stack) is kept but not passed on.

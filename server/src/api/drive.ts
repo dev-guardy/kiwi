@@ -12,11 +12,12 @@
  */
 import { Hono } from 'hono';
 import { ALL_AUDIENCE_ID, canSee, nameShown, type Viewer } from '../auth/acl.ts';
+import { knownGroups } from '../auth/groups.ts';
 import { sql } from '../db.ts';
 import { moveToCollection } from '../drive/collections.ts';
 import { filing, queueFiling } from '../drive/librarian.ts';
 import { FOLDER_DEPTH_MAX } from '../drive/plan.ts';
-import { knownGroups, setSecurity } from '../drive/security.ts';
+import { setSecurity } from '../drive/security.ts';
 import {
   DriveRefusal,
   describeFolder,

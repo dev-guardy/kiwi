@@ -19,12 +19,23 @@ knowledge.get('/knowledge/feed', async (c) => {
   return c.json({ events: await knowledgeFeed(c.get('viewer'), limit) });
 });
 
-/** How these pieces of content stand: `?type=page&ids=a,b`. A piece the reader may not read says nothing more than it is there. */
+/** How these pieces of content stand: `?type=page&ids=a,b`. A piece the reader may not read is not answered for. */
 knowledge.get('/knowledge/status', async (c) => {
   const type = typeOf(c.req.query('type'));
   const ids = (c.req.query('ids') ?? '').split(',').filter(Boolean).slice(0, 60);
   if (!type || ids.length === 0) return refuse(c, 400, 'error.badRequest');
-  const status = await statusOf(c.get('viewer'), type, ids);
+  // Only of what the reader may read: of anything else, not even that it has claims, a doubt or a change to come.
+  const viewer = c.get('viewer');
+  const { readContent } = await import('../knowledge/content.ts');
+  const { canSee } = await import('../auth/acl.ts');
+  const readable = (
+    await Promise.all(
+      ids.map(async (id) =>
+        ((content) => (content && canSee(viewer, content) ? id : null))(await readContent(type, id)),
+      ),
+    )
+  ).filter((id): id is string => id !== null);
+  const status = await statusOf(viewer, type, readable);
   return c.json({ status: Object.fromEntries(status) });
 });
 

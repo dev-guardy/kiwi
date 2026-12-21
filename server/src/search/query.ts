@@ -499,7 +499,7 @@ export function partsFirst<C extends { exact: boolean; relevance?: number; score
 ): void {
   for (const whole of list) {
     const w = pageOf(whole);
-    if (!w || w.kind !== 'doc' || !w.document_id || whole.exact || whole.relevance === undefined) continue;
+    if (w?.kind !== 'doc' || !w.document_id || whole.exact || whole.relevance === undefined) continue;
     const parts = list.filter((c) => {
       const p = pageOf(c);
       return (

@@ -4,7 +4,7 @@
  * reason; one whose readers would lose it stays, and so do a new edition and what gathers several sources. A small
  * source the model is sure holds nothing to look up goes; one it keeps stays, and one with an issuer is not even
  * asked about. What a person took back out of the trash is not weighed again, and an administrator can turn weeding
- * off. Every source here is made up.
+ * off. A source marked with security groups is left to a person. Every source here is made up.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { assertThrowaway, createTestDatabase, NO_DATABASE_URL } from './helpers/
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /** What the stub model was asked to weigh, by title. It keeps everything but what is titled as a test. */
-const model = vi.hoisted(() => ({ weighed: [] as string[] }));
+const model = vi.hoisted(() => ({ weighed: [] as string[], filed: [] as string[] }));
 vi.mock('../src/llm/client.ts', async (original) => {
   const real = await original<typeof import('../src/llm/client.ts')>();
   const numbered = (user: string) =>
@@ -35,12 +35,14 @@ vi.mock('../src/llm/client.ts', async (original) => {
           })),
         });
       }
-      if (o.purpose === 'drive.file')
+      if (o.purpose === 'drive.file') {
+        model.filed.push(...sources.map((s) => s.title));
         return schema.parse({
           files: sources.map((s) => ({ file: s.n, folder: null, new: null, confidence: 0.9, reason: 'Fits here.' })),
           strained: false,
           why: '',
         });
+      }
       if (o.purpose === 'drive.arrange') return schema.parse({ keep: true, folders: [], files: [], reason: '' });
       throw new Error(`unexpected call ${o.purpose}`);
     }),
@@ -217,6 +219,20 @@ describe.skipIf(!db)('weeding what arrives', () => {
     expect(await round(shared)).toMatchObject({ trashed: 0, filed: 1 });
     expect(model.weighed).toEqual([]);
     expect(await exists(issued)).toBe(true);
+  });
+
+  it('leaves a source marked with security groups to a person: not shown to the model, weighed or filed', async () => {
+    // A folder's name is shown to whoever reads a source in it, and the model would name folders from this one.
+    const marked = await hand(shared, 'upload-test-5.txt', 'Upload test five\n\nA line only the port office reads.');
+    const [col] = await sql<{ audience_id: string }[]>`select audience_id from collections where id = ${closed}`;
+    await sql`update documents set security = ${['grp_port']}, audience_id = ${col!.audience_id} where id = ${marked}`;
+    model.weighed = [];
+    model.filed = [];
+    expect(await round(shared)).toMatchObject({ trashed: 0, filed: 0 });
+    expect(model.weighed).toEqual([]);
+    expect(model.filed).toEqual([]);
+    const [d] = await sql<{ filed_by: string }[]>`select filed_by from documents where id = ${marked}`;
+    expect(d!.filed_by).toBe('none');
   });
 
   it('leaves everything when an administrator turns weeding off', async () => {

@@ -328,6 +328,7 @@ async function load(): Promise<Raw> {
   ]);
   const now = new Date();
   const editors = profiles.map((profile) => ({ profile, resting: restingWhy(profile, now, spend.get(profile.id)) }));
+  await withGuardsNow([...agents, ...feed, ...recent]);
   return {
     agents,
     feed,
@@ -388,6 +389,7 @@ export async function activityOf(
       where profile_id = ${profileId} and subject_id is not null and verb = any(${ACTIVITY_KINDS.flatMap((k) => [...ACTIVITY[k]])})
       group by verb`,
   ]);
+  await withGuardsNow(rows);
   const byVerb = new Map(counted.map((r) => [r.verb, r.n]));
   const counts = Object.fromEntries(
     ACTIVITY_KINDS.map((k) => [k, ACTIVITY[k].reduce((n, v) => n + (byVerb.get(v) ?? 0), 0)]),
@@ -397,6 +399,43 @@ export async function activityOf(
     more: rows.length > limit,
     counts,
   };
+}
+
+/**
+ * Each line's read rule as it is now, not as it was when the line was written: a source marked with security groups
+ * since, a collection given fewer readers, a page written again for fewer, is named only to its readers now, and a
+ * source or page taken away is named to no one. A thread keeps the rule it was written with: who reads it follows
+ * its sources (social/threads.ts).
+ */
+async function withGuardsNow(rows: Guard[]): Promise<void> {
+  const ids = (type: Guard['subject_type']) => [
+    ...new Set(rows.flatMap((r) => (r.subject_type === type && r.subject_id ? [r.subject_id] : []))),
+  ];
+  const [documents, articles] = await Promise.all([
+    ids('document').length
+      ? sql<{ id: string; audience_id: string; level: number }[]>`
+          select id, audience_id, level from documents where id = any(${ids('document')})`
+      : [],
+    ids('article').length
+      ? sql<{ id: string; required_audiences: string[]; level: number; status: string }[]>`
+          select id, required_audiences, level, status from articles where id = any(${ids('article')})`
+      : [],
+  ]);
+  const now = new Map<string, { required_audiences: string[]; level: number }>();
+  for (const d of documents) now.set(`document:${d.id}`, { required_audiences: [d.audience_id], level: d.level });
+  for (const a of articles)
+    if (a.status !== 'retired')
+      now.set(`article:${a.id}`, { required_audiences: a.required_audiences, level: a.level });
+  for (const r of rows) {
+    if ((r.subject_type !== 'document' && r.subject_type !== 'article') || !r.subject_id) continue;
+    const guard = now.get(`${r.subject_type}:${r.subject_id}`);
+    if (!guard) {
+      r.subject_title = null;
+      continue;
+    }
+    r.required_audiences = guard.required_audiences;
+    r.level = guard.level;
+  }
 }
 
 function subjectFor(viewer: Viewer, g: Guard): { subject: SubjectView | null; restricted: boolean } {

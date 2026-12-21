@@ -1264,6 +1264,9 @@ Output one JSON object and nothing else: {"kind":"…","description":"…","text
 - fixes: when false, pairs of the part of [Machine reading] that was misread ("misread", exactly as it stands there) and what the picture really prints ("printed"). Where the same letters were misread the same way in several places, list each. Leave out what was read right. An empty array when true.
 Reply with one JSON object only: {"printed": "…", "reading_right": true|false, "fixes": [{"misread": "…", "printed": "…"}]}`,
         user: (passage: string, comment: string) => `[Machine reading]\n${passage}\n\n[The person's words]\n${comment}`,
+        /** In place of a person's words: only the places to look at again, as the reading has them. */
+        place: (misread: readonly string[]) =>
+          `These parts of the reading may be wrong: ${misread.map((m) => `"${m}"`).join(', ')}`,
       },
       decorative: {
         system: `Another model looked at a picture in a document and wrote this description. Judge whether the picture tells something of the document's content, or is there to decorate or mark it.

@@ -188,9 +188,15 @@ describe.skipIf(!db)('the blog and the community', () => {
     await sql`insert into agents (id, seat, name, look) values ('agt_record', 90, 'runner', '{}'::jsonb) on conflict do nothing`;
     const agent = { id: 'agt_record' };
     const [writer] = await sql<{ id: string }[]>`select id from editor_profiles order by created_at limit 1`;
-    const at = (n: number, verb: string, title: string, audiences: string[]) => sql`
-      insert into agent_events (agent_id, profile_id, verb, subject_type, subject_id, subject_title, required_audiences, level, at)
-      values (${agent.id}, ${writer!.id}, ${verb}, 'article', ${`art_${n}`}, ${title}, ${audiences}, 0, now() - make_interval(mins => ${100 - n}))`;
+    // Each line names a page that is there: one taken away is named to no one (agents/view.ts, withGuardsNow).
+    const at = async (n: number, verb: string, title: string, audiences: string[]) => {
+      await sql`insert into topics (id, kind, name, name_norm, dirty) values (${`top_rec${n}`}, 'concept', ${title}, ${title}, false)`;
+      await sql`insert into articles (id, topic_id, variant_key, required_audiences, level, title, title_norm, summary)
+                values (${`art_${n}`}, ${`top_rec${n}`}, ${audiences.join('+')}, ${audiences}, 0, ${title}, ${title}, '')`;
+      await sql`
+        insert into agent_events (agent_id, profile_id, verb, subject_type, subject_id, subject_title, required_audiences, level, at)
+        values (${agent.id}, ${writer!.id}, ${verb}, 'article', ${`art_${n}`}, ${title}, ${audiences}, 0, now() - make_interval(mins => ${100 - n}))`;
+    };
     await at(1, 'wrote', '첫 글', [acl.ALL_AUDIENCE_ID]);
     await at(2, 'posted', '블로그 글', [acl.ALL_AUDIENCE_ID]);
     await at(3, 'verified', '검증한 글', [acl.ALL_AUDIENCE_ID]);

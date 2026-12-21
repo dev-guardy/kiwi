@@ -17,6 +17,7 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getFile } from '../storage.ts';
+import { withoutSecrets } from '../util/env.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { fnv } from './svg.ts';
 
@@ -82,6 +83,7 @@ function start() {
     ],
     serialization: 'advanced',
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    env: withoutSecrets(),
   });
   const p = { child, pending: new Map() } as NonNullable<typeof proc>;
   child.on('message', (r: PagesReply) => {

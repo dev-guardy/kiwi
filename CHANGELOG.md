@@ -851,6 +851,25 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Security
 
+- A source marked with security groups, or a file waiting to become one, is no longer reached by the collection's
+  other readers through its original file, its printed view, the list of uploads, an export, an administrator's
+  order, the agents' record or the counts on the collections page.
+- The service token reaches only what an assistant needs (MCP, `/api/agent/*`, reading, handing files in), whoever it
+  names; the console is refused to it.
+- Sign-in takes JSON only and is refused from another site's page; a login that does not exist takes as long as a
+  wrong password; tries sent at once are held to the limit.
+- AI answers and assistants' questions the model reads are limited per person, `MEMBER_ASKS_PER_MINUTE` (30) a minute;
+  past it an assistant's question is searched as asked.
+- The first administrator's password must be at least 12 characters in production.
+- A picture is measured before it is opened, and one of more than 100 million pixels is not opened. The parser, the
+  HWP page drawing and LibreOffice no longer receive the server's secrets, and LibreOffice is told what a file is by
+  its detected format, not its name. A file's text can no longer name another source's picture.
+- The librarian no longer shows the model, or files, a source marked with security groups (a folder's name is shown
+  to whoever reads a source in it). A challenge's conclusion is carried to other content only as far as its readers
+  may read what it was drawn from. A person's correction of a picture's reading changes it only where a second look,
+  without their words, finds the same.
+- The web server sends `Strict-Transport-Security` over HTTPS. Without `PUBLIC_URL`, texts that name the server's
+  address are kept by the browser only. Search highlights are HTML-escaped. CodeQL scans every change.
 - Checking files before an upload no longer names sources the person may not read: not as the source the same bytes
   already are, nor as what a file of a like name may be a new version of, nor in the trash. Uploading the same bytes
   again says they are there without saying which source they are.

@@ -111,9 +111,20 @@ const seeableOf = (value: unknown): Seeable | undefined => (value === 'thread' ?
 popular.post('/seen', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { type?: unknown; id?: unknown };
   const type = seeableOf(b.type);
-  if (type && typeof b.id === 'string') seen(visitor(c), type, b.id);
+  if (type && typeof b.id === 'string' && (await mayOpen(c.get('viewer'), type, b.id))) seen(visitor(c), type, b.id);
   return c.body(null, 204);
 });
+
+/** Whether what a reader says they saw or opened is there and theirs to open: a made-up or closed id counts for nothing. */
+async function mayOpen(viewer: Viewer, type: Seeable, id: string): Promise<boolean> {
+  const [open] =
+    type === 'article'
+      ? await sql`select 1 from articles a where a.id = ${id} and a.status <> 'retired' and ${visible(viewer, 'a')}`
+      : type === 'document'
+        ? await sql`select 1 from documents d where d.id = ${id} and ${documentVisible(viewer)}`
+        : await sql`select 1 from community_threads t where t.id = ${id} and ${visible(viewer, 't')}`;
+  return !!open;
+}
 
 // A search result was opened: "article:<id>" or "document:<id>", from which search, at which position.
 popular.post('/click', async (c) => {
@@ -121,6 +132,8 @@ popular.post('/click', async (c) => {
   const [kind, id] = String(b.target ?? '').split(':');
   const type = subjectOf(kind);
   if (!type || !id) return c.body(null, 204);
+  // Counted only for what is there and the reader may open: a made-up or closed id moves no ranking.
+  if (!(await mayOpen(c.get('viewer'), type, id))) return c.body(null, 204);
   const searchId = typeof b.search_id === 'string' && /^\d{1,18}$/.test(b.search_id) ? b.search_id : null;
   const position = Number(b.position) || 1;
   used(type, id, 'click');

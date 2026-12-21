@@ -160,9 +160,11 @@ export async function searchThreads(
           must: [wordsQuery(words, THREAD_FIELDS, o.judged ? 1 : need)],
         },
       },
+      // The text is escaped by the engine and only the marks are markup: the page sets the snippet as HTML.
       highlight: {
         pre_tags: ['<mark>'],
         post_tags: ['</mark>'],
+        encoder: 'html',
         fields: {
           lead: { fragment_size: 140, number_of_fragments: 1 },
           body: { fragment_size: 140, number_of_fragments: 1 },
@@ -304,9 +306,11 @@ export async function searchPosts(viewer: Viewer, q: string, size = 3): Promise<
           must: [wordsQuery(words, POST_FIELDS, 1)],
         },
       },
+      // The text is escaped by the engine and only the marks are markup: the page sets the snippet as HTML.
       highlight: {
         pre_tags: ['<mark>'],
         post_tags: ['</mark>'],
+        encoder: 'html',
         fields: {
           lead: { fragment_size: 140, number_of_fragments: 1 },
           body: { fragment_size: 140, number_of_fragments: 1 },

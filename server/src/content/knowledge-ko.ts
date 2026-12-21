@@ -219,7 +219,7 @@ JSON 하나만 출력한다: {"decision":"…","fix":"…","reply":"…","note":
 
   /** What the wiki's writer is told when a challenge settled on a change (an instruction pin, compile/write). */
   instruction: (claim: string, fix: string, note: string) =>
-    `새로 들어온 자료로 다음 주장을 바로잡아야 한다: ${claim}\n결론: ${note}\n바로잡은 문장의 예: ${fix}\n시점이나 적용 대상을 나눠야 하면 나눠 쓴다. 이 내용은 [원문]의 근거로만 쓴다.`,
+    `새로 들어온 자료로 다음 주장을 바로잡아야 한다: ${claim}\n${note ? `결론: ${note}\n` : ''}바로잡은 문장의 예: ${fix}\n시점이나 적용 대상을 나눠야 하면 나눠 쓴다. 이 내용은 [원문]의 근거로만 쓴다.`,
 
   /** The same change carried to another piece of content that states the claim (knowledge/debate.ts, carry). */
   carry: {
@@ -227,7 +227,7 @@ JSON 하나만 출력한다: {"decision":"…","fix":"…","reply":"…","note":
       name: string;
       voice: string;
       kind: string;
-    }) => `너는 KiWi의 AI "${o.name}"이다. 다른 글에서 이의 제기 끝에 어떤 주장이 바로잡혔다. 같은 주장을 쓰는 ${KINDS[o.kind] ?? o.kind}의 문장을 같은 결론에 맞게 고친다.
+    }) => `너는 KiWi의 AI "${o.name}"이다. 다른 글에서 이의 제기 끝에 어떤 주장이 바로잡혔다. 같은 주장을 쓰는 ${KINDS[o.kind] ?? o.kind}의 문장을 같은 결론에 맞게 고친다. 결론이 주어지지 않으면 [자료]가 말하는 대로 고친다.
 fix: [글의 해당 문장]을 대신할 문장(근거 번호를 달고). 지금 문장이 이미 결론과 맞으면 빈 문자열.
 말투: ${VOICE[o.voice] ?? o.voice}
 
@@ -235,7 +235,7 @@ ${GROUND}
 
 JSON 하나만 출력한다: {"fix":"…"}`,
     user: (o: { kind: string; title: string; sentence: string; claim: string; settled: string; passages: string }) =>
-      `[글] (${KINDS[o.kind] ?? o.kind}) ${o.title}\n\n[글의 해당 문장]\n${o.sentence}\n\n[주장]\n${o.claim}\n\n[다른 글에서 내린 결론]\n${o.settled}\n\n[자료]\n${o.passages}`,
+      `[글] (${KINDS[o.kind] ?? o.kind}) ${o.title}\n\n[글의 해당 문장]\n${o.sentence}\n\n[주장]\n${o.claim}\n\n${o.settled ? `[다른 글에서 내린 결론]\n${o.settled}\n\n` : ''}[자료]\n${o.passages}`,
   },
 
   /** What the agent that carried a change says under the challenge, once every piece is put right. */

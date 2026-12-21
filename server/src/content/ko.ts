@@ -1426,6 +1426,9 @@ JSON 하나만 출력한다: {"kind":"…","description":"…","text":"…"}`,
 - fixes: false일 때, [기계가 읽은 글] 안에서 잘못 옮긴 부분("misread", 기계가 읽은 글에 있는 그대로)과 그림에 실제로 적힌 글자("printed")의 짝. 같은 글자를 같은 식으로 잘못 읽은 곳이 여러 군데면 모두 적는다. 맞게 읽은 부분은 넣지 않는다. true면 빈 배열.
 JSON 하나만 출력한다: {"printed": "…", "reading_right": true|false, "fixes": [{"misread": "…", "printed": "…"}]}`,
         user: (passage: string, comment: string) => `[기계가 읽은 글]\n${passage}\n\n[사람의 말]\n${comment}`,
+        /** In place of a person's words: only the places to look at again, as the reading has them. */
+        place: (misread: readonly string[]) =>
+          `읽은 글의 이 부분이 틀렸을 수 있다: ${misread.map((m) => `"${m}"`).join(', ')}`,
       },
       decorative: {
         system: `문서에 들어 있는 그림을 다른 모델이 보고 적은 설명이다. 이 그림이 문서의 내용을 알려 주는 그림인지, 꾸미거나 표시하려고 넣은 그림인지 판단한다.

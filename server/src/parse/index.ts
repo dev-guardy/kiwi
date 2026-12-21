@@ -1,4 +1,5 @@
 import { words } from '../content/index.ts';
+import { ownPictures, PICTURE_DIGITS } from './cell-pictures.ts';
 import { looksBinary } from './encoding.ts';
 import { dropRepeatedFigures, sniffImage } from './figures.ts';
 import { openCompound } from './ole.ts';
@@ -209,7 +210,9 @@ export async function parseFile(data: Uint8Array, format: FileFormat, opts: Pars
   const spec = formatSpec(format);
   if (!spec) throw new UnsupportedFormat('format', words.parse.unsupported(format));
   const parsed = storableAll(await spec.parse(data, opts));
-  return { ...parsed, lines: dropRepeatedFigures(parsed.lines, parsed.pageCount) };
+  const held = new Set([...(parsed.media?.keys() ?? [])].map((hash) => hash.slice(0, PICTURE_DIGITS)));
+  const lines = parsed.lines.map((l) => (l.text.includes('{{') ? { ...l, text: ownPictures(l.text, held) } : l));
+  return { ...parsed, lines: dropRepeatedFigures(lines, parsed.pageCount) };
 }
 
 export type { ParsedFile } from './types.ts';

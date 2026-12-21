@@ -197,11 +197,20 @@ describe.skipIf(!db)('members handing files in', () => {
     );
     const sent = await send(as(admin), 'Personnel office rotation 2027.txt', secret, { folder: inbox });
     const versionId = sent.body.results[0].version_id as string;
-    // Waiting to be read, it is the group's already.
+    // Waiting to be read, it is the group's already: its file, its place in the list of uploads.
+    expect((await get(member, `/api/versions/${versionId}/file`)).status).toBe(404);
+    const listed = (await get(member, '/api/pipeline')).body.files as Array<{ id: string }> | undefined;
+    expect((listed ?? []).some((f) => f.id === versionId)).toBe(false);
     const early = await send(as(member), 'early.txt', secret, { check: true });
     expect(early.body.items[0].duplicate).toEqual({ source_id: null, title: null, filename: 'early.txt' });
     await (await import('../src/ingest/parse-task.ts')).parseTask({ versionId }, { id: '1' });
     await (await import('../src/ingest/link-task.ts')).linkTask({ versionId });
+    // Counted only for those who may open it: the collection's other readers are not told it is there.
+    const counted = async (token: string) =>
+      ((await get(token, '/api/collections')).body.collections as Array<{ id: string; documents: number }>).find(
+        (c) => c.id === col,
+      )!.documents;
+    const membersCount = await counted(member);
 
     // The same bytes: said to be there, under the name the member gave them, not which source they are.
     const dup = await send(as(member), 'my copy.txt', secret, { check: true });
@@ -221,12 +230,33 @@ describe.skipIf(!db)('members handing files in', () => {
     // gives are read at sign-in and kept a few seconds (auth/session.ts).
     const { login } = await import('../src/auth/session.ts');
     const reads = (await login('boss', 'boss-password-1'))!.token;
+    expect(await counted(reads)).toBe(membersCount + 1);
     const theirs = await send(as(reads), 'copy.txt', secret, { check: true });
     expect(theirs.body.items[0].duplicate).toMatchObject({ filename: 'Personnel office rotation 2027.txt' });
     expect(theirs.body.items[0].duplicate.source_id).toBeTruthy();
     const byName = await send(as(reads), 'Personnel office rotation 2027 (2).txt', 'A list.', { check: true });
     expect(byName.body.items[0].new_version_of).toBeTruthy();
     expect((await send(as(reads), 'copy.txt', secret)).body.results[0].version_id).toBe(versionId);
+  });
+
+  it('lets the platform do for its users what it does, and nothing of the console, whoever it names', async () => {
+    const platform = (login: string) => ({ authorization: `Bearer ${SERVICE}`, 'x-kiwi-user': login });
+    const asPlatform = async (login: string, method: string, path: string, body?: unknown) =>
+      (
+        await app.request(path, {
+          method,
+          headers: { ...platform(login), 'content-type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+      ).status;
+    // Reading and handing in, as the person.
+    expect(await asPlatform('boss', 'GET', '/api/me')).toBe(200);
+    expect(await asPlatform('boss', 'GET', '/api/collections')).toBe(200);
+    // The console, the drive, exports and people's accounts: refused, even naming an administrator.
+    expect(await asPlatform('boss', 'GET', '/api/admin/users')).toBe(403);
+    expect(await asPlatform('boss', 'POST', '/api/admin/groups', { name: 'Taken over', color: 'red' })).toBe(403);
+    expect(await asPlatform('boss', 'GET', `/api/drive/${col}`)).toBe(403);
+    expect(await asPlatform('boss', 'GET', '/api/export')).toBe(403);
   });
 
   it('never lets a guest add files, and reads a rule it does not know as administrators only', async () => {

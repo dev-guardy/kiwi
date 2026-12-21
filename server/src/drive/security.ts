@@ -13,10 +13,11 @@
  * index following before the change is reported done. It is recorded with the other changes of who reads
  * what (auth/audit.ts), marked as the actor's own when it gives or takes their own right to read the source.
  */
-import { ensureAudience, type Viewer } from '../auth/acl.ts';
+import type { Viewer } from '../auth/acl.ts';
 import { readsWith, recordAccessChange } from '../auth/audit.ts';
+import { audienceFor, knownGroups } from '../auth/groups.ts';
 import { rederive } from '../auth/reaccess.ts';
-import { sql, type Tx, withLock } from '../db.ts';
+import { withLock } from '../db.ts';
 import { forgetSearchResults } from '../search/cache.ts';
 import { indexArticle, indexDocument, refreshIndices } from '../search/indexer.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
@@ -28,38 +29,6 @@ export const GROUP_COLORS = ['pine', 'blue', 'violet', 'rose', 'amber', 'teal', 
 export type GroupColor = (typeof GROUP_COLORS)[number];
 export const groupColor = (v: unknown): GroupColor =>
   GROUP_COLORS.includes(v as GroupColor) ? (v as GroupColor) : 'slate';
-
-/** Groups that exist, by id, in the order given, without repeats. */
-export async function knownGroups(
-  ids: string[],
-  db: Tx | typeof sql = sql,
-): Promise<Array<{ id: string; name: string }>> {
-  if (ids.length === 0) return [];
-  const rows = await db<
-    { id: string; name: string }[]
-  >`select id, name from groups where id = any(${ids}) order by name, id`;
-  return rows;
-}
-
-/** Who reads a source with these groups: members of any of them; with none, its collection's readers. */
-export async function audienceFor(
-  tx: Tx | typeof sql,
-  collectionId: string,
-  security: string[],
-): Promise<{ audience: string; level: number; security: string[] }> {
-  const [col] = await tx<
-    { audience_id: string; level: number }[]
-  >`select audience_id, level from collections where id = ${collectionId}`;
-  if (!col) throw new Error('collection not found');
-  const groups = await knownGroups(security, tx);
-  if (groups.length === 0) return { audience: col.audience_id, level: col.level, security: [] };
-  const audience = await ensureAudience(
-    groups.map((g) => `group:${g.id}`),
-    groups.map((g) => g.name).join(' · '),
-    tx,
-  );
-  return { audience, level: col.level, security: groups.map((g) => g.id) };
-}
 
 export interface Secured {
   changed: number;

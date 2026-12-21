@@ -13,12 +13,13 @@
  */
 import { createReadStream, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, extname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Context } from 'hono';
 import { officeEnabled, officeToPdf } from '../parse/office.ts';
 import { getFile, putFile, storedSize } from '../storage.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { TtlCache } from '../util/ttl-cache.ts';
 import { PAGED } from '../view/pages.ts';
 
 /** Formats LibreOffice prints to PDF for a reader to see as printed. */
@@ -36,21 +37,25 @@ export function viewOf(format: string): ViewKind {
 
 /** One printing a file at a time: a second reader asking while it is printed waits for the same result. */
 const printing = new Map<string, Promise<Uint8Array>>();
+/**
+ * Files that could not be printed lately. A file LibreOffice gives up on can take its whole time limit to fail, and is
+ * not tried again for each reader who opens it: they are shown its text for an hour, and then it is tried once more.
+ */
+const unprintable = new TtlCache<true>(60 * 60_000, 1000);
 
 /** The file as a PDF: itself, or printed once and kept. Undefined when it has no printed form here. */
-export async function printedForm(v: {
-  storage_key: string;
-  format: string;
-  filename: string;
-}): Promise<Uint8Array | undefined> {
+export async function printedForm(v: { storage_key: string; format: string }): Promise<Uint8Array | undefined> {
   if (v.format === 'pdf') return new Uint8Array(await getFile(v.storage_key));
   if (viewOf(v.format) !== 'pdf') return undefined;
   const key = `views/${v.storage_key}.pdf`;
   if ((await storedSize(key)) !== undefined) return new Uint8Array(await getFile(key));
+  if (unprintable.get(key)) return undefined;
   const running = printing.get(key);
-  if (running) return running;
+  if (running) return running.catch(() => undefined);
   const job = (async () => {
-    const ext = extname(v.filename).slice(1).toLowerCase() || (v.format === 'hwp3' ? 'hwp' : v.format);
+    // LibreOffice is told what the file is by the format it was found to be, not by the name it came with: a name is
+    // the uploader's to choose, and would choose which of LibreOffice's readers opens the bytes.
+    const ext = v.format === 'hwp3' ? 'hwp' : v.format;
     const pdf = await officeToPdf(new Uint8Array(await getFile(v.storage_key)), ext);
     await putFile(key, pdf);
     return pdf;
@@ -59,6 +64,7 @@ export async function printedForm(v: {
   try {
     return await job;
   } catch (e) {
+    unprintable.set(key, true);
     log.warn('a file could not be printed for viewing', { format: v.format, error: errorMessage(e) });
     return undefined;
   } finally {

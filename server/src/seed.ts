@@ -5,6 +5,8 @@ import { defaultLocale, LOCALES, translator } from './i18n/index.ts';
 import { randomId } from './util/ids.ts';
 
 const DEV_ADMIN_PASSWORD = 'kiwi-admin';
+/** The first administrator's password, at the least, on a production server. */
+const FIRST_ADMIN_PASSWORD_MIN = 12;
 
 /** Minimum data for a working instance: the everyone-audience, a pool, an admin. */
 export async function seed(): Promise<{ collectionId: string }> {
@@ -30,6 +32,12 @@ export async function seed(): Promise<{ collectionId: string }> {
     if (!given && process.env.NODE_ENV === 'production') {
       throw new Error(
         'KIWI_ADMIN_PASSWORD is not set. It is the password of the administrator created on the first start; set it and start again.',
+      );
+    }
+    // The administrator of a server others reach signs in with it until someone changes it: not a word to guess.
+    if (given && given.length < FIRST_ADMIN_PASSWORD_MIN && process.env.NODE_ENV === 'production') {
+      throw new Error(
+        `KIWI_ADMIN_PASSWORD is shorter than ${FIRST_ADMIN_PASSWORD_MIN} characters. Set a longer one and start again.`,
       );
     }
     const password = given || DEV_ADMIN_PASSWORD;

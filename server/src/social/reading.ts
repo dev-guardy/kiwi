@@ -11,8 +11,9 @@
  * Which passages are readings: every passage of a picture uploaded on its own (it was read as a page), and a figure's
  * own passage. A passage of a scanned page inside a longer file is not looked at again here.
  */
+import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { changes, fixedReading, fixesFor, type ReadingFix } from '../ingest/reading-fixes.ts';
+import { applyFixes, changes, fixedReading, fixesFor, type ReadingFix } from '../ingest/reading-fixes.ts';
 import { retryExtraction } from '../ingest/retry.ts';
 import { recheckReading, visionEnabled } from '../llm/vision.ts';
 import { getFile } from '../storage.ts';
@@ -60,6 +61,12 @@ async function readOffPicture(ids: string[]): Promise<{ text: string; mediaId: s
   return null;
 }
 
+/** Whether two looks found the same misreading, whichever of them took in a word more around it. */
+const agrees = (f: ReadingFix, others: readonly ReadingFix[]): boolean =>
+  others.some(
+    (g) => changes(g) && (applyFixes(f.misread, [g]) === f.printed || applyFixes(g.misread, [f]) === g.printed),
+  );
+
 /**
  * Look at the picture a disputed passage was read off. Null when none of `passageIds` was read off a picture (or no
  * vision model is set, or the look failed): the comment is then checked against the passages as they are.
@@ -75,20 +82,27 @@ export async function lookAgain(
   const [m] = await sql<{ mime: string; storage_key: string; reading: Reading | null }[]>`
     select mime, storage_key, reading from media where id = ${at.mediaId}`;
   if (!m) return null;
-  const seen = await recheckReading(
-    { mime: m.mime, data: new Uint8Array(await getFile(m.storage_key)) },
-    at.text,
-    comment.body,
-    taskId,
-  ).catch((e: unknown) => {
+  const image = { mime: m.mime, data: new Uint8Array(await getFile(m.storage_key)) };
+  const seen = await recheckReading(image, at.text, comment.body, taskId).catch((e: unknown) => {
     log.warn('picture not looked at again', { media: at.mediaId.slice(0, 12), error: String(e).slice(0, 200) });
     return null;
   });
   if (!seen) return null;
   // The picture decides by what it prints, not by the model's word for it: a look that copies the place as the passage
   // has it ("300여 명" for "300여 명") bears the reading out, whatever it called it.
-  const said = seen.reading_right ? [] : seen.fixes.filter((f) => changes(f) && at.text.includes(f.misread));
-  if (said.length === 0) return { printed: seen.printed, right: true, corrected: false };
+  const found = seen.reading_right ? [] : seen.fixes.filter((f) => changes(f) && at.text.includes(f.misread));
+  if (found.length === 0) return { printed: seen.printed, right: true, corrected: false };
+  // A picture is kept once, whoever's file it is in, and its reading is read by the readers of every one of them: what
+  // one person wrote decides nothing there. A misreading is corrected only where a second look at the same place, shown
+  // the reading and not the person's words, finds the same.
+  const blind = await recheckReading(
+    image,
+    at.text,
+    prompts.vision.recheck.place(found.map((f) => f.misread)),
+    taskId,
+  ).catch(() => null);
+  const said = blind && !blind.reading_right ? found.filter((f) => agrees(f, blind.fixes)) : [];
+  if (said.length === 0) return { printed: blind?.printed || seen.printed, right: true, corrected: false };
   // What the kept reading says now: the misread words are corrected where it still says them.
   const r = m.reading;
   const texts = !r ? [] : 'lines' in r ? [...r.lines, ...r.figures] : [r.text, r.description];

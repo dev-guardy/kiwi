@@ -9,6 +9,7 @@
  * The name is stored for those who may read it and is never part of a text shown to all.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { audienceFor } from '../auth/groups.ts';
 import { sql } from '../db.ts';
 
 export type AgentState =
@@ -250,21 +251,34 @@ export async function documentSubject(documentId: string): Promise<Subject | nul
   return d ? { type: 'document', id: d.id, title: d.title, required: [d.audience_id], level: d.level } : null;
 }
 
-/** An upload that is not a document yet: it is as closed as the collection it was put in. */
+/**
+ * An upload that is not a document yet: it is as closed as the collection it was put in, or, dropped in a security
+ * folder, as its groups (drive/security.ts): the source it becomes is read by their members only.
+ */
 export async function versionSubject(versionId: string): Promise<Subject | null> {
   const [v] = await sql<
-    { document_id: string | null; title: string | null; filename: string; audience_id: string; level: number }[]
+    {
+      document_id: string | null;
+      title: string | null;
+      filename: string;
+      audience_id: string;
+      level: number;
+      collection_id: string;
+      security: string[] | null;
+    }[]
   >`
-    select v.document_id, v.title, v.filename, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level
+    select v.document_id, v.title, v.filename, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level,
+           v.collection_id, v.security
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     where v.id = ${versionId}`;
-  return v
-    ? {
-        type: 'document',
-        id: v.document_id,
-        title: v.title ?? v.filename.replace(/\.[^.]+$/, ''),
-        required: [v.audience_id],
-        level: v.level,
-      }
-    : null;
+  if (!v) return null;
+  const secured =
+    !v.document_id && (v.security ?? []).length > 0 ? await audienceFor(sql, v.collection_id, v.security!) : null;
+  return {
+    type: 'document',
+    id: v.document_id,
+    title: v.title ?? v.filename.replace(/\.[^.]+$/, ''),
+    required: [secured?.audience ?? v.audience_id],
+    level: secured?.level ?? v.level,
+  };
 }

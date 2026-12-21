@@ -152,7 +152,7 @@ export function collapseTableCitations(text: string): string {
     const keys = body.map((r) => [...new Set(idsOf(r))].sort().join(' '));
     if (body.length >= 2 && keys[0] && keys.every((k) => k === keys[0]) && idsOf(lines[i]!).length === 0) {
       const run = [...new Set(body.flatMap(idsOf))].map((id) => `[@${id}]`).join('');
-      lines[i] = lines[i]!.replace(/\s*\|\s*$/, ` ${run} |`);
+      lines[i] = lines[i]!.replace(/\s*\|\s*$/, () => ` ${run} |`);
       for (let k = i + 2; k < end; k++) lines[k] = lines[k]!.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
     }
     i = end - 1;
@@ -691,16 +691,19 @@ export function fillShell(html: string, page: PageModel, base: string): string {
       // that this is a guest (the bar's tools, the frame on a first visit) instead of waiting to be told.
       .replace(
         /<html lang="[^"]*"/,
-        `<html lang="${config.contentLang}" data-locale="${defaultLocale()}"${ssr ? ' class="ssr-first"' : ''}${page.signedIn === false && config.guestAccess ? ' data-guest' : ''}`,
+        () =>
+          `<html lang="${config.contentLang}" data-locale="${defaultLocale()}"${ssr ? ' class="ssr-first"' : ''}${page.signedIn === false && config.guestAccess ? ' data-guest' : ''}`,
       )
-      .replace(/<title>[^<]*<\/title>/, `<title>${esc(page.title)}</title>`)
+      // Every value is put in by a function: a string replacement reads "$&" or "$'" in a page's words as the matched
+      // template (a comment of "$&" would print the app's mount point twice and blank the page).
+      .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(page.title)}</title>`)
       .replace(table?.[0] ?? '\u0000', '')
       // The entry's own style sheet is the first; the page's follow it, in the order the app would add them.
       .replace(/(<link rel="stylesheet"[^>]*>)/, (entry) =>
         sheets.length ? `${entry}\n    ${sheets.join('\n    ')}` : entry,
       )
-      .replace('</head>', `  ${[...head, ...later].join('\n    ')}\n  </head>`)
-      .replace('<div id="root"></div>', `${ssr}<div id="root"></div>`)
+      .replace('</head>', () => `  ${[...head, ...later].join('\n    ')}\n  </head>`)
+      .replace('<div id="root"></div>', () => `${ssr}<div id="root"></div>`)
   );
 }
 
@@ -990,10 +993,17 @@ async function articleFiles(guest: Viewer): Promise<Array<{ path: string; lastmo
 
 export const pages = new Hono();
 
+/**
+ * How a text that names this server's address may be kept for `seconds`. Without PUBLIC_URL the address is the one the
+ * request named (client.ts, requestBase), and what was made for one request's Host must not be handed by a shared cache
+ * to the next request: then only the browser keeps it.
+ */
+const keptFor = (seconds: number) => `${config.publicUrl ? 'public' : 'private'}, max-age=${seconds}`;
+
 const xmlHeaders = {
   ...FROM_HERE,
   'content-type': 'application/xml; charset=utf-8',
-  'cache-control': 'public, max-age=600',
+  'cache-control': keptFor(600),
 };
 
 /** The site's card, for a page with none of its own. */
@@ -1045,7 +1055,7 @@ pages.get('/robots.txt', (c) => {
         `Sitemap: ${baseUrl(c)}/sitemap.xml`,
       ]
     : ['User-agent: *', 'Disallow: /'];
-  return c.text(`${lines.join('\n')}\n`, 200, { ...FROM_HERE, 'cache-control': 'public, max-age=600' });
+  return c.text(`${lines.join('\n')}\n`, 200, { ...FROM_HERE, 'cache-control': keptFor(600) });
 });
 
 /** Pages listed in llms.txt to start from: the ones other pages link to most. */
@@ -1096,7 +1106,7 @@ pages.get('/llms.txt', async (c) => {
   return c.text(body!, 200, {
     ...FROM_HERE,
     'content-type': 'text/plain; charset=utf-8',
-    'cache-control': 'public, max-age=600',
+    'cache-control': keptFor(600),
   });
 });
 

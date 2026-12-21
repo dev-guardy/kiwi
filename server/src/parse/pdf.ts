@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { opensItem, opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
 import { picturesIn } from './cell-pictures.ts';
-import { canvas, FigureSink, isBlank } from './figures.ts';
+import { canvas, FigureSink, isBlank, MAX_OPENED_PIXELS } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
 import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
@@ -822,6 +822,8 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
     useSystemFonts: false,
     disableFontFace: true,
+    // No picture in the file is opened larger than any picture may be (figures.ts).
+    maxImageSize: MAX_OPENED_PIXELS,
     verbosity: 0,
   });
   let doc: Awaited<typeof task.promise>;

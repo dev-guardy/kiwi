@@ -510,6 +510,22 @@ describe.skipIf(!db)('single sign-on through the routes', () => {
     expect(denied.headers.get('location')).toBe('/?sso_error=denied');
   });
 
+  it('signs in only from its own pages, with JSON, and counts tries sent at once', async () => {
+    const send = (headers: Record<string, string>, body: string) =>
+      app.request('/api/auth/login', { method: 'POST', headers, body });
+    const json = JSON.stringify({ login: 'admin', password: 'local-admin-password' });
+    // A page elsewhere posting a form shaped like JSON, or naming its own origin, signs no one in.
+    expect((await send({ 'content-type': 'text/plain' }, json)).status).toBe(400);
+    const foreign = { 'content-type': 'application/json', host: 'kiwi.example', origin: 'https://elsewhere.example' };
+    expect((await send(foreign, json)).status).toBe(403);
+    // Many wrong tries at once: those past the limit are refused before their password is checked.
+    const wrong = JSON.stringify({ login: 'guesswork', password: 'not-it' });
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () => send({ 'content-type': 'application/json' }, wrong)),
+    );
+    expect(answers.filter((r) => r.status === 429).length).toBeGreaterThanOrEqual(4);
+  });
+
   it('with single sign-on as the only way in, a password opens local administrator accounts only', async () => {
     const post = (login: string, password: string) =>
       app.request('/api/auth/login', {

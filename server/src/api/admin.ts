@@ -973,6 +973,11 @@ admin.get('/orders', async (c) => {
           from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id where v.id = any(${keysOf('parse')})`
       : [],
   ]);
+  // A file is named as it is read: by its source's readers, or by its collection's or its security folder's.
+  const readableFiles = await readableVersions(
+    viewer,
+    files.map((f) => f.version_id),
+  );
   const orders = tasks.map((t) => {
     const base = {
       id: t.id,
@@ -994,11 +999,7 @@ admin.get('/orders', async (c) => {
     // A topic may be written once per set of readers: the order is named by a variant this administrator may read.
     const page = t.kind === 'write' ? pages.find((p) => p.topic_id === t.key && canSee(viewer, p)) : undefined;
     const file =
-      t.kind === 'parse'
-        ? files.find(
-            (f) => f.version_id === t.key && canSee(viewer, { required_audiences: [f.audience_id], level: f.level }),
-          )
-        : undefined;
+      t.kind === 'parse' ? files.find((f) => f.version_id === t.key && readableFiles.has(f.version_id)) : undefined;
     const target = page
       ? { type: 'article', id: page.id, title: page.title }
       : file

@@ -63,7 +63,7 @@ Copy `.env.example` to `.env` and edit it. Every variable has a comment. The Com
 | Variable | Meaning |
 | --- | --- |
 | `POSTGRES_PASSWORD` | Password of the stack's PostgreSQL. It goes into a connection URL as it is, so use letters, digits, `-` and `_` only. It is fixed when the database volume is first created |
-| `KIWI_ADMIN_PASSWORD` | Password of the administrator `admin` created on the first start. Not used once the account exists |
+| `KIWI_ADMIN_PASSWORD` | Password of the administrator `admin` created on the first start, 12 characters or more (a production server refuses a shorter one). Not used once the account exists |
 | `LLM_BASE_URL` | Address of the writer's model server (OpenAI-compatible, up to and including `/v1`) |
 | `LLM_MODEL` | Name of the writer model |
 
@@ -338,7 +338,7 @@ With the default `off`, every request needs a sign-in. With `on`:
 - Material whose readers are `all`, and pages written from such material alone, are open **to anyone who can reach the server**: search, pages, source text and downloads of original files, recent changes, AI answers, the Office, MCP.
 - Material whose readers are `members` (signed-in users), groups or individuals still needs a sign-in. Give a collection the readers `members` to keep it to signed-in people. The default collection created at first start ("Shared files"; "공용 자료" when `DEFAULT_LOCALE=ko`) has the readers `all`.
 - Adding and removing files, processing status, notes, editing and administration need a sign-in even when it is on.
-- A guest's AI answers are limited to `GUEST_ANSWERS_PER_MINUTE` (default 6) per address per minute, because every answer is a model call.
+- A guest's AI answers are limited to `GUEST_ANSWERS_PER_MINUTE` (default 6) per address per minute, because every answer is a model call, and a signed-in person's to `MEMBER_ASKS_PER_MINUTE` (default 30). The same count covers an assistant's questions over MCP and `/api/agent/search`, which the model reads before they are searched: past it they are searched as asked.
 
 Before switching it on, make sure you know who can reach the `web` port: that is who can read `all` material.
 

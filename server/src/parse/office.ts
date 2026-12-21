@@ -20,8 +20,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { config } from '../config.ts';
 import { isSpeakerNote, words } from '../content/index.ts';
+import { withoutSecrets } from '../util/env.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { canvas, FigureSink } from './figures.ts';
+import { canvas, FigureSink, MAX_OPENED_PIXELS } from './figures.ts';
 import { type Line, type ParsedFile, ParseFailure, type StoredImage } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -68,7 +69,7 @@ function runConverter(cmd: string, args: string[], cwd: string, timeoutMs: numbe
       detached: group,
       stdio: ['ignore', 'ignore', 'pipe'],
       windowsHide: true,
-      env: { ...process.env, SOFFICE_TIMEOUT_SECONDS: String(Math.ceil(timeoutMs / 1000)) },
+      env: { ...withoutSecrets(), SOFFICE_TIMEOUT_SECONDS: String(Math.ceil(timeoutMs / 1000)) },
     });
     const pid = child.pid;
     let stderr = '';
@@ -210,6 +211,8 @@ export async function renderPdfPages(
     standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
     useSystemFonts: false,
     disableFontFace: true,
+    // No picture in the file is opened larger than any picture may be (figures.ts).
+    maxImageSize: MAX_OPENED_PIXELS,
     verbosity: 0,
   }).promise;
   const images = new Map<number, StoredImage>();

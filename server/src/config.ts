@@ -88,6 +88,8 @@ export const config = {
   },
   // AI answers a guest address may ask for per minute (each one is a model call).
   guestAnswersPerMinute: num('GUEST_ANSWERS_PER_MINUTE', 6),
+  // The same for a signed-in person, and for an assistant searching as them (api/asks.ts).
+  memberAsksPerMinute: num('MEMBER_ASKS_PER_MINUTE', 30),
   // A folder watched for new files. Each subfolder name is a collection; files directly in it go to the default one.
   watchDir: opt('WATCH_DIR'),
   // Unattended upkeep of the wiki: minutes between rounds, 0 to turn it off.

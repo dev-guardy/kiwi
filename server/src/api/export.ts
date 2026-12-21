@@ -24,6 +24,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { type Context, Hono } from 'hono';
 import { canSee, fullest, type Viewer } from '../auth/acl.ts';
+import { readableVersions } from '../auth/readable.ts';
 import { viewerFromLogin } from '../auth/session.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
@@ -189,8 +190,13 @@ async function originalsOf(viewer: Viewer, collectionIds: string[], names: Map<s
     from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id
     where v.collection_id = any(${collectionIds})
     order by col.name, d.title nulls last, v.document_id nulls last, v.version_seq nulls last, v.created_at, v.id`;
+  // Read as each file is: by its source's readers, or before it is one, by its collection's or its security folder's.
+  const readable = await readableVersions(
+    viewer,
+    rows.map((v) => v.version_id),
+  );
   return rows
-    .filter((v) => canSee(viewer, { required_audiences: [v.audience_id], level: v.level }))
+    .filter((v) => readable.has(v.version_id))
     .map(({ audience_id: _a, level: _l, ...v }) => {
       const folder = pathPart(names.get(v.collection_id) ?? '', v.collection_id);
       const document = v.document_id

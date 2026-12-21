@@ -13,6 +13,10 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
 }
 
+/** A hash no password matches, checked against for a login that does not exist (made once, as any other is). */
+let noOnesHash: Promise<string> | undefined;
+const unknownHash = () => (noOnesHash ??= hashPassword(randomBytes(24).toString('base64url')));
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [scheme, saltB64, keyB64] = stored.split('$');
   if (scheme !== 'scrypt' || !saltB64 || !keyB64) return false;
@@ -62,7 +66,9 @@ export async function login(
 ): Promise<{ token: string; viewer: Viewer } | undefined> {
   const [u] = await sql<{ id: string; password_hash: string; disabled: boolean; is_admin: boolean }[]>`
     select id, password_hash, disabled, is_admin from users where login = ${loginName}`;
-  if (!u || u.disabled || !(await verifyPassword(password, u.password_hash))) return undefined;
+  // A login that does not exist takes as long to refuse as a wrong password: the time of the answer tells nothing.
+  const checked = await verifyPassword(password, u?.password_hash ?? (await unknownHash()));
+  if (!u || u.disabled || !checked) return undefined;
   if (opts.adminsOnly && !u.is_admin) return undefined;
   return startSession(u.id);
 }

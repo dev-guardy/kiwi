@@ -15,6 +15,12 @@ map "$kiwi_from_proxy:$http_x_forwarded_proto" $kiwi_proto {
     default   $scheme;
     "1:https" https;
 }
+# A browser that came over HTTPS is told to come back only over HTTPS, for a year. nginx sends no header
+# whose value is empty, so over plain HTTP (a closed network without TLS, a first run) nothing is said.
+map $kiwi_proto $kiwi_hsts {
+    default "";
+    https   "max-age=31536000";
+}
 # The API refuses state-changing requests whose Origin is not the host the browser
 # asked for, so it must be told that host, port included: the one the proxy at
 # TRUSTED_PROXY reports, else the Host of this request. Anyone else's X-Forwarded-Host
@@ -66,6 +72,7 @@ server {
     proxy_send_timeout 300s;
     proxy_read_timeout 300s;
     # One copy of each of these, whatever the API sends.
+    proxy_hide_header Strict-Transport-Security;
     proxy_hide_header X-Content-Type-Options;
     proxy_hide_header X-Frame-Options;
     proxy_hide_header Referrer-Policy;
@@ -79,10 +86,11 @@ server {
     gzip_types text/plain text/css application/javascript text/javascript application/json application/xml image/svg+xml application/manifest+json;
 
     # add_header in a location replaces the ones set here, so every location below that
-    # adds a header repeats these three.
+    # adds a header repeats these four.
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "same-origin" always;
+    add_header Strict-Transport-Security $kiwi_hsts always;
 
     # For the container's own health check.
     location = /healthz {
@@ -105,6 +113,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 
     location /api/ {
@@ -128,6 +137,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 
     # The script that sets the theme and text size before the first paint is written into the
@@ -141,6 +151,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 
     # Everything else: a real file if there is one, else a page of the app. Pages are asked
@@ -153,6 +164,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 
     # The API is told the original address and decides the status (a redirect from an old
@@ -166,6 +178,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 
     # The app itself, as a file: what the API fills in, and the fallback above.
@@ -175,5 +188,6 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
     }
 }

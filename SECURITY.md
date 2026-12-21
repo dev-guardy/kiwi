@@ -55,15 +55,31 @@ Every file is read as hostile input.
   (`server/src/config.ts`, `parse`).
 - **Uploads.** 100 MB per file through the API. The size is checked after the request body has
   been read into memory; the web server in front limits a request to `CLIENT_MAX_BODY_SIZE`.
+- **Pictures.** A picture's size is read from its header before it is opened, and one of more than
+  100 million pixels is not opened (`server/src/parse/figures.ts`, `MAX_OPENED_PIXELS`): a file of a
+  few kilobytes can say it is 60,000 pixels square, which is gigabytes once opened, outside the
+  parser's heap limit. pdf.js is held to the same size for the pictures inside a PDF.
+- **Secrets.** The parser process, the process that draws HWP pages and LibreOffice are given the
+  server's environment without the database and search addresses, keys, tokens, secrets and
+  passwords (`server/src/util/env.ts`), so a file that breaks its reader finds none of them.
+- **LibreOffice is told what the file is** by the format detected from its bytes, never by the name
+  it was uploaded with, which would choose which of LibreOffice's readers opens it. A file it could
+  not print for viewing is not tried again for an hour (`server/src/api/view.ts`).
+- **A file names only its own pictures.** A picture standing in a table cell is kept in the passage's
+  text as a token with its digits, and given to whoever may read that passage. A token a file's text
+  spells for itself (a text file, a page that quotes one) and whose picture the file does not hold is
+  taken out when the file is read (`server/src/parse/cell-pictures.ts`, `ownPictures`), so a file
+  cannot name another source's picture and have it shown on its own terms.
 - **Containers.** The server and web containers drop all Linux capabilities and run with
   `no-new-privileges` (`compose.yaml`).
 
 Known limits:
 
-- The parser process runs as the same user as the server, with the same network access. There
-  is no seccomp profile or separate user.
-- LibreOffice (`server/src/parse/office.ts`) is started with the server's whole environment,
-  secrets included.
+- The parser process runs as the same user as the server, with the same network access and the
+  same files (the stored originals of other sources among them). There is no seccomp profile or
+  separate user.
+- A token naming a picture in a passage read before this check was made stays as it was read; it is
+  taken out when its file is read again (`cli reparse`).
 - Fetched web pages are read in the same way and with the same limits
   ([Web intake](#web-intake-fetches-only-what-an-administrator-allowed)).
 - The OIDC token and key endpoints are taken from the provider's discovery document and are not
@@ -198,6 +214,27 @@ administrator is not in is not in their drive, and a folder the agents named aft
 not shown to them (its name was drawn from what they may not read). A group a folder marks with
 cannot be removed.
 
+**What the agents make is held to the same rule.** The agents read sources and write in the
+console's places too, and what they write is read by the readers of where it lands:
+
+- The librarian, which files what arrives into folders, is shown only sources every reader of the
+  collection reads. A folder's name is shown to whoever reads a source in it, and would otherwise be
+  drawn from a source marked with security groups; such a source is left where it was handed in, for
+  a person (`server/src/drive/librarian.ts`). Weeding asks about small sources together only with
+  others the same readers read (`server/src/drive/weed.ts`).
+- A conclusion reached in a challenge, in the model's own words, is drawn from what the challenge's
+  readers read. It is carried to a page, a post or an answer whose readers are not all among them only
+  as far as those readers may read it: a page's instruction is given the readers of what it was drawn
+  from, and a post's blogger is told the claim alone, to put right from what the post's readers read
+  (`server/src/knowledge/debate.ts`).
+- A picture is kept once, whoever's file it is in. When a person says its reading is wrong, the
+  reading is corrected only where a second look at the picture, shown the reading but not what the
+  person wrote, finds the same misreading (`server/src/social/reading.ts`): what one reader writes
+  does not change what the readers of another file read.
+- The agents' record names a source or a page by the read rule it has now, not the one it had when
+  the line was written, and names one taken away to no one (`server/src/agents/view.ts`).
+- A collection's count of sources counts only those the reader may open.
+
 **Assistants ask as the person.** A platform calling MCP with the service token names the user it
 acts for (`X-KiWi-User`); a name KiWi does not know is refused, never answered as a guest or as the
 platform. A gateway in front of KiWi should name the signed-in person on every request; one that
@@ -251,7 +288,10 @@ the installation. The places are tracked in [docs/STATUS.md](docs/STATUS.md#defe
   credentials in an address, out of error messages that repeat them.
 - The service token (`KIWI_SERVICE_TOKEN`, at least 24 characters) lets another system act for a
   named user. It is compared in constant time and refused on any request that carries an `Origin`
-  header, so a browser can never use it.
+  header, so a browser can never use it. It reaches only what an assistant needs, whoever it names:
+  MCP, `/api/agent/*`, reading (search, pages, sources, passages, media, the community) and handing
+  files in. The console (accounts, groups, the drive, export, settings, orders) is refused to it
+  even when it names an administrator (`server/src/api/app.ts`, `platformMay`).
 
 ### Model servers and other services on the network
 
@@ -283,9 +323,26 @@ Sessions:
   header from the connection and never copies it from the client. An address is forgotten once its
   minute has passed, and the table holds at most 20,000 of them, the oldest dropped first
   (`server/src/util/attempts.ts`).
+- **Sign-in.** `POST /api/auth/login` takes JSON only and is refused from another site's page (its
+  `Origin`), so a form elsewhere cannot sign a browser in to an account of the attacker's. A login
+  that does not exist takes as long as a wrong password (scrypt against a random hash), so the time
+  does not say which logins exist. Attempts are counted before the password is checked, so tries
+  sent at once are held to the limit too.
+- **Model calls per person.** Every AI answer, and every assistant question the model reads before
+  it is searched (MCP `search`, `/api/agent/search`), is a paid call: a guest gets
+  `GUEST_ANSWERS_PER_MINUTE` (6) a minute per address, a signed-in person `MEMBER_ASKS_PER_MINUTE`
+  (30). Past it an answer is refused and an assistant's question is searched as asked, without the
+  model (`server/src/api/asks.ts`).
 
-The web server sets a strict Content Security Policy, `nosniff`, frame and referrer headers. It
-sets no HSTS header; set that at the TLS proxy in front.
+The web server sets a strict Content Security Policy, `nosniff`, frame and referrer headers, and
+`Strict-Transport-Security` (a year, this host only) to a browser that came over HTTPS, as told by
+the proxy at `TRUSTED_PROXY`. Over plain HTTP it sends none.
+
+**The address the server is reached at.** Without `PUBLIC_URL`, the addresses in sitemaps,
+`robots.txt`, `llms.txt`, canonical links and assistant answers are built from the request's
+`Host` (or a trusted proxy's `X-Forwarded-Host`). Those texts are then marked to be kept by the
+browser only (`private`), so a shared cache in front cannot hand one request's address to another.
+Set `PUBLIC_URL` on a public installation.
 
 ## Data flow and telemetry
 

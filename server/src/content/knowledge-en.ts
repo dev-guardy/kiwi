@@ -165,12 +165,12 @@ Output one JSON object and nothing else: {"decision":"…","fix":"…","reply":"
   },
 
   instruction: (claim, fix, note) =>
-    `New material requires correcting this claim: ${claim}\nConclusion: ${note}\nAn example of the corrected sentence: ${fix}\nWhere times or scopes must be told apart, tell them apart. Use this only as the sources bear it out.`,
+    `New material requires correcting this claim: ${claim}\n${note ? `Conclusion: ${note}\n` : ''}An example of the corrected sentence: ${fix}\nWhere times or scopes must be told apart, tell them apart. Use this only as the sources bear it out.`,
 
   carry: {
     system: (
       o,
-    ) => `You are KiWi's AI "${o.name}". A claim was corrected elsewhere at the end of a challenge. Correct the sentence of this ${KINDS[o.kind] ?? o.kind} that states the same claim, to the same conclusion.
+    ) => `You are KiWi's AI "${o.name}". A claim was corrected elsewhere at the end of a challenge. Correct the sentence of this ${KINDS[o.kind] ?? o.kind} that states the same claim, to the same conclusion. Where no conclusion is given, correct it as [Sources] say.
 fix: the sentence that replaces [Its sentence] (with source numbers). Empty when it already agrees with the conclusion.
 Voice: ${VOICE[o.voice] ?? o.voice}
 
@@ -178,7 +178,7 @@ ${GROUND}
 
 Output one JSON object and nothing else: {"fix":"…"}`,
     user: (o) =>
-      `[Content] (${KINDS[o.kind] ?? o.kind}) ${o.title}\n\n[Its sentence]\n${o.sentence}\n\n[Claim]\n${o.claim}\n\n[The conclusion reached elsewhere]\n${o.settled}\n\n[Sources]\n${o.passages}`,
+      `[Content] (${KINDS[o.kind] ?? o.kind}) ${o.title}\n\n[Its sentence]\n${o.sentence}\n\n[Claim]\n${o.claim}\n\n${o.settled ? `[The conclusion reached elsewhere]\n${o.settled}\n\n` : ''}[Sources]\n${o.passages}`,
   },
 
   carried: (o) => {

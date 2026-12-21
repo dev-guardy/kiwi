@@ -204,34 +204,44 @@ export async function nothingToLookUp(sources: Source[], lines: Map<string, stri
       : [];
   });
   if (small.length === 0) return [];
-  await stopIfPaused();
-  const reply = await chatJson(
-    {
-      purpose: 'drive.weed',
-      taskId: actor.taskId ?? undefined,
-      maxTokens: 1500,
-      system: prompts.drive.weed.system,
-      user: prompts.drive.weed.user(
-        small
-          .map((s, i) =>
-            prompts.drive.weed.source(i + 1, {
-              title: truncate(s.title, 120),
-              line: lines.get(s.id) ?? '',
-              picture: s.picture,
-              text: truncate(s.text.replace(/\s+/g, ' ').trim(), SMALL_CHARS),
-            }),
-          )
-          .join('\n\n'),
-      ),
-    },
-    Reply,
-  );
-  return reply.sources.flatMap((r) => {
-    const s = small[r.source - 1];
-    return s && r.keep === false && r.confidence >= NOTHING_CONFIDENCE && r.reason.trim()
-      ? [{ id: s.id, title: s.title, reason: prompts.drive.weed.nothing(truncate(r.reason.trim(), 300)) }]
-      : [];
-  });
+  // Sources are weighed together only with those the same readers read: the reason given for one is kept in the drive's
+  // record with it, and must not tell anything of a source its readers may not see.
+  const byReaders = new Map<string, typeof small>();
+  for (const s of small) {
+    const key = `${s.audience_id}\u0000${s.level}`;
+    byReaders.set(key, [...(byReaders.get(key) ?? []), s]);
+  }
+  const out: Weighed[] = [];
+  for (const group of byReaders.values()) {
+    await stopIfPaused();
+    const reply = await chatJson(
+      {
+        purpose: 'drive.weed',
+        taskId: actor.taskId ?? undefined,
+        maxTokens: 1500,
+        system: prompts.drive.weed.system,
+        user: prompts.drive.weed.user(
+          group
+            .map((s, i) =>
+              prompts.drive.weed.source(i + 1, {
+                title: truncate(s.title, 120),
+                line: lines.get(s.id) ?? '',
+                picture: s.picture,
+                text: truncate(s.text.replace(/\s+/g, ' ').trim(), SMALL_CHARS),
+              }),
+            )
+            .join('\n\n'),
+        ),
+      },
+      Reply,
+    );
+    for (const r of reply.sources) {
+      const s = group[r.source - 1];
+      if (s && r.keep === false && r.confidence >= NOTHING_CONFIDENCE && r.reason.trim())
+        out.push({ id: s.id, title: s.title, reason: prompts.drive.weed.nothing(truncate(r.reason.trim(), 300)) });
+    }
+  }
+  return out;
 }
 
 /**

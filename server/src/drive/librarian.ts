@@ -22,6 +22,11 @@
  * into a folder.
  *
  * Nothing here moves a source between collections, so nothing here changes who may read it.
+ *
+ * Only a source every reader of its collection reads is shown to the model, weighed or filed. A folder's name is shown
+ * to whoever reads a source in it (api/views.ts, folder_path), and the titles in a folder are shown to the model with
+ * it; what the model makes of a source marked with security groups (drive/security.ts) is not for the collection's
+ * other readers. Such a source stays where it was handed in, for a person to place.
  */
 import { z } from 'zod';
 import { logDone, report } from '../agents/activity.ts';
@@ -102,9 +107,11 @@ interface Card {
 /** The agents' tree: the folders where files are handed in are a person's, and not the librarian's to file into. */
 const treeOf = async (collectionId: string) => (await foldersOf(collectionId)).filter((f) => f.area === 'tree');
 
+/** The collection's sources its every reader reads: none marked with security groups. */
 const sourcesOf = (collectionId: string) => sql<SourceRow[]>`
   select id, title, folder_id, filed_by from documents
-  where collection_id = ${collectionId} and current_version_id is not null order by created_at, id`;
+  where collection_id = ${collectionId} and current_version_id is not null and cardinality(security) = 0
+  order by created_at, id`;
 
 /** What was read of each source, as far as it was: enough to tell whose it is, what it is about and what kind it is. */
 async function cardsOf(sources: SourceRow[]): Promise<Map<string, Card>> {
@@ -512,7 +519,7 @@ export async function queueFiling(collectionId?: string): Promise<{ queued: numb
   if ((await budgetState()).open !== 'all') return { queued: 0, why: 'budget' };
   const waiting = await sql<{ collection_id: string }[]>`
     select distinct collection_id from documents
-    where filed_by = 'none' and current_version_id is not null ${collectionId ? sql`and collection_id = ${collectionId}` : sql``}`;
+    where filed_by = 'none' and current_version_id is not null and cardinality(security) = 0 ${collectionId ? sql`and collection_id = ${collectionId}` : sql``}`;
   for (const c of waiting)
     await enqueue(
       'file',

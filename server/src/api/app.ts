@@ -46,6 +46,7 @@ import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pages
 import { admin, audienceName } from './admin.ts';
 import { adminOps } from './admin-ops.ts';
 import { agentOpen, agentSearch, agentSearchText, passagesFor, textGiven } from './agent.ts';
+import { mayAsk } from './asks.ts';
 import { clientAddress, requestHost, requestProto } from './client.ts';
 import { type Env, Refuse, refuse, refused, speak, worded } from './context.ts';
 import { listDisagreements } from './disagreements.ts';
@@ -72,6 +73,7 @@ import {
   collectionsParam,
   compareVersion,
   DOCUMENT_SORTS,
+  documentVisible,
   forgetOverview,
   homeEvents,
   latestChanges,
@@ -130,6 +132,24 @@ function headerText(value: string | undefined): string | undefined {
   const v = value?.trim();
   if (!v) return undefined;
   return v.startsWith('b64:') ? Buffer.from(v.slice(4), 'base64').toString('utf8').trim() : v;
+}
+
+/**
+ * The requests a platform holding the service token may make for its users: the MCP endpoint and the agent API,
+ * reading (search, pages, sources, their files and pictures, the person and the collections they read), and handing
+ * files in. Anything else (the console, the drive, exports, settings, editing and approving, other people's
+ * accounts) is a person's own to do, signed in, and is refused to the token whoever it names.
+ */
+const PLATFORM_READS = [
+  /^\/api\/agent\//,
+  /^\/api\/(?:search|suggest|answer|me|collections|health)$/,
+  /^\/api\/(?:articles|documents|segments|media|versions|community)\//,
+];
+const PLATFORM_WRITES = [/^\/api\/collections\/[^/]+\/(?:upload|preflight)$/];
+export function platformMay(method: string, path: string): boolean {
+  if (path === '/mcp') return true;
+  if (method === 'GET' || method === 'HEAD') return PLATFORM_READS.some((r) => r.test(path));
+  return method === 'POST' && PLATFORM_WRITES.some((r) => r.test(path));
 }
 
 function isServiceToken(candidate: string): boolean {
@@ -192,18 +212,23 @@ const LOGIN_ATTEMPTS = 8;
 const LOGIN_KEYS_MAX = 20_000;
 const failedLogins = new Attempts(LOGIN_WINDOW_MS, LOGIN_KEYS_MAX);
 app.post('/api/auth/login', async (c) => {
+  // Signed in only by this site's own pages, with JSON: a page elsewhere cannot sign a visitor in as someone else
+  // (a form posting text/plain shaped like JSON would otherwise be read as a sign-in).
+  const origin = c.req.header('origin');
+  const host = requestHost(c);
+  if (origin && host && safeHost(origin) !== host) return refuse(c, 403, 'auth.forbidden');
+  if (!/^application\/json\b/i.test(c.req.header('content-type') ?? '')) return refuse(c, 400, 'error.badRequest');
   const body = (await c.req.json().catch(() => ({}))) as { login?: string; password?: string };
   const who = `${clientAddress(c)}|${(body.login ?? '').trim().toLowerCase()}`;
-  if (failedLogins.count(who) >= LOGIN_ATTEMPTS) return refuse(c, 429, 'auth.tooMany');
+  // Counted before the password is checked, so that many tries sent at once are counted as many: counted after,
+  // all of them would pass the count before the first failed.
+  if (failedLogins.add(who) > LOGIN_ATTEMPTS) return refuse(c, 429, 'auth.tooMany');
   // With single sign-on as the only way in, a password still opens a local administrator's account: the way back in when the provider is down.
   const res =
     body.login && body.password
       ? await login(body.login.trim(), body.password, { adminsOnly: config.oidc.only && oidcEnabled() })
       : undefined;
-  if (!res) {
-    failedLogins.add(who);
-    return refuse(c, 401, 'auth.wrong');
-  }
+  if (!res) return refuse(c, 401, 'auth.wrong');
   failedLogins.forget(who);
   setCookie(c, COOKIE, res.token, {
     httpOnly: true,
@@ -265,6 +290,9 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
     // The platform names the user it acts for. With no name it is asking as a guest, never as itself.
     viewer = onBehalfOf ? await viewerFromLogin(onBehalfOf) : openToGuests(c) ? await guestViewer() : undefined;
     if (!viewer) return refuse(c, 403, onBehalfOf ? 'auth.unknownUser' : 'auth.nameUser');
+    // What a platform does for its users, and only that: whoever holds the token cannot reach the console, the drive,
+    // the exports or anyone's account, as no person it names, administrators included.
+    if (!platformMay(c.req.method, c.req.path)) return refuse(c, 403, 'auth.forbidden');
     token = '';
   } else {
     viewer = await viewerFromToken(token);
@@ -379,13 +407,6 @@ app.route('/api', social);
 app.route('/api', knowledge);
 app.route('/api', wiki);
 
-// Each answer is a model call. Guests are counted per address, a minute at a time.
-const GUEST_ANSWER_WINDOW_MS = 60_000;
-/** Guest addresses remembered at once; the oldest windows are forgotten first (util/attempts.ts). */
-const GUEST_ANSWER_KEYS_MAX = 5000;
-const guestAnswers = new Attempts(GUEST_ANSWER_WINDOW_MS, GUEST_ANSWER_KEYS_MAX);
-const guestMayAsk = (address: string): boolean => guestAnswers.add(address) <= config.guestAnswersPerMinute;
-
 /** How much source text the answer above the results is written from, in characters. */
 const ANSWER_CONTEXT_CHARS = 9000;
 /** How much of each source a reader is shown at its number in the answer, in characters: a glance, not the passage. */
@@ -396,7 +417,8 @@ app.get('/api/answer', (c) => {
   const viewer = c.get('viewer');
   const t = c.get('t');
   const q = (c.req.query('q') ?? '').trim();
-  const limited = !!viewer.guest && !guestMayAsk(clientAddress(c));
+  // Each answer is a model call: counted per reader (api/asks.ts).
+  const limited = !mayAsk(viewer, clientAddress(c));
   return streamSSE(c, async (stream) => {
     const abort = new AbortController();
     stream.onAbort(() => abort.abort());
@@ -679,7 +701,7 @@ app.get('/api/versions/:id/view', async (c) => {
   >`
     select v.filename, v.storage_key, v.format, v.document_id, coalesce(d.audience_id, col.audience_id) as audience_id, coalesce(d.level, col.level) as level
     from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id where v.id = ${c.req.param('id')}`;
-  if (!v || !canSee(viewer, { required_audiences: [v.audience_id], level: v.level })) return notFound(c);
+  if (!v || !(await readableVersions(viewer, [c.req.param('id')])).has(c.req.param('id'))) return notFound(c);
   const how = viewOf(v.format);
   const headers = { 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600' };
   if (how === 'image') {
@@ -715,7 +737,8 @@ async function versionSeen(c: Context<Env>) {
   >`
     select v.id, v.filename, v.storage_key, v.format, v.document_id, coalesce(d.audience_id, col.audience_id) as audience_id, coalesce(d.level, col.level) as level
     from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id where v.id = ${c.req.param('id') ?? ''}`;
-  return v && canSee(c.get('viewer'), { required_audiences: [v.audience_id], level: v.level }) ? v : undefined;
+  // Read as the file is: by its source's readers, or before it is one, by its collection's or its security folder's.
+  return v && (await readableVersions(c.get('viewer'), [v.id])).has(v.id) ? v : undefined;
 }
 
 /** A JSON body as drawn pages send it: compressed where the reader's browser takes it, kept by it for a day. */
@@ -819,7 +842,7 @@ app.get('/api/versions/:id/file', async (c) => {
   >`
     select v.filename, v.storage_key, v.format, v.document_id, coalesce(d.audience_id, col.audience_id) as audience_id, coalesce(d.level, col.level) as level
     from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id where v.id = ${c.req.param('id')}`;
-  if (!v || !canSee(viewer, { required_audiences: [v.audience_id], level: v.level })) return notFound(c);
+  if (!v || !(await readableVersions(viewer, [c.req.param('id')])).has(c.req.param('id'))) return notFound(c);
   const data = await getFile(v.storage_key);
   used('document', v.document_id, 'download');
   const type = v.format === 'pdf' ? 'application/pdf' : 'application/octet-stream';
@@ -907,7 +930,9 @@ app.get('/api/collections', async (c) => {
     }[]
   >`
     select c.id, c.name, c.description, c.audience_id, c.level, a.name as audience, 'all' = any(a.principals) as everyone,
-           (select count(*)::int from documents d where d.collection_id = c.id) as documents
+           -- Only the documents this reader may open are counted: a narrower document's being there is not told.
+           (select count(*)::int from documents d where d.collection_id = c.id
+              and ${documentVisible(viewer)}) as documents
     from collections c join audiences a on a.id = c.audience_id order by c.created_at`;
   const seen = rows.filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level }));
   // For one who may hand files in, the folders made for it, with who will read what is dropped in each: the members
@@ -1222,7 +1247,11 @@ app.get('/api/agent/search', async (c) => {
   ];
   // The question the query was made of, as the MCP tool takes it (search/results.ts, `question`).
   const question = c.req.query('question')?.trim().slice(0, 300);
-  const opts = question ? { question } : {};
+  // Read by the model while the reader has questions left this minute; past that, searched as asked (api/asks.ts).
+  const opts = {
+    ...(question ? { question } : {}),
+    ...(mayAsk(c.get('viewer'), clientAddress(c)) ? {} : { plan: false }),
+  };
   // As text a model reads (`format=text`, what the MCP tool gives), or as data.
   if (c.req.query('format') === 'text')
     return c.text(
@@ -1237,7 +1266,7 @@ app.get('/api/agent/open', async (c) => {
   return opened ? c.json(opened) : notFound(c);
 });
 
-app.post('/mcp', (c) => mcpPost(c, c.get('viewer')));
+app.post('/mcp', (c) => mcpPost(c, c.get('viewer'), () => mayAsk(c.get('viewer'), clientAddress(c))));
 // No server-initiated stream is offered, and there is no session to end.
 app.on(['GET', 'DELETE'], '/mcp', (c) => c.body(null, 405, { Allow: 'POST' }));
 

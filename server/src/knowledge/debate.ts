@@ -20,6 +20,7 @@ import { logDone, report, type Subject } from '../agents/activity.ts';
 import { workingAs } from '../agents/current.ts';
 import { speechFor } from '../agents/params.ts';
 import type { Profile } from '../agents/profiles.ts';
+import type { Guarded } from '../auth/acl.ts';
 import { citedIds, localizeCitations } from '../compile/markup.ts';
 import { renderEvidence } from '../compile/write/evidence.ts';
 import { prompts } from '../content/index.ts';
@@ -563,8 +564,9 @@ async function settleTurn(t: Turn): Promise<unknown> {
   if (fix && changing && decision !== 'unresolved') {
     applied = await correct(t.content, t.sentence, fix, shown, {
       agent: t.agent,
-      instruction: prompts.knowledge.instruction(t.claim, plainOf(fix.text), note),
-      why: `${t.claim}\n${note}\n${plainOf(fix.text)}`,
+      claim: t.claim,
+      note,
+      from: t.ch,
       challenge: t.ch.id,
     });
   }
@@ -657,24 +659,40 @@ async function dismiss(ch: ChallengeRow, why: string): Promise<unknown> {
   return { dismissed: why };
 }
 
+/** Whether everyone who may read `content` may read what the readers of `from` read: its audiences among the content's, its level no higher. */
+const toldTo = (from: Guarded, content: Guarded): boolean =>
+  from.level <= content.level && from.required_audiences.every((a) => content.required_audiences.includes(a));
+
 /**
  * Correct a piece of content where it states the claim, as every correction is made: a wiki page written again on an
  * instruction with the passages among its evidence, a post brought up to date by its blogger, an answer edited in
  * place with its earlier words kept. True when the correction is made or queued.
+ *
+ * `note` is what the model concluded, in words of its own, and `fix` the sentence it wrote; both were drawn from what
+ * the readers of `from` read (the challenge, or this content). Where those are fewer than the content's readers, the
+ * correction carries the conclusion and the sentence only where its readers become those who may read them (a page's
+ * instruction, an answer's words); a post keeps its readers, and its blogger is told the claim alone, to put right from
+ * the sources the post's readers read.
  */
 export async function correct(
   content: Content,
   sentence: string,
   fix: { text: string; cited: string[] },
   shown: Shown,
-  o: { agent: Profile; instruction: string; why: string; challenge: string },
+  o: { agent: Profile; claim: string; note: string; from: Guarded; challenge: string },
 ): Promise<boolean> {
+  const told = toldTo(o.from, content);
   if (content.type === 'page' && content.topic_id) {
     const evidence = shown.ev.filter((e) => fix.cited.includes(e.id));
+    // The instruction is read by those who may read the page and what it was drawn from.
+    const readers = told
+      ? { required_audiences: content.required_audiences, level: content.level }
+      : permissionOf([...shown.docs.values()], [content, o.from]);
+    const instruction = prompts.knowledge.instruction(o.claim, plainOf(fix.text), o.note);
     await sql.begin(async (tx) => {
       await tx`insert into pins (id, topic_id, kind, body, author, required_audiences, level)
-               values (${randomId('pin')}, ${content.topic_id}, 'instruction', ${o.instruction}, ${`agent:${o.agent.id}`},
-                       ${content.required_audiences}, ${content.level})`;
+               values (${randomId('pin')}, ${content.topic_id}, 'instruction', ${instruction}, ${`agent:${o.agent.id}`},
+                       ${readers.required_audiences}, ${readers.level})`;
       if (evidence.length)
         await tx`insert into topic_evidence ${tx(evidence.map((e) => ({ topic_id: content.topic_id!, segment_id: e.id, document_id: e.document_id, origin: 'comment' })))} on conflict do nothing`;
       await tx`update topics set dirty = true, dirty_reasons = dirty_reasons || ${tx.json([{ type: 'instruction', challenge: o.challenge }] as never)}
@@ -687,7 +705,12 @@ export async function correct(
     await enqueue(
       'post',
       `revise:${content.topic_id}`,
-      { topicId: content.topic_id, revise: 'comment', claim: o.why, passages: fix.cited },
+      {
+        topicId: content.topic_id,
+        revise: 'comment',
+        claim: told ? `${o.claim}\n${o.note}\n${plainOf(fix.text)}` : o.claim,
+        passages: fix.cited,
+      },
       { priority: BAND.pulled, forProfile: content.author ?? o.agent.id },
     );
     return true;
@@ -743,6 +766,10 @@ export async function carryTask(payload: Record<string, unknown>, task: { id: st
   for (const { p, c } of contents) {
     const lens = await lensFor(c);
     if (!lens) continue;
+    // The conclusion was drawn from what the challenge's readers may read. It is told here only where everyone who reads
+    // this content is one of them; elsewhere the sentence is put right from the sources this content's readers read.
+    const told = toldTo(ch, c);
+    const settled = told ? ch.meta.settled : { note: '', fix: '' };
     report('amending', {
       subject: {
         type: c.type === 'answer' ? 'thread' : 'article',
@@ -768,7 +795,7 @@ export async function carryTask(payload: Record<string, unknown>, task: { id: st
           title: c.title,
           sentence: sentenceFor(p.sentence, shown),
           claim: claim?.statement ?? '',
-          settled: `${ch.meta.settled.note}\n${ch.meta.settled.fix}`,
+          settled: told ? `${settled.note}\n${settled.fix}` : '',
           passages: renderEvidence(shown.ev, shown.docs),
         }),
       },
@@ -780,8 +807,10 @@ export async function carryTask(payload: Record<string, unknown>, task: { id: st
       continue;
     const done = await correct(c, p.sentence, fix, shown, {
       agent,
-      instruction: prompts.knowledge.instruction(claim?.statement ?? '', plainOf(fix.text), ch.meta.settled.note),
-      why: `${claim?.statement ?? ''}\n${ch.meta.settled.note}\n${plainOf(fix.text)}`,
+      claim: claim?.statement ?? '',
+      note: settled.note,
+      // The sentence was put right from what this content's readers read.
+      from: c,
       challenge: ch.id,
     });
     if (done) items.push({ type: c.type, id: c.id, since: c.revision_id });

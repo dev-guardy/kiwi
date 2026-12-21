@@ -5,6 +5,7 @@
  */
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { MAX_OPENED_PIXELS } from './figures.ts';
 import { garbledText } from './pdf.ts';
 
 const require = createRequire(import.meta.url);
@@ -33,6 +34,8 @@ export async function probePdf(data: Uint8Array): Promise<Probe> {
     standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
     useSystemFonts: false,
     disableFontFace: true,
+    // No picture in the file is opened larger than any picture may be (figures.ts).
+    maxImageSize: MAX_OPENED_PIXELS,
     verbosity: 0,
   });
   try {

@@ -65,6 +65,55 @@ export function sniffImage(b: Uint8Array): ImageType | undefined {
 
 export const sha256Hex = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
+/**
+ * The most pixels a picture may have to be opened: 100 million, a page scanned at 1200 dpi. A picture is opened at its
+ * full size, four bytes a pixel, outside the reading's heap limit, before it is made smaller; a file of a few kilobytes
+ * can say it is 60,000 pixels square, which is 14 GB opened.
+ */
+export const MAX_OPENED_PIXELS = 100_000_000;
+
+/**
+ * How many pixels a picture says it has, read from its header without opening it; undefined where the header does not
+ * say (a decoder then refuses it, as it refuses a broken file).
+ */
+export function pixelsOf(b: Uint8Array, type: ImageType): number | undefined {
+  const at = (o: number, n: number, little: boolean) => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v += b[o + (little ? i : n - 1 - i)]! * 256 ** i;
+    return v;
+  };
+  if (b.length < 30) return undefined;
+  if (type === 'png') return at(16, 4, false) * at(20, 4, false);
+  if (type === 'gif') return at(6, 2, true) * at(8, 2, true);
+  if (type === 'bmp') return at(18, 4, true) * Math.abs(at(22, 4, true) | 0);
+  if (type === 'webp') {
+    const chunk = String.fromCharCode(b[12]!, b[13]!, b[14]!, b[15]!);
+    if (chunk === 'VP8X') return (1 + at(24, 3, true)) * (1 + at(27, 3, true));
+    if (chunk === 'VP8L') return (1 + (at(21, 2, true) & 0x3fff)) * (1 + ((at(22, 3, true) >> 6) & 0x3fff));
+    if (chunk === 'VP8 ') return (at(26, 2, true) & 0x3fff) * (at(28, 2, true) & 0x3fff);
+    return undefined;
+  }
+  if (type === 'jpeg') {
+    // The frame header (SOF0 to SOF15, but DHT, JPG and DAC, which share the range) gives the height, then the width.
+    for (let o = 2; o + 9 < b.length; ) {
+      if (b[o] !== 0xff) return undefined;
+      const marker = b[o + 1]!;
+      if (marker === 0xff) {
+        o++;
+        continue;
+      }
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+        return at(o + 5, 2, false) * at(o + 7, 2, false);
+      if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+        o += 2;
+        continue;
+      }
+      o += 2 + at(o + 2, 2, false);
+    }
+  }
+  return undefined;
+}
+
 /** Longest side kept. Enough to read small print in a scanned table; more only costs storage and model input. */
 const MAX_SIDE = 2000;
 /** Smaller than this on either side is an icon, a bullet or a rule, not a figure. */
@@ -171,6 +220,10 @@ export class FigureSink {
       // Windows metafiles and TIFF need a converter this process does not have.
       if (type === 'tiff') this.skipped.unreadable++;
       else this.skipped.vector++;
+      return undefined;
+    }
+    if ((pixelsOf(data, type) ?? 0) > MAX_OPENED_PIXELS) {
+      this.skipped.unreadable++;
       return undefined;
     }
     let stored: StoredImage;

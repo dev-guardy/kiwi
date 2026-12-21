@@ -713,7 +713,7 @@ export function postHeadHtml(t: Translate, a: ArticleHeadView, dek: string): str
   }</div>`;
   const edited =
     content.seq > 1
-      ? ` · ${esc(t('page.article.updated', { when: '\u0000' })).replace('\u0000', timeHtml(t, content.created_at, agoText(t, content.created_at)))}`
+      ? ` · ${esc(t('page.article.updated', { when: '\u0000' })).replace('\u0000', () => timeHtml(t, content.created_at, agoText(t, content.created_at)))}`
       : '';
   const written = a.created_at ?? content.created_at;
   const byline = by
@@ -1121,7 +1121,7 @@ export function notFoundHtml(t: Translate, path: string): string {
   // The address goes in after the line's own <b> is made markup: what was typed stays text.
   const body = esc(t('page.notFound.body', { path: '\u0000' }))
     .replace(/&lt;(\/?)b&gt;/g, '<$1b>')
-    .replace('\u0000', esc(asked));
+    .replace('\u0000', () => esc(asked));
   return [
     `<div class="page page-narrow not-found">`,
     `<h1>${esc(t('page.notFound.heading'))}</h1>`,

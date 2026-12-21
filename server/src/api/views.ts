@@ -1100,8 +1100,10 @@ export async function listDocuments(viewer: Viewer, query: DocumentQuery = {}) {
   // For the rows of this page only: the date the content is as of (and which date that is), and whether the title was read with confidence.
   const ids = rows.map((r) => r.id);
   const [dates, identities] = await Promise.all([contentDates(ids), sourceIdentities(ids)]);
-  const documents = rows.map(({ version_status, extraction, parse_task, parse_activity, bytes, ...r }) => ({
+  const documents = rows.map(({ version_status, extraction, parse_task, parse_activity, bytes, security, ...r }) => ({
     ...r,
+    // Which groups a source is marked with is the drive's, as loadDocument says it: to administrators only.
+    security: viewer.isAdmin ? security : [],
     bytes: bytes === null ? null : Number(bytes),
     content_date: dates.get(r.id) ?? null,
     title_uncertain: identities.get(r.id)?.title.uncertain ?? false,
@@ -1828,6 +1830,12 @@ export async function pipelineStatus(viewer: Viewer) {
            exists (select 1 from tasks k where k.kind = 'plan' and k.key = v.document_id and k.status = 'done') as planned
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     order by v.created_at desc limit 200`;
+  // Read as their files are: by their source's readers, or before they are one, by their collection's or their
+  // security folder's (auth/readable.ts). The collection alone would name what was handed in to a group.
+  const readable = await readableVersions(
+    viewer,
+    files.map((f) => f.id),
+  );
   const queue = await sql<{ kind: string; status: string; n: number }[]>`
     select kind, status, count(*)::int as n from tasks where status in ('queued', 'running', 'failed') group by kind, status`;
   // What failed, for administrators: what each task was about and its error only when they may read
@@ -1844,7 +1852,7 @@ export async function pipelineStatus(viewer: Viewer) {
     queue,
     failures,
     files: files
-      .filter((f) => docVisible(viewer, f))
+      .filter((f) => readable.has(f.id))
       .map(({ audience_id: _a, level: _l, ...f }) => {
         // The step in progress: 접수(0) → 분석(1) → 연결(2) → 기획(3) → 집필(4) → 완료(5)
         let stage = 1;

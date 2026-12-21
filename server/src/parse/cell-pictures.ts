@@ -19,6 +19,14 @@ export const cellPicture = (hash: string): string => `{{그림:${hash.slice(0, P
 /** A picture token. A model may spell the word in its own language. */
 export const PICTURE = /\{\{(?:그림|사진|picture|image|photo)\s*[:：]\s*([0-9a-f]{16})\s*\}\}/gi;
 
+/**
+ * The text with only the tokens that name one of the file's own pictures (`held`, their digits). A token is how a passage
+ * comes to show a picture on its document's terms (api: /api/media/:segment/:picture), so a file whose words spell a token
+ * for themselves (a text file, a page quoting one) must not name a picture some other file holds.
+ */
+export const ownPictures = (text: string, held: ReadonlySet<string>): string =>
+  text.replace(PICTURE, (token, digits: string) => (held.has(digits.toLowerCase()) ? token : ''));
+
 /** The pictures a text holds, by the digits its tokens give. */
 export function picturesIn(text: string): string[] {
   return [...text.matchAll(PICTURE)].map((m) => m[1]!.toLowerCase());

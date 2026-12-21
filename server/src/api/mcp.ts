@@ -89,7 +89,7 @@ const TOOLS = [
       },
       required: ['query'],
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'open',
@@ -114,7 +114,7 @@ const TOOLS = [
       },
       required: ['ref'],
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ];
 
@@ -136,7 +136,13 @@ const toolText = (value: unknown, isError = false) => ({
   isError,
 });
 
-async function handle(req: RpcRequest, viewer: Viewer, t: Translate, base: string): Promise<unknown> {
+async function handle(
+  req: RpcRequest,
+  viewer: Viewer,
+  t: Translate,
+  base: string,
+  mayPlan: () => boolean,
+): Promise<unknown> {
   const params = req.params ?? {};
   switch (req.method) {
     case 'initialize': {
@@ -179,7 +185,8 @@ async function handle(req: RpcRequest, viewer: Viewer, t: Translate, base: strin
           }
           const filters = filtersOf((name) => (typeof args[name] === 'string' ? (args[name] as string) : undefined));
           const opts = {
-            plan: args.plan !== false,
+            // Past the reader's questions for this minute, searched as asked, without the model's reading.
+            plan: args.plan !== false && mayPlan(),
             ...(typeof args.question === 'string' && args.question.trim()
               ? { question: args.question.trim().slice(0, 300) }
               : {}),
@@ -221,7 +228,8 @@ async function handle(req: RpcRequest, viewer: Viewer, t: Translate, base: strin
   }
 }
 
-export async function mcpPost(c: Context, viewer: Viewer): Promise<Response> {
+/** `mayPlan`: whether the reader may have one more question read by the model now (api/asks.ts); counts it if so. */
+export async function mcpPost(c: Context, viewer: Viewer, mayPlan: () => boolean = () => true): Promise<Response> {
   const version = c.req.header('mcp-protocol-version');
   if (version && !VERSIONS.includes(version))
     return c.json(failure(null, -32600, `Unsupported MCP-Protocol-Version: ${version}`, { supported: VERSIONS }), 400);
@@ -239,7 +247,7 @@ export async function mcpPost(c: Context, viewer: Viewer): Promise<Response> {
   for (const m of messages) {
     // Notifications and responses carry no id to answer.
     if (m.id === undefined || m.id === null || typeof m.method !== 'string') continue;
-    replies.push(await handle(m, viewer, tOf(c), baseUrl(c)));
+    replies.push(await handle(m, viewer, tOf(c), baseUrl(c), mayPlan));
   }
   if (replies.length === 0) return c.body(null, 202);
   return c.json(Array.isArray(body) ? replies : replies[0]);

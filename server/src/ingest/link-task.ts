@@ -1,6 +1,6 @@
+import { audienceFor } from '../auth/groups.ts';
 import { sql, type Tx, withLock } from '../db.ts';
 import { queueFiling } from '../drive/librarian.ts';
-import { audienceFor } from '../drive/security.ts';
 import { queueReconsider } from '../knowledge/upkeep.ts';
 import { alignSegments } from '../segment/align.ts';
 import type { DocumentHeader, SegmentDraft } from '../segment/segmenter.ts';
@@ -449,12 +449,17 @@ export async function linkInside(
     if (id) relations++;
   }
 
+  // Said to the source's own readers: a source marked with security groups is read by their members only, and so is
+  // the line that says it came in (the collection's readers would learn its title from it).
+  const [readers] = await tx<
+    { audience_id: string; level: number }[]
+  >`select audience_id, level from documents where id = ${documentId}`;
   await tx`
     insert into events (kind, actor, subject_type, subject_id, title, data, required_audiences, level)
     values (${created ? 'document.added' : becameCurrent ? 'document.revised' : 'document.version_added'}, ${placement ? `user:${placement.by}` : 'system'}, 'document', ${documentId},
             ${v.title ?? v.filename},
             ${tx.json({ version_id: versionId, rule_no: header.rule_no ?? null, issued_date: v.issued_date, revision_kind: header.revision_kind ?? null, ...(joined?.decision ? { joined_by: joined.decision.rule } : {}), ...(leftBehind ? { moved_from: leftBehind } : {}) } as never)},
-            ${[col.audience_id]}, ${col.level})`;
+            ${[readers?.audience_id ?? col.audience_id]}, ${readers?.level ?? col.level})`;
   return {
     documentId,
     versionId,

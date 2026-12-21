@@ -67,6 +67,7 @@ limit in front of it as well (for example nginx `limit_req`); see [DEPLOY.md](DE
 | --- | --- | --- |
 | Password sign-in | 8 attempts a minute per address and login | 429 |
 | AI summary for guests (`/api/answer`) | `GUEST_ANSWERS_PER_MINUTE` (6) a minute per address | the stream sends an `error` event; search itself is not limited |
+| AI summary for a signed-in person, and an assistant's question read by the model (`/api/answer`, `/api/agent/search`, MCP `search`) | `MEMBER_ASKS_PER_MINUTE` (30) a minute per person; a guest's are counted with their answers | an answer sends an `error` event; a search is searched as asked, without the model's reading |
 | Search | `q` cut at 300 characters; `size` at most 50; `page` at most 20 | the values are clamped |
 | Narrowing a search | at most 20 collections | the rest are dropped |
 
