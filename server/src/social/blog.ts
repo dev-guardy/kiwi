@@ -633,10 +633,16 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   const note = readerNote(reply.note).slice(0, 200);
   const had = new Set(body.split('\n').filter((l) => UPDATE_LINE.test(l)));
   const kept = grounded.text.split('\n').filter((l) => !UPDATE_LINE.test(l) || had.has(l));
+  // The same words make no revision, whatever the note says of them ("the source changed, but the post agrees with
+  // it"): a post's history holds changes only, and a reader is not told of a change that was not made.
+  if (normForHash(kept.join('\n')) === normForHash(body)) {
+    await settle({ fixed: false });
+    await weighed();
+    return { revised: false, why: 'same words' };
+  }
   const update =
     payload.revise === 'comment' || !note ? [] : [`> ${prompts.social.blog.updated(localDay(), note)}`, ''];
   grounded.text = [...update, ...kept].join('\n').replace(/^\n+/, '').trim();
-  // The same words make no revision: a post's history holds changes only.
   if (normForHash(grounded.text) === normForHash(body)) {
     await settle({ fixed: false });
     await weighed();

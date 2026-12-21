@@ -516,6 +516,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A blog post brought up to date is no longer given a revision whose only change is a line saying the source changed
+  and the post agreed with it: what a post says unchanged makes no revision and no note to its readers.
 - A date's day or a number's last digits after a period or a comma ("('72. 7.14)", "(1,234)") is no longer shown as a
   raised note number with its parenthesis gone; a note after a sentence's period ("…따른다.3)") still is.
 - A word set with its letters spread across a line or a cell to fill its width ("목      차", "검 사 항 목",
