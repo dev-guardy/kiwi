@@ -14,8 +14,11 @@
       "ignoreBinaries": ["magick"]
     },
     "server": {
-      "entry": ["scripts/*.ts", "src/demo/agents.ts"],
-      "project": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"]
+      // bench/: tools run by hand (README.md there), each a file of its own.
+      "entry": ["scripts/*.ts", "src/demo/agents.ts", "bench/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
+      // Poppler's pdftotext gives bench/formats.ts a second reading of a PDF where it is installed.
+      "ignoreBinaries": ["pdftotext"]
     },
     "web": {
       "entry": ["src/main.tsx", "scripts/*.mjs"],

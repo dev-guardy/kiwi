@@ -894,7 +894,8 @@ describe('formats read through a converter', () => {
     office.soffice = STUB_SOFFICE;
     const parsed = await parseFile(fixture(name), format);
     check(parsed);
-    expect(parsed.stats?.convertedTo).toBe(formatSpec(format)!.converter);
+    // HWP 3.0 is read by the HWP engine; LibreOffice reads what it cannot (here, a file that is its signature alone).
+    expect(parsed.stats?.convertedTo).toBe(formatSpec(format)!.converter ?? 'docx');
   });
 
   it('reads a converted deck as slides', async () => {

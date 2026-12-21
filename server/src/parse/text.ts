@@ -1,4 +1,5 @@
 import { cellPicture } from './cell-pictures.ts';
+import { CHART_MARK, docxParts, plainDocx } from './docx-parts.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { oneThingEach, rowLine } from './table.ts';
@@ -23,21 +24,49 @@ export function parsePlain(data: Uint8Array, format: 'txt' | 'md'): ParsedFile {
 
 export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
   const mammoth = (await import('mammoth')).default;
+  // What mammoth passes over (docx-parts.ts): the charts, marked where they stand, and the headers and footers.
+  const parts = docxParts(data);
   // Markdown keeps headings and table rows as recognisable lines.
   // Pictures are taken out as they are met and leave a numbered mark where they stood.
   const pictures: Uint8Array[] = [];
-  const res = await mammoth.convertToHtml(
-    { buffer: Buffer.from(data) },
-    {
-      convertImage: mammoth.images.imgElement(async (image) => {
-        pictures.push(new Uint8Array(await image.readAsBuffer()));
-        return { src: `figure:${pictures.length - 1}` };
-      }),
-    },
-  );
+  let res: Awaited<ReturnType<typeof mammoth.convertToHtml>>;
+  try {
+    res = await mammoth.convertToHtml(
+      { buffer: Buffer.from(parts.input) },
+      {
+        convertImage: mammoth.images.imgElement(async (image) => {
+          pictures.push(new Uint8Array(await image.readAsBuffer()));
+          return { src: `figure:${pictures.length - 1}` };
+        }),
+      },
+    );
+  } catch (e) {
+    // Nested deeper than mammoth can follow: the paragraphs are read in order, without their structure.
+    if (!(e instanceof RangeError)) throw e;
+    return {
+      format: 'docx',
+      lines: [...parts.furniture.map((text) => ({ text, part: true, apart: true })), ...plainDocx(data)],
+      warnings: [],
+      stats: { textOnly: true },
+    };
+  }
+  /** A paragraph's lines: its text, with each chart marked in it put there as the chart's table. */
+  const withCharts = (text: string, line: Omit<Line, 'text'> = {}): Line[] => {
+    const out: Line[] = [];
+    let at = 0;
+    for (const m of text.matchAll(CHART_MARK)) {
+      const before = text.slice(at, m.index).trim();
+      if (before) out.push({ ...line, text: before });
+      out.push(...(parts.charts[Number(m[1])] ?? []));
+      at = m.index + m[0].length;
+    }
+    const after = text.slice(at).trim();
+    if (after) out.push({ ...line, text: after });
+    return out;
+  };
   const sink = new FigureSink();
   const figureLines: Array<Line | undefined> = [];
-  const lines: Line[] = [];
+  const lines: Line[] = parts.furniture.map((text) => ({ text, part: true, apart: true }));
   /** Lines for the pictures marked inside a piece of HTML, in order. */
   const figuresIn = async (html: string): Promise<Line[]> => {
     const out: Line[] = [];
@@ -95,7 +124,10 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
         }
         shown.push([...own, cells[i]].filter(Boolean).join(' '));
       }
-      lines.push({ text: rowLine(shown), table: true });
+      // A chart set in a cell is the cell's no more than a picture would be: its table follows the row.
+      const inCells = shown.join(' ').match(CHART_MARK) ?? [];
+      lines.push({ text: rowLine(shown.map((c) => c.replace(CHART_MARK, '').trim())), table: true });
+      for (const m of inCells) lines.push(...withCharts(m));
       continue;
     }
     const text = strip(m[2]!);
@@ -106,8 +138,8 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
     if (tag.startsWith('h')) {
       const level = Number(tag[1]);
       if (level === 1 && !titleHint) titleHint = text;
-      lines.push({ text, heading: level });
-    } else lines.push({ text });
+      lines.push(...withCharts(text, { heading: level }));
+    } else lines.push(...withCharts(text));
     lines.push(...(await figuresIn(m[2]!)));
   }
   return {

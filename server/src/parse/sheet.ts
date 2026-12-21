@@ -17,6 +17,9 @@
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { decodeText, looksBinary } from './encoding.ts';
+import { FigureSink } from './figures.ts';
+import { relationships } from './package.ts';
+import { type SheetExtras, sheetExtras } from './sheet-extras.ts';
 import { rowLine } from './table.ts';
 import { type Line, markAt, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
 import { decodeBytes, decodeEntities, parseXml, type XmlElement } from './xml.ts';
@@ -704,30 +707,6 @@ const kids = (el: XmlElement | undefined, name: string) => el?.children.filter((
 const kid = (el: XmlElement | undefined, name: string) => kids(el, name)[0];
 const rootOf = (doc: XmlElement, name: string) => doc.children.find((c) => local(c) === name);
 
-/** Resolve a relationship target against the part that holds it. */
-function resolvePart(from: string, target: string): string {
-  if (target.startsWith('/')) return target.slice(1);
-  const parts = from.split('/').slice(0, -1);
-  for (const seg of target.split('/')) {
-    if (seg === '..') parts.pop();
-    else if (seg && seg !== '.') parts.push(seg);
-  }
-  return parts.join('/');
-}
-
-function relationships(zip: Zip, part: string): Map<string, { type: string; target: string }> {
-  const dir = part.split('/').slice(0, -1).join('/');
-  const base = part.split('/').pop()!;
-  const bytes = zip.read(`${dir ? `${dir}/` : ''}_rels/${base}.rels`);
-  const out = new Map<string, { type: string; target: string }>();
-  if (!bytes) return out;
-  for (const r of kids(rootOf(parseXml(bytes), 'Relationships'), 'Relationship')) {
-    if (r.attrs.TargetMode === 'External') continue;
-    out.set(r.attrs.Id ?? '', { type: r.attrs.Type ?? '', target: resolvePart(part, r.attrs.Target ?? '') });
-  }
-  return out;
-}
-
 const columnIndex = (ref: string): number => {
   let n = 0;
   for (const ch of ref) {
@@ -893,7 +872,28 @@ function readSheet(
 /** Names Excel and other programs give a sheet by default: no heading is made of them when the workbook has one sheet. */
 const DEFAULT_SHEET = /^(?:sheet|시트|워크시트|tabelle|feuil|hoja|foglio|planilha|лист)\s*\d*$/i;
 
-export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConfig()): ParsedFile {
+/** A workbook's text, without the pictures drawn over its sheets (parseWorkbook reads those as well). */
+export const parseXlsx = (data: Uint8Array, limits: SheetLimits = limitsFromConfig()): ParsedFile =>
+  readWorkbook(data, limits).parsed;
+
+/** A workbook as an upload is read: its sheets, what is drawn over them and the notes on their cells, and its pictures. */
+export async function parseWorkbook(data: Uint8Array, limits: SheetLimits = limitsFromConfig()): Promise<ParsedFile> {
+  const { parsed, pictures } = readWorkbook(data, limits);
+  if (!pictures.length) return parsed;
+  const sink = new FigureSink();
+  const lines = [...parsed.lines];
+  // From the last, so that each picture goes in where its sheet's lines end.
+  for (const p of [...pictures].reverse()) {
+    const line = await sink.add(p.data, { page: p.page });
+    if (line) lines.splice(p.at, 0, line);
+  }
+  return { ...parsed, lines, media: sink.media, warnings: [...parsed.warnings, ...sink.warnings()] };
+}
+
+function readWorkbook(
+  data: Uint8Array,
+  limits: SheetLimits,
+): { parsed: ParsedFile; pictures: Array<{ at: number; page: number; data: Uint8Array }> } {
   const zip = openZip(data, { maxTotal: config.parse.maxUnpackedBytes });
   const top = relationships(zip, '');
   const wbPath = [...top.values()].find((r) => r.type.endsWith('/officeDocument'))?.target ?? 'xl/workbook.xml';
@@ -915,7 +915,7 @@ export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConf
   const warnings: string[] = [];
   const counts = { uncomputed: 0, cells: 0 };
   // Each sheet's place among the tabs a reader sees (hidden ones are not tabs): its lines carry it as their page.
-  const sheets: Array<{ name: string; rows: Entry[]; total: number; position: number }> = [];
+  const sheets: Array<{ name: string; rows: Entry[]; total: number; position: number; extras: SheetExtras }> = [];
   let position = 0;
   let hidden = 0;
   let notRead = 0;
@@ -939,7 +939,14 @@ export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConf
     if (!bytes) continue;
     const uncomputed = counts.uncomputed;
     const sheet = readSheet(decodeBytes(bytes), wb, limits, stats, counts);
-    if (sheet.rows.some((e) => isRow(e) && filled(e) > 0)) sheets.push({ name, ...sheet, position });
+    let extras: SheetExtras = { lines: [], pictures: [] };
+    try {
+      extras = sheetExtras(zip, rel.target);
+    } catch {
+      // What is drawn over a sheet whose drawing does not read is left out; its cells are read.
+    }
+    if (sheet.rows.some((e) => isRow(e) && filled(e) > 0) || extras.lines.length || extras.pictures.length)
+      sheets.push({ name, ...sheet, position, extras });
     if (sheet.total > limits.rows + limits.tail) {
       warnings.push(words.parse.sheetCut(name, sheet.total, limits.rows, limits.tail));
       markAt(stats, 'rows_omitted', position);
@@ -960,6 +967,7 @@ export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConf
   }
   const several = sheets.length > 1;
   const lines: Line[] = [];
+  const pictures: Array<{ at: number; page: number; data: Uint8Array }> = [];
   for (const s of sheets) {
     const cut = stats.columnsOmitted ?? 0;
     for (const l of sheetLines(
@@ -969,6 +977,8 @@ export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConf
       warnings,
     ))
       lines.push({ ...l, page: s.position });
+    for (const l of s.extras.lines) lines.push({ ...l, page: s.position });
+    for (const data of s.extras.pictures) pictures.push({ at: lines.length, page: s.position, data });
     if ((stats.columnsOmitted ?? 0) > cut) markAt(stats, 'columns_omitted', s.position);
   }
   let titleHint: string | undefined;
@@ -979,7 +989,10 @@ export function parseXlsx(data: Uint8Array, limits: SheetLimits = limitsFromConf
       ?.text.trim();
     if (title) titleHint = title;
   }
-  return { format: 'xlsx', pageCount: sheets.length || undefined, lines, titleHint, warnings, stats };
+  return {
+    parsed: { format: 'xlsx', pageCount: sheets.length || undefined, lines, titleHint, warnings, stats },
+    pictures,
+  };
 }
 
 // ───────────────────────── CSV and TSV ─────────────────────────

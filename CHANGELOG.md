@@ -11,6 +11,17 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- HWP and HWPX files are read with what their text boxes hold (and groups of them, a table in a box kept a table),
+  their footnotes after the paragraph that calls them and their endnotes at the end; a notice laid out inside a text
+  box was read as empty, and an exam's answers in its endnotes were lost. HWP 3.0 files are read by the same engine,
+  without LibreOffice. A password-protected HWP file is reported as encrypted. On 543 real HWP and HWPX files, the
+  share of their printed lines the reading has went from 94% to 98%.
+- Charts in Word documents and workbooks are read as the tables of the numbers they draw, where they stand, as a
+  slide's were. A Word document's headers and footers are kept once, ahead of its text. A worksheet's text boxes, the
+  notes on its cells and its pictures are read after its rows.
+- `server/bench/formats.ts` measures, file by file and format by format, how much of what a file says the reading
+  keeps, against a reading of the same file made another way (bench/README.md).
+
 - Results the reranker judged to answer a query hardly at all (a tenth as well as the best or less), beside results it
   judged to answer it, are folded at the end of the results page under "Less relevant results (n)". A query that
   shares one word with a book's index no longer shows the index among the answers. Where nothing answers well, nothing

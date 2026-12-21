@@ -23,9 +23,9 @@ import { type ConvertTarget, officeConvert, officeEnabled, withSlideLooks } from
 import { parsePdf } from './pdf.ts';
 import { parsePpt } from './ppt.ts';
 import { parsePptx } from './pptx.ts';
-import { parseCsv, parseXlsx } from './sheet.ts';
+import { parseCsv, parseWorkbook } from './sheet.ts';
 import { parseDocx, parsePlain } from './text.ts';
-import { type ParsedFile, UnsupportedFormat } from './types.ts';
+import { type ParsedFile, ParseFailure, UnsupportedFormat } from './types.ts';
 
 export type FileFormat =
   | 'pdf'
@@ -98,7 +98,7 @@ const scannedPages = async (pdf: Uint8Array): Promise<ParsedFile> => {
 };
 
 const deck = async (bytes: Uint8Array) => withSlideLooks(await parsePptx(bytes), bytes, 'pptx');
-const sheet = async (bytes: Uint8Array) => parseXlsx(bytes);
+const sheet = (bytes: Uint8Array) => parseWorkbook(bytes);
 
 /** A picture uploaded on its own: a photographed notice, a scanned page, a diagram. It is read like a scanned page. */
 async function parseImage(data: Uint8Array): Promise<ParsedFile> {
@@ -138,8 +138,22 @@ export const FORMATS: readonly FormatSpec[] = [
     extensions: ['hwp'],
     mime: ['application/x-hwp'],
     reads: all,
-    converter: 'docx',
-    parse: converted('hwp3', 'docx', parseDocx, 'hwp'),
+    // Read by the engine that reads HWP 5 (parse/hwp.ts); LibreOffice, where there is one, reads what it cannot.
+    parse: async (data) => {
+      let read: ParsedFile | undefined;
+      try {
+        read = { ...(await parseHwp(data, 'hwp')), format: 'hwp3' };
+      } catch (e) {
+        if (e instanceof ParseFailure && e.status === 'encrypted') throw e;
+      }
+      if (read?.lines.length) return read;
+      try {
+        return await converted('hwp3', 'docx', parseDocx, 'hwp')(data);
+      } catch (e) {
+        if (read) return read;
+        throw e;
+      }
+    },
   },
   {
     id: 'docx',

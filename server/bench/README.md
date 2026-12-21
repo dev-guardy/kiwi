@@ -76,3 +76,35 @@ most are rare, which is what makes a search behave as it does on real documents.
 
 If the shape of a table or of an indexed document changes, `fill.ts` has to follow: it
 writes rows itself and does not go through the code that normally does.
+
+# Formats: how much of each file the reading keeps
+
+`formats.ts` reads every file under the folders it is given as an upload is read (each in a process of its own, with
+the same limits) and sets what it read against a reading of the same file made another way:
+
+| Format | Second reading | Measure |
+| --- | --- | --- |
+| DOCX, PPTX, XLSX, EPUB | every text node of the package, part by part: body, text boxes, headers and footers, notes, comments, charts, SmartArt, equations, drawings | trigram recall, by part |
+| HWP, HWPX, HWP 3.0 | every line the HWP engine prints, page by page | share of the printed lines whose text the reading has |
+| PDF | `pdftotext -layout`, where it is installed | share of the lines whose text the reading has |
+| HTML | the text outside scripts and styles | trigram recall |
+
+Trigram recall cuts the letters and digits of both into runs of three, spaces and punctuation taken out, and counts
+how many of the second reading's runs the reading has: spacing and the order of paragraphs do not move it, a text box
+or a cell left out does. A PDF's and an HWP file's running headers, page numbers and contents are printed on every page
+and kept once, which counted runs would read as lost; for those the measure is by line. Some of what the second reading
+holds is left out on purpose: comments of a Word document or a deck, a deck's footer placeholders, a sheet's rows past
+its limit, strings a workbook keeps that no cell shows. A file's figure is to be read with that in mind.
+
+```sh
+npx tsx bench/formats.ts ~/files --out before.json          # a table by format, the files kept least, the failures
+npx tsx bench/formats.ts ~/files --baseline before.json     # and what got better or worse since
+npx tsx bench/formats.ts ~/files --only docx,xlsx --worst 30
+npx tsx bench/missing.ts ~/files/report.pdf                 # the lines of a PDF or HWP file the reading lacks
+npx tsx bench/read.ts ~/files/report.hwp --lines 120        # what a file is read as, line by line
+```
+
+No model is called and nothing is stored: pictures are counted, not read. Public sets of real files to run it on:
+Apache POI's `test-data` (Office files, Apache-2.0) and the `samples` of the HWP engine, rhwp (HWP, HWPX, HWP 3.0;
+MIT). Neither is part of this repository.
+

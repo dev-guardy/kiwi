@@ -16,12 +16,12 @@
  */
 import { inflateSync } from 'node:zlib';
 import { words } from '../content/index.ts';
+import { cleanText } from './chart.ts';
 import { FigureSink } from './figures.ts';
 import { openCompound } from './ole.ts';
 import {
   type Box,
   bulletLine,
-  cleanText,
   groupTransform,
   inReadingOrder,
   joinStacked,
