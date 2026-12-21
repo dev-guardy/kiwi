@@ -109,6 +109,38 @@ export function docxParts(data: Uint8Array): DocxParts {
   return { input: storedZip(entries), charts, furniture };
 }
 
+/**
+ * The document's paragraphs in order, each text box's paragraphs after the paragraph it is anchored in: what mammoth's
+ * reading is checked against for the boxes it passes over (a shape in a group, an ellipse with text), so that those
+ * are put back where they stand (put-back.ts). Empty for a document without text boxes.
+ */
+export function boxesInOrder(data: Uint8Array): string[] {
+  let xml: string;
+  try {
+    xml = utf8(openZip(data).read(DOCUMENT));
+  } catch {
+    return [];
+  }
+  if (!xml.includes('<w:txbxContent')) return [];
+  const boxes: string[] = [];
+  // A box drawn for older readers too says it twice: once in the choice, again in the fallback.
+  const marked = xml
+    .replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, '')
+    .replace(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g, (_m, inner: string) => {
+      boxes.push(inner);
+      return `<w:t>\uE002${boxes.length - 1}\uE003</w:t>`;
+    });
+  const out: string[] = [];
+  for (const p of marked.split(/<\/w:p>/)) {
+    const [own = ''] = paragraphsOf(`${p}</w:p>`);
+    const inside = [...own.matchAll(/\uE002(\d+)\uE003/g)].map((m) => Number(m[1]));
+    const text = own.replace(/\uE002\d+\uE003/g, ' ').trim();
+    if (text) out.push(text);
+    for (const n of inside) out.push(...paragraphsOf(boxes[n] ?? ''));
+  }
+  return out;
+}
+
 /** The paragraphs of the document's text, in order, as lines: what is read when mammoth cannot read it. */
 export function plainDocx(data: Uint8Array): Line[] {
   const zip = openZip(data);

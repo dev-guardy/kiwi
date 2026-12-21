@@ -1,7 +1,8 @@
 import { cellPicture } from './cell-pictures.ts';
-import { CHART_MARK, docxParts, plainDocx } from './docx-parts.ts';
+import { boxesInOrder, CHART_MARK, docxParts, plainDocx } from './docx-parts.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { FigureSink } from './figures.ts';
+import { putBack } from './put-back.ts';
 import { oneThingEach, rowLine } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
 import { decodeEntities } from './xml.ts';
@@ -142,6 +143,8 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
     } else lines.push(...withCharts(text));
     lines.push(...(await figuresIn(m[2]!)));
   }
+  // Text boxes mammoth passes over (a shape in a group, an ellipse with text), put back where they stand.
+  putBack(lines, boxesInOrder(data));
   return {
     format: 'docx',
     lines,

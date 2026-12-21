@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { equationText } from '../src/parse/equation.ts';
-import { putBack } from '../src/parse/hwp.ts';
+import { putBack } from '../src/parse/put-back.ts';
 import { parseXlsx } from '../src/parse/sheet.ts';
 import { parseDocx } from '../src/parse/text.ts';
 import type { Line } from '../src/parse/types.ts';
