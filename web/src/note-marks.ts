@@ -4,10 +4,11 @@
  * ("[^2]"), or a figure and a parenthesis set against the word it annotates, as Korean print sets its notes ("것임19).",
  * "인바,16)17)18)"). They are figures alone in square brackets, right after what they annotate. A bracket at the start of a line
  * is the note itself ("[1] 출처…"), one with words in it is part of the text ("[별표 1]"), and one followed by a
- * parenthesis is a link's text ("[1](…)"): none of those is a mark.
+ * parenthesis is a link's text ("[1](…)"): none of those is a mark. Nor is a figure after a period or a comma that
+ * follows a figure: that is a date's day or a number's last digits ("('72. 7.14)", "(1,234)").
  */
 const NOTE_MARK =
-  /(?<=[^\s[\]])\[\^?(\d{1,3}(?:\s?[,，–-]\s?\d{1,3})*)\](?!\()|(?<=[\p{L}.,;」』"”’)])(\d{1,3})\)(?=\d{1,3}\)|[\s.,;:]|$)/gu;
+  /(?<=[^\s[\]])\[\^?(\d{1,3}(?:\s?[,，–-]\s?\d{1,3})*)\](?!\()|(?<=[\p{L}」』"”’)]|[^\d\s][.,;])(\d{1,3})\)(?=\d{1,3}\)|[\s.,;:]|$)/gu;
 
 /** A run of a source's text: words, or a note mark's numbers ("1,2"). */
 export type NotePart = { words: string } | { note: string };

@@ -50,6 +50,17 @@ describe('note marks in a source', () => {
       expect(noteMarks(text)).toEqual([{ words: text }]);
   });
 
+  it("leaves a date's day and a number's last digits as text, after a period or a comma that follows a figure", () => {
+    for (const text of ["개정 국방부예규 제 90호('72. 7.14)", '총액(1,234) 중', '비율(1.5)과', "제정('70. 8. 8)"])
+      expect(noteMarks(text)).toEqual([{ words: text }]);
+    // After a sentence's period, a figure and a parenthesis is a note all the same.
+    expect(noteMarks('규정을 따른다.3) 다음')).toEqual([
+      { words: '규정을 따른다.' },
+      { note: '3' },
+      { words: ' 다음' },
+    ]);
+  });
+
   it('gives back text with no mark as it is', () => {
     expect(noteMarks('')).toEqual([{ words: '' }]);
     expect(noteMarks('제3조(목적)')).toEqual([{ words: '제3조(목적)' }]);

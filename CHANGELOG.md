@@ -516,6 +516,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A date's day or a number's last digits after a period or a comma ("('72. 7.14)", "(1,234)") is no longer shown as a
+  raised note number with its parenthesis gone; a note after a sentence's period ("…따른다.3)") still is.
+- A word set with its letters spread across a line or a cell to fill its width ("목      차", "검 사 항 목",
+  "당 직 근 무 일 지") is read as the word, so it is found and shown as one; a line of a form's fields ("년 월 일" among
+  others) is left as it is.
 - A blog post its blogger looked at again and left as it was is no longer handed back to them every ten minutes: the
   reasons it was due are answered once it has been weighed, and the patrol sees a post's own work waiting. One post
   of a development wiki had been weighed 64 times in two days.

@@ -206,12 +206,28 @@ function storableAll<T>(value: T): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, storableAll(v)])) as T;
 }
 
+/**
+ * A word set with its letters spread across a line or a table's cell, as a title or a column's head is set to fill its
+ * width ("목      차", "검 사 항 목", "당 직 근 무 일 지"): the word, its letters together, so that it is found and read as the
+ * word it is. Only a line or a cell that is such a word and nothing else, three syllables or more apart, or two set
+ * wide apart: in a line of a form's fields, "년 월 일" are three fields and stay so. Pure.
+ */
+const SPREAD = /^\p{Script=Hangul}(?:\s+\p{Script=Hangul}){2,}$|^\p{Script=Hangul}\s{2,}\p{Script=Hangul}$/u;
+export const unspread = (text: string): string => (SPREAD.test(text.trim()) ? text.replace(/\s+/g, '') : text);
+/** A table row's cells, each made whole as `unspread` makes a line (parse/table.ts, rowLine). Pure. */
+const unspreadRow = (row: string): string =>
+  /^\| .* \|$/.test(row) ? `| ${row.slice(2, -2).split(' | ').map(unspread).join(' | ')} |` : unspread(row);
+
 export async function parseFile(data: Uint8Array, format: FileFormat, opts: ParseOptions = {}): Promise<ParsedFile> {
   const spec = formatSpec(format);
   if (!spec) throw new UnsupportedFormat('format', words.parse.unsupported(format));
   const parsed = storableAll(await spec.parse(data, opts));
   const held = new Set([...(parsed.media?.keys() ?? [])].map((hash) => hash.slice(0, PICTURE_DIGITS)));
-  const lines = parsed.lines.map((l) => (l.text.includes('{{') ? { ...l, text: ownPictures(l.text, held) } : l));
+  const lines = parsed.lines.map((l) => {
+    const text = l.text.includes('{{') ? ownPictures(l.text, held) : l.text;
+    const whole = l.table ? unspreadRow(text) : unspread(text);
+    return whole === l.text ? l : { ...l, text: whole };
+  });
   return { ...parsed, lines: dropRepeatedFigures(lines, parsed.pageCount) };
 }
 
