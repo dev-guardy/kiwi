@@ -23,6 +23,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   notes on its cells and its pictures are read after its rows.
 - `server/bench/formats.ts` measures, file by file and format by format, how much of what a file says the reading
   keeps, against a reading of the same file made another way (bench/README.md).
+- A citation a writer narrows to a part of its passage ("[S6:1]", "[S2②]", "[S1 서문]") is read as the passage it
+  names; it was left in the text as written, so a post or an answer showed the writer's own numbering. Migration 051
+  takes such leftovers out of what agents already wrote.
 
 - Results the reranker judged to answer a query hardly at all (a tenth as well as the best or less), beside results it
   judged to answer it, are folded at the end of the results page under "Less relevant results (n)". A query that

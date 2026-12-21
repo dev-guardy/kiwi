@@ -78,15 +78,23 @@ export function parseArticle(reply: string): ParsedArticle {
  */
 export const EMBED = '원문';
 
-/** A citation as a writer numbers it: one ("[S3]"), a list ("[S1, S2]", "[S1,2]") or a range ("[S8–S10]", "[S8-10]"). */
-const LOCAL_CITE = /\[S(\d+)(?:\s*(?:[,，]|[–—~-])\s*S?(\d+))*\]/g;
+/**
+ * A citation as a writer numbers it: one ("[S3]"), a list ("[S1, S2]", "[S1,2]") or a range ("[S8–S10]", "[S8-10]").
+ * A writer may also narrow it to a part of the passage ("[S6:1]", "[S2②]", "[S5:①~②]", "[S1 서문]"): the part is its
+ * own note, the passage is what is cited.
+ */
+const LOCAL_CITE = /\[S\d+[^\][\n]{0,40}\]/g;
+/** One part of a citation: a passage, or a range of them, then whatever part of it the writer named. */
+const CITED_PART = /^S?(\d+)(?:\s*[–—~-]\s*S?(\d+)(?![:：\d]))?/i;
 /** The numbers a citation names, a range written out (a short one only: a long one is a mistake, not a citation). */
 export function citedNumbers(cite: string): number[] {
   const out: number[] = [];
   for (const part of cite.slice(1, -1).split(/\s*[,，]\s*/)) {
-    const [a, b] = part.split(/\s*[–—~-]\s*/).map((x) => Number(x.replace(/^S/i, '')));
-    if (a === undefined || Number.isNaN(a)) continue;
-    if (b !== undefined && !Number.isNaN(b) && b > a && b - a <= 5) for (let k = a; k <= b; k++) out.push(k);
+    const m = CITED_PART.exec(part.trim());
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] === undefined ? undefined : Number(m[2]);
+    if (b !== undefined && b > a && b - a <= 5) for (let k = a; k <= b; k++) out.push(k);
     else out.push(a);
   }
   return out;

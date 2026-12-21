@@ -175,6 +175,17 @@ describe('a citation the writer numbers its own way', () => {
       'The notice sets it [@seg_h][@seg_i][@seg_j].',
     );
   });
+  it('cites the passage when the writer names a part of it', () => {
+    expect(citedNumbers('[S6:1]')).toEqual([6]);
+    expect(citedNumbers('[S2:10]')).toEqual([2]);
+    expect(citedNumbers('[S8②]')).toEqual([8]);
+    expect(citedNumbers('[S5:①~②]')).toEqual([5]);
+    expect(citedNumbers('[S1 서문]')).toEqual([1]);
+    expect(citedNumbers('[S1-2, 사·아호]')).toEqual([1, 2]);
+    expect(resolveCitations('보고한다[S1:1]. 거쳐야 한다[S8②], [S9 제3항].', (n) => ids[n]).text).toBe(
+      '보고한다[@seg_a]. 거쳐야 한다[@seg_h], [@seg_i].',
+    );
+  });
   it('takes one that names no passage out with the space before it', () => {
     expect(resolveCitations('The report [S99] states 12,000 [S77]. Fine [S1].', (n) => ids[n]).text).toBe(
       'The report states 12,000. Fine [@seg_a].',
