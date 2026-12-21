@@ -128,7 +128,7 @@ export function agrees(c: Pick<Computed, 'value' | 'formula'>): 'ok' | 'wrong' |
 
 /** Whether a number stands in a text prepared by `numberHaystack`, as a number of its own. */
 export const occurs = (n: string, haystack: string): boolean =>
-  new RegExp(`(?<![\\d.])${n.replace(/\./g, '\\.')}(?![\\d])`).test(haystack);
+  new RegExp(`(?<![\\d.])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\d])`).test(haystack);
 
 /**
  * The line as its sources are asked about it: every computed value replaced by its inputs, each

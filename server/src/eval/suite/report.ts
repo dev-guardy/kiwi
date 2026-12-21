@@ -67,7 +67,7 @@ export function markdown(results: CheckResult[], info: RunInfo): string {
     '| --- | --- | --- |',
     ...results.map(
       (r) =>
-        `| ${MARK[r.status]} | \`${r.id}\` ${r.meaning === 'model' ? '(model)' : ''} | ${r.summary.replace(/\|/g, '\\|')} |`,
+        `| ${MARK[r.status]} | \`${r.id}\` ${r.meaning === 'model' ? '(model)' : ''} | ${r.summary.replace(/[\\|]/g, '\\$&')} |`,
     ),
     '',
     '"(model)": the check is about what the writer wrote; it means something only with a real model.',

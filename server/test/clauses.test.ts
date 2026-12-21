@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLAUSES_MOST, CLAUSES_SHARE, lexicalFit, termsOf } from '../src/search/clauses.ts';
+import { asPhrase, CLAUSES_MOST, CLAUSES_SHARE, lexicalFit, termsOf } from '../src/search/clauses.ts';
+import { pagesQuery, passagesQuery } from '../src/search/queries.ts';
 
 const PAGE_FIELDS = [
   'title^6',
@@ -93,5 +94,24 @@ describe('a lexical query within the clauses OpenSearch takes', () => {
     const fit = lexicalFit(q, PAGE_FIELDS, EVERY);
     expect(fit.q).toBe(q);
     expect(clauses(fit)).toBeLessThanOrEqual(most);
+  });
+});
+
+describe('a phrase is asked for only of a title-length text', () => {
+  const question =
+    '당직근무자는 근무 중 발생한 상황을 당직근무일지에 기록하고 다음 근무자에게 인계하며 비상시에는 상황실장에게 즉시 보고하여야 하고 부대 출입자 통제와 시설물 점검, 화재 예방 순찰, 무기고 및 탄약고 이상 유무 확인, 전화 수신과 전파, 상급부대 지시사항 전달, 야간 순찰 결과 보고';
+  const phrases = (body: Record<string, unknown>) => JSON.stringify(body).split('"match_phrase"').length - 1;
+
+  it('keeps a title or a name as a phrase', () => {
+    expect(asPhrase('가람시 당직 및 비상근무 규정 제23조')).toBe(true);
+    expect(asPhrase('Harbour Watch Rules Article 3 reports of vessels arriving without notice')).toBe(true);
+    expect(phrases(passagesQuery('가람시 당직 및 비상근무 규정', []))).toBeGreaterThan(0);
+  });
+
+  it('asks a question of a long paragraph by its words alone', () => {
+    // As a phrase of a page's body with slop, such a question passed OpenSearch's limit of clauses by itself.
+    expect(asPhrase(question)).toBe(false);
+    expect(phrases(pagesQuery(question, []))).toBe(0);
+    expect(phrases(passagesQuery(question, []))).toBe(0);
   });
 });

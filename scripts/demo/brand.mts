@@ -15,7 +15,7 @@
  * found by the name the agent has there.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -192,8 +192,7 @@ for (const lang of ['en', 'ko'] as const) {
   const step = 48 * scale + 12;
   const w = agents.length * step + 36;
   const h = 48 * scale + 36;
-  const dir = join(tmpdir(), `kiwi-brand-${process.pid}`);
-  mkdirSync(dir, { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), 'kiwi-brand-'));
   const frames = 8;
   for (let f = 0; f < frames; f++) {
     const c = canvas.createCanvas(w, h);

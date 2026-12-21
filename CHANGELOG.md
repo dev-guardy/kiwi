@@ -505,6 +505,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A blog post its blogger looked at again and left as it was is no longer handed back to them every ten minutes: the
+  reasons it was due are answered once it has been weighed, and the patrol sees a post's own work waiting. One post
+  of a development wiki had been weighed 64 times in two days.
+- A long question (a paragraph pasted into search, an agent's question) is no longer refused by the search engine for
+  having too many clauses: it is asked for as a phrase only when it is as short as a title or a name.
+- A search snippet's separators are cleaned up in linear time, "&amp;lt;" in a converted document stays "&lt;", and a
+  number is looked for in a text as the number it is, whatever characters it holds.
 - A passage that runs over pages is shaded on every page it covers when its file is shown at a citation, from its head
   on the page it starts on to its end on the page it runs on to, and the file opens where the passage starts. The
   shading followed only the first page, and stopped at the first letter the read text and the printed runs disagree
@@ -868,6 +875,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   to whoever reads a source in it). A challenge's conclusion is carried to other content only as far as its readers
   may read what it was drawn from. A person's correction of a picture's reading changes it only where a second look,
   without their words, finds the same.
+- A file in the watched folder is read through the handle it was looked at by, never following a link put in its
+  place, so a folder people drop files in cannot hand over one of the server's own files.
 - The web server sends `Strict-Transport-Security` over HTTPS. Without `PUBLIC_URL`, texts that name the server's
   address are kept by the browser only. Search highlights are HTML-escaped. CodeQL scans every change.
 - Checking files before an upload no longer names sources the person may not read: not as the source the same bytes

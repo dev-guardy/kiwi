@@ -56,6 +56,16 @@ export function termsOf(text: string): Record<Read, number> {
   return { word, pair, code: text.split(/\s+/).filter(Boolean).length * TERMS_PER_CODE_WORD };
 }
 
+/**
+ * The most terms a text may have to be asked for as a phrase as well, its words in order (a title, a name, a phrase
+ * typed in a search box): about 65 letters of Korean, 40 words of English. A phrase of a question's length is almost
+ * never found, and is the costliest clause there is: the word analyzer reads a Korean word both whole and as its parts,
+ * and a phrase with slop is made of every way of reading every word, so a 300-letter question asked as a phrase of a
+ * page's body passed OpenSearch's limit by itself. Measured on such questions against the analyzers themselves. Pure.
+ */
+export const PHRASE_TERMS_MOST = 40;
+export const asPhrase = (text: string): boolean => termsOf(text).word <= PHRASE_TERMS_MOST;
+
 const cost = (text: string, fields: string[]): number => {
   const terms = termsOf(text);
   return fields.reduce((n, f) => n + terms[readOf(f)], 0);

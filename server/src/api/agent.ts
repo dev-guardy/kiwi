@@ -115,7 +115,7 @@ function picturesFound(figures: readonly FigureHit[], have: readonly Given[]): G
         anchor: f.segment_id,
         heading: f.label,
         // The caption or what the picture was read to show, as words (the snippet is marked-up HTML).
-        text: decodeEntities(f.snippet.replace(/<[^>]+>/g, '')),
+        text: decodeEntities(f.snippet.replace(/<\/?mark>/g, '')),
         segment_id: f.segment_id,
         figure: true,
       },

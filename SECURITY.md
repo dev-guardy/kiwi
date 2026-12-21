@@ -70,6 +70,10 @@ Every file is read as hostile input.
   spells for itself (a text file, a page that quotes one) and whose picture the file does not hold is
   taken out when the file is read (`server/src/parse/cell-pictures.ts`, `ownPictures`), so a file
   cannot name another source's picture and have it shown on its own terms.
+- **The watched folder.** A file dropped in `WATCH_DIR` is taken only once it looked the same on two
+  visits, and is read through the handle it was looked at by, opened without following links: a link
+  put in its place (to a file of the server's, to another source's stored original) is refused
+  (`server/src/ingest/watch.ts`).
 - **Containers.** The server and web containers drop all Linux capabilities and run with
   `no-new-privileges` (`compose.yaml`).
 

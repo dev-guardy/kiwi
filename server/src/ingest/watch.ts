@@ -15,7 +15,8 @@
  * The folder is polled, not subscribed to: file-system events are unreliable on the
  * network mounts such folders usually are.
  */
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
@@ -137,11 +138,26 @@ export class Inbox {
       return;
     }
     try {
+      // The file read is the one looked at: opened without following a link put in its place since, and read through
+      // the same handle. A folder many people drop files in must not hand over a file of the server's by a link.
+      const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      let data: Uint8Array;
+      try {
+        const now = await fh.stat();
+        if (!now.isFile() || `${now.size}:${now.mtimeMs}` !== stamp) {
+          this.seen.delete(path);
+          return;
+        }
+        data = new Uint8Array(await fh.readFile());
+      } finally {
+        await fh.close();
+      }
+      if (data.byteLength > config.parse.maxFileBytes) return;
       // Names on macOS volumes are decomposed (NFD): the version's name is composed, the intake record keeps the name as found.
       const r = await registerUpload({
         collectionId,
         filename: path.split(/[\\/]/).pop()!,
-        data: new Uint8Array(await readFile(path)),
+        data,
         unattended: true,
         source: name,
       });
@@ -160,6 +176,8 @@ export class Inbox {
     } catch (e) {
       if (e instanceof UnsupportedFormat)
         log.info('inbox: not a supported format, skipped', { file: name, reason: e.reason });
+      else if ((e as NodeJS.ErrnoException).code === 'ELOOP')
+        log.warn('inbox: a link put in place of a file, not followed', { file: name });
       else {
         // Unreadable for now (locked, permissions): look again on the next pass.
         this.seen.delete(path);

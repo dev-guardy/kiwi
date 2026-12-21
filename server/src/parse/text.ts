@@ -3,6 +3,7 @@ import { decodeText, splitLines } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { oneThingEach, rowLine } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
+import { decodeEntities } from './xml.ts';
 
 export function parsePlain(data: Uint8Array, format: 'txt' | 'md'): ParsedFile {
   const lines: Line[] = [];
@@ -61,10 +62,8 @@ export async function parseDocx(data: Uint8Array): Promise<ParsedFile> {
     s
       .replace(/<[^>]+>/g, '')
       .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
+      // Every other entity in one pass: "&amp;lt;" is the text "&lt;", not "<".
+      .replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, (e) => decodeEntities(e))
       .replace(/\s+/g, ' ')
       .trim();
   // A table with nothing side by side in it is a box drawn round text: its cells' paragraphs are read as they are.

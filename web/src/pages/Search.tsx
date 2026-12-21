@@ -77,12 +77,16 @@ const AnswerText = lazy(() => import('../components/AnswerText').then((m) => ({ 
  * arrive joined by " · ", and an empty cell or a row boundary leaves a "|" of its own between
  * two of them. The highlighted words (<mark>) are untouched.
  */
-export const cleanSnippet = (html: string): string =>
-  html
+export const cleanSnippet = (html: string): string => {
+  // Each separator in a run is taken with the space before it, so that no two ways of reading a run are tried.
+  let s = html
     .replace(/\s*\|\s*/g, ' · ')
-    .replace(/(?:\s*[·•∙]\s*){2,}/g, ' · ')
-    .replace(/^(?:\s*·\s*)+|(?:\s*·\s*)+$/g, '')
-    .replace(/(?:-{3,}|={3,})/g, '');
+    .replace(/\s*[·•∙](?:\s*[·•∙])+\s*/g, ' · ')
+    .trim();
+  if (s.startsWith('·')) s = s.slice(1).trimStart();
+  if (s.endsWith('·')) s = s.slice(0, -1).trimEnd();
+  return s.replace(/(?:-{3,}|={3,})/g, '');
+};
 
 /**
  * What a search looks among: everything the wiki and the files hold; the wiki (pages on a source, concepts, pages

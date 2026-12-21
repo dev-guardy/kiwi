@@ -554,6 +554,12 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   if (!post) return { skipped: 'gone' };
   const lens = await lensFor(post);
   if (!lens) return { skipped: 'no readers' };
+  // Why the post was due, as it stood when its blogger began: once they have weighed it, those reasons are answered,
+  // whatever they decide. Left standing, the patrol would hand the same post back every round (compile/patrol.ts, sweep).
+  const [due] = await sql<{ reasons: unknown }[]>`select dirty_reasons as reasons from topics where id = ${topicId}`;
+  const weighed = () =>
+    sql`update topics set dirty = false, dirty_reasons = '[]', updated_at = now()
+        where id = ${topicId} and dirty_reasons = ${sql.json((due?.reasons ?? []) as never)}`;
   report('amending', {
     subject: {
       type: 'article',
@@ -609,6 +615,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   };
   if (!reply.changed) {
     await settle({ fixed: false });
+    await weighed();
     return { revised: false };
   }
   const grounded = await ground(reply.body, shown, {
@@ -618,6 +625,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   });
   if (grounded.stats.kept < 3) {
     await settle({ fixed: false, held: true });
+    await weighed();
     return { revised: false, why: 'did not hold' };
   }
   // The line that says a post was brought up to date is code's, not the model's: one for a source that changed, dated
@@ -631,6 +639,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   // The same words make no revision: a post's history holds changes only.
   if (normForHash(grounded.text) === normForHash(body)) {
     await settle({ fixed: false });
+    await weighed();
     return { revised: false, why: 'same words' };
   }
   const meta = { ...post.meta, post: { ...(post.meta.post ?? {}), minutes: minutesOf(plainOf(grounded.text)) } };

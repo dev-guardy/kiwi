@@ -353,7 +353,7 @@ describe.skipIf(!db)('a page as data', () => {
       expect(md).toContain(`[^${id}]`);
       expect(md).toMatch(
         new RegExp(
-          `^\\[\\^${id}\\]: \\[${OPEN_TITLE} · Article \\d · p\\. \\d\\]\\(${BASE.replace(/\./g, '\\.')}/d/doc_open`,
+          `^\\[\\^${id}\\]: \\[${OPEN_TITLE} · Article \\d · p\\. \\d\\]\\(${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/d/doc_open`,
           'm',
         ),
       );

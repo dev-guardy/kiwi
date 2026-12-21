@@ -153,10 +153,7 @@ describe.skipIf(!db)('weeding what arrives', () => {
   });
 
   it('keeps a new edition, however much of it the old one says', async () => {
-    const amended = RULES.replace('kept for three years', 'kept for five years').replace(
-      'Harbour Watch Rules',
-      'Harbour Watch Rules',
-    );
+    const amended = RULES.replace('kept for three years', 'kept for five years');
     const id = await hand(second, 'harbour-watch-2.txt', `${amended}\nAmended 2026-09-01.`);
     await round(second);
     expect(await exists(id)).toBe(true);

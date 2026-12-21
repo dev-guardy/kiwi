@@ -79,7 +79,7 @@ function toStored(text: string, idOf: (n: number) => string | undefined): { text
             if (!id) unknown.add(n);
             return id ? `[@${id}]` : '';
           })
-          .join('') || whole.replace('[', '\\[')
+          .join('') || whole.replace(/^\[/, '\\[')
       );
     })
     .replace(/\{\{원문\s*[:：]\s*(\d+)\s*\}\}/g, (_, n: string) => {

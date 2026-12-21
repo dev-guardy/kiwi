@@ -17,14 +17,10 @@ export function mediaKeyFor(sha: string, mime: string): string {
 export async function putFile(key: string, data: Uint8Array): Promise<void> {
   const path = resolve(config.dataDir, key);
   await mkdir(dirname(path), { recursive: true });
-  try {
-    await stat(path);
-    return; // same content already stored
-  } catch {
-    await writeFile(path, data, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
-      if (e.code !== 'EEXIST') throw e;
-    });
-  }
+  // Written only where nothing is: a key names its content, so a file already there is the same.
+  await writeFile(path, data, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EEXIST') throw e;
+  });
 }
 
 export async function getFile(key: string): Promise<Buffer> {

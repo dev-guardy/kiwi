@@ -3,7 +3,7 @@
  * question quotes, the section it names and the filters a reader narrowed it by.
  */
 import { normName } from '../util/text.ts';
-import { lexicalFit } from './clauses.ts';
+import { asPhrase, lexicalFit } from './clauses.ts';
 import type { NamedSource } from './plan.ts';
 import { FILTER_DATE, type SearchFilters } from './results.ts';
 
@@ -268,9 +268,13 @@ export function pagesQuery(typed: string, filters: unknown[], key = typed): Reco
           ...as.flatMap((t) => [
             { term: { title_exact: { value: normName(t), boost: 30, _name: 'full.title' } } },
             { term: { aliases_exact: { value: normName(t), boost: 18, _name: 'full.alias' } } },
-            { match_phrase: { title: { query: t, boost: 5 } } },
-            { match_phrase: { aliases: { query: t, boost: 4 } } },
-            { match_phrase: { body: { query: t, slop: 2, boost: 2 } } },
+            ...(asPhrase(t)
+              ? [
+                  { match_phrase: { title: { query: t, boost: 5 } } },
+                  { match_phrase: { aliases: { query: t, boost: 4 } } },
+                  { match_phrase: { body: { query: t, slop: 2, boost: 2 } } },
+                ]
+              : []),
           ]),
           // All words present counts for more than many repeats of one word.
           ...(fit.every.length
@@ -316,10 +320,12 @@ export function passagesQuery(typed: string, filters: unknown[], size = POOL, ke
         must: [wordsClause(fit)],
         should: [
           ...runClauses(q, [['text.joined', 2]]),
-          ...[...new Set([typed, q])].flatMap((t) => [
-            { match_phrase: { text: { query: t, slop: 2, boost: 3 } } },
-            { match_phrase: { heading: { query: t, boost: 4 } } },
-          ]),
+          ...[...new Set([typed, q])]
+            .filter(asPhrase)
+            .flatMap((t) => [
+              { match_phrase: { text: { query: t, slop: 2, boost: 3 } } },
+              { match_phrase: { heading: { query: t, boost: 4 } } },
+            ]),
           ...(fit.every.length
             ? [
                 {

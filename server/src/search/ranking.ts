@@ -27,7 +27,7 @@ export const openingOf = (s: string, chars: number) => escapeHtml(withoutTableSy
  */
 export function reads(fragment: string): boolean {
   const tokens = fragment
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\/?mark>/g, '')
     .replace(/&[a-z]+;/g, ' ')
     .split(/[\s·|,;]+/)
     .filter(Boolean);

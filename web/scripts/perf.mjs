@@ -146,8 +146,10 @@ const server = createServer(async (req, res) => {
     if (await proxy(req, res, true).catch(() => false)) return;
     reply(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }, Buffer.from(shellHtml));
   } catch (e) {
+    // What went wrong is for the console running this server, not for the page.
+    console.error(e);
     if (!res.headersSent) res.writeHead(502);
-    res.end(String(e));
+    res.end('Bad gateway');
   }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));

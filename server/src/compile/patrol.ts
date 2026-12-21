@@ -97,8 +97,11 @@ async function sweep(): Promise<number> {
     where t.dirty and t.status = 'active'
       -- A concept whose news waits for the import to go quiet is not forgotten: it is waiting (tasks/schedule.ts).
       and t.held_at is null
-      and not exists (select 1 from tasks k where k.kind = 'write' and k.key = t.id and k.status in ('queued', 'running'))
-      and (select count(*) from tasks k where k.kind = 'write' and k.key = t.id and k.status = 'failed' and k.finished_at > now() - interval '1 day') < 2
+      -- A post is brought up to date by its blogger, under a key of its own (social/blog.ts).
+      and not exists (select 1 from tasks k where ((k.kind = 'write' and k.key = t.id) or (k.kind = 'post' and k.key = 'revise:' || t.id))
+                      and k.status in ('queued', 'running'))
+      and (select count(*) from tasks k where ((k.kind = 'write' and k.key = t.id) or (k.kind = 'post' and k.key = 'revise:' || t.id))
+             and k.status = 'failed' and k.finished_at > now() - interval '1 day') < 2
       -- A document still being read will queue its own topics when it is done.
       and not exists (select 1 from tasks k where k.kind in ('parse', 'link', 'plan') and k.status in ('queued', 'running')
                       and (k.key = t.document_id or k.key in (select v.id from document_versions v where v.document_id = t.document_id)))
