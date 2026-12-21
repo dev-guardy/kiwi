@@ -15,7 +15,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   their footnotes after the paragraph that calls them and their endnotes at the end; a notice laid out inside a text
   box was read as empty, and an exam's answers in its endnotes were lost. HWP 3.0 files are read by the same engine,
   without LibreOffice. A password-protected HWP file is reported as encrypted. On 543 real HWP and HWPX files, the
-  share of their printed lines the reading has went from 94% to 98%.
+  share of their printed lines the reading has went from 94% to 98%. An equation in a paragraph is read where it
+  stands, as a formula is typed ("(a+b)/c"); and a paragraph with more than six objects in it (equations, then a
+  table) no longer loses the objects after the sixth.
 - Charts in Word documents and workbooks are read as the tables of the numbers they draw, where they stand, as a
   slide's were. A Word document's headers and footers are kept once, ahead of its text. A worksheet's text boxes, the
   notes on its cells and its pictures are read after its rows.

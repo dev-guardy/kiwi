@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { words } from '../content/index.ts';
 import { log } from '../util/log.ts';
 import { CellStandIns, withoutPictures } from './cell-pictures.ts';
+import { equationText } from './equation.ts';
 import { FigureSink } from './figures.ts';
 import { expandCells, oneThingEach, rowLine, type TableCell } from './table.ts';
 import { type Line, type ParsedFile, ParseFailure } from './types.ts';
@@ -174,7 +175,9 @@ export function putBack(lines: Line[], exported: readonly string[]): number {
   return added;
 }
 
+/** Objects looked for in a paragraph whose objects are not counted (one inside a text box), and the most read in one. */
 const MAX_CONTROLS = 6;
+const MAX_PARAGRAPH_CONTROLS = 400;
 /** How deep text boxes are followed into boxes, how many boxes a group is read for, and paragraphs a box is read for. */
 const MAX_DEPTH = 4;
 const MAX_BOXES = 200;
@@ -235,13 +238,35 @@ export async function parseHwp(data: Uint8Array, format: 'hwp' | 'hwpx'): Promis
      */
     const readParagraph = async (s: number, p: number, path: Step[]): Promise<void> => {
       const at = JSON.stringify(path);
+      // Where each object of a body paragraph stands in its text: how many there are, and where an equation goes.
+      let positions: number[] = [];
+      if (!path.length)
+        try {
+          positions = JSON.parse(doc.getControlTextPositions(s, p)) as number[];
+        } catch {
+          /* none known */
+        }
+      const equations = new Set<number>();
       let own = '';
       try {
-        own = clean(
-          path.length
-            ? doc.getTextInCellByPath(s, p, at, 0, doc.getCellParagraphLengthByPath(s, p, at))
-            : doc.getTextRange(s, p, 0, doc.getParagraphLength(s, p)),
-        );
+        let text = path.length
+          ? doc.getTextInCellByPath(s, p, at, 0, doc.getCellParagraphLengthByPath(s, p, at))
+          : doc.getTextRange(s, p, 0, doc.getParagraphLength(s, p));
+        // Equations are read where they stand, as a formula is typed in running text (equation.ts).
+        const found: Array<[number, string]> = [];
+        for (const [c, pos] of positions.entries()) {
+          try {
+            const script = (JSON.parse(doc.getEquationProperties(s, p, c, -1, -1)) as { script?: string }).script;
+            const formula = script ? equationText(script) : '';
+            equations.add(c);
+            if (formula) found.push([pos, formula]);
+          } catch {
+            /* not an equation */
+          }
+        }
+        for (const [pos, formula] of found.sort((a, b) => b[0] - a[0]))
+          text = `${text.slice(0, pos)} ${formula} ${text.slice(pos)}`;
+        own = clean(text);
       } catch {
         /* a paragraph that holds only objects */
       }
@@ -251,7 +276,9 @@ export async function parseHwp(data: Uint8Array, format: 'hwp' | 'hwpx'): Promis
       const where = { ...(page ? { page } : {}), ...(path.length ? { apart: true } : {}) };
       if (own) lines.push({ text: own, ...where });
       // Tables, text boxes and pictures anchored in this paragraph. Other objects (page settings, lines) are skipped.
-      for (let c = 0; c < MAX_CONTROLS; c++) {
+      const controls = positions.length ? Math.min(positions.length, MAX_PARAGRAPH_CONTROLS) : MAX_CONTROLS;
+      for (let c = 0; c < controls; c++) {
+        if (equations.has(c)) continue;
         let html: string | undefined;
         try {
           if (path.length) doc.getTableDimensionsByPath(s, p, JSON.stringify([...path, { controlIndex: c }]));

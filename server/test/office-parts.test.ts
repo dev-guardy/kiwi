@@ -5,6 +5,7 @@
  * Every file here is made in the test.
  */
 import { describe, expect, it } from 'vitest';
+import { equationText } from '../src/parse/equation.ts';
 import { putBack } from '../src/parse/hwp.ts';
 import { parseXlsx } from '../src/parse/sheet.ts';
 import { parseDocx } from '../src/parse/text.ts';
@@ -110,5 +111,15 @@ describe('what the HWP engine exports and the reading missed', () => {
       '글상자 안의 안내문: 근무 교대는 오전 9시에 한다.',
       '제2조(편성) 당직은 두 명이 선다.',
     ]);
+  });
+});
+
+describe('an HWP equation, read where it stands', () => {
+  it('is written as a formula is typed in running text', () => {
+    expect(equationText('LEFT ( {4} over {2 ^{sqrt {2}}} RIGHT )  ^{2+ sqrt {2}}')).toBe('(4/(2^√2))^(2+√2)');
+    expect(equationText('{a+b} over {c}')).toBe('(a+b)/c');
+    expect(equationText('f(x)=x ^{3} -3x')).toBe('f(x)=x^3-3x');
+    expect(equationText('alpha + beta <= pi over 2')).toBe('α+β≤π/2');
+    expect(equationText('lim _{x -> INF} {sin x} over {x}')).toBe('lim_(x→∞) (sin x)/x');
   });
 });
