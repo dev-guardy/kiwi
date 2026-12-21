@@ -34,7 +34,7 @@ import { suggest } from '../search/suggest.ts';
 import { amendedNote } from '../segment/amended.ts';
 import { mayEdit, mayHandIn, mayUpload } from '../settings.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
-import { getFile, THUMB_WIDTHS, thumbnail } from '../storage.ts';
+import { getFile, THUMB_BYTES, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { used } from '../usage.ts';
 import { Attempts } from '../util/attempts.ts';
@@ -860,7 +860,7 @@ app.get('/api/versions/:id/file', async (c) => {
  */
 app.get('/api/media/:segmentId', async (c) => {
   const [m] = await sql<MediaRow[]>`
-    select m.id, m.storage_key, m.mime, m.width, d.audience_id, d.level
+    select m.id, m.storage_key, m.mime, m.width, m.bytes, d.audience_id, d.level
     from segments s join media m on m.id = s.media_id join documents d on d.id = s.document_id where s.id = ${c.req.param('segmentId')}`;
   return sendMedia(c, m);
 });
@@ -879,7 +879,7 @@ app.get('/api/media/:segmentId/:picture', async (c) => {
     where s.id = passage_now(${c.req.param('segmentId')})`;
   if (!seg || !picturesIn(seg.text).includes(picture)) return notFound(c);
   const found = await sql<MediaRow[]>`
-    select id, storage_key, mime, width, ${seg.audience_id} as audience_id, ${seg.level}::int as level
+    select id, storage_key, mime, width, bytes, ${seg.audience_id} as audience_id, ${seg.level}::int as level
     from media where id like ${`${picture}%`} limit 2`;
   return sendMedia(c, found.length === 1 ? found[0] : undefined);
 });
@@ -889,6 +889,7 @@ interface MediaRow {
   storage_key: string;
   mime: string;
   width: number;
+  bytes: number;
   audience_id: string;
   level: number;
 }
@@ -898,7 +899,9 @@ async function sendMedia(c: Context<Env>, m: MediaRow | undefined) {
   const w = Number(c.req.query('w'));
   let data: Uint8Array = new Uint8Array(await getFile(m.storage_key));
   let mime = m.mime;
-  if (THUMB_WIDTHS.includes(w) && m.width > w * 1.25) {
+  // Made smaller where it is much wider than asked for, and re-encoded where it is heavy whatever its width (a
+  // screenshot kept as a PNG of a megabyte): never wider than it is.
+  if (THUMB_WIDTHS.includes(w) && (m.width > w * 1.25 || m.bytes > THUMB_BYTES)) {
     try {
       data = await thumbnail(m.id, m.storage_key, w);
       mime = 'image/webp';

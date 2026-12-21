@@ -89,6 +89,28 @@ const rememberShell = (open: boolean) => {
   }
 };
 
+/**
+ * Whether the person this browser last saw signed in was an administrator: the bar has the drive's place for them from
+ * the first frame, instead of putting it in when /api/me answers, which moved every place after it. The answer
+ * corrects it either way; the drive itself is the server's to refuse.
+ */
+const ADMIN_KEY = 'kiwi.admin';
+const LAST_ADMIN = (() => {
+  try {
+    return localStorage.getItem(ADMIN_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+const rememberAdmin = (admin: boolean) => {
+  try {
+    if (admin) localStorage.setItem(ADMIN_KEY, '1');
+    else localStorage.removeItem(ADMIN_KEY);
+  } catch {
+    /* storage forbidden: the place comes in when the answer does */
+  }
+};
+
 type Theme = 'light' | 'dark';
 /**
  * Light or dark. The page arrives already in the right one (public/boot.js sets it before the
@@ -176,6 +198,7 @@ export function App() {
           setCanEdit(!!r.can_edit);
           setDown(false);
           rememberShell(!!r.user || !!r.guest_access);
+          rememberAdmin(!!r.user?.is_admin);
           if (r.locale) setLocale(r.locale);
           setUser((before) => {
             // Another person (or nobody) from here on: nothing that was read for the last one is kept.
@@ -189,6 +212,7 @@ export function App() {
           setDown(!refused);
           if (!refused) return;
           rememberShell(false);
+          rememberAdmin(false);
           setGuests(false);
           setCanUpload(false);
           setCanEdit(false);
@@ -1000,7 +1024,7 @@ function Shell({ children, theme, toggleTheme }: { children: ReactNode; theme: T
             <nav className="nav" ref={navBox} aria-label={t('shell.nav')}>
               {/* Words on a wide screen; on a narrow one the icon, the word kept for screen readers. */}
               {/* The drive: where sources are kept, and where files are handed in (pages/drive). The administrators'. */}
-              {user?.is_admin && (
+              {(user === undefined ? LAST_ADMIN : user?.is_admin) && (
                 <NavLink
                   title={t('nav.documents')}
                   to="/docs"

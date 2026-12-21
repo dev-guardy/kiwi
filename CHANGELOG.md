@@ -518,6 +518,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A picture asked for at a width the server makes (now 320, 480 and 760 pixels) is sent re-encoded when it is heavy,
+  however near that width it is: a screenshot kept as a large PNG was sent whole. Cards and the citation popup asked
+  for 480 pixels, a width the server did not make, and were sent the original. The blog's first view, on a slow
+  device, waited 7.8 s for its largest picture.
+- An administrator's bar shows the drive's place from the first frame, from what the browser last saw, instead of
+  putting it in when the account is known and moving every place after it.
 - A web page, an e-book chapter or a mail whose head declares its encoding after a long script or style is read in
   that encoding: a Russian page in windows-1251, declared past its fifth kilobyte, was read as Korean CP949.
 - A blog post brought up to date is no longer given a revision whose only change is a line saying the source changed

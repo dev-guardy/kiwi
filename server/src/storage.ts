@@ -42,7 +42,9 @@ export async function storedSize(key: string): Promise<number | undefined> {
 }
 
 /** Widths a picture is served at besides its own: a result tile, and a column of text. */
-export const THUMB_WIDTHS = [320, 760];
+export const THUMB_WIDTHS = [320, 480, 760];
+/** A picture stored larger than this is sent re-encoded at the width asked for, however near that width it is. */
+export const THUMB_BYTES = 120_000;
 export const thumbKey = (mediaId: string, width: number) => `thumbs/${mediaId.slice(0, 2)}/${mediaId}-${width}.webp`;
 
 /**
@@ -56,13 +58,15 @@ export async function thumbnail(mediaId: string, storageKey: string, width: numb
   } catch {
     const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const image = await loadImage(await getFile(storageKey));
-    const height = Math.max(1, Math.round((image.height * width) / image.width));
-    const cv = createCanvas(width, height);
+    // Kept under the width asked for, drawn no wider than the picture is.
+    const drawn = Math.min(width, image.width);
+    const height = Math.max(1, Math.round((image.height * drawn) / image.width));
+    const cv = createCanvas(drawn, height);
     const ctx = cv.getContext('2d');
     // Scans and line drawings with a transparent ground would turn black.
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(image, 0, 0, width, height);
+    ctx.fillRect(0, 0, drawn, height);
+    ctx.drawImage(image, 0, 0, drawn, height);
     const out = new Uint8Array(await cv.encode('webp', 82));
     await putFile(key, out);
     return out;
