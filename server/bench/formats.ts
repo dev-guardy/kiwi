@@ -149,10 +149,11 @@ function officeParts(data: Uint8Array, format: FileFormat): Parts | undefined {
   return parts;
 }
 
+/** The text of a page's body (its head, the title in it included, is what the page is called, not what it says). */
 const htmlText = (html: string) =>
   decode(
-    html
-      .replace(/<(script|style|noscript|template)[\s>][\s\S]*?<\/\1>/gi, ' ')
+    (/<body[\s>][\s\S]*$/i.exec(html)?.[0] ?? html)
+      .replace(/<(script|style|noscript|template|head)[\s>][\s\S]*?<\/\1>/gi, ' ')
       .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<[^>]+>/g, ' '),
   );

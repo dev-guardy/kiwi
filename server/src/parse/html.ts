@@ -690,9 +690,15 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
   return { lines: out, titleHint: h1 ?? (title || undefined), linked, skipped, sink };
 }
 
-/** The encoding an HTML file declares in its first bytes. */
+/**
+ * The encoding an HTML file declares in its head. Anywhere in it: a page whose head opens with a long script or style
+ * says its encoding after them (a Russian page in windows-1251 declared it past its fifth kilobyte, and was read as
+ * CP949). Its first 64 KB at most, up to where its body begins.
+ */
 export function declaredCharset(data: Uint8Array): string | undefined {
-  const head = Buffer.from(data.subarray(0, 4096)).toString('latin1');
+  const start = Buffer.from(data.subarray(0, 65536)).toString('latin1');
+  const end = start.search(/<\/head\s*>|<body[\s>]/i);
+  const head = end >= 0 ? start.slice(0, end) : start;
   return (
     /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head)?.[1] ??
     /^<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/.exec(head)?.[1]
