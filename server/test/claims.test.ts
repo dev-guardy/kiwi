@@ -9,6 +9,7 @@ import {
   type Attribution,
   attributed,
   beforeCites,
+  brokenAtQuote,
   claimsHeld,
   clippedQuote,
   defectOf,
@@ -243,6 +244,16 @@ describe('a verifier’s reply', () => {
       quotes: [{ n: 2, quote: '일직과 숙직으로 구분 한다.' }],
     });
     expect(v.get(1)).toMatchObject({ quotes: [], cites: [], why: '' });
+  });
+
+  it('takes a correction broken off at a quotation mark for none', () => {
+    const line = '다만, 단서에서 "감액 사유가 생긴 날이 속하는 달까지 감액하지 아니한다."고 규정한다. [@seg_a]';
+    expect(brokenAtQuote('다만, 단서에서 [S1]', line)).toBe(true);
+    expect(brokenAtQuote('다만, 같은 항 단서에서', line)).toBe(true);
+    // Said without the quotation, quoted in full, or a line that never had one.
+    expect(brokenAtQuote('다만, 단서에서 감액하지 않도록 규정한다. [S1]', line)).toBe(false);
+    expect(brokenAtQuote(line, line)).toBe(false);
+    expect(brokenAtQuote('다만, 단서에서', '다만, 단서에서 감액하지 않도록 규정한다.')).toBe(false);
   });
 
   it('counts a re-cited line as a linking defect and a misread one as a reading defect', () => {

@@ -156,6 +156,21 @@ export function readVerdicts(reply: z.infer<typeof VerifyReply>): Map<number, Ve
   return out;
 }
 
+/** The letters before a quotation mark that tell it is the one a line was broken off at. */
+const BEFORE_QUOTE = 4;
+
+/**
+ * Whether a corrected line stops where the line it corrects opens a quotation ('… 단서에서 "그 사람에게 …"' put right as
+ * '… 단서에서'). A model held to JSON that writes a quotation mark without its backslash has closed the string: the
+ * rest of its sentence is gone, and the reply reads as sound. Such a line is no answer. Pure.
+ */
+export function brokenAtQuote(corrected: string, line: string): boolean {
+  const said = corrected.replace(/\s*\[(?:@[a-z0-9_]+|S\d+)\]/g, '').trim();
+  if (said.length < BEFORE_QUOTE || /[.!?。？！"”’」』|]$/.test(said)) return false;
+  const at = line.lastIndexOf(said.slice(-BEFORE_QUOTE));
+  return at !== -1 && /^\s*["“”]/.test(line.slice(at + BEFORE_QUOTE));
+}
+
 const VerifyLine = VerifyReply.shape.lines.unwrap().element;
 
 /**

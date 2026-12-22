@@ -17,7 +17,9 @@ vi.mock('../src/db.ts', () => {
 
 const { importance, reviewNeed, IMPORTANCE } = await import('../src/review/importance.ts');
 const { itemOutcome, reviewOutcome, reviewPassed, pingPong, disputedAgain } = await import('../src/review/outcome.ts');
-const { locate, replaceClaim, sentences } = await import('../src/review/sentences.ts');
+const { asWritten, inWords, locate, namesPassage, replaceClaim, saysSomething, sentences, wordForWord } = await import(
+  '../src/review/sentences.ts'
+);
 const { pickReviewer } = await import('../src/review/route.ts');
 const { claimsOf, claimKey } = await import('../src/compile/change.ts');
 const settings = await import('../src/settings.ts');
@@ -204,6 +206,84 @@ describe('changing one claim of a text', () => {
     expect(
       replaceClaim({ summary: '', body: '## 근무\n- 근무자는 매일 보고한다.{{개정:amd_1}}[@s2]' }, k, null)!.body,
     ).toBe('## 근무');
+  });
+});
+
+describe('a claim as it is put to a reviewer and to the verifier', () => {
+  const text = {
+    summary: '',
+    body: [
+      '## 처분',
+      '처분 기준은 다음과 같다:',
+      '- 보고는 매일 한다. 휴일에도 같다. [@s1]',
+      '| 위반 | 경고 | 주의 |',
+      '| --- | --- | --- |',
+      '| 탄약 점검 부적정 | ◉ | [@s2] |',
+      '| 열쇠함 관리 미흡 | | ◉ [@s2] |',
+      '자세히: [[당직 근무]] · [[비밀 보관]]',
+    ].join('\n'),
+  };
+  const claims = claimsOf(text);
+  const of = (words: string) => claims.find((c) => c.text.includes(words))!;
+
+  it('gives a table row the names of its columns, without which its cells say nothing', () => {
+    expect(inWords(text, of('열쇠함'))).toBe('위반: 열쇠함 관리 미흡 / 주의: ◉');
+    expect(inWords(text, of('매일'))).toBe('보고는 매일 한다.');
+  });
+
+  it('leaves out what says nothing by itself: a lead-in, the head of a table, a pointer to other pages', () => {
+    expect(claims.filter((c) => saysSomething(text, c)).map((c) => c.text.slice(0, 5))).toEqual([
+      '보고는 매',
+      '휴일에도 ',
+      '탄약 점검',
+      '열쇠함 관',
+    ]);
+  });
+
+  it('gives the verifier the sentence with the citations it stands on, and a row whole', () => {
+    expect(asWritten(text, of('매일'))).toBe('보고는 매일 한다.[@s1]');
+    expect(asWritten(text, of('열쇠함'))).toBe('| 열쇠함 관리 미흡 | | ◉ [@s2] |');
+  });
+
+  it('puts only a row of as many cells in the place of a row, and takes a row out whole', () => {
+    const key = of('열쇠함').key;
+    expect(replaceClaim(text, key, '열쇠함 관리 미흡은 경고다. [@s2]')).toBeNull();
+    expect(replaceClaim(text, key, '| 열쇠함 관리 미흡 | ◉ [@s2] |')).toBeNull();
+    expect(replaceClaim(text, key, '| 열쇠함 관리 미흡 | ◉ | [@s2] |')!.body).toContain(
+      '| 열쇠함 관리 미흡 | ◉ | [@s2] |',
+    );
+    expect(replaceClaim(text, key, null)!.body).not.toContain('열쇠함');
+  });
+
+  it('knows a wording that speaks of a passage by its number', () => {
+    expect(namesPassage('S1의 목차는 안장 대상을 다룬다.', '핵심은 안장 대상이다.')).toBe(true);
+    expect(namesPassage('갤럭시 S24는 6.2인치다.', '갤럭시 S24는 6인치다.')).toBe(false);
+    expect(namesPassage('보고는 매일 한다. [S1]', '보고는 한다.')).toBe(false);
+  });
+});
+
+describe('a line in its passage’s own words', () => {
+  const passages = new Map([
+    ['s1', '제1장 총칙\n1. 위원회의 구성  ······ 12\n2. 회의의 소집과 의결 ······ 15'],
+    ['s2', '근무자는 매일 보고한다. 다만, 휴일에는 보고하지 아니한다.'],
+  ]);
+
+  it('is known without asking a model, its marker and markup aside', () => {
+    expect(wordForWord('- 위원회의 구성 [@s1]', passages)).toBe(true);
+    expect(wordForWord('2. **회의의 소집과 의결** [@s1]', passages)).toBe(true);
+    expect(wordForWord('근무자는 매일 보고한다. [@s2]', passages)).toBe(true);
+  });
+
+  it('only in a passage the line cites', () => {
+    expect(wordForWord('- 위원회의 구성 [@s2]', passages)).toBe(false);
+    expect(wordForWord('- 위원회의 구성 [@gone]', passages)).toBe(false);
+    expect(wordForWord('- 위원회의 구성', passages)).toBe(false);
+  });
+
+  it('not when it says something else, leaves words out, or is a row the page set out', () => {
+    expect(wordForWord('근무자는 매주 보고한다. [@s2]', passages)).toBe(false);
+    expect(wordForWord('근무자는 … 휴일에는 보고하지 아니한다. [@s2]', passages)).toBe(false);
+    expect(wordForWord('| 위원회의 구성 | 회의의 소집과 의결 | [@s1]', passages)).toBe(false);
   });
 });
 

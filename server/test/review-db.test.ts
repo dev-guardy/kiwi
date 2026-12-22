@@ -16,8 +16,10 @@ const FIX = '당직 근무자는 평일에는 매일, 휴일에는 주 1회 보�
 
 const model = vi.hoisted(() => ({
   /** What the stub reviewer says about C1. */
-  review: 'contradicted' as 'contradicted' | 'nothing' | 'bad_quote',
+  review: 'contradicted' as 'contradicted' | 'nothing' | 'bad_quote' | 'own_passage' | 'unsupported',
   reviews: 0,
+  /** What the stub verifier says of every line. */
+  verdict: 'ok' as 'ok' | 'fix' | 'drop' | 'fails' | 'silent',
 }));
 
 vi.mock('../src/llm/client.ts', async (original) => {
@@ -30,6 +32,24 @@ vi.mock('../src/llm/client.ts', async (original) => {
       // A second round reads the fixed sentence, and has nothing more to say about it.
       if (model.review === 'nothing' || o.user.includes('C1: 당직 근무자는 평일에는'))
         return schema.parse({ items: [] });
+      if (model.review === 'own_passage' || model.review === 'unsupported')
+        return schema.parse({
+          items: [
+            {
+              claim: 'C1',
+              // Its own passage says otherwise: no other passage is needed to know the sentence is wrong.
+              issue: model.review === 'own_passage' ? 'contradicted' : 'unsupported',
+              severity: 'major',
+              evidence: ['S1'],
+              counter: model.review === 'own_passage' ? ['S1'] : [],
+              quote: '매일 보고한다',
+              fix: { action: 'remove', text: '' },
+              why: '근거는 매일 보고한다고 한다.',
+            },
+            // An entry in no form it was asked for costs the others nothing.
+            { claim: 'C1', issue: 'none', why: '문제 없음' },
+          ],
+        });
       const quote =
         model.review === 'bad_quote' ? '휴일에는 보고하지 않는다' : '휴일에는 당직 근무자가 주 1회 보고한다';
       return schema.parse({
@@ -50,13 +70,19 @@ vi.mock('../src/llm/client.ts', async (original) => {
     // The verifier: every line it is shown stands, quoting the passages it cites.
     chat: vi.fn(async (o: { purpose: string; user: string }) => {
       if (o.purpose !== 'compile.verify') throw new Error(`unexpected call ${o.purpose}`);
+      if (model.verdict === 'fails') throw new Error('no verifier');
       const shown = [...o.user.slice(o.user.lastIndexOf('L1')).matchAll(/^L(\d+)/gm)].map((m) => Number(m[1]));
+      if (model.verdict === 'silent') shown.length = 0;
+      const said =
+        model.verdict === 'fix' ? { text: `${PASSAGE_A} [S1]` } : model.verdict === 'drop' ? { why: '근거 없음' } : {};
       const quotes = [
         { s: 1, quote: PASSAGE_A.replace(/\.$/, '') },
         { s: 2, quote: PASSAGE_B.replace(/\.$/, '') },
       ];
       return {
-        text: JSON.stringify({ lines: shown.map((line) => ({ line, verdict: 'ok', kind: 'fact', quotes })) }),
+        text: JSON.stringify({
+          lines: shown.map((line) => ({ line, verdict: model.verdict, kind: 'fact', quotes, ...said })),
+        }),
         truncated: false,
         promptTokens: 0,
         completionTokens: 0,
@@ -249,6 +275,49 @@ describe.skipIf(!db)('a review by another perspective', () => {
     const id = await proposal('당직 근무자는 매일 오전에 보고한다.');
     const r = await run(id, counter);
     expect(r).toMatchObject({ outcome: 'passed', discarded: 1 });
+  });
+
+  describe('what a reviewer says is not in the passages is put to the verifier', () => {
+    const bodyOf = async (id: string) =>
+      (await sql<{ body: string }[]>`select body from proposals where id = ${id}`)[0]!.body;
+    const reviewed = async (sentence: string, verdict: typeof model.verdict, says: typeof model.review) => {
+      await sql`delete from agent_memory`;
+      model.review = says;
+      model.verdict = verdict;
+      try {
+        const id = await proposal(sentence);
+        return { r: await run(id, counter), body: await bodyOf(id) };
+      } finally {
+        model.verdict = 'ok';
+      }
+    };
+
+    it('and a sentence it finds the words for stands', async () => {
+      const { r, body } = await reviewed('당직 근무자는 날마다 보고한다.', 'ok', 'unsupported');
+      expect(r).toMatchObject({ outcome: 'passed', discarded: 1, items: 0 });
+      expect(body).toContain('당직 근무자는 날마다 보고한다.');
+    });
+
+    it('a sentence its own passage contradicts is put right in the verifier’s words', async () => {
+      const { r, body } = await reviewed('당직 근무자는 보고하지 않아도 된다.', 'fix', 'own_passage');
+      expect(r).toMatchObject({ outcome: 'changes_applied', items: 1 });
+      expect(body).toContain('당직 근무자는 매일 보고한다. [@seg_a1]');
+      expect(body).not.toContain('않아도 된다');
+    });
+
+    it('a sentence neither of them finds goes', async () => {
+      const { body } = await reviewed('당직 근무자는 시장에게 보고한다.', 'drop', 'unsupported');
+      expect(body).not.toContain('시장에게');
+    });
+
+    it.each(['fails', 'silent'] as const)(
+      'and nothing is changed on the reviewer’s word alone when the verifier %s',
+      async (verdict) => {
+        const { r, body } = await reviewed('당직 근무자는 하루 한 번 보고한다.', verdict, 'unsupported');
+        expect(r).toMatchObject({ outcome: 'held' });
+        expect(body).toContain('하루 한 번 보고한다.');
+      },
+    );
   });
 
   it('under "always a person", a passed review publishes nothing', async () => {

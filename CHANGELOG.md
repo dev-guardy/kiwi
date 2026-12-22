@@ -18,6 +18,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   `RERANK_TOP_N` is now 30 by default.
 - A name typed with a slip, or by its initial consonants, is offered as it is typed: for every such query of the test
   set, where it was 73% of them. Suggestions stay while the next letter is typed instead of going and coming back.
+- A review by another agent takes out what is wrong and leaves the rest. A sentence the reviewer finds no support for
+  goes to the verifier, and stays where its words are found, or is put right instead of taken out. In whole reviews
+  of real proposals with faults planted in them, 94% of the faults were found and put right (82% before) and 1.1% of
+  the sound sentences were taken out (6.7% before). A reviewer that says a sentence contradicts the passage it cites
+  is listened to: a duty turned into its opposite, or a changed number, went through unseen.
 - Pages turn in one piece. The search field and the logo travel between the first page and the bar, and a title pressed
   in a list becomes the title of the page it opens. Menus and cards grow from what opened them, buttons give under the
   pointer, and a second citation's card is there at once. All of it is off for a reader who asked for less movement
@@ -578,8 +583,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- One review in eleven was thrown away whole, because its answer ran longer than its room, and one malformed remark
+  let a proposal pass with none looked at. The first is asked again in halves; the second costs that remark only.
 - A new edition of a long document is planned. Where its passages go was asked in one question whose answer did not fit,
   three times over, and one edition in three was left without a plan; it is asked eighty passages at a time.
+- A correction broken off at a quotation mark (the model closed its own string) no longer stands for the sentence.
 - Opening a page from a link, its contents list and facts no longer jump when the app takes over: the page the server
   sends is the one the app draws, with the source's effective date, kind of revision, format and pages.
 - With no model connected, the drive says that what arrives waits for one, instead of "The agents are filing", and

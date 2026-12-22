@@ -8,8 +8,11 @@
  *
  *   - a claim, passage or quote it names must be one it was shown; a counter-passage's quote must
  *     be found in that passage word for word, or the counter-passage is not counted;
- *   - a fix is put through the same verifier as every line the writer wrote (compile/write/verify.ts,
- *     verify), against the passages shown; a fix the verifier drops is not applied.
+ *   - that a sentence is not in its passages, or says more than they do, is put to the same verifier as
+ *     every line the writer wrote (compile/write/verify.ts, verify): where it quotes the words that bear the
+ *     sentence out, the sentence stands and the remark is dropped. A reviewer with nothing to find finds
+ *     fault with wording: before, one sound sentence in six was taken out on such remarks;
+ *   - a fix goes through the verifier as well; a fix it drops is not applied.
  *
  * What follows from what stood is decided by review/outcome.ts. A review runs at most as many
  * rounds as the reviewer's profile allows (a later round looks only at what the round before
@@ -31,6 +34,7 @@ import type { Profile } from '../agents/profiles.ts';
 import { inScope } from '../agents/scope.ts';
 import { baseRevision, loadProposal, type ProposalRow } from '../compile/approve.ts';
 import { type Claim, claimChange, claimKey } from '../compile/change.ts';
+import { brokenAtQuote } from '../compile/claims.ts';
 import { indexNearness } from '../compile/discover.ts';
 import { citedIds, resolveCitations } from '../compile/markup.ts';
 import { fingerprint } from '../compile/proposals.ts';
@@ -40,13 +44,14 @@ import type { DocInfo, Ev } from '../compile/write/types.ts';
 import { verify } from '../compile/write/verify.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { chatJson, modelFor } from '../llm/client.ts';
+import { chatJson, modelFor, TruncatedError } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
 import type { TaskRow } from '../tasks/queue.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { someOf } from '../util/schema.ts';
 import { afterFix } from './after-fix.ts';
 import { approveIfAllowed } from './decide.ts';
 import {
@@ -61,7 +66,7 @@ import {
   reviewPassed,
   type Stopped,
 } from './outcome.ts';
-import { replaceClaim } from './sentences.ts';
+import { asWritten, inWords, namesPassage, replaceClaim, saysSomething, wordForWord } from './sentences.ts';
 import { settle } from './settle.ts';
 
 /** The longest one review may take, whatever the reviewer's profile says. */
@@ -70,30 +75,51 @@ export const REVIEW_MAX_MS = 10 * 60_000;
 export const REVIEW_MAX_ROUNDS = 3;
 /** Sentences a change took out that one review looks at. */
 const REMOVED_SHOWN = 10;
-const REPLY_MAX = 3000;
+const REPLY_MAX = 6000;
+/** Remarks that say a sentence is not in its passages, or not so: the verifier's question, put to it again. */
+const DOUBTS: ReadonlySet<Issue> = new Set(['unsupported', 'overstated']);
+/** What the verifier leaves in place of a line it could not bear out: the passage itself. */
+const SHOWN_WHOLE = /^\{\{원문:/;
 
 const ISSUES = ['unsupported', 'contradicted', 'missing_condition', 'overstated', 'removal_unjustified'] as const;
 const ACTIONS = ['remove', 'replace', 'both', 'none', 'ask'] as const;
 
 const Reply = z.object({
-  items: z
-    .array(
-      z.object({
-        claim: z.string(),
-        issue: z.enum(ISSUES),
-        severity: z.enum(['major', 'minor']).catch('minor'),
-        evidence: z.array(z.string()).catch([]),
-        counter: z.array(z.string()).catch([]),
-        quote: z.string().catch(''),
-        condition: z.string().catch(''),
-        fix: z
-          .object({ action: z.enum(ACTIONS).catch('none'), text: z.string().catch('') })
-          .catch({ action: 'none', text: '' }),
-        why: z.string().catch(''),
-      }),
-    )
-    .catch([]),
+  items: someOf(
+    z.object({
+      claim: z.string(),
+      issue: z.enum(ISSUES),
+      severity: z.enum(['major', 'minor']).catch('minor'),
+      evidence: z.array(z.string()).catch([]),
+      counter: z.array(z.string()).catch([]),
+      quote: z.string().catch(''),
+      condition: z.string().catch(''),
+      fix: z
+        .object({ action: z.enum(ACTIONS).catch('none'), text: z.string().catch('') })
+        .catch({ action: 'none', text: '' }),
+      why: z.string().catch(''),
+    }),
+  ),
 });
+
+/**
+ * A question of many sentences whose answer does not fit one reply is asked again in halves, down to one sentence: a
+ * reviewer that finds something in most of them says so at length, and a cut answer had the whole review thrown away.
+ * The sentences keep their numbers, so the halves' answers are one answer.
+ */
+export async function askHalving<L, T>(lines: L[], ask: (lines: L[], calls: number) => Promise<T[]>): Promise<T[]> {
+  const inHalves = async (asked: L[], calls: number): Promise<T[]> => {
+    try {
+      return await ask(asked, calls);
+    } catch (e) {
+      if (!(e instanceof TruncatedError) || asked.length < 2) throw e;
+      const half = Math.ceil(asked.length / 2);
+      const answers = await Promise.all([inHalves(asked.slice(0, half), 2), inHalves(asked.slice(half), 2)]);
+      return answers.flat();
+    }
+  };
+  return inHalves(lines, 1);
+}
 
 /** One problem as stored and shown (proposal_reviews.items). Segment ids, never passage text. */
 export interface ReviewItem {
@@ -162,6 +188,83 @@ async function searchCounter(claim: Claim, own: Ev[], allowed: string[], params:
     for (const h of res.hits.hits) out.add(h._source.segment_id);
   }
   return [...out].slice(0, params.perSearch * 2);
+}
+
+/** What the verifier makes of a reviewer's remarks and fixes, by the ids of the remarks. */
+interface Weighed {
+  /** The sentence stands: its words were found in its passages. */
+  sound: Set<string>;
+  /** The sentence is not in its passages by the verifier's reading either. */
+  unfounded: Set<string>;
+  /** The verifier gave no verdict on the sentence (a broken reply): it stays, and the remark waits for a person. */
+  unanswered: Set<string>;
+  /** What to put in the sentence's place: the reviewer's fix where it passed, else the verifier's own wording. */
+  wording: Map<string, string>;
+}
+
+/**
+ * The remarks that say a sentence is not in its passages, and the fixes, put to the verifier in one go. Null when it
+ * could not be asked: nothing is then changed on a reviewer's word alone.
+ */
+async function weigh(
+  items: Array<ReviewItem & { claimObj: Claim }>,
+  text: { summary: string; body: string },
+  shown: Shown,
+  taskId: string,
+): Promise<Weighed | null> {
+  const out: Weighed = { sound: new Set(), unfounded: new Set(), unanswered: new Set(), wording: new Map() };
+  const words = new Map(shown.ev.map((e) => [e.id, e.text]));
+  const doubted = items.flatMap((i) => {
+    const line = !i.removed && DOUBTS.has(i.issue) ? asWritten(text, i.claimObj) : null;
+    if (!line) return [];
+    // A contents list copied item by item was taken out whole in one review of five: "the passage only names it".
+    if (wordForWord(line, words)) {
+      out.sound.add(i.id);
+      return [];
+    }
+    return [{ id: i.id, line }];
+  });
+  const fixes = items
+    .filter((i) => !out.sound.has(i.id) && (i.fix.action === 'replace' || i.fix.action === 'both') && i.fix.text)
+    .map((i) => ({
+      id: i.id,
+      line: resolveCitations(i.fix.text!, (k) => shown.ev[k - 1]?.id).text.trim(),
+      before: i.claim,
+    }))
+    .filter((f) => !namesPassage(f.line, f.before) && !brokenAtQuote(f.line, f.before));
+  const asked = [...doubted, ...fixes];
+  if (asked.length === 0) return out;
+  // The page's own passages, where a wrong citation is put right, and of those found by search the ones a fix cites.
+  const cites = new Set(asked.flatMap((a) => citedIds(a.line)));
+  const ev = shown.ev.filter((e) => !shown.found.has(e.id) || cites.has(e.id));
+  const checked = await verify(
+    asked.map((a) => a.line),
+    '',
+    ev,
+    shown.docs,
+    new Set(),
+    taskId,
+    false,
+  );
+  if (checked.stats.failed) return null;
+  const stands = (k: number): string | null => {
+    const line = checked.lines[k];
+    return line && !SHOWN_WHOLE.test(line) && citedIds(line).length > 0 ? line : null;
+  };
+  doubted.forEach(({ id, line }, k) => {
+    const now = stands(k);
+    if (checked.unanswered.has(k)) out.unanswered.add(id);
+    else if (!now) out.unfounded.add(id);
+    else if (claimKey(now) !== claimKey(line)) out.wording.set(id, now);
+    // The words stand; where they stood on the wrong passage, they are given the right one.
+    else if (citedIds(now).some((s) => !citedIds(line).includes(s))) out.wording.set(id, now);
+    else out.sound.add(id);
+  });
+  fixes.forEach(({ id }, k) => {
+    const now = stands(doubted.length + k);
+    if (now && !out.sound.has(id)) out.wording.set(id, now);
+  });
+  return out;
 }
 
 /** The sources as the reviewer reads them: the cited passages as the writer was shown them, then those found by search, marked so. */
@@ -333,7 +436,8 @@ export async function runReview(
     }
     const earlier = new Set(takenOut);
     const change = claimChange(base, text);
-    const added = change.added.filter((c) => !focus || focus.has(c.key));
+    const reading = text;
+    const added = change.added.filter((c) => (!focus || focus.has(c.key)) && saysSomething(reading, c));
     const chosen = added.slice(0, params.claims);
     const removed = round === 1 ? change.removed.filter((c) => c.cites.length > 0).slice(0, REMOVED_SHOWN) : [];
     if (round === 1) totals.claims_changed = change.added.length;
@@ -397,28 +501,39 @@ export async function runReview(
         .filter(Boolean)
         .map((n) => `S${n}`)
         .join(', ');
-    const user = prompts.review.user(
-      renderShown(shown),
-      prompts.review.page(p.title),
-      prompts.review.claims(chosen.map((c, i) => prompts.review.claim(i + 1, c.text, label(c)))),
-      removed.length ? prompts.review.removed(removed.map((c, i) => prompts.review.gone(i + 1, c.text, label(c)))) : '',
-    );
-
-    await stopIfPaused();
-    let reply: z.infer<typeof Reply>;
-    try {
+    const lines = [
+      ...chosen.map((c, i) => ({ gone: false, text: prompts.review.claim(i + 1, inWords(reading, c), label(c)) })),
+      ...removed.map((c, i) => ({ gone: true, text: prompts.review.gone(i + 1, c.text, label(c)) })),
+    ];
+    const sources = renderShown(shown);
+    const ask = (asked: typeof lines, calls: number): Promise<z.infer<typeof Reply>> => {
+      const said = (gone: boolean) => asked.filter((l) => l.gone === gone).map((l) => l.text);
+      const user = prompts.review.user(
+        sources,
+        prompts.review.page(p.title),
+        prompts.review.claims(said(false)),
+        said(true).length ? prompts.review.removed(said(true)) : '',
+      );
       // The reviewer's own model, else the verifier's (often a stronger one than the writer's): another reader, where the install has one.
-      reply = await chatJson(
+      return chatJson(
         {
           purpose: 'review.check',
           taskId: task.id,
           model: reviewer.model ?? modelFor('verify'),
           system: prompts.review.system,
           user,
+          // Halves of one question begin with the same passages: they are read once for both (llm/ahead.ts).
+          ahead: calls > 1 ? { opening: user.slice(0, user.indexOf(sources) + sources.length), calls } : undefined,
           maxTokens: REPLY_MAX,
         },
         Reply,
       );
+    };
+
+    await stopIfPaused();
+    let reply: z.infer<typeof Reply>;
+    try {
+      reply = { items: await askHalving(lines, async (asked, calls) => (await ask(asked, calls)).items) };
     } catch (e) {
       log.warn('review: the reviewer could not be read', { proposal: id, round, error: errorMessage(e) });
       complete = false;
@@ -428,7 +543,7 @@ export async function runReview(
 
     // What the reply names, checked against what it was shown.
     const byNumber = (ref: string) => shown.ev[Number(ref.replace(/\D/g, '')) - 1];
-    const items: Array<ReviewItem & { claimObj: Claim }> = [];
+    let items: Array<ReviewItem & { claimObj: Claim }> = [];
     for (const r of reply.items) {
       const n = Number(r.claim.replace(/\D/g, ''));
       const isRemoved = /^\s*R/i.test(r.claim);
@@ -445,17 +560,20 @@ export async function runReview(
       const quote = normal(r.quote);
       const quoted = quote.length >= 4 ? counter.filter((e) => normal(e.text).includes(quote)) : [];
       counter = quoted;
-      // A contradiction with no passage that says otherwise, in its own words, is not a finding.
-      if (r.issue === 'contradicted' && counter.length === 0) {
+      // A contradiction with no passage that says otherwise, in its own words, is not a finding: unless it is the
+      // sentence's own passage that does, and then the sentence is not what its passage says ("shall" where it has "may").
+      const own = [...r.counter, ...r.evidence].map(byNumber).filter((e): e is Ev => !!e && claim.cites.includes(e.id));
+      if (r.issue === 'contradicted' && counter.length === 0 && own.length === 0) {
         totals.discarded++;
         continue;
       }
+      const issue = r.issue === 'contradicted' && counter.length === 0 ? 'unsupported' : r.issue;
       items.push({
         id: randomId('rvi'),
         claim: claim.text,
         claim_key: claim.key,
         removed: isRemoved,
-        issue: r.issue,
+        issue,
         severity: r.severity,
         evidence,
         counter: counter.map((e) => e.id),
@@ -474,6 +592,23 @@ export async function runReview(
       });
     }
 
+    const weighed = await weigh(items, reading, shown, task.id);
+    if (!weighed) {
+      log.warn('review: what the reviewer said could not be checked', { proposal: id, round });
+      complete = false;
+      break;
+    }
+    items = items.filter((i) => !weighed.sound.has(i.id));
+    totals.discarded += weighed.sound.size;
+    for (const { id: itemId, fix } of items)
+      if (fix.action === 'none' || fix.action === 'remove') {
+        // It says a little more than its passages: the verifier's wording of it, rather than nothing.
+        if (weighed.wording.has(itemId)) fix.action = 'replace';
+        // Neither of them finds it there: it goes, also where the reviewer only made a note of it.
+        else if (weighed.unfounded.has(itemId)) fix.action = 'remove';
+        else if (weighed.unanswered.has(itemId)) fix.action = 'none';
+      }
+
     // The same claim disputed again after an earlier review of this page settled it: a person decides.
     const again = disputedAgain(
       items.filter((i) => !i.removed).map((i) => i.claim_key),
@@ -481,27 +616,18 @@ export async function runReview(
     );
     if (again.length) stopped = 'repeat_dispute';
 
-    // Fixes, each checked by the verifier on its own against the passages shown.
-    const fixes = stopped
-      ? []
-      : items.filter((i) => (i.fix.action === 'replace' || i.fix.action === 'both') && i.fix.text);
-    const resolvedText = fixes.map((i) => resolveCitations(i.fix.text!, (k) => shown.ev[k - 1]?.id).text.trim());
-    const checked = fixes.length
-      ? await verify(resolvedText, '', shown.ev, shown.docs, new Set(), task.id, false)
-      : { lines: [] as Array<string | null> };
     const broughtIn: string[] = [];
-    fixes.forEach((item, k) => {
-      const ok = checked.lines[k];
-      if (!ok || citedIds(ok).length === 0) return;
-      const next = replaceClaim(text, item.claim_key, ok);
-      if (!next) return;
+    for (const item of stopped ? [] : items) {
+      const by = weighed.wording.get(item.id);
+      const next = by && replaceClaim(text, item.claim_key, by);
+      if (!next) continue;
       text = { summary: next.summary, body: next.body };
-      for (const s of citedIds(ok)) cited.add(s);
-      item.fix.text = ok;
+      for (const s of citedIds(by)) cited.add(s);
+      item.fix.text = by;
       item.fix.applied = true;
       takenOut.add(item.claim_key);
-      broughtIn.push(claimKey(ok));
-    });
+      broughtIn.push(claimKey(by));
+    }
     if (!stopped) {
       for (const item of items.filter(
         (i) =>

@@ -8,6 +8,7 @@ import { chat, readsOnce } from '../../llm/client.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { estimateTokens } from '../../util/text.ts';
 import {
+  brokenAtQuote,
   type ClaimStats,
   emptyStats,
   type Held,
@@ -77,6 +78,8 @@ export interface Verified {
   support: Map<string, LineSupport>;
   /** Lines taken out for want of a verdict or of a quote that stands in their passages. */
   held: Held[];
+  /** Lines, by their place, that no verdict came back for: taken out as unproved, not as untrue. */
+  unanswered: Set<number>;
 }
 
 /**
@@ -97,6 +100,7 @@ export async function verify(
   const notes: VerifyNote[] = [];
   const held: Held[] = [];
   const support = new Map<string, LineSupport>();
+  const unanswered = new Set<number>();
   const numberOf = new Map(ev.map((e, i) => [e.id, i + 1]));
   const byId = new Map(ev.map((e) => [e.id, e]));
   const local = (t: string) => localizeCitations(t, (id) => numberOf.get(id));
@@ -106,7 +110,8 @@ export async function verify(
   let outSummary: string | null = summary;
   const stats = emptyStats();
   stats.checked = targets.length + (checkSummary ? 1 : 0);
-  if (targets.length === 0 && !checkSummary) return { lines: out, summary: outSummary, stats, notes, support, held };
+  if (targets.length === 0 && !checkSummary)
+    return { lines: out, summary: outSummary, stats, notes, support, held, unanswered };
   const evidence = renderEvidence(ev, docs);
   const passage = (n: number): Shown | undefined => {
     const e = ev[n - 1];
@@ -279,6 +284,9 @@ export async function verify(
         stopWhenRepeating: true,
       });
       verdicts = verdictsIn(res.text);
+      for (const [n, v] of verdicts)
+        if (v.verdict === 'fix' && brokenAtQuote(v.text, n === 0 ? summary : (chunk[n - 1]?.text ?? '')))
+          verdicts.delete(n);
       stats.completion_tokens += res.completionTokens;
       const answered = chunk.filter((_, k) => verdicts.has(k + 1)).length;
       // How often a reply leaves lines out, and why (cut off, or entries that did not read), is what the reply cap and the parser are tuned by.
@@ -302,7 +310,9 @@ export async function verify(
     if (withSummary && !(again && leadMissing)) outSummary = settle(summary, verdicts.get(0), true);
     chunk.forEach((u, k) => {
       const v = verdicts.get(k + 1);
-      if (v || !again) out[u.line] = settle(lines[u.line]!, v, false);
+      if (!v && again) return;
+      if (!v) unanswered.add(u.line);
+      out[u.line] = settle(lines[u.line]!, v, false);
     });
     if (!again) return;
     const half = Math.ceil(missing.length / 2);
@@ -325,5 +335,5 @@ export async function verify(
   await Promise.all(chunks.map((chunk, c) => run(chunk, c)));
   for (const i of goneWithTheirList(lines, new Set(lines.flatMap((_, i) => (out[i] === null ? [i] : [])))))
     out[i] = null;
-  return { lines: out, summary: outSummary, stats, notes, support, held };
+  return { lines: out, summary: outSummary, stats, notes, support, held, unanswered };
 }

@@ -158,7 +158,7 @@ const CITE = /\[@([a-z0-9_]+)\]/g;
 const EMBED_LINE = /^\s*(?:[-*+]\s+)?\{\{원문:[^}]+\}\}\s*$/;
 
 /** Words a reader reads: wiki links shown by their text, emphasis and table pipes gone. */
-const plain = (s: string) =>
+export const plain = (s: string) =>
   s
     .replace(MARK, '')
     .replace(CITE, '')
