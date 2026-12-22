@@ -199,7 +199,7 @@ export const page = {
   'page.wiki.front.all': 'All',
   'page.wiki.front.other': 'Other',
   'page.wiki.front.kinds': 'Kinds of source',
-  'page.wiki.front.showAll': 'Show all {n} sources',
+  'page.wiki.front.more': 'More sources',
   'page.wiki.front.empty': 'No source has a wiki page yet',
   'page.wiki.front.pages_one': '{n} page',
   'page.wiki.front.pages_other': '{n} pages',

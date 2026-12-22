@@ -40,9 +40,10 @@ import { figureDescription } from '../segment/segmenter.ts';
 import { mayUpload } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
+import { forgetKept } from '../util/scoped.ts';
 import { type Ctx, type Env, refuse } from './context.ts';
 import { readRightsChanged } from './read-rights.ts';
-import { documentVisible, forgetOverview, mayRemove, visible } from './views.ts';
+import { documentVisible, mayRemove, visible } from './views.ts';
 
 export const drive = new Hono<Env>();
 
@@ -440,7 +441,7 @@ drive.post('/move-collection', async (c) => {
   if (rows.length !== documents.length) return refuse(c, 404, 'error.notFound');
   try {
     const r = await moveToCollection(viewer.userId, documents, to, place(b.folder));
-    forgetOverview();
+    forgetKept();
     return c.json(r);
   } catch (e) {
     return refused(c, e);
@@ -514,7 +515,7 @@ drive.post('/:collection/trash', async (c) => {
   }
   let removed = 0;
   for (const f of folders) if (await removeEmptyFolder(ok.col.id, f, ok.viewer.userId)) removed++;
-  forgetOverview();
+  forgetKept();
   return c.json({ trashed, pages, rewritten, folders: removed });
 });
 
@@ -582,7 +583,7 @@ drive.post('/trash/:id/restore', async (c) => {
   const r = await restoreSource(c.req.param('id'), viewer.userId);
   if (!r) return refuse(c, 404, 'error.notFound');
   if (r.files === 0 && r.already === 0) return refuse(c, 409, 'drive.restoreLost');
-  forgetOverview();
+  forgetKept();
   return c.json({ restored: r });
 });
 
@@ -719,6 +720,6 @@ drive.post('/security', async (c) => {
   const groups = (await knownGroups(ids(b.security))).map((g) => g.id);
   const r = await setSecurity(viewer, documents, groups);
   readRightsChanged();
-  forgetOverview();
+  forgetKept();
   return c.json(r);
 });

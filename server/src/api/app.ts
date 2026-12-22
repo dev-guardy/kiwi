@@ -34,13 +34,14 @@ import { suggest } from '../search/suggest.ts';
 import { amendedNote } from '../segment/amended.ts';
 import { mayEdit, mayHandIn, mayUpload } from '../settings.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
-import { getFile, THUMB_BYTES, THUMB_WIDTHS, thumbnail } from '../storage.ts';
+import { THUMB_BYTES, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { used } from '../usage.ts';
 import { Attempts } from '../util/attempts.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { SORT_DIRECTIONS } from '../util/paging.ts';
+import { forgetKept } from '../util/scoped.ts';
 import { normName, openingWords } from '../util/text.ts';
 import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pagesOf } from '../view/pages.ts';
 import { admin, audienceName } from './admin.ts';
@@ -67,6 +68,7 @@ import { aiAdmin, review } from './review.ts';
 import { baseUrl, pages } from './seo.ts';
 import { social } from './social.ts';
 import { sourcesAdmin } from './sources-admin.ts';
+import { opensFile, sendStored } from './stored.ts';
 import { pdfjsAsset, printedForm, viewOf } from './view.ts';
 import {
   articleHistory,
@@ -74,7 +76,6 @@ import {
   compareVersion,
   DOCUMENT_SORTS,
   documentVisible,
-  forgetOverview,
   homeEvents,
   latestChanges,
   listDocuments,
@@ -372,12 +373,18 @@ app.get('/api/search', async (c) => {
     besides ? searchPosts(viewer, q, 3) : null,
     besides ? searchThreads(viewer, q, { size: 3, judged: true }) : null,
   ]);
+  const { timings, ...found } = res;
+  if (timings)
+    c.header(
+      'Server-Timing',
+      [...Object.entries(timings), ['total', res.took_ms]].map(([k, ms]) => `${k};dur=${ms}`).join(', '),
+    );
   const brief = (hits: typeof res.hits) =>
     hits.map((h) => ({ ...h, passages: h.passages.map(({ text: _t, cites: _c, ...p }) => p) }));
   // Passage text is for agents and answers; the result page needs only the snippets. The page
   // also gets what it can offer to narrow the search to, so its controls arrive with the results.
   return c.json({
-    ...res,
+    ...found,
     hits: brief(res.hits),
     ...(posts?.length || threads?.hits.length ? { social: { posts: posts ?? [], threads: threads?.hits ?? [] } } : {}),
     choices: await searchChoices(viewer),
@@ -636,7 +643,7 @@ app.delete('/api/documents/:id', async (c) => {
   const trashed = await trashSource(id, viewer.userId);
   if (!trashed) return notFound(c);
   // The home page's figures and concept titles counted it.
-  forgetOverview();
+  forgetKept();
   return c.json({
     removed: { title: trashed.title, articles: trashed.pages, rewritten: trashed.rewritten },
     trash: { id: trashed.id, days: await trashDays() },
@@ -709,17 +716,18 @@ app.get('/api/versions/:id/view', async (c) => {
     const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext];
     if (!type) return c.json({ view: 'text' }, 415);
     used('document', v.document_id, 'view');
-    return c.body(new Uint8Array(await getFile(v.storage_key)), 200, { ...headers, 'content-type': type });
+    return (await sendStored(c, v.storage_key, { ...headers, 'content-type': type })) ?? notFound(c);
   }
   const pdf = how === 'pdf' ? await printedForm(v) : undefined;
   if (!pdf) return c.json({ view: 'text' }, 415);
-  used('document', v.document_id, 'view');
+  if (opensFile(c)) used('document', v.document_id, 'view');
   const name = `${v.filename.replace(/\.[^.]+$/, '')}.pdf`;
-  return c.body(new Uint8Array(pdf), 200, {
+  const sent = await sendStored(c, pdf, {
     ...headers,
     'content-type': 'application/pdf',
     'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
   });
+  return sent ?? notFound(c);
 });
 
 /** A version a viewer may see, with what serving its file needs; undefined where they may not, or there is none. */
@@ -843,15 +851,14 @@ app.get('/api/versions/:id/file', async (c) => {
     select v.filename, v.storage_key, v.format, v.document_id, coalesce(d.audience_id, col.audience_id) as audience_id, coalesce(d.level, col.level) as level
     from document_versions v join collections col on col.id = v.collection_id left join documents d on d.id = v.document_id where v.id = ${c.req.param('id')}`;
   if (!v || !(await readableVersions(viewer, [c.req.param('id')])).has(c.req.param('id'))) return notFound(c);
-  const data = await getFile(v.storage_key);
-  used('document', v.document_id, 'download');
-  const type = v.format === 'pdf' ? 'application/pdf' : 'application/octet-stream';
-  return c.body(new Uint8Array(data), 200, {
-    'content-type': type,
+  if (opensFile(c)) used('document', v.document_id, 'download');
+  const sent = await sendStored(c, v.storage_key, {
+    'content-type': v.format === 'pdf' ? 'application/pdf' : 'application/octet-stream',
     'content-disposition': `${v.format === 'pdf' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(v.filename)}`,
     'x-content-type-options': 'nosniff',
     'cache-control': 'private, max-age=3600',
   });
+  return sent ?? notFound(c);
 });
 
 /**
@@ -897,25 +904,26 @@ interface MediaRow {
 async function sendMedia(c: Context<Env>, m: MediaRow | undefined) {
   if (!m || !canSee(c.get('viewer'), { required_audiences: [m.audience_id], level: m.level })) return notFound(c);
   const w = Number(c.req.query('w'));
-  let data: Uint8Array = new Uint8Array(await getFile(m.storage_key));
+  let key = m.storage_key;
   let mime = m.mime;
   // Made smaller where it is much wider than asked for, and re-encoded where it is heavy whatever its width (a
   // screenshot kept as a PNG of a megabyte): never wider than it is.
   if (THUMB_WIDTHS.includes(w) && (m.width > w * 1.25 || m.bytes > THUMB_BYTES)) {
     try {
-      data = await thumbnail(m.id, m.storage_key, w);
+      key = await thumbnail(m.id, m.storage_key, w);
       mime = 'image/webp';
     } catch (e) {
       log.warn('thumbnail failed, sending the picture as stored', { media: m.id, error: errorMessage(e) });
     }
   }
-  return c.body(new Uint8Array(data), 200, {
+  const sent = await sendStored(c, key, {
     'content-type': mime,
     'x-content-type-options': 'nosniff',
     // The bytes behind a segment never change; whether this reader may have them is checked on every request.
     'cache-control': 'private, max-age=86400',
     'content-security-policy': "default-src 'none'; sandbox",
   });
+  return sent ?? notFound(c);
 }
 
 app.get('/api/collections', async (c) => {

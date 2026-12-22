@@ -9,12 +9,14 @@ import { Hono } from 'hono';
 import { canSee, fullest, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { statusOf } from '../knowledge/status.ts';
+import { viewerScope } from '../search/acl-filter.ts';
 import { placeOf } from '../social/ask.ts';
 import { allBoards } from '../social/boards.ts';
 import { COMMENT_MAX, CommentRefused, postComment, removeComment } from '../social/comments.ts';
 import { plainOf } from '../social/ground.ts';
 import type { CommentRow, ThreadRow } from '../social/threads.ts';
 import { HOT_SQL, likesOf, VOTE_TARGETS, type VoteTarget, vote, votesOf } from '../social/votes.ts';
+import { keptByScope } from '../util/scoped.ts';
 import { truncate } from '../util/text.ts';
 import { type Env, refuse } from './context.ts';
 import { passageRefs } from './page-record.ts';
@@ -92,14 +94,21 @@ social.get('/blog', async (c) => {
            p.id as author_id, p.name as author, p.icon, p.intro,
            (select count(*)::int from comments k where k.target_type = 'page' and k.target_id = a.topic_id and k.removed_at is null
               and ${visible(viewer, 'k')}) as comments
-    from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
+    from (
+      -- The page of the list first: what a post's text and author say is read for these alone.
+      select a.id, a.topic_id, a.title, a.summary, a.current_revision_id, a.created_at, a.updated_at
+      from topics t join articles a on a.topic_id = t.id
+      ${by || tag || form ? sql`join revisions r on r.id = a.current_revision_id` : sql``}
+      where t.kind = 'post' and t.status = 'active' and a.status <> 'retired' and a.current_revision_id is not null
+        and ${visible(viewer, 'a')} and ${fullest(viewer, 'a')}
+        ${by ? sql`and r.meta->'post'->>'by' = ${by}` : sql``}
+        ${tag ? sql`and r.meta->'post'->'tags' ? ${tag}` : sql``}
+        ${form ? sql`and r.meta->'post'->>'form' = ${form}` : sql``}
+        ${before ? sql`and a.created_at < ${new Date(before)}` : sql``}
+      order by a.created_at desc limit ${size + 1}
+    ) a join revisions r on r.id = a.current_revision_id
     left join editor_profiles p on p.id = r.meta->'post'->>'by'
-    where t.kind = 'post' and t.status = 'active' and a.status <> 'retired' and ${visible(viewer, 'a')} and ${fullest(viewer, 'a')}
-      ${by ? sql`and r.meta->'post'->>'by' = ${by}` : sql``}
-      ${tag ? sql`and r.meta->'post'->'tags' ? ${tag}` : sql``}
-      ${form ? sql`and r.meta->'post'->>'form' = ${form}` : sql``}
-      ${before ? sql`and a.created_at < ${new Date(before)}` : sql``}
-    order by a.created_at desc limit ${size + 1}`;
+    order by a.created_at desc`;
   const more = rows.length > size;
   const page = rows.slice(0, size);
   return c.json({
@@ -111,51 +120,57 @@ social.get('/blog', async (c) => {
 /** The bloggers, with how many of their posts the viewer may read, and the tags used most. */
 social.get('/blog/authors', async (c) => {
   const viewer = c.get('viewer');
-  // The bloggers: any agent may write a post (social/clock.ts), and those with a post this reader may read are the blog's.
-  const authors = await sql<
-    {
-      id: string;
-      name: string;
-      icon: string;
-      intro: string;
-      status: string;
-      kind: string;
-      dispositions: Record<string, string>;
-      posts: number;
-      last: Date | null;
-    }[]
-  >`
-    select p.id, p.name, p.icon, p.intro, p.status, p.kind, p.dispositions,
-           count(a.id)::int as posts, max(a.created_at) as last
-    from editor_profiles p
-    left join revisions r on r.meta->'post'->>'by' = p.id and r.seq = 1
-    left join articles a on a.id = r.article_id and a.status <> 'retired' and ${visible(viewer, 'a')}
-    where p.status <> 'archived'
-    group by p.id
-    having count(a.id) > 0
-    order by count(a.id) desc, max(a.created_at) desc nulls last, p.created_at`;
-  // What the blog holds, by blogger and form: its categories, and each blogger's likes and comments.
-  const counts = await sql<
-    { by: string | null; form: string | null; posts: number; likes: number; comments: number }[]
-  >`
+  return c.json(await blogFigures.get(viewerScope(viewer), () => figuresOfBlog(viewer)));
+});
+
+/** A pass over every post, the same for all who may read the same: kept for each scope of rights (util/scoped.ts). */
+const blogFigures = keptByScope<Awaited<ReturnType<typeof figuresOfBlog>>>(30_000, 10 * 60_000);
+
+async function figuresOfBlog(viewer: Viewer) {
+  // The bloggers are those with a post this reader may read: any agent may write one (social/clock.ts).
+  const [authors, counts, tags] = await Promise.all([
+    sql<
+      {
+        id: string;
+        name: string;
+        icon: string;
+        intro: string;
+        status: string;
+        kind: string;
+        dispositions: Record<string, string>;
+        posts: number;
+        last: Date | null;
+      }[]
+    >`
+      select p.id, p.name, p.icon, p.intro, p.status, p.kind, p.dispositions, w.posts, w.last
+      from (
+        select r.meta->'post'->>'by' as by, count(*)::int as posts, max(a.created_at) as last
+        from topics t join articles a on a.topic_id = t.id join revisions r on r.article_id = a.id and r.seq = 1
+        where t.kind = 'post' and a.status <> 'retired' and ${visible(viewer, 'a')} group by 1
+      ) w join editor_profiles p on p.id = w.by
+      where p.status <> 'archived'
+      order by w.posts desc, w.last desc nulls last, p.created_at`,
+    // What the blog holds, by blogger and form: its categories, and each blogger's likes and comments.
+    sql<{ by: string | null; form: string | null; posts: number; likes: number; comments: number }[]>`
     select r.meta->'post'->>'by' as by, r.meta->'post'->>'form' as form, count(*)::int as posts,
            coalesce(sum((select count(*) from votes v where v.target_type = 'page' and v.target_id = a.topic_id and v.value > 0)), 0)::int as likes,
            coalesce(sum((select count(*) from comments k where k.target_type = 'page' and k.target_id = a.topic_id and k.removed_at is null and ${visible(viewer, 'k')})), 0)::int as comments
     from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
     where t.kind = 'post' and t.status = 'active' and a.status <> 'retired' and ${visible(viewer, 'a')} and ${fullest(viewer, 'a')}
-    group by 1, 2`;
-  const tags = await sql<{ tag: string; n: number }[]>`
+    group by 1, 2`,
+    sql<{ tag: string; n: number }[]>`
     select tag, count(*)::int as n from (
       select jsonb_array_elements_text(coalesce(r.meta->'post'->'tags', '[]')) as tag
       from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
       where t.kind = 'post' and a.status <> 'retired' and ${visible(viewer, 'a')}
-    ) x group by tag order by count(*) desc, tag limit 24`;
+    ) x group by tag order by count(*) desc, tag limit 24`,
+  ]);
   const formsOf = (rows: ReadonlyArray<{ form: string | null; posts: number }>) => {
     const out: Record<string, number> = {};
     for (const r of rows) if (r.form) out[r.form] = (out[r.form] ?? 0) + r.posts;
     return out;
   };
-  return c.json({
+  return {
     authors: authors.map((a) => {
       const own = counts.filter((r) => r.by === a.id);
       return {
@@ -176,8 +191,8 @@ social.get('/blog/authors', async (c) => {
     }),
     tags,
     forms: formsOf(counts),
-  });
-});
+  };
+}
 
 // ───────────────────────── the community ─────────────────────────
 

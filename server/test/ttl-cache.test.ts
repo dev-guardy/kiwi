@@ -32,4 +32,22 @@ describe('TtlCache', () => {
     expect(cache.get('a')).toBe(3);
     expect(cache.get('b')).toBe(2);
   });
+
+  it('lets go of what has expired although nobody asks for it again', () => {
+    vi.useFakeTimers();
+    const cache = new TtlCache<number>(1000, 100);
+    for (let i = 0; i < 50; i++) cache.set(`old ${i}`, i);
+    vi.advanceTimersByTime(1500);
+    cache.set('new', 1);
+    expect((cache as unknown as { map: Map<string, unknown> }).map.size).toBe(1);
+  });
+
+  it('keeps an entry set again for as long as a new one', () => {
+    const cache = new TtlCache<number>(60_000, 2);
+    cache.set('a', 1);
+    cache.set('b', 2);
+    cache.set('a', 3);
+    cache.set('c', 4);
+    expect([cache.get('a'), cache.get('b'), cache.get('c')]).toEqual([3, undefined, 4]);
+  });
 });

@@ -19,6 +19,14 @@ export const sql = postgres(config.databaseUrl, {
   },
 });
 
+/**
+ * End any statement of this process that runs longer than this: one bad plan must not hold the connections everyone
+ * else is waiting for. For a process that answers people (main-api.ts), before its first query; migrations are exempt.
+ */
+export function limitStatements(ms: number): void {
+  if (ms > 0) sql.options.connection.statement_timeout = ms;
+}
+
 export type Sql = typeof sql;
 export type Tx = postgres.TransactionSql;
 
@@ -32,10 +40,12 @@ export type Tx = postgres.TransactionSql;
 export async function migrate(): Promise<void> {
   const lock = await reserveWhenUp();
   try {
+    await lock`set statement_timeout = 0`;
     await lock`select pg_advisory_lock(hashtextextended('kiwi:migrate', 0))`;
     await applyMigrations();
   } finally {
     await lock`select pg_advisory_unlock(hashtextextended('kiwi:migrate', 0))`.catch(() => {});
+    await lock`reset statement_timeout`.catch(() => {});
     lock.release();
   }
 }
@@ -155,6 +165,7 @@ async function applyMigrations(): Promise<void> {
     if (applied.has(file)) continue;
     const body = await readFile(resolve(dir, file), 'utf8');
     await sql.begin(async (tx) => {
+      await tx`set local statement_timeout = 0`;
       await tx.unsafe(body);
       await tx`insert into schema_migrations (name) values (${file})`;
     });

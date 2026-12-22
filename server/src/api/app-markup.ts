@@ -214,7 +214,7 @@ export function headerHtml(t: Translate, path: string, { guest = true }: { guest
 /* ───────────────────────── the wiki's front page (web/src/pages/WikiHome.tsx) ───────────────────────── */
 
 /** The kinds a source can be given (web/src/util.ts, DOC_TYPES), each with its word. */
-const SOURCE_KINDS = [
+export const SOURCE_KINDS = [
   'regulation',
   'law',
   'guideline',
@@ -255,29 +255,6 @@ const PAGE_KINDS = [
 export const pageKindWord = (t: Translate, kind: string | null): string =>
   kind && (PAGE_KINDS as readonly string[]).includes(kind) ? t(`page.pageKind.${kind as 'roundup'}`) : '';
 
-/** Groups shown at most before the rest go under "other" (WikiHome.tsx, GROUPS_SHOWN). */
-const WIKI_GROUPS_SHOWN = 6;
-
-/** The sources by the kind their reading gave them, the largest groups first, as WikiHome.tsx groups them. */
-export function wikiGroups<S extends { kinds: string[] }>(sources: S[]): Array<[string, S[]]> {
-  const by = new Map<string, S[]>();
-  for (const s of sources) {
-    const named = s.kinds[0] ?? 'document';
-    const kind =
-      (SOURCE_KINDS as readonly string[]).includes(named) && named !== 'document' && named !== 'other'
-        ? named
-        : 'other';
-    by.set(kind, [...(by.get(kind) ?? []), s]);
-  }
-  const other = by.get('other') ?? [];
-  by.delete('other');
-  const sorted = [...by.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-  const room = other.length ? WIKI_GROUPS_SHOWN - 1 : WIKI_GROUPS_SHOWN;
-  const named = sorted.length > room ? sorted.slice(0, room - (other.length ? 0 : 1)) : sorted;
-  const rest = [...sorted.slice(named.length).flatMap(([, list]) => list), ...other];
-  return rest.length ? [...named, ['other', rest]] : named;
-}
-
 export interface WikiFrontView {
   front: WikiFront;
   /** What changed lately, each page once (GET /api/events?show=changes&limit=8&distinct=1). */
@@ -292,8 +269,6 @@ export interface WikiFrontView {
   }>;
   /** What is read most lately in the wiki (GET /api/popular?limit=8&of=wiki). */
   popular: PopularPage[];
-  /** The kind of source the list is narrowed to (`?kind=`), as the address asks; one nobody has is the whole list. */
-  kind?: string | null;
   articlePath: (id: string, title: string) => string;
   postPath: (id: string, title: string) => string;
 }
@@ -301,10 +276,6 @@ export interface WikiFrontView {
 /** `Time` (components/ui.tsx) as it reads relative to now. */
 const timeAgo = (t: Translate, at: Date, cls?: string): string =>
   `<time datetime="${at.toISOString()}" title="${esc(dayTimeText(t, at))}"${cls ? ` class="${cls}"` : ''}>${esc(agoText(t, at))}</time>`;
-
-/** Sources listed before the rest are asked for, and concepts beside them (WikiHome.tsx, ROWS_SHOWN, CONCEPTS_SHOWN). */
-const WIKI_ROWS_SHOWN = 12;
-const WIKI_CONCEPTS_SHOWN = 18;
 
 /**
  * The wiki's front page in the app's own elements, for a guest: the same page the app draws once it has read the
@@ -314,16 +285,13 @@ const WIKI_CONCEPTS_SHOWN = 18;
 export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
   const { front } = view;
   const num = new Intl.NumberFormat(t.locale);
-  const groups = wikiGroups(front.sources);
   const kindWord = (k: string) => (k === 'other' ? t('page.wiki.front.other') : (sourceKindWord(t, k) ?? k));
   const groupKind = (s: { kinds: string[] }) => {
     const named = s.kinds[0] ?? 'document';
     return sourceKindWord(t, named) && named !== 'document' && named !== 'other' ? named : 'other';
   };
   const href = (id: string, title: string) => esc(encodeURI(view.articlePath(id, title)));
-  const kind = groups.some(([k]) => k === view.kind) ? view.kind! : '';
-  const list = kind ? (groups.find(([k]) => k === kind)?.[1] ?? []) : front.sources;
-  const shown = kind ? list : list.slice(0, WIKI_ROWS_SHOWN);
+  const kind = front.kind ?? '';
   // The address an agent's card opens at: this page, as it is, with the agent named (web: agentLink.ts).
   const agentHref = (id: string) => esc(`/wiki?${new URLSearchParams({ ...(kind ? { kind } : {}), agent: id })}`);
 
@@ -353,8 +321,8 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
     `<nav class="wiki-kinds${across ? ' across' : ''}" aria-label="${esc(t('page.wiki.front.kinds'))}">` +
     (across ? '' : `<h2 class="wiki-side-title">${esc(t('page.wiki.front.kinds'))}</h2>`) +
     `<ul>${[
-      ['', t('page.wiki.front.all'), front.sources.length] as const,
-      ...groups.map(([k, l]) => [k, kindWord(k), l.length] as const),
+      ['', t('page.wiki.front.all'), front.counts.sources] as const,
+      ...front.kinds.map((k) => [k.kind, kindWord(k.kind), k.n] as const),
     ]
       .map(([k, label, n]) => {
         const on = k === kind;
@@ -362,8 +330,8 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
       })
       .join('')}</ul></nav>`;
 
-  const rows = list.length
-    ? `<ol class="wiki-rows">${shown
+  const rows = front.sources.length
+    ? `<ol class="wiki-rows">${front.sources
         .map((s) => {
           const what = [kindWord(groupKind(s)), s.issuer, s.rule_no].filter(Boolean).join(' · ');
           return (
@@ -379,14 +347,13 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
         .join('')}</ol>`
     : `<p class="tile-empty">${esc(t('page.wiki.front.empty'))}</p>`;
   const sources =
-    `<section class="wiki-list" aria-labelledby="wiki-sources"><h2 id="wiki-sources" class="wiki-list-title">${esc(kind ? kindWord(kind) : t('page.wiki.front.sources'))}<span class="wiki-list-n">${num.format(list.length)}</span></h2>${rows}</section>` +
-    (shown.length < list.length
-      ? `<div class="wiki-more"><button type="button" class="btn">${esc(t('page.wiki.front.showAll', { n: num.format(list.length) }))}</button></div>`
+    `<section class="wiki-list" aria-labelledby="wiki-sources"><h2 id="wiki-sources" class="wiki-list-title">${esc(kind ? kindWord(kind) : t('page.wiki.front.sources'))}<span class="wiki-list-n">${num.format(front.total)}</span></h2>${rows}</section>` +
+    (front.next !== null
+      ? `<div class="wiki-more"><button type="button" class="btn">${esc(t('page.wiki.front.more'))}</button></div>`
       : '');
 
   const concepts = front.concepts.length
     ? `<section class="wiki-side-box" aria-labelledby="wiki-concepts"><h2 id="wiki-concepts" class="wiki-side-title">${esc(t('page.wiki.front.concepts'))}</h2><ul class="tag-cloud">${front.concepts
-        .slice(0, WIKI_CONCEPTS_SHOWN)
         .map((c) => `<li><a href="${href(c.id, c.title)}" class="tag-chip">${esc(c.title)}</a></li>`)
         .join('')}</ul></section>`
     : '';

@@ -13,7 +13,7 @@ import {
   activityOf,
   type OfficeRaw,
   officeSnapshot,
-  viewOf,
+  officeText,
   watchOffice,
 } from '../agents/view.ts';
 import { guestViewer, loadViewer } from '../auth/acl.ts';
@@ -86,7 +86,7 @@ office.get('/stream', (c) => {
         if (latest) {
           const raw = latest;
           latest = undefined;
-          await stream.writeSSE({ data: JSON.stringify(viewOf(raw, viewer, locale)) });
+          await stream.writeSSE({ data: officeText(raw, viewer, locale) });
         } else {
           // A named event, not a comment: the page sees it, and can tell a quiet office from a dead connection.
           await stream.writeSSE({ event: 'beat', data: '' });

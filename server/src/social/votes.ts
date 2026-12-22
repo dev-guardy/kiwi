@@ -60,5 +60,5 @@ export async function likesOf(topicIds: readonly string[]): Promise<Map<string, 
 export function hotness(score: number, ageHours: number): number {
   return (Math.max(score, -1) + 1) / (Math.max(0, ageHours) + 2) ** 1.5;
 }
-/** The same in SQL, for a board ordered by the database. */
-export const HOT_SQL = sql`((greatest(t.score, -1) + 1)::float8 / power(extract(epoch from (now() - t.created_at)) / 3600 + 2, 1.5))`;
+/** The same in SQL, for a board ordered by the database. In floating point: a power of exact numerics takes ten times as long. */
+export const HOT_SQL = sql`((greatest(t.score, -1) + 1)::float8 / power(extract(epoch from (now() - t.created_at))::float8 / 3600 + 2, 1.5::float8))`;

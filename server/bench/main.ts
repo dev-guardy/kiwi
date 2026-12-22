@@ -2,6 +2,7 @@
  * A wiki of ten thousand documents without writing one: see README.md in this folder.
  *
  *   npm run bench -- fill [--docs 10000] [--seed 20261207]    make the database and the indices, and fill them
+ *   npm run bench -- social [--docs 10000]                     write the blog and the community again (a fill does it already)
  *   npm run bench -- measure [--runs 5]                        time every read as a guest, a member of some groups, an administrator
  *   npm run bench -- env                                       print the environment a server needs to run against the bench
  *   npm run bench -- drop                                      remove the database and the indices
@@ -38,6 +39,14 @@ async function dropAll(): Promise<void> {
   await admin.end();
   const { dropIndices } = await import('../src/search/schema.ts');
   await dropIndices();
+}
+
+/** The blog and the community over the pages there are: one connection, for its temporary table. */
+async function social(docs: number): Promise<void> {
+  const { fillSocial } = await import('./social.ts');
+  const db = postgres(base.toString(), { max: 1, onnotice: () => {} });
+  console.table(await fillSocial(db, docs));
+  await db.end();
 }
 
 switch (command) {
@@ -86,9 +95,13 @@ switch (command) {
     await sql.unsafe('analyze');
     await sql.end();
     console.table(counts);
+    await social(docs);
     console.log(`filled in ${Math.round((Date.now() - started) / 1000)}s`);
     break;
   }
+  case 'social':
+    await social(flag('docs', 10_000));
+    break;
   case 'measure': {
     const { measure } = await import('./measure.ts');
     await measure(flag('runs', 5));
@@ -112,5 +125,7 @@ switch (command) {
     console.log(`dropped database ${database} and indices ${process.env.INDEX_PREFIX}_*`);
     break;
   default:
-    console.log('usage: bench <fill [--docs n] [--seed n] [--vector-every n] | measure [--runs n] | env | drop>');
+    console.log(
+      'usage: bench <fill [--docs n] [--seed n] [--vector-every n] | social [--docs n] | measure [--runs n] | env | drop>',
+    );
 }

@@ -51,8 +51,14 @@ export async function measure(runs: number): Promise<void> {
   const [group] = await sql<
     { id: string }[]
   >`select group_id as id from group_members group by group_id order by count(*) desc, group_id limit 1`;
+  // What people and agents wrote over the pages: the newest post and thread everyone may read, and who writes.
+  const [post] = await sql<{ id: string }[]>`
+    select a.id from articles a join topics t on t.id = a.topic_id where t.kind = 'post' and a.required_audiences = '{aud_all}' and a.level = 0
+    order by a.created_at desc limit 1`;
+  const [thread] = await sql<{ id: string }[]>`
+    select id from community_threads where required_audiences = '{aud_all}' and level = 0 order by created_at desc limit 1`;
   await sql.end();
-  if (!history || !concept || !section || !large || !revised || !group)
+  if (!history || !concept || !section || !large || !revised || !group || !post || !thread)
     throw new Error('the bench is empty: run `bench fill` first');
   // One file of the sitemap: the index names them by the first page each holds.
   const sitemap = await (await fetch(`${API}/sitemap.xml`)).text();
@@ -94,6 +100,17 @@ export async function measure(runs: number): Promise<void> {
     '/api/popular',
     '/api/agents',
     '/api/disagreements',
+    // The wiki's front, the blog, the community, and what changed in what the wiki knows.
+    '/api/wiki/front',
+    '/api/blog',
+    '/api/blog/authors',
+    `/api/articles/${post.id}`,
+    '/api/community/boards',
+    '/api/community/members',
+    '/api/community/threads',
+    '/api/community/threads?sort=top&t=month',
+    `/api/community/threads/${thread.id}`,
+    '/api/knowledge/feed',
     `/api/agent/search?q=${encodeURIComponent('당직 근무 기준')}`,
     // What a crawler is served: the pages rendered on the server, and the sitemap.
     '/',
@@ -126,6 +143,7 @@ export async function measure(runs: number): Promise<void> {
     '/api/admin/tasks?status=failed',
     '/api/admin/tasks?status=queued',
     '/api/admin/settings',
+    '/api/admin/ops/status',
   ];
 
   const rows: Array<Record<string, string | number>> = [];

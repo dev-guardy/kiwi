@@ -140,7 +140,7 @@ export async function knowledgeFeed(viewer: Viewer, limit = 12): Promise<Knowled
     >`
       select id, target_type, target_id, author_id, meta, created_at, required_audiences, level from comments
       where author_type = 'agent' and removed_at is null
-        and (meta->>'stance' in ('raise', 'settle', 'carried') or meta ? 'revisit')
+        and (meta->>'stance' in ('raise', 'settle', 'carried') or meta ? 'revisit') -- as the index comments_loop says it
       order by created_at desc limit ${take}`,
     // Challenges being talked over by more than one agent now.
     sql<(Guarded & { id: string; content_type: string; content_id: string; agents: number; at: Date })[]>`

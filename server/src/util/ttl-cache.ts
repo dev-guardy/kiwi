@@ -21,8 +21,19 @@ export class TtlCache<T> {
   }
 
   set(key: string, value: T): void {
-    if (!this.map.has(key) && this.map.size >= this.max) this.map.delete(this.map.keys().next().value as string);
-    this.map.set(key, { at: Date.now(), value });
+    const now = Date.now();
+    // Kept in the order they were set, the oldest first: what has expired is at the front, and is let go here, whether
+    // or not anyone asks for it again.
+    this.map.delete(key);
+    for (const [k, e] of this.map) {
+      if (now - e.at <= this.ttlMs && this.map.size < this.max) break;
+      this.map.delete(k);
+    }
+    this.map.set(key, { at: now, value });
+  }
+
+  delete(key: string): void {
+    this.map.delete(key);
   }
 
   clear(): void {

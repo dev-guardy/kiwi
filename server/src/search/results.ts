@@ -239,6 +239,8 @@ export interface SearchResponse {
    * gone without the 'reading' of its question (search/plan.ts): it was then searched as it stood.
    */
   stages: { pages: number; passages: number; vectors: number; reranked: boolean; degraded?: Degraded[] };
+  /** Milliseconds each stage took; none for an answer that was kept. The route sends them as `Server-Timing`, not in the body. */
+  timings?: Record<string, number>;
 }
 
 /** What a search went without when a model server was late. */

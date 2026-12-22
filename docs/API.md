@@ -115,6 +115,10 @@ short summary of the top results as server-sent events (`sources`, `delta`, `don
 `POST /api/search/request` with `{"q": "…"}` (signed in) records that a reader wants a page on
 words that found none; it never writes one.
 
+The answer's `Server-Timing` header says where its time went, in milliseconds: `prepare` (its key words, other names
+and vector), `retrieve` (the search engine), `load` (the pages and sources found), `rerank`, `present`, and `total`. A
+browser's network panel draws it. An answer kept from a moment ago says only `total`.
+
 **What a search leaves behind** (`server/src/search/query-log.ts`): one row per search with the
 words, the reader's id (none for a guest), the tab and the count of results. The reader's id is
 cleared after 30 days and the row deleted after 90. Words containing an e-mail address, a phone
@@ -154,6 +158,9 @@ to `If-None-Match`) and `Link: <canonical>; rel="canonical"`.
 
 `GET /api/versions/:id/view` is the file as printed: a PDF as it is, a Word file, a deck or a workbook as the
 server prints it to PDF once (kept beside the original), a picture as itself; 415 for a file shown otherwise.
+`GET /api/versions/:id/file` is the file as it was uploaded. Both, and pictures (`GET /api/media/…`), are read from the
+disk as they are sent, answer a `Range` with that part of the file (206), so that a viewer opens a long PDF by the
+pages it draws, and carry an `ETag` of their content (304 to `If-None-Match`).
 
 An HWP or HWPX file is drawn page by page by the HWP engine on the server, as the reader comes to each page, in a
 process of its own, and kept in memory (`server/src/view/pages.ts`):

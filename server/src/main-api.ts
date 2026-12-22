@@ -3,13 +3,14 @@ import { ensureSeats } from './agents/roster.ts';
 import { ensureAgents } from './agents/store.ts';
 import { app } from './api/app.ts';
 import { config } from './config.ts';
-import { guardProcess, migrate, sql, untilDatabase } from './db.ts';
+import { guardProcess, limitStatements, migrate, sql, untilDatabase } from './db.ts';
 import { flushVisits, startUpkeep } from './popularity.ts';
 import { seed } from './seed.ts';
 import { flushUsage } from './usage.ts';
 import { log } from './util/log.ts';
 
 guardProcess('api');
+limitStatements(config.databaseStatementMs);
 await untilDatabase('start', async () => {
   await migrate();
   await seed();

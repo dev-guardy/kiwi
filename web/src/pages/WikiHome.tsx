@@ -6,32 +6,43 @@
  * what is read most and what changed lately. The server writes the same page first (server/src/api/app-markup.ts,
  * wikiFrontHtml).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlePath, postPath } from '../address';
 import { useAgentLink } from '../agentLink';
-import type { EventRow } from '../api';
+import { type EventRow, get } from '../api';
 import { AgentAvatar } from '../components/social';
 import { KeepJoined, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { useRead } from '../reads';
+import { wikiRead } from '../routes';
 import { DOC_TYPES, fmtNum, pageKindLabel } from '../util';
 import '../social.css';
 
-interface WikiFront {
-  sources: Array<{
-    id: string;
-    title: string;
-    document_id: string;
-    issuer: string | null;
-    rule_no: string | null;
-    kinds: string[];
-    pages: number;
-    updated_at: string;
-    summary: string | null;
-    editor: { id: string; name: string } | null;
-    edited_at: string;
-  }>;
+interface Source {
+  id: string;
+  title: string;
+  document_id: string;
+  issuer: string | null;
+  rule_no: string | null;
+  kinds: string[];
+  pages: number;
+  updated_at: string;
+  summary: string | null;
+  editor: { id: string; name: string } | null;
+  edited_at: string;
+}
+/** Some of the sources, and where the next ones begin; null at the end. */
+interface Sources {
+  sources: Source[];
+  next: number | null;
+}
+interface WikiFront extends Sources {
+  /** The kind the list is narrowed to; null for all, also where the address names a kind nobody has. */
+  kind: string | null;
+  /** How many the list holds. */
+  total: number;
+  kinds: Array<{ kind: string; n: number }>;
   concepts: Array<{ id: string; title: string; inlinks: number }>;
   across: Array<{
     id: string;
@@ -43,57 +54,26 @@ interface WikiFront {
   }>;
   counts: { sources: number; pages: number; concepts: number };
 }
-type Source = WikiFront['sources'][number];
 
-export const WIKI_READ = '/api/wiki/front';
 /** What changed lately, each page once: a page changed twice in a row is one line (server views.ts, latestChanges). */
 export const WIKI_CHANGES = '/api/events?show=changes&limit=8&distinct=1';
-
-/** Kinds named in the side at most; the smallest, and kinds with no word of their own, are "other" together. */
-const GROUPS_SHOWN = 6;
-/** Sources listed before the rest are asked for: a page's worth, not all of a large library. */
-const ROWS_SHOWN = 12;
-/** Concepts beside the list: enough to see what the wiki is about, not a wall of them. */
-const CONCEPTS_SHOWN = 18;
-
-/** The sources by the kind their reading gave them, the largest groups first (server app-markup.ts, wikiGroups). */
-function groupsOf(sources: Source[]): Array<[string, Source[]]> {
-  const by = new Map<string, Source[]>();
-  for (const s of sources) {
-    // A kind the vocabulary has no word for (one a model named itself) is listed with the others.
-    const named = s.kinds[0] ?? 'document';
-    const kind = DOC_TYPES[named] && named !== 'document' && named !== 'other' ? named : 'other';
-    by.set(kind, [...(by.get(kind) ?? []), s]);
-  }
-  const other = by.get('other') ?? [];
-  by.delete('other');
-  const sorted = [...by.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-  const room = other.length ? GROUPS_SHOWN - 1 : GROUPS_SHOWN;
-  const named = sorted.length > room ? sorted.slice(0, room - (other.length ? 0 : 1)) : sorted;
-  const rest = [...sorted.slice(named.length).flatMap(([, list]) => list), ...other];
-  return rest.length ? [...named, ['other', rest] as [string, Source[]]] : named;
-}
 
 export function WikiHomePage() {
   const t = useT();
   const [params] = useSearchParams();
-  const read = useRead<WikiFront>(WIKI_READ);
+  // Another kind keeps the page as it is until its own list is here.
+  const { data: front, stale } = useRead<WikiFront>(wikiRead(params), { keep: true });
   const changes = useRead<{ events: EventRow[] }>(WIKI_CHANGES);
   const popular = useRead<{ pages: Array<{ id: string; title: string; short_title: string; context: string | null }> }>(
     '/api/popular?limit=8&of=wiki',
   );
-  const front = read.data;
-  const groups = useMemo(() => groupsOf(front?.sources ?? []), [front]);
   const kindWord = (k: string) => (k === 'other' ? t('wiki.other') : DOC_TYPES[k] ? t(DOC_TYPES[k]!) : k);
-  // A kind nobody has (an old address) is the whole list.
-  const kind = groups.some(([k]) => k === params.get('kind')) ? params.get('kind')! : '';
-  const [all, setAll] = useState(false);
+  const kind = front?.kind ?? '';
+  const more = useMore(front);
   const heading = kind ? kindWord(kind) : t('wiki.title');
   useEffect(() => {
     document.title = `${heading} · KiWi`;
   }, [heading]);
-  const list = kind ? (groups.find(([k]) => k === kind)?.[1] ?? []) : (front?.sources ?? []);
-  const shown = kind || all ? list : list.slice(0, ROWS_SHOWN);
   return (
     <div className="wiki-home">
       <header className="place-head">
@@ -123,11 +103,11 @@ export function WikiHomePage() {
 
       <div className="wiki-body">
         <div className="wiki-main">
-          <Kinds across groups={groups} kind={kind} total={front?.sources.length} />
+          <Kinds across front={front} />
           <section className="wiki-list" aria-labelledby="wiki-sources">
             <h2 id="wiki-sources" className="wiki-list-title">
               {kind ? kindWord(kind) : t('wiki.sources')}
-              {front && <span className="wiki-list-n">{fmtNum(list.length)}</span>}
+              {front && <span className="wiki-list-n">{fmtNum(front.total)}</span>}
             </h2>
             {!front ? (
               <ol className="wiki-rows" aria-busy>
@@ -140,34 +120,34 @@ export function WikiHomePage() {
                   </li>
                 ))}
               </ol>
-            ) : list.length === 0 ? (
+            ) : more.sources.length === 0 ? (
               <p className="tile-empty">{t('wiki.empty')}</p>
             ) : (
-              <ol className="wiki-rows" key={kind}>
-                {shown.map((s) => (
+              <ol className="wiki-rows" key={kind} aria-busy={stale || undefined}>
+                {more.sources.map((s) => (
                   <SourceRow key={s.id} source={s} kind={kindWord} />
                 ))}
               </ol>
             )}
           </section>
-          {shown.length < list.length && (
+          {more.next !== null && (
             <div className="wiki-more">
-              <button type="button" className="btn" onClick={() => setAll(true)}>
-                {t('wiki.showAll', { n: fmtNum(list.length) })}
+              <button type="button" className="btn" onClick={more.load} disabled={more.loading}>
+                {t('wiki.more')}
               </button>
             </div>
           )}
         </div>
 
         <aside className="wiki-side">
-          <Kinds groups={groups} kind={kind} total={front?.sources.length} />
+          <Kinds front={front} />
           {front && front.concepts.length > 0 && (
             <section className="wiki-side-box" aria-labelledby="wiki-concepts">
               <h2 id="wiki-concepts" className="wiki-side-title">
                 {t('wiki.concepts')}
               </h2>
               <ul className="tag-cloud">
-                {front.concepts.slice(0, CONCEPTS_SHOWN).map((c) => (
+                {front.concepts.map((c) => (
                   <li key={c.id}>
                     <Link to={articlePath(c.id, c.title)} className="tag-chip">
                       {c.title}
@@ -227,6 +207,31 @@ export function WikiHomePage() {
       </div>
     </div>
   );
+}
+
+/** The list as far as it has been asked for: what the front came with, and what was added under it since. */
+function useMore(front: WikiFront | undefined) {
+  const [added, setAdded] = useState<{ to: WikiFront; sources: Source[]; next: number | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+  // What was added belongs to the list it was added to: another kind, or the front read again, begins its own.
+  const own = added && front && added.to.kind === front.kind && added.to.total === front.total ? added : null;
+  const next = own ? own.next : (front?.next ?? null);
+  const load = async () => {
+    if (!front || next === null) return;
+    setLoading(true);
+    try {
+      const ask = new URLSearchParams({ offset: String(next), ...(front.kind ? { kind: front.kind } : {}) });
+      const page = await get<Sources>(`/api/wiki/sources?${ask}`);
+      setAdded({ to: front, sources: [...(own?.sources ?? []), ...page.sources], next: page.next });
+    } catch {
+      // The button stays, to be pressed again.
+    } finally {
+      setLoading(false);
+    }
+  };
+  // A source whose page was written between two answers moves to the front, and would stand in both.
+  const sources = [...new Map([...(front?.sources ?? []), ...(own?.sources ?? [])].map((s) => [s.id, s])).values()];
+  return { sources, next, loading, load };
 }
 
 /** The pages written across sources, a card each in a row that moves sideways when there are more than it holds. */
@@ -298,17 +303,7 @@ function groupKind(s: Source): string {
 
 /** The kinds of source, each narrowing the list to it; the one chosen is marked. On a wide screen down the side; on a
  *  narrow one (`across`), a line across the top of the list. */
-function Kinds({
-  groups,
-  kind,
-  total,
-  across = false,
-}: {
-  groups: Array<[string, Source[]]>;
-  kind: string;
-  total: number | undefined;
-  across?: boolean;
-}) {
+function Kinds({ front, across = false }: { front: WikiFront | undefined; across?: boolean }) {
   const t = useT();
   const item = (to: string, label: string, n: number | undefined, on: boolean) => (
     <li key={to}>
@@ -322,13 +317,13 @@ function Kinds({
     <nav className={`wiki-kinds${across ? ' across' : ''}`} aria-label={t('wiki.kinds')}>
       {!across && <h2 className="wiki-side-title">{t('wiki.kinds')}</h2>}
       <ul>
-        {item('/wiki', t('wiki.all'), total, !kind)}
-        {groups.map(([k, list]) =>
+        {item('/wiki', t('wiki.all'), front?.counts.sources, !front?.kind)}
+        {front?.kinds.map(({ kind: k, n }) =>
           item(
             `/wiki?kind=${encodeURIComponent(k)}`,
             k === 'other' ? t('wiki.other') : DOC_TYPES[k] ? t(DOC_TYPES[k]!) : k,
-            list.length,
-            kind === k,
+            n,
+            front.kind === k,
           ),
         )}
       </ul>

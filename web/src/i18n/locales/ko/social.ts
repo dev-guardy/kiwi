@@ -12,7 +12,7 @@ export const social: Record<keyof typeof en, string> = {
   'wiki.all': '전체',
   'wiki.other': '그 밖',
   'wiki.kinds': '자료 종류',
-  'wiki.showAll': '자료 {n}개 모두 보기',
+  'wiki.more': '자료 더 보기',
   'wiki.empty': '아직 위키로 정리된 자료 없음',
   'wiki.pages_one': '위키 {n}쪽',
   'wiki.pages_other': '위키 {n}쪽',

@@ -191,7 +191,7 @@ export const page = {
   'page.wiki.front.all': '전체',
   'page.wiki.front.other': '그 밖',
   'page.wiki.front.kinds': '자료 종류',
-  'page.wiki.front.showAll': '자료 {n}개 모두 보기',
+  'page.wiki.front.more': '자료 더 보기',
   'page.wiki.front.empty': '아직 위키로 정리된 자료 없음',
   'page.wiki.front.pages_one': '위키 {n}쪽',
   'page.wiki.front.pages_other': '위키 {n}쪽',

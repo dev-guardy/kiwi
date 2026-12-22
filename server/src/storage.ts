@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, type ReadStream } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { config } from './config.ts';
@@ -27,9 +27,9 @@ export async function getFile(key: string): Promise<Buffer> {
   return readFile(resolve(config.dataDir, key));
 }
 
-/** A stored file read piece by piece, for passing large files on without holding them in memory. */
-export function fileStream(key: string): AsyncIterable<Buffer> {
-  return createReadStream(resolve(config.dataDir, key));
+/** A stored file read piece by piece, for passing large files on without holding them in memory; or the bytes from `start` to `end` of it. */
+export function fileStream(key: string, part?: { start: number; end: number }): ReadStream {
+  return createReadStream(resolve(config.dataDir, key), part);
 }
 
 /** The size of a stored file, or undefined when it is not there. */
@@ -47,28 +47,36 @@ export const THUMB_WIDTHS = [320, 480, 760];
 export const THUMB_BYTES = 120_000;
 export const thumbKey = (mediaId: string, width: number) => `thumbs/${mediaId.slice(0, 2)}/${mediaId}-${width}.webp`;
 
+/** Copies being made: a second reader asking for one meanwhile waits for the same. */
+const making = new Map<string, Promise<void>>();
+
 /**
- * A smaller copy of a stored picture, made on first use and kept beside the others.
+ * Where a smaller copy of a stored picture is kept, made on first use beside the others.
  * Derived data: it can be deleted at any time and comes back when asked for.
  */
-export async function thumbnail(mediaId: string, storageKey: string, width: number): Promise<Uint8Array> {
+export async function thumbnail(mediaId: string, storageKey: string, width: number): Promise<string> {
   const key = thumbKey(mediaId, width);
-  try {
-    return new Uint8Array(await getFile(key));
-  } catch {
-    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
-    const image = await loadImage(await getFile(storageKey));
-    // Kept under the width asked for, drawn no wider than the picture is.
-    const drawn = Math.min(width, image.width);
-    const height = Math.max(1, Math.round((image.height * drawn) / image.width));
-    const cv = createCanvas(drawn, height);
-    const ctx = cv.getContext('2d');
-    // Scans and line drawings with a transparent ground would turn black.
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, drawn, height);
-    ctx.drawImage(image, 0, 0, drawn, height);
-    const out = new Uint8Array(await cv.encode('webp', 82));
-    await putFile(key, out);
-    return out;
+  if ((await storedSize(key)) !== undefined) return key;
+  let job = making.get(key);
+  if (!job) {
+    job = makeThumbnail(key, storageKey, width).finally(() => making.delete(key));
+    making.set(key, job);
   }
+  await job;
+  return key;
+}
+
+async function makeThumbnail(key: string, storageKey: string, width: number): Promise<void> {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const image = await loadImage(await getFile(storageKey));
+  // Kept under the width asked for, drawn no wider than the picture is.
+  const drawn = Math.min(width, image.width);
+  const height = Math.max(1, Math.round((image.height * drawn) / image.width));
+  const cv = createCanvas(drawn, height);
+  const ctx = cv.getContext('2d');
+  // Scans and line drawings with a transparent ground would turn black.
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, drawn, height);
+  ctx.drawImage(image, 0, 0, drawn, height);
+  await putFile(key, new Uint8Array(await cv.encode('webp', 82)));
 }

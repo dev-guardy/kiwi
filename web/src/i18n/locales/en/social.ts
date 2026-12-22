@@ -12,7 +12,7 @@ export const social = {
   'wiki.all': 'All',
   'wiki.other': 'Other',
   'wiki.kinds': 'Kinds of source',
-  'wiki.showAll': 'Show all {n} sources',
+  'wiki.more': 'More sources',
   'wiki.empty': 'No source has a wiki page yet',
   'wiki.pages_one': '{n} page',
   'wiki.pages_other': '{n} pages',

@@ -162,6 +162,10 @@ export const thread = page(() => import('./pages/Thread').then((m) => m.ThreadPa
  * exactly as the page asks for them, or the page asks again. A search is never asked ahead of
  * time: the server counts what people search for.
  */
+/** The wiki's front, narrowed to a kind of source where the address says so (server: api/seo.ts, wikiRead). */
+export const wikiRead = (params: URLSearchParams): string =>
+  `/api/wiki/front${params.get('kind') ? `?${new URLSearchParams({ kind: params.get('kind')! })}` : ''}`;
+
 /**
  * The posts the blog asks for at an address: all, one blogger's, or under a tag, as many at once as the server gives
  * (server: api/social.ts). A category (`form`) is chosen among them on the page: the server does not narrow by it.
@@ -212,7 +216,11 @@ const AHEAD: Array<[RegExp, Loader, ((m: RegExpExecArray, url: URL) => string[])
     /^\/wiki$/,
     wikiHome.load,
     // As pages/WikiHome.tsx asks for them (WIKI_CHANGES), letter for letter, or a read made ahead is not the one used.
-    () => ['/api/wiki/front', '/api/events?show=changes&limit=8&distinct=1', '/api/popular?limit=8&of=wiki'],
+    (_, url) => [
+      wikiRead(url.searchParams),
+      '/api/events?show=changes&limit=8&distinct=1',
+      '/api/popular?limit=8&of=wiki',
+    ],
   ],
   [/^\/blog\/([^/]+)$/, article.load, (m) => [`/api/articles/${articleId(decodeURIComponent(m[1]!))}`]],
   [/^\/blog$/, blog.load, (_, url) => [blogRead(url.searchParams), '/api/blog/authors']],

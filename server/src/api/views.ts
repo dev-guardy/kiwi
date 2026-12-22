@@ -11,7 +11,7 @@ import { pageKindOfTopic, seeAlsoPages } from '../compile/synthesis.ts';
 import { placeCellPictures } from '../compile/table-pictures.ts';
 import { placeEmbeds, showOnce } from '../compile/write/lines.ts';
 import { sql } from '../db.ts';
-import { sourceIdentities } from '../ingest/identity.ts';
+import { type SourceIdentity, sourceIdentities } from '../ingest/identity.ts';
 import { processingState, stateColumns } from '../ingest/state.ts';
 import { contentDates } from '../ingest/timeline.ts';
 import type { Intake } from '../ingest/upload.ts';
@@ -20,8 +20,8 @@ import { viewerScope } from '../search/acl-filter.ts';
 import { headingAnchor, plainText } from '../search/indexer.ts';
 import { postFacts } from '../social/posts.ts';
 import { documentUsageOf, LIST_WINDOW, usageCounted } from '../usage.ts';
-import { KeptFresh } from '../util/kept-fresh.ts';
 import { pageOf, type SortDirection } from '../util/paging.ts';
+import { keptByScope } from '../util/scoped.ts';
 import { asPageTitle, normName } from '../util/text.ts';
 import { pageAi } from './ai-view.ts';
 import { disagreementKey, loadReviews } from './disagreements.ts';
@@ -179,19 +179,16 @@ export async function successorOf(viewer: Viewer, topicId: string): Promise<stri
  * so that the app can show the new address.
  */
 export async function loadArticle(viewer: Viewer, id: string, seq?: number) {
-  if (!seq) {
-    const [m] = await sql<{ topic_id: string }[]>`
-      select a.topic_id from articles a join topics t on t.id = a.topic_id where a.id = ${id} and a.status = 'retired' and t.status = 'merged'`;
-    if (m) {
-      const next = await successorOf(viewer, m.topic_id);
-      const page = next ? await articleAt(viewer, next) : undefined;
-      return page
-        ? { ...page, moved_from: id as string | null, moved_anchor: await movedAnchor(m.topic_id, page.body) }
-        : undefined;
-    }
-  }
   const page = await articleAt(viewer, id, seq);
-  return page ? { ...page, moved_from: null as string | null, moved_anchor: null as string | null } : undefined;
+  if (page) return { ...page, moved_from: null as string | null, moved_anchor: null as string | null };
+  if (seq) return undefined;
+  const [m] = await sql<{ topic_id: string }[]>`
+    select a.topic_id from articles a join topics t on t.id = a.topic_id where a.id = ${id} and a.status = 'retired' and t.status = 'merged'`;
+  const next = m ? await successorOf(viewer, m.topic_id) : undefined;
+  const into = next ? await articleAt(viewer, next) : undefined;
+  return into && m
+    ? { ...into, moved_from: id as string | null, moved_anchor: await movedAnchor(m.topic_id, into.body) }
+    : undefined;
 }
 
 /**
@@ -242,11 +239,11 @@ async function postAround(
  * applies, as its identity says them (a person's setting before what was read), so that the box need not wait for the
  * source's own answer.
  */
-async function ownDocument<D extends { id: string; doc_type: string | null; effective: string | null }>(
+function ownDocument<D extends { id: string; doc_type: string | null; effective: string | null }>(
   doc: D | undefined,
-): Promise<(D & { kind: string | null }) | null> {
+  identity: SourceIdentity | undefined,
+): (D & { kind: string | null }) | null {
   if (!doc) return null;
-  const identity = (await sourceIdentities([doc.id])).get(doc.id);
   return {
     ...doc,
     kind: identity?.kinds.value?.[0] ?? doc.doc_type,
@@ -254,98 +251,139 @@ async function ownDocument<D extends { id: string; doc_type: string | null; effe
   };
 }
 
+/** Pages listed as leading to a page at most, those most linked to themselves first. */
+const BACKLINKS_SHOWN = 60;
+
+/**
+ * One page at one of its revisions. What it takes is asked for in three rounds, everything within a round side by side:
+ * the page and its text; what stands around it, most of the reads; and what needs the text as it will be shown.
+ */
 async function articleAt(viewer: Viewer, id: string, seq?: number) {
-  const [a] = await sql<
-    {
-      id: string;
-      topic_id: string;
-      title: string;
-      status: string;
-      required_audiences: string[];
-      level: number;
-      inlinks: number;
-      updated_at: Date;
-      created_at: Date;
-      current_revision_id: string | null;
-      kind: string;
-      document_id: string | null;
-      version_id: string | null;
-      dirty: boolean;
-      topic_status: string;
-      topic_name: string;
-    }[]
-  >`
-    select a.id, a.topic_id, a.title, a.status, a.required_audiences, a.level, a.inlinks, a.updated_at, a.created_at, a.current_revision_id,
-           t.kind, t.document_id, t.version_id, t.dirty, t.status as topic_status, t.name as topic_name
-    from articles a join topics t on t.id = a.topic_id where a.id = ${id}`;
+  const [[a], [r]] = await Promise.all([
+    sql<
+      {
+        id: string;
+        topic_id: string;
+        title: string;
+        status: string;
+        required_audiences: string[];
+        level: number;
+        inlinks: number;
+        updated_at: Date;
+        created_at: Date;
+        current_revision_id: string | null;
+        kind: string;
+        document_id: string | null;
+        version_id: string | null;
+        dirty: boolean;
+        topic_status: string;
+        topic_name: string;
+      }[]
+    >`
+      select a.id, a.topic_id, a.title, a.status, a.required_audiences, a.level, a.inlinks, a.updated_at, a.created_at, a.current_revision_id,
+             t.kind, t.document_id, t.version_id, t.dirty, t.status as topic_status, t.name as topic_name
+      from articles a join topics t on t.id = a.topic_id where a.id = ${id}`,
+    sql<
+      {
+        id: string;
+        seq: number;
+        title: string;
+        summary: string;
+        body: string;
+        meta: {
+          aliases?: string[];
+          questions?: string[];
+          categories?: string[];
+          amendments?: Amendment[];
+        } & HumanRecord;
+        evidence_segment_ids: string[];
+        evidence_document_ids: string[];
+        required_audiences: string[];
+        level: number;
+        change_kind: string;
+        note: string;
+        author: string;
+        author_type: string;
+        author_name: string | null;
+        model: string | null;
+        stats: Record<string, unknown>;
+        created_at: Date;
+      }[]
+    >`
+      select id, seq, title, summary, body, meta, evidence_segment_ids, evidence_document_ids, required_audiences, level, change_kind, note, author, author_type, author_name, model, stats, created_at
+      from revisions where article_id = ${id} and ${seq ? sql`seq = ${seq}` : sql`id = (select current_revision_id from articles where id = ${id})`}`,
+  ]);
   if (!a || a.status === 'retired' || !canSee(viewer, a)) return undefined;
-  const [r] = await sql<
-    {
-      id: string;
-      seq: number;
-      title: string;
-      summary: string;
-      body: string;
-      meta: { aliases?: string[]; questions?: string[]; categories?: string[]; amendments?: Amendment[] } & HumanRecord;
-      evidence_segment_ids: string[];
-      evidence_document_ids: string[];
-      required_audiences: string[];
-      level: number;
-      change_kind: string;
-      note: string;
-      author: string;
-      author_type: string;
-      author_name: string | null;
-      model: string | null;
-      stats: Record<string, unknown>;
-      created_at: Date;
-    }[]
-  >`
-    select id, seq, title, summary, body, meta, evidence_segment_ids, evidence_document_ids, required_audiences, level, change_kind, note, author, author_type, author_name, model, stats, created_at
-    from revisions where article_id = ${id} and ${seq ? sql`seq = ${seq}` : sql`id = ${a.current_revision_id}`}`;
   // An older revision may have been written from sources this viewer cannot read.
   if (!r || !canSee(viewer, r)) return undefined;
-  // A revision an agent wrote before revisions were signed with its profile's name carries the runner's ("실행기 3"),
-  // which tells a reader nothing: it is shown unnamed, as the wiki's.
-  const runners = new Set((await sql<{ name: string }[]>`select name from agents`).map((x) => x.name));
-  const signed = (type: string, name: string | null) => (type === 'agent' && name && runners.has(name) ? null : name);
+  const current = r.id === a.current_revision_id;
   // An agent by the name it has now (the profile the revision was written as), not the one it was written under.
   const writtenAs =
-    (r.meta as { agent?: { id?: string }; post?: { by?: string } }).agent?.id ??
-    (r.meta as { post?: { by?: string } }).post?.by;
-  if (r.author_type === 'agent' && writtenAs) {
-    const [now] = await sql<{ name: string }[]>`select name from editor_profiles where id = ${writtenAs}`;
-    if (now) r.author_name = now.name;
-  }
-
+    r.author_type === 'agent'
+      ? ((r.meta as { agent?: { id?: string }; post?: { by?: string } }).agent?.id ??
+        (r.meta as { post?: { by?: string } }).post?.by)
+      : undefined;
   // A table a revision left in pieces (a row's words or its header taken out by an earlier check) is read in its shape.
   r.body = mendTables(r.body.split('\n')).join('\n');
   const cited = citedIds(`${r.summary}\n${r.body}`);
-  const segs = await segmentsByIds([...new Set([...cited, ...r.evidence_segment_ids])]);
-  // A passage shown whole stands on a line of its own, never as text in a sentence, and once (compile/write/lines.ts); the
-  // pictures of the tables the page copied stand where they stood in its passages' tables (compile/table-pictures.ts).
-  const labelOf = new Map(segs.map((s) => [s.id, s.label]));
-  r.body = placeCellPictures(showOnce(placeEmbeds(r.body.split('\n'), (id) => labelOf.get(id))).join('\n'), segs);
-  const citedSet = new Set(cited);
-  const docs = r.evidence_document_ids.length
-    ? await sql<
-        {
-          id: string;
-          title: string;
-          rule_no: string | null;
-          issuer: string | null;
-          issued: string | null;
-          revision_kind: string | null;
-          versions: number;
-          restricted: boolean;
-          version_id: string | null;
-          version_seq: number | null;
-          format: string | null;
-          doc_type: string | null;
-          effective: string | null;
-          pages: number | null;
-        }[]
-      >`
+  const conflictItems =
+    (
+      r.meta as {
+        conflicts?: {
+          items?: Array<{
+            topic: string;
+            a: { segment_id: string; quote: string };
+            b: { segment_id: string; quote: string };
+          }>;
+        };
+      } | null
+    )?.conflicts?.items ?? [];
+
+  const [
+    runners,
+    [writer],
+    segs,
+    docs,
+    identities,
+    kin,
+    leading,
+    names,
+    others,
+    pins,
+    [busy],
+    [{ n: revisions } = { n: 0 }],
+    [{ n: comments } = { n: 0 }],
+    [content],
+    [fuller],
+    ai,
+    reviews,
+    related,
+    pageKind,
+    asOf,
+    post,
+  ] = await Promise.all([
+    sql<{ name: string }[]>`select name from agents`,
+    writtenAs ? sql<{ name: string }[]>`select name from editor_profiles where id = ${writtenAs}` : [],
+    segmentsByIds([...new Set([...cited, ...r.evidence_segment_ids])]),
+    r.evidence_document_ids.length
+      ? sql<
+          {
+            id: string;
+            title: string;
+            rule_no: string | null;
+            issuer: string | null;
+            issued: string | null;
+            revision_kind: string | null;
+            versions: number;
+            restricted: boolean;
+            version_id: string | null;
+            version_seq: number | null;
+            format: string | null;
+            doc_type: string | null;
+            effective: string | null;
+            pages: number | null;
+          }[]
+        >`
         select d.id, d.title, d.rule_no, d.issuer, coalesce(v.issued_date, v.effective_date)::text as issued, v.revision_kind,
                -- The edition in force, so that a passage can be opened in its file at its page (the source panel).
                v.id as version_id, v.version_seq, v.format,
@@ -354,71 +392,141 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
                (d.audience_id <> ${ALL_AUDIENCE_ID} or d.level > 0) as restricted,
                (select count(*)::int from document_versions x where x.document_id = d.id and x.status = 'linked') as versions
         from documents d left join document_versions v on v.id = d.current_version_id where d.id = any(${r.evidence_document_ids}) order by d.title`
-    : [];
-  const links = await resolveNames(
-    viewer,
-    extractLinks(`${r.summary}\n${r.body}`).map((l) => l.target),
-    a.document_id,
-    a.id,
-  );
-
-  // The other pages of the same document: its overview, its topics, its revisions.
-  let family: Array<{ id: string; title: string; short_title: string; kind: string }> = [];
-  // The page that introduces the document this page is part of, with its lead: what "its document" is, without a second read.
-  let overview: { id: string; title: string; kind: string; summary: string } | null = null;
-  if (a.document_id) {
-    const rows = await sql<
+      : [],
+    a.document_id ? sourceIdentities([a.document_id]) : undefined,
+    // The other pages of the same document: its overview, its topics, its revisions.
+    a.document_id
+      ? sql<
+          {
+            id: string;
+            title: string;
+            kind: string;
+            name: string;
+            summary: string;
+            required_audiences: string[];
+            level: number;
+          }[]
+        >`
+      select x.id, x.title, t.kind, t.name, case when t.kind = 'doc' then x.summary else '' end as summary, x.required_audiences, x.level
+      from topics t join articles x on x.topic_id = t.id
+      where t.document_id = ${a.document_id} and t.status = 'active' and x.status <> 'retired' and x.current_revision_id is not null
+      order by case t.kind when 'doc' then 0 when 'section' then 1 else 2 end, t.created_at, t.id`
+      : [],
+    // Most linked to first. The pages that link here are read before anything is ordered: a concept has thousands.
+    sql<{ id: string; title: string; kind: string; name: string }[]>`
+      with linking as materialized (
+        select x.id, x.topic_id, x.title, x.inlinks, x.required_audiences, x.level
+        from (select l.from_article_id as id from links l where l.to_topic_id = ${a.topic_id} offset 0) l join articles x on x.id = l.id
+        where x.topic_id <> ${a.topic_id} and x.status <> 'retired' and ${visible(viewer, 'x')}
+      ), most_linked as materialized (
+        -- Of a page in several versions the fullest is kept below: enough are taken that the list stays full.
+        select * from linking order by inlinks desc, title, id limit ${BACKLINKS_SHOWN * 4}
+      )
+      select x.id, x.title, t.kind, t.name from most_linked x join topics t on t.id = x.topic_id
+      where ${fullest(viewer, 'x')} order by x.inlinks desc, x.title, x.id limit ${BACKLINKS_SHOWN}`,
+    // The page's other names, shown as "also known as". A title the page had before its source was renamed
+    // still leads here (ingest/identity.ts, renamePages) but is not another name of it: often the very misreading the
+    // rename put right (a line of a table of contents taken for the title). Nor is a concept this part of a source
+    // covers (compile/write/publish.ts, syncConceptNames): a list of the generals holds each of their posts, and
+    // none of them is the list's name. Such a concept is only shown where it has a page of its own, as a way there.
+    sql<
+      { name: string; kind: string }[]
+    >`select name, kind from article_names where article_id = ${a.id} and kind not in ('title', 'former') order by kind, name`,
+    // A concept more documents speak of than its page was written from: the others, for "also mentioned in".
+    a.kind === 'concept' && current ? otherMentions(a.topic_id, r.evidence_document_ids, viewer) : null,
+    sql<
       {
         id: string;
-        title: string;
         kind: string;
-        name: string;
-        summary: string;
+        body: string;
+        author: string;
+        created_at: Date;
         required_audiences: string[];
         level: number;
       }[]
     >`
-      select x.id, x.title, t.kind, t.name, x.summary, x.required_audiences, x.level
-      from topics t join articles x on x.topic_id = t.id
-      where t.document_id = ${a.document_id} and t.status = 'active' and x.status <> 'retired' and x.current_revision_id is not null
-      order by case t.kind when 'doc' then 0 when 'section' then 1 else 2 end, t.created_at, t.id`;
-    const readable = rows.filter((x) => canSee(viewer, x));
-    family = readable.map((x) => ({
-      id: x.id,
-      title: x.title,
-      short_title: shortTitle(x.title, x.kind, x.name),
-      kind: x.kind,
-    }));
-    const doc = readable.find((x) => x.kind === 'doc' && x.id !== a.id);
-    if (doc) overview = { id: doc.id, title: doc.title, kind: doc.kind, summary: doc.summary };
-  }
-  const backlinks = (
-    await sql<{ id: string; title: string; kind: string; name: string; required_audiences: string[]; level: number }[]>`
-      select distinct x.id, x.title, t.kind, t.name, x.required_audiences, x.level
-      from links l join articles x on x.id = l.from_article_id join topics t on t.id = x.topic_id
-      where l.to_topic_id = ${a.topic_id} and x.topic_id <> ${a.topic_id} and x.status <> 'retired' and ${fullest(viewer, 'x')} limit 60`
-  )
-    .filter((x) => canSee(viewer, x))
-    .map((x) => ({ id: x.id, title: x.title, short_title: shortTitle(x.title, x.kind, x.name), kind: x.kind }));
+      select p.id, p.kind, p.body, coalesce(u.name, p.author) as author, p.created_at, p.required_audiences, p.level
+      from pins p left join users u on 'user:' || u.id = p.author where p.topic_id = ${a.topic_id} and p.status = 'active' order by p.created_at`,
+    sql<{ n: number }[]>`
+      select count(*)::int as n from tasks where kind = 'write' and key = ${a.topic_id} and status in ('queued', 'running')`,
+    sql<{ n: number }[]>`select count(*)::int as n from revisions where article_id = ${a.id}`,
+    // What was said under the page that the reader may read: the count its tools show beside "comments".
+    sql<{ n: number }[]>`
+      select count(*)::int as n from comments k
+      where k.target_type = 'page' and k.target_id = ${a.topic_id} and k.removed_at is null and ${visible(viewer, 'k')}`,
+    // When what the page says last changed: this revision, or the latest before it that was not the
+    // system's own bookkeeping (a revision that only rewrote detail links, compile/detail.ts). Its
+    // note is the short account of that change the byline shows; prev_seq is what to compare it with.
+    sql<
+      {
+        seq: number;
+        prev_seq: number | null;
+        created_at: Date;
+        note: string;
+        change_kind: string;
+        author_type: string;
+        author_name: string | null;
+      }[]
+    >`
+      select x.seq, (select max(p.seq) from revisions p where p.article_id = x.article_id and p.seq < x.seq) as prev_seq,
+             x.created_at, x.note, x.change_kind, x.author_type,
+             -- An agent by the name it has now: a revision keeps the one it was written under, which may since have changed.
+             case when x.author_type = 'agent'
+               then coalesce((select ep.name from editor_profiles ep where ep.id = coalesce(x.meta->'agent'->>'id', x.meta->'post'->>'by')), x.author_name)
+               else x.author_name end as author_name
+      from revisions x where x.article_id = ${a.id} and x.seq <= ${r.seq} and x.author_type <> 'system' order by x.seq desc limit 1`,
+    // Reached by an old link or one shared by someone who sees less: point to the fuller page.
+    sql<{ id: string }[]>`
+      select x.id from articles x
+      where x.topic_id = ${a.topic_id} and x.id <> ${a.id} and x.status <> 'retired' and x.current_revision_id is not null and ${visible(viewer, 'x')} and ${fullest(viewer, 'x')}
+        and (cardinality(x.required_audiences), x.level) > (${a.required_audiences.length}, ${a.level})
+      limit 1`,
+    // What the AI editors may do with this page, and what of theirs waits (ai-view.ts). Said with the page as it is now only.
+    current ? pageAi(viewer, a.id) : null,
+    loadReviews(conflictItems.map((c) => disagreementKey(c))),
+    // The pages an editorial decision tied to this one (compile/editorial.ts).
+    seeAlsoPages(a.topic_id, viewer),
+    // A page across documents the editors proposed: which kind (compile/synthesis.ts).
+    a.kind === 'synthesis' ? pageKindOfTopic(a.topic_id) : null,
+    current ? asOfArticle(a.id) : null,
+    a.kind === 'post'
+      ? Promise.all([postFacts(viewer, a.topic_id, r.meta), postAround(viewer, a, r.meta)]).then(([facts, around]) => ({
+          ...facts,
+          ...around,
+        }))
+      : null,
+  ]);
+  if (writer) r.author_name = writer.name;
+  // A revision an agent wrote before revisions were signed with its profile's name carries the runner's ("실행기 3"),
+  // which tells a reader nothing: it is shown unnamed, as the wiki's.
+  const running = new Set(runners.map((x) => x.name));
+  const signed = (type: string, name: string | null) => (type === 'agent' && name && running.has(name) ? null : name);
+
+  // A passage shown whole stands on a line of its own, never as text in a sentence, and once (compile/write/lines.ts); the
+  // pictures of the tables the page copied stand where they stood in its passages' tables (compile/table-pictures.ts).
+  const labelOf = new Map(segs.map((s) => [s.id, s.label]));
+  r.body = placeCellPictures(showOnce(placeEmbeds(r.body.split('\n'), (id) => labelOf.get(id))).join('\n'), segs);
+  const citedSet = new Set(cited);
+  const kinReadable = kin.filter((x) => canSee(viewer, x));
+  const family = kinReadable.map((x) => ({
+    id: x.id,
+    title: x.title,
+    short_title: shortTitle(x.title, x.kind, x.name),
+    kind: x.kind,
+  }));
+  // The page that introduces the document this page is part of, with its lead: what "its document" is, without a second read.
+  const lead = kinReadable.find((x) => x.kind === 'doc' && x.id !== a.id);
+  const overview = lead ? { id: lead.id, title: lead.title, kind: lead.kind, summary: lead.summary } : null;
+  const backlinks = leading.map((x) => ({
+    id: x.id,
+    title: x.title,
+    short_title: shortTitle(x.title, x.kind, x.name),
+    kind: x.kind,
+  }));
   // What the marks in the text point to, and the page that explains each amending edition.
   const live = new Set(markIds(r.body));
   const amendments = (r.meta.amendments ?? []).filter((m) => live.has(m.id));
   const amendingVersions = [...new Set(amendments.map((m) => m.version_id).filter((x): x is string => !!x))];
-  const changePages = amendingVersions.length
-    ? (
-        await sql<{ id: string; version_id: string; required_audiences: string[]; level: number }[]>`
-          select x.id, t.version_id, x.required_audiences, x.level from topics t join articles x on x.topic_id = t.id
-          where t.kind = 'changes' and t.status = 'active' and t.version_id = any(${amendingVersions}) and x.status <> 'retired' and x.current_revision_id is not null`
-      ).filter((x) => canSee(viewer, x))
-    : [];
-  // The page's other names, shown as "also known as". A title the page had before its source was renamed
-  // still leads here (ingest/identity.ts, renamePages) but is not another name of it: often the very misreading the
-  // rename put right (a line of a table of contents taken for the title). Nor is a concept this part of a source
-  // covers (compile/write/publish.ts, syncConceptNames): a list of the generals holds each of their posts, and
-  // none of them is the list's name. Such a concept is only shown where it has a page of its own, as a way there.
-  const names = await sql<
-    { name: string; kind: string }[]
-  >`select name, kind from article_names where article_id = ${a.id} and kind not in ('title', 'former') order by kind, name`;
   // A name that is the title of another page this reader can open is not another name of this
   // page: it is that page's, and is shown as a way to it. (To a reader who cannot open that
   // page the name still leads here, which is why it is kept with this one.)
@@ -431,9 +539,21 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
   const answersTo = keyed([...(r.meta.aliases ?? []), ...names.filter((n) => n.kind !== 'concept').map((n) => n.name)]);
   const covered = keyed(names.filter((n) => n.kind === 'concept').map((n) => n.name));
   const sought = [...new Set([...answersTo.keys(), ...covered.keys()])];
-  const titled = sought.length
-    ? (
-        await sql<
+
+  const [links, changes, titled, claims] = await Promise.all([
+    resolveNames(
+      viewer,
+      extractLinks(`${r.summary}\n${r.body}`).map((l) => l.target),
+      a.document_id,
+      a.id,
+    ),
+    amendingVersions.length
+      ? sql<{ id: string; version_id: string; required_audiences: string[]; level: number }[]>`
+          select x.id, t.version_id, x.required_audiences, x.level from topics t join articles x on x.topic_id = t.id
+          where t.kind = 'changes' and t.status = 'active' and t.version_id = any(${amendingVersions}) and x.status <> 'retired' and x.current_revision_id is not null`
+      : [],
+    sought.length
+      ? sql<
           {
             norm: string;
             id: string;
@@ -448,89 +568,26 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
           from articles x join topics t on t.id = x.topic_id
           where x.title_norm = any(${sought}) and x.topic_id <> ${a.topic_id} and x.status <> 'retired' and x.current_revision_id is not null and ${fullest(viewer, 'x')}
           order by x.inlinks desc, x.id`
-      ).filter((x) => canSee(viewer, x))
-    : [];
+      : [],
+    pageClaims(r.summary ?? '', r.body),
+  ]);
+  const changePages = changes.filter((x) => canSee(viewer, x));
   const pagesOfTheirOwn = new Map<string, { id: string; title: string; kind: string }>();
   for (const x of titled)
-    if (!pagesOfTheirOwn.has(x.norm)) pagesOfTheirOwn.set(x.norm, { id: x.id, title: x.title, kind: x.kind });
+    if (canSee(viewer, x) && !pagesOfTheirOwn.has(x.norm))
+      pagesOfTheirOwn.set(x.norm, { id: x.id, title: x.title, kind: x.kind });
   for (const [norm, page] of pagesOfTheirOwn) if (!links.has(norm)) links.set(norm, page);
-  // A concept more documents speak of than its page was written from: the others, for "also mentioned in".
-  const others =
-    a.kind === 'concept' && r.id === a.current_revision_id
-      ? await otherMentions(a.topic_id, r.evidence_document_ids, viewer)
-      : null;
+  // Names this page is also found under that have a page of their own, with the pages tied to it by an editor.
+  const alsoSee = [
+    ...new Map([...pagesOfTheirOwn.values(), ...related].filter((x) => x.id !== a.id).map((x) => [x.id, x])).values(),
+  ];
+  const short = await shortTitles(alsoSee.map((x) => x.id));
   // A note is for the readers of the version it was written on (it may speak of what that version
   // says), and its author's name only for those who sign in (nameShown).
-  const notes = (
-    await sql<
-      {
-        id: string;
-        kind: string;
-        body: string;
-        author: string;
-        created_at: Date;
-        required_audiences: string[];
-        level: number;
-      }[]
-    >`
-      select p.id, p.kind, p.body, coalesce(u.name, p.author) as author, p.created_at, p.required_audiences, p.level
-      from pins p left join users u on 'user:' || u.id = p.author where p.topic_id = ${a.topic_id} and p.status = 'active' order by p.created_at`
-  )
+  const notes = pins
     .filter((p) => canSee(viewer, p))
     .map(({ required_audiences: _a, level: _l, author, ...p }) => ({ ...p, author: nameShown(viewer, author) }));
-  const [busy] = await sql<
-    { n: number }[]
-  >`select count(*)::int as n from tasks where kind = 'write' and key = ${a.topic_id} and status in ('queued', 'running')`;
-  const [[{ n: revisions } = { n: 0 }], [{ n: comments } = { n: 0 }]] = await Promise.all([
-    sql<{ n: number }[]>`select count(*)::int as n from revisions where article_id = ${a.id}`,
-    // What was said under the page that the reader may read: the count its tools show beside "comments".
-    sql<{ n: number }[]>`
-      select count(*)::int as n from comments k
-      where k.target_type = 'page' and k.target_id = ${a.topic_id} and k.removed_at is null and ${visible(viewer, 'k')}`,
-  ]);
-  // When what the page says last changed: this revision, or the latest before it that was not the
-  // system's own bookkeeping (a revision that only rewrote detail links, compile/detail.ts). Its
-  // note is the short account of that change the byline shows; prev_seq is what to compare it with.
-  const [content] = await sql<
-    {
-      seq: number;
-      prev_seq: number | null;
-      created_at: Date;
-      note: string;
-      change_kind: string;
-      author_type: string;
-      author_name: string | null;
-    }[]
-  >`
-    select x.seq, (select max(p.seq) from revisions p where p.article_id = x.article_id and p.seq < x.seq) as prev_seq,
-           x.created_at, x.note, x.change_kind, x.author_type,
-           -- An agent by the name it has now: a revision keeps the one it was written under, which may since have changed.
-           case when x.author_type = 'agent'
-             then coalesce((select ep.name from editor_profiles ep where ep.id = coalesce(x.meta->'agent'->>'id', x.meta->'post'->>'by')), x.author_name)
-             else x.author_name end as author_name
-    from revisions x where x.article_id = ${a.id} and x.seq <= ${r.seq} and x.author_type <> 'system' order by x.seq desc limit 1`;
-  // Reached by an old link or one shared by someone who sees less: point to the fuller page.
-  const [fuller] = await sql<{ id: string }[]>`
-    select x.id from articles x
-    where x.topic_id = ${a.topic_id} and x.id <> ${a.id} and x.status <> 'retired' and x.current_revision_id is not null and ${visible(viewer, 'x')} and ${fullest(viewer, 'x')}
-      and (cardinality(x.required_audiences), x.level) > (${a.required_audiences.length}, ${a.level})
-    limit 1`;
   const human = standing(r.meta, r.body);
-  // What the AI editors may do with this page, and what of theirs waits (ai-view.ts). Said with the page as it is now only.
-  const ai = r.id === a.current_revision_id ? await pageAi(viewer, a.id) : null;
-  const conflictItems =
-    (
-      r.meta as {
-        conflicts?: {
-          items?: Array<{
-            topic: string;
-            a: { segment_id: string; quote: string };
-            b: { segment_id: string; quote: string };
-          }>;
-        };
-      } | null
-    )?.conflicts?.items ?? [];
-  const reviews = await loadReviews(conflictItems.map((c) => disagreementKey(c)));
 
   return {
     id: a.id,
@@ -538,38 +595,20 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
     // Comments and likes are kept by the topic, so that they stay with the page through its versions and revisions.
     topic_id: a.topic_id,
     comments,
-    ...(a.kind === 'post'
-      ? {
-          post: {
-            ...(await postFacts(viewer, a.topic_id, r.meta)),
-            ...(await postAround(viewer, a, r.meta)),
-            comments,
-          },
-        }
-      : {}),
+    ...(post ? { post: { ...post, comments } } : {}),
     title: r.title,
     short_title: shortTitle(r.title, a.kind, a.topic_name),
     status: a.status,
     summary: r.summary,
     body: r.body,
     // For each citation mark, the words of the passage that support its line, and what kind of claim the line is (compile/claims.ts).
-    ...(await pageClaims(r.summary ?? '', r.body)),
+    ...claims,
     aliases: [...answersTo].filter(([norm]) => !pagesOfTheirOwn.has(norm)).map(([, name]) => name),
     // Names this page is also found under that have a page of their own; each is in `links` under its normal form.
     // With the pages an editorial decision tied to this one (compile/editorial.ts).
-    see_also: await (async () => {
-      const pages = [
-        ...new Map(
-          [...pagesOfTheirOwn.values(), ...(await seeAlsoPages(a.topic_id, viewer))]
-            .filter((x) => x.id !== a.id)
-            .map((x) => [x.id, x]),
-        ).values(),
-      ];
-      const short = await shortTitles(pages.map((x) => x.id));
-      return pages.map((x) => ({ ...x, short_title: short.get(x.id) ?? x.title }));
-    })(),
+    see_also: alsoSee.map((x) => ({ ...x, short_title: short.get(x.id) ?? x.title })),
     // A page across documents the editors proposed: which kind (compile/synthesis.ts).
-    page_kind: a.kind === 'synthesis' ? await pageKindOfTopic(a.topic_id) : null,
+    page_kind: pageKind,
     questions: r.meta.questions ?? [],
     // Named as a title is, a capital first (util/text.ts): pages written before that rule filed some in lower case.
     categories: (r.meta.categories ?? []).map(asPageTitle),
@@ -585,7 +624,7 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
       author_name: nameShown(viewer, signed(r.author_type, r.author_name)),
       model: r.model,
       stats: r.stats,
-      is_current: r.id === a.current_revision_id,
+      is_current: current,
       count: revisions,
     },
     // The revision whose text a reader should date the page by (see above); null only for a page with none of its own.
@@ -593,18 +632,22 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
       ? { ...content, author_name: nameShown(viewer, signed(content.author_type, content.author_name)) }
       : null,
     // As of when the content is (as-of.ts): for the page as it is now, the one rule; for an older revision, its own sources' dates.
-    as_of:
-      r.id === a.current_revision_id
-        ? await asOfArticle(a.id)
-        : (docs
-            .map((d) => d.issued)
-            .filter((x): x is string => !!x)
-            .sort()
-            .pop() ?? null),
+    as_of: current
+      ? asOf
+      : (docs
+          .map((d) => d.issued)
+          .filter((x): x is string => !!x)
+          .sort()
+          .pop() ?? null),
     // A locked page is not being updated, whatever is queued: the agents will leave it as it is.
-    updating: (a.dirty || (busy?.n ?? 0) > 0) && r.id === a.current_revision_id && ai?.mode !== 'locked',
+    updating: (a.dirty || (busy?.n ?? 0) > 0) && current && ai?.mode !== 'locked',
     ai,
-    document: a.document_id ? await ownDocument(docs.find((d) => d.id === a.document_id)) : null,
+    document: a.document_id
+      ? ownDocument(
+          docs.find((d) => d.id === a.document_id),
+          identities?.get(a.document_id),
+        )
+      : null,
     overview,
     other_mentions: others,
     version_id: a.version_id,
@@ -1203,12 +1246,7 @@ const OVERVIEW_STALE_MS = 10 * 60_000;
  * scale, so they are worked out once a minute for each set of permissions, once however
  * many ask at the same moment, and one set of permissions at a time (util/kept-fresh.ts).
  */
-const overviews = new KeptFresh<WikiOverview>(OVERVIEW_FRESH_MS, OVERVIEW_STALE_MS, 500);
-
-/** Who may read what has changed: figures and titles worked out before it are not shown again. */
-export function forgetOverview(): void {
-  overviews.clear();
-}
+const overviews = keptByScope<WikiOverview>(OVERVIEW_FRESH_MS, OVERVIEW_STALE_MS);
 
 export const wikiOverview = (viewer: Viewer, collections: string[] = []): Promise<WikiOverview> =>
   overviews.get(`${viewerScope(viewer)}|${collections.join(',')}`, () => countOverview(viewer, collections));
@@ -1304,32 +1342,33 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
             ) select json_agg(json_build_object('id', id, 'name', name) order by lv desc) from up) as folder_path
     from documents d join collections c on c.id = d.collection_id left join audiences au on au.id = d.audience_id where d.id = ${id}`;
   if (!d || !docVisible(viewer, d)) return undefined;
-  const versions = await sql<
-    {
-      id: string;
-      filename: string;
-      format: string;
-      status: string;
-      issued: string | null;
-      revision_kind: string | null;
-      rule_no: string | null;
-      version_seq: number | null;
-      page_count: number | null;
-      segment_count: number | null;
-      bytes: string;
-      created_at: Date;
-      changed: number;
-      added: number;
-      removed: number;
-      extraction: Extraction | null;
-      error: string | null;
-      intake: Intake | null;
-      parse_task: string | null;
-      parse_activity: string | null;
-      mine: boolean;
-      uploader_name: string | null;
-    }[]
-  >`
+  const [versions, pages, removable, usage, facts] = await Promise.all([
+    sql<
+      {
+        id: string;
+        filename: string;
+        format: string;
+        status: string;
+        issued: string | null;
+        revision_kind: string | null;
+        rule_no: string | null;
+        version_seq: number | null;
+        page_count: number | null;
+        segment_count: number | null;
+        bytes: string;
+        created_at: Date;
+        changed: number;
+        added: number;
+        removed: number;
+        extraction: Extraction | null;
+        error: string | null;
+        intake: Intake | null;
+        parse_task: string | null;
+        parse_activity: string | null;
+        mine: boolean;
+        uploader_name: string | null;
+      }[]
+    >`
     select v.id, v.filename, v.format, v.status, coalesce(v.issued_date, v.effective_date)::text as issued, v.revision_kind, v.meta->'header'->>'rule_no' as rule_no,
            v.version_seq, v.page_count, v.segment_count, v.bytes::text, v.created_at, v.extraction, v.error, v.intake, ${stateColumns()},
            -- The viewer uploaded it, and so may have it read again (POST /api/versions/:id/reparse); who uploaded it is not said.
@@ -1338,7 +1377,28 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
            (select count(*)::int from version_segments s where s.version_id = v.id and s.change = 'modified') as changed,
            (select count(*)::int from version_segments s where s.version_id = v.id and s.change = 'added') as added,
            (select count(*)::int from version_removed s where s.version_id = v.id) as removed
-    from document_versions v where v.document_id = ${id} order by v.version_seq desc nulls last, v.created_at desc`;
+    from document_versions v where v.document_id = ${id} order by v.version_seq desc nulls last, v.created_at desc`,
+    sql<
+      {
+        id: string;
+        title: string;
+        kind: string;
+        name: string;
+        summary: string;
+        required_audiences: string[];
+        level: number;
+        updated_at: Date;
+      }[]
+    >`
+      select a.id, a.title, t.kind, t.name, a.summary, a.required_audiences, a.level, a.updated_at
+      from topics t join articles a on a.topic_id = t.id
+      where t.document_id = ${id} and t.status = 'active' and a.status <> 'retired' and a.current_revision_id is not null
+      order by case t.kind when 'doc' then 0 when 'section' then 1 else 2 end, t.created_at, t.id`,
+    mayRemove(viewer, id),
+    documentUsageOf(id),
+    // Who the source is, its profile, its dates kept apart, and its relations with sources the viewer may read (source-facts.ts).
+    sourceFacts(viewer, id),
+  ]);
   const shown =
     versions.find((v) => v.id === versionId) ?? versions.find((v) => v.id === d.current_version_id) ?? versions[0];
   const segments = shown
@@ -1383,7 +1443,8 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
       >`
         select distinct passage_now(c.segment_id) as segment_id, a.id, a.title, t.kind, t.name, a.required_audiences, a.level
         from citations c join articles a on a.current_revision_id = c.revision_id join topics t on t.id = a.topic_id
-        where (c.segment_id = any(${ids}) or c.segment_id in (select p.segment_id from passage_successors p where p.successor_id = any(${ids})))
+        -- One list of passages, so that the index on citations is used: with "or" every citation of the wiki is read.
+        where c.segment_id = any(array(select unnest(${ids}::text[]) union select p.segment_id from passage_successors p where p.successor_id = any(${ids})))
           and a.status <> 'retired'`
     : [];
   const bySeg = new Map<string, Array<{ id: string; title: string; kind: string }>>();
@@ -1393,24 +1454,7 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
     if (!list.some((x) => x.id === c.id))
       bySeg.set(c.segment_id, [...list, { id: c.id, title: shortTitle(c.title, c.kind, c.name), kind: c.kind }]);
   }
-  const articles = (
-    await sql<
-      {
-        id: string;
-        title: string;
-        kind: string;
-        name: string;
-        summary: string;
-        required_audiences: string[];
-        level: number;
-        updated_at: Date;
-      }[]
-    >`
-      select a.id, a.title, t.kind, t.name, a.summary, a.required_audiences, a.level, a.updated_at
-      from topics t join articles a on a.topic_id = t.id
-      where t.document_id = ${id} and t.status = 'active' and a.status <> 'retired' and a.current_revision_id is not null
-      order by case t.kind when 'doc' then 0 when 'section' then 1 else 2 end, t.created_at, t.id`
-  )
+  const articles = pages
     .filter((a) => canSee(viewer, a))
     .map((a) => ({
       id: a.id,
@@ -1434,12 +1478,12 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
     current_version_id: d.current_version_id,
     shown_version_id: shown?.id ?? null,
     restricted: d.audience_id !== 'aud_all' || d.level > 0,
-    can_remove: await mayRemove(viewer, id),
+    can_remove: removable,
     folder_path: d.folder_path ?? [],
     filed_by: d.filed_by,
     // The groups it is secured to, for those who keep the drive.
     ...(viewer.isAdmin ? { security: d.security } : {}),
-    usage: await documentUsageOf(id),
+    usage,
     // How a reader is shown each: as printed, as a picture, or as its text (view.ts).
     versions: versions.map((v) => ({ ...withState(viewer, v), view: viewOf(v.format) })),
     articles,
@@ -1448,8 +1492,7 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
       media: mediaOf({ media_w, media_h }),
       articles: bySeg.get(s.id) ?? [],
     })),
-    // Who the source is, its profile, its dates kept apart, and its relations with sources the viewer may read (source-facts.ts).
-    ...(await sourceFacts(viewer, id)),
+    ...facts,
   };
 }
 

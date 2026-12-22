@@ -25,6 +25,7 @@ import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { type Key, type Locale, type Translate, translator } from '../i18n/index.ts';
 import { type PauseState, pauseState } from '../pause.ts';
+import { viewerScope } from '../search/acl-filter.ts';
 import { errorMessage, log } from '../util/log.ts';
 import type { AgentState, AgentVerb, Fact } from './activity.ts';
 import { spendToday } from './current.ts';
@@ -265,6 +266,36 @@ interface Raw {
   at: Date;
 }
 
+const PAGES = ['doc', 'section', 'changes', 'concept', 'synthesis'];
+/** What was published in the last day, counted again once a minute: the office is read many times in one. */
+const TODAY_MS = 60_000;
+let counted: { at: number; run: Promise<Raw['today']> } | undefined;
+function today(): Promise<Raw['today']> {
+  if (!counted || Date.now() - counted.at > TODAY_MS) {
+    const run = countToday();
+    counted = { at: Date.now(), run };
+    // A count that failed is made again by the next reader.
+    run.catch(() => {
+      if (counted?.run === run) counted = undefined;
+    });
+  }
+  return counted.run;
+}
+async function countToday(): Promise<Raw['today']> {
+  const [n] = await sql<NonNullable<Raw['today']>[]>`
+    select
+      (select count(*) from articles a join topics t on t.id = a.topic_id
+        where a.created_at > now() - interval '1 day' and t.kind = any(${PAGES}))::int as pages_new,
+      (select count(distinct r.article_id) from revisions r join articles a on a.id = r.article_id join topics t on t.id = a.topic_id
+        where r.created_at > now() - interval '1 day' and r.seq > 1 and t.kind = any(${PAGES}))::int as pages_updated,
+      (select count(*) from articles a join topics t on t.id = a.topic_id
+        where a.created_at > now() - interval '1 day' and t.kind = 'post')::int as posts,
+      (select count(*) from community_threads where created_at > now() - interval '1 day')::int as questions,
+      (select count(*) from comments where author_type = 'agent' and role = 'answer' and created_at > now() - interval '1 day')::int as answers,
+      (select count(*) from comments where author_type = 'agent' and role in ('reply', 'outcome') and created_at > now() - interval '1 day')::int as replies`;
+  return n;
+}
+
 async function load(): Promise<Raw> {
   const [agents, feed, queue, pause, profiles, spend, rounds, discovery] = await Promise.all([
     sql<Raw['agents']>`
@@ -299,8 +330,7 @@ async function load(): Promise<Raw> {
       order by t.id`,
     discoveryParams(),
   ]);
-  const PAGES = ['doc', 'section', 'changes', 'concept', 'synthesis'];
-  const [done, recent, failed, [today]] = await Promise.all([
+  const [done, recent, failed, published] = await Promise.all([
     lately(),
     // The last three things each agent made (a page written or amended, a post, a question, an answer), in two weeks.
     sql<NonNullable<Raw['recent']>>`
@@ -314,17 +344,7 @@ async function load(): Promise<Raw> {
     sql<{ profile_id: string; n: number }[]>`
       select profile_id, count(*)::int as n from tasks
       where status = 'failed' and profile_id is not null and finished_at > now() - interval '1 day' group by profile_id`,
-    sql<NonNullable<Raw['today']>[]>`
-      select
-        (select count(*) from articles a join topics t on t.id = a.topic_id
-          where a.created_at > now() - interval '1 day' and t.kind = any(${PAGES}))::int as pages_new,
-        (select count(distinct r.article_id) from revisions r join articles a on a.id = r.article_id join topics t on t.id = a.topic_id
-          where r.created_at > now() - interval '1 day' and r.seq > 1 and t.kind = any(${PAGES}))::int as pages_updated,
-        (select count(*) from articles a join topics t on t.id = a.topic_id
-          where a.created_at > now() - interval '1 day' and t.kind = 'post')::int as posts,
-        (select count(*) from community_threads where created_at > now() - interval '1 day')::int as questions,
-        (select count(*) from comments where author_type = 'agent' and role = 'answer' and created_at > now() - interval '1 day')::int as answers,
-        (select count(*) from comments where author_type = 'agent' and role in ('reply', 'outcome') and created_at > now() - interval '1 day')::int as replies`,
+    today(),
   ]);
   const now = new Date();
   const editors = profiles.map((profile) => ({ profile, resting: restingWhy(profile, now, spend.get(profile.id)) }));
@@ -341,7 +361,7 @@ async function load(): Promise<Raw> {
     recent,
     spend: Object.fromEntries([...spend].map(([id, v]) => [id, { tokens: v.tokens, calls: v.calls }])),
     failed: Object.fromEntries(failed.map((r) => [r.profile_id, r.n])),
-    ...(today ? { today } : {}),
+    ...(published ? { today: published } : {}),
     at: now,
   };
 }
@@ -638,7 +658,8 @@ export function viewOf(raw: Raw, viewer: Viewer, locale: Locale): OfficeSnapshot
 
 // ───────────────────────── one load for all watchers ─────────────────────────
 
-const MIN_GAP_MS = 450;
+/** Notices come many to the second while the agents work; the office is read again once in this long at most. */
+const MIN_GAP_MS = 800;
 /** With nothing said, look again this often: queue counts and silent seats change without a notice. */
 const IDLE_REFRESH_MS = 5000;
 
@@ -696,6 +717,20 @@ function listen(): void {
 export async function officeSnapshot(viewer: Viewer, locale: Locale): Promise<OfficeSnapshot> {
   const raw = cached && Date.now() - lastLoad < 800 ? cached : await refresh();
   return viewOf(raw, viewer, locale);
+}
+
+const written = new WeakMap<Raw, Map<string, string>>();
+/** The office as sent to one watcher: worked out and written once for all who see the same of it. */
+export function officeText(raw: Raw, viewer: Viewer, locale: Locale): string {
+  const all = written.get(raw) ?? new Map<string, string>();
+  written.set(raw, all);
+  const key = `${viewer.guest ? 'guest' : viewer.isAdmin ? 'admin' : 'member'}|${locale}|${viewerScope(viewer)}`;
+  let text = all.get(key);
+  if (text === undefined) {
+    text = JSON.stringify(viewOf(raw, viewer, locale));
+    all.set(key, text);
+  }
+  return text;
 }
 
 /** Be told whenever the office changes. Returns how to stop. */

@@ -11,11 +11,15 @@ export class SearchError extends Error {
   }
 }
 
+/** How long a search is waited for. An index being built or merged takes what it takes; a reader does not wait for more than this. */
+const SEARCH_WAIT_MS = 15_000;
+
 export async function os<T = unknown>(method: string, path: string, body?: unknown, ndjson = false): Promise<T> {
   const res = await fetch(`${config.opensearchUrl}${path}`, {
     method,
     headers: body === undefined ? {} : { 'content-type': ndjson ? 'application/x-ndjson' : 'application/json' },
     body: body === undefined ? undefined : ndjson ? (body as string) : JSON.stringify(body),
+    signal: /\/_m?search(?:\?|$)/.test(path) ? AbortSignal.timeout(SEARCH_WAIT_MS) : undefined,
   });
   const text = await res.text();
   if (!res.ok) throw new SearchError(res.status, `${method} ${path} → ${res.status} ${text.slice(0, 600)}`);

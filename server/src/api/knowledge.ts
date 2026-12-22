@@ -7,6 +7,8 @@ import { CONTENT_TYPES, type ContentType } from '../knowledge/content.ts';
 import { knowledgeFeed } from '../knowledge/feed.ts';
 import { markRead, notificationsOf } from '../knowledge/notify.ts';
 import { claimsOf, statusOf } from '../knowledge/status.ts';
+import { viewerScope } from '../search/acl-filter.ts';
+import { keptByScope } from '../util/scoped.ts';
 import { type Env, refuse } from './context.ts';
 
 export const knowledge = new Hono<Env>();
@@ -16,8 +18,11 @@ const typeOf = (s: string | undefined): ContentType | null =>
 
 knowledge.get('/knowledge/feed', async (c) => {
   const limit = Math.min(40, Math.max(1, Number(c.req.query('limit')) || 12));
-  return c.json({ events: await knowledgeFeed(c.get('viewer'), limit) });
+  const viewer = c.get('viewer');
+  return c.json({ events: await feeds.get(`${viewerScope(viewer)}|${limit}`, () => knowledgeFeed(viewer, limit)) });
 });
+/** On the front page, and the same for all who may read the same (util/scoped.ts). */
+const feeds = keptByScope<Awaited<ReturnType<typeof knowledgeFeed>>>(15_000, 5 * 60_000);
 
 /** How these pieces of content stand: `?type=page&ids=a,b`. A piece the reader may not read is not answered for. */
 knowledge.get('/knowledge/status', async (c) => {

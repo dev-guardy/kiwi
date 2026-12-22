@@ -226,39 +226,43 @@ export interface PageAi extends Control {
 }
 
 export async function pageAi(viewer: Viewer, articleId: string): Promise<PageAi | null> {
-  const [a] = await sql<
-    {
-      topic_id: string;
-      variant_key: string;
-      current_revision_id: string | null;
-      ai_mode: PageMode | null;
-      ai_mode_at: Date | null;
-      mode_by_name: string | null;
-      held: number;
-      collections: Array<AiPublish | null> | null;
-    }[]
-  >`
+  const [[a], publish, pause, editor] = await Promise.all([
+    sql<
+      {
+        topic_id: string;
+        variant_key: string;
+        current_revision_id: string | null;
+        ai_mode: PageMode | null;
+        ai_mode_at: Date | null;
+        mode_by_name: string | null;
+        held: number;
+        collections: Array<AiPublish | null> | null;
+      }[]
+    >`
     select a.topic_id, a.variant_key, a.current_revision_id, a.ai_mode, a.ai_mode_at, u.name as mode_by_name, jsonb_array_length(a.ai_held)::int as held,
            (select array_agg(distinct c.ai_publish) from revisions r join documents d on d.id = any(r.evidence_document_ids) join collections c on c.id = d.collection_id
             where r.id = a.current_revision_id) as collections
-    from articles a left join users u on u.id = a.ai_mode_by where a.id = ${articleId}`;
+    from articles a left join users u on u.id = a.ai_mode_by where a.id = ${articleId}`,
+    aiPublish(),
+    currentPause(),
+    mayEdit(viewer),
+  ]);
   if (!a) return null;
-  const control = effectiveMode(a.ai_mode, a.collections ?? [], await aiPublish());
-  const [p] = await sql<
-    { id: string; created_at: Date; base_revision_id: string | null; required_audiences: string[]; level: number }[]
-  >`
+  const control = effectiveMode(a.ai_mode, a.collections ?? [], publish);
+  const [[p], [cur], locks] = await Promise.all([
+    sql<
+      { id: string; created_at: Date; base_revision_id: string | null; required_audiences: string[]; level: number }[]
+    >`
     select id, created_at, base_revision_id, required_audiences, level from proposals
-    where topic_id = ${a.topic_id} and variant_key = ${a.variant_key} and status = 'pending'`;
-  const pause = await currentPause();
-  const editor = await mayEdit(viewer);
-  // Sections are listed to editors only: a reader has no use for keys, and a lock's reason is an editor's note.
-  const [cur] =
+    where topic_id = ${a.topic_id} and variant_key = ${a.variant_key} and status = 'pending'`,
+    // Sections are listed to editors only: a reader has no use for keys, and a lock's reason is an editor's note.
     editor && a.current_revision_id
-      ? await sql<{ body: string }[]>`select body from revisions where id = ${a.current_revision_id}`
-      : [];
+      ? sql<{ body: string }[]>`select body from revisions where id = ${a.current_revision_id}`
+      : [],
+    editor ? locksOf(articleId) : [],
+  ]);
   const sections = cur ? lockable(cur.body) : [];
   const keys = new Set(sections.map((x) => x.key));
-  const locks = editor ? await locksOf(articleId) : [];
   return {
     ...control,
     page_mode: a.ai_mode,

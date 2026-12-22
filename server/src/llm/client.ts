@@ -5,8 +5,10 @@ import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { forModel } from '../parse/cell-pictures.ts';
 import { Semaphore, sleep } from '../util/concurrency.ts';
+import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens } from '../util/text.ts';
+import { TtlCache } from '../util/ttl-cache.ts';
 import { requestExtras } from './provider.ts';
 import { repeating } from './repeat.ts';
 
@@ -690,6 +692,29 @@ export async function rerank(
   documents: string[],
   timeoutMs = config.rerank.timeoutMs,
 ): Promise<number[]> {
+  // The same words against the same query are judged once: the next tab, filter or page of a search holds most of the
+  // passages the last one did.
+  const keys = documents.map((d) => sha256(`${config.rerank.model}\n${query}\n${d}`));
+  const ask = [...new Map(keys.map((k, i) => [k, i])).entries()].filter(([k]) => judged.get(k) === undefined);
+  const fresh = new Map<string, number>();
+  if (ask.length) {
+    const scores = await rerankAll(
+      query,
+      ask.map(([, i]) => documents[i]!),
+      timeoutMs,
+    );
+    ask.forEach(([k], i) => {
+      fresh.set(k, scores[i]!);
+      judged.set(k, scores[i]!);
+    });
+  }
+  return keys.map((k) => fresh.get(k) ?? judged.get(k) ?? 0);
+}
+
+/** Scores the cross-encoder gave lately, by what it read. */
+const judged = new TtlCache<number>(10 * 60_000, 20_000);
+
+async function rerankAll(query: string, documents: string[], timeoutMs: number): Promise<number[]> {
   if (!config.rerank.baseUrl) throw new Error('reranker is not configured');
   const servers = serversOf(config.rerank.baseUrl);
   const scores = new Array<number>(documents.length).fill(0);

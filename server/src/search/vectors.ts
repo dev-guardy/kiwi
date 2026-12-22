@@ -2,6 +2,7 @@ import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { embed, embeddingsEnabled } from '../llm/client.ts';
 import { sha256 } from '../util/ids.ts';
+import { TtlCache } from '../util/ttl-cache.ts';
 
 function toBytes(v: number[]): Buffer {
   const f = new Float32Array(v);
@@ -48,4 +49,24 @@ export async function vectorsFor(texts: string[]): Promise<Array<number[] | unde
     for (const i of missing) out[i] = byHash.get(hashes[i]!);
   }
   return out;
+}
+
+/** Vectors of what people search for: kept in this process for an hour, never stored. */
+const asked = new TtlCache<number[]>(60 * 60_000, 2000);
+
+/**
+ * Vectors of queries, in input order. A query is asked again within minutes (another page, another filter) or not at
+ * all: stored with the passages' vectors, every search ever typed would stay in the database.
+ */
+export async function queryVectors(texts: string[]): Promise<Array<number[] | undefined>> {
+  if (!embeddingsEnabled() || texts.length === 0) return texts.map(() => undefined);
+  const keyed = texts.map((t) => t.slice(0, config.embedding.maxChars));
+  const missing = [...new Set(keyed.filter((t) => !asked.get(t)))];
+  if (missing.length) {
+    const vectors = await embed(missing);
+    missing.forEach((t, i) => {
+      asked.set(t, vectors[i]!);
+    });
+  }
+  return keyed.map((t) => asked.get(t));
 }

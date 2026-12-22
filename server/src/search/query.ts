@@ -83,7 +83,7 @@ import { markWeak } from './results.ts';
 import { INDEX } from './schema.ts';
 import { situationOf } from './situation.ts';
 import { keyWords } from './understand.ts';
-import { vectorsFor } from './vectors.ts';
+import { queryVectors } from './vectors.ts';
 
 /** Reciprocal rank fusion: a result at rank r of a retriever's list adds 1 / (RRF_K + r + 1) to its score. */
 const RRF_K = 60;
@@ -225,7 +225,8 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
         if (corrected.total) ranked = { ...corrected, q, searched_for: ranked.did_you_mean };
       }
     }
-    if (!ranked.stages.degraded) resultCache.set(cacheKey, ranked);
+    // How long it took is this search's, not that of whoever is answered from what is kept.
+    if (!ranked.stages.degraded) resultCache.set(cacheKey, { ...ranked, timings: undefined });
   }
   // What each result on this page says about itself (search/facts.ts); read for these only, after ranking.
   // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
@@ -543,22 +544,26 @@ async function retrieveRanked(
     ...(vertical === 'figures' ? [{ term: { type: 'segment' } }, { term: { kind: 'figure' } }] : []),
   ];
   if (!text) return { q, vertical, total: 0, hits: [], stages: { pages: 0, passages: 0, vectors: 0, reranked: false } };
-  // What is asked about, not how it is asked (search/understand.ts): a page is called that, and a source named by it.
-  const key = await keyWords(text);
-  // A part of a source asked for by the source and its key or heading: "가람시 기록관리 규정 제23조" (search/clause.ts).
-  // Its title and the part's heading are matched as typed, particles and all; failing that, by the key words.
-  const partsAsked =
-    phrases.length || vertical === 'wiki' || vertical === 'blog' || vertical === 'community'
-      ? []
-      : await partsNamed(text, viewer)
-          .then(async (found) => (found.length || key === text ? found : await partsNamed(key, viewer)))
-          .catch(() => []);
-  // What the query names, said otherwise: "기조실장 누구야" is also searched as "기획조정실장 누구야", the words of the
-  // roster that answers it (search/names.ts). Words in quotes are asked for as written.
-  const also = phrases.length ? [] : await otherNamesIn(text, viewer).catch(() => []);
-  // The question an assistant made the query of is searched too, under the other names of what it names as well.
+  const laps = stopwatch();
+  // The question an assistant made the query of is searched too.
   const asked = shape.question ? phrasesOf(shape.question).text : '';
-  const alsoAsked = asked ? await otherNamesIn(asked, viewer).catch(() => []) : [];
+  const wantsVector = useVectors && embeddingsEnabled();
+  const parts = !phrases.length && vertical !== 'wiki' && vertical !== 'blog' && vertical !== 'community';
+  // The analyzer, the names and the vector are asked for side by side: none of them needs another's answer. The query's
+  // vector is cached by text, so a repeated query costs nothing here.
+  const ownVectors = wantsVector
+    ? embedder.ask(() => queryVectors([text, ...(asked ? [asked] : [])]), QUERY_VECTOR_MS)
+    : undefined;
+  const [key, also, alsoAsked, partsTyped] = await Promise.all([
+    // What is asked about, not how it is asked (search/understand.ts): a page is called that, and a source named by it.
+    keyWords(text),
+    // What the query names, said otherwise: "기조실장 누구야" is also searched as "기획조정실장 누구야", the words of the
+    // roster that answers it (search/names.ts). Words in quotes are asked for as written.
+    phrases.length ? [] : otherNamesIn(text, viewer).catch(() => []),
+    asked ? otherNamesIn(asked, viewer).catch(() => []) : [],
+    // A part of a source asked for by the source and its key or heading: "가람시 기록관리 규정 제23조" (search/clause.ts).
+    parts ? partsNamed(text, viewer).catch(() => []) : [],
+  ]);
   const otherwise = [
     ...new Set([...sayOtherwise(text, also), ...(asked ? [asked] : []), ...sayOtherwise(asked, alsoAsked)]),
   ]
@@ -567,14 +572,19 @@ async function retrieveRanked(
   // What the cross-encoder judges by: the question where there is one, the query, and the other names of what they name.
   const names = [...new Set([...also, ...alsoAsked].flatMap((a) => a.as))];
   const judgedBy = [asked, text, names.length ? `(${names.join(', ')})` : ''].filter(Boolean).join('\n');
-  // The query vector is cached by text, so a repeated query costs nothing here.
-  const wantsVector = useVectors && embeddingsEnabled() && !!text;
-  // A second vector for the question, where there is one, or for the query under another name.
-  const vectors = wantsVector
-    ? await embedder.ask(() => vectorsFor([text, ...(asked ? [asked] : otherwise.slice(0, 1))]), QUERY_VECTOR_MS)
-    : undefined;
+  const [vectors, saidVector, partsAsked, saidKeys] = await Promise.all([
+    ownVectors,
+    // A second vector for the question, where there is one, or for the query under another name.
+    wantsVector && !asked && otherwise.length
+      ? embedder.ask(() => queryVectors(otherwise.slice(0, 1)), QUERY_VECTOR_MS)
+      : undefined,
+    // A part's source and heading are matched as typed, particles and all; failing that, by the key words.
+    parts && !partsTyped.length && key !== text ? partsNamed(key, viewer).catch(() => []) : partsTyped,
+    Promise.all(otherwise.map(keyWords)),
+  ]);
   const vector = vectors?.[0];
-  const vectorOtherwise = vectors?.[1];
+  const vectorOtherwise = asked ? vectors?.[1] : saidVector?.[0];
+  laps.lap('prepare');
 
   const searches: Array<[string, Record<string, unknown>]> = [];
   const usePages = vertical !== 'source' && vertical !== 'figures';
@@ -582,18 +592,17 @@ async function retrieveRanked(
   const wordedPassages = [...passageFilters, ...phraseFilters(phrases, ['text', 'heading', 'title'])];
   if (usePages) searches.push([INDEX.pages, pagesQuery(text, pageFilters, key)]);
   searches.push([INDEX.passages, passagesQuery(text, wordedPassages, undefined, key)]);
-  if (vector) searches.push([INDEX.passages, vectorQuery(vector, passageFilters, text)]);
-  const saidKeys = await Promise.all(otherwise.map(keyWords));
+  if (vector) searches.push([INDEX.passages, vectorQuery(vector, passageFilters, key)]);
   otherwise.forEach((said, k) => {
     if (usePages) searches.push([INDEX.pages, pagesQuery(said, pageFilters, saidKeys[k])]);
     searches.push([INDEX.passages, passagesQuery(said, wordedPassages, undefined, saidKeys[k])]);
   });
   if (vectorOtherwise)
-    searches.push([INDEX.passages, vectorQuery(vectorOtherwise, passageFilters, asked || otherwise[0]!)]);
+    searches.push([INDEX.passages, vectorQuery(vectorOtherwise, passageFilters, asked || saidKeys[0]!)]);
   // The same two searches again within the source the question names, once for each way of saying which it is (namedFilters).
   for (const only of shape.named ?? []) {
     searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only], undefined, key)]);
-    if (vector) searches.push([INDEX.passages, vectorQuery(vector, [...passageFilters, ...only], text)]);
+    if (vector) searches.push([INDEX.passages, vectorQuery(vector, [...passageFilters, ...only], key)]);
   }
   if (partsAsked.length)
     searches.push([
@@ -614,6 +623,7 @@ async function retrieveRanked(
     ]);
   const ndjson = `${searches.map(([index, body]) => `${JSON.stringify({ index })}\n${JSON.stringify(body)}`).join('\n')}\n`;
   const res = await os<{ responses: Array<OsSearch<unknown>> }>('POST', '/_msearch', ndjson, true);
+  laps.lap('retrieve');
   let i = 0;
   const pages = usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [];
   const lexical = (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>;
@@ -768,8 +778,8 @@ async function retrieveRanked(
   // the index may lag behind a permission change by a refresh.
   const articleIds = [...cands.values()].filter((c) => c.type === 'article').map((c) => c.id);
   const documentIds = [...cands.values()].filter((c) => c.type === 'document').map((c) => c.id);
-  const articles = articleIds.length
-    ? await sql<
+  const articlesFound = articleIds.length
+    ? sql<
         {
           id: string;
           topic_id: string;
@@ -806,8 +816,8 @@ async function retrieveRanked(
         from articles a join topics t on t.id = a.topic_id left join documents d on d.id = t.document_id
         where a.topic_id in (select x.topic_id from articles x where x.id = any(${articleIds})) and a.status <> 'retired' and a.current_revision_id is not null`
     : [];
-  const documents = documentIds.length
-    ? await sql<
+  const documentsFound = documentIds.length
+    ? sql<
         {
           id: string;
           title: string;
@@ -827,6 +837,7 @@ async function retrieveRanked(
                (select v.format from document_versions v where v.id = d.current_version_id) as format
         from documents d where d.id = any(${documentIds})`
     : [];
+  const [articles, documents] = await Promise.all([articlesFound, documentsFound]);
   const aById = new Map(articles.filter((a) => canSee(viewer, a)).map((a) => [a.id, a]));
   // A topic written once per audience set is one result: the variant from the most sources
   // that this viewer may read. A match on a lesser variant counts for that one.
@@ -928,6 +939,7 @@ async function retrieveRanked(
   const byScore = (a: Candidate, b: Candidate) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   list.sort(byScore);
 
+  laps.lap('load');
   // Cross-encoder over the head of the list, when one is configured and answers in time.
   let reranked = false;
   let unjudged = false;
@@ -1001,6 +1013,7 @@ async function retrieveRanked(
       reranked = true;
     }
   }
+  laps.lap('rerank');
 
   if (shape.deep) {
     const title = (c: Candidate) => (c.type === 'article' ? aById.get(c.id)!.title : dById.get(c.id)!.title);
@@ -1180,13 +1193,29 @@ async function retrieveRanked(
       reranked,
       ...(degraded.length ? { degraded } : {}),
     },
+    timings: laps.laps,
   };
   // Words in quotes were asked for as written: another spelling is offered only when they found nothing.
   if (phrases.length ? hits.length === 0 : hits.length < 3 || isChosungOnly(q)) {
     const alt = await didYouMean(q, viewer);
     if (alt) out.did_you_mean = alt;
   }
+  laps.lap('present');
   return out;
+}
+
+/** How long each stage of a search took, in milliseconds, as the route says it in `Server-Timing` (api/app.ts). */
+function stopwatch(): { laps: Record<string, number>; lap: (stage: string) => void } {
+  const laps: Record<string, number> = {};
+  let from = performance.now();
+  return {
+    laps,
+    lap: (stage) => {
+      const now = performance.now();
+      laps[stage] = Math.round((now - from) * 10) / 10;
+      from = now;
+    },
+  };
 }
 
 /** The kinds of page across sources that have a name of their own (i18n, page.article.pageKind.*). */

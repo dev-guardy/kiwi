@@ -32,6 +32,7 @@ import { statusOf } from '../knowledge/status.ts';
 import { articleImage, type CardWords, siteImage, threadImage } from '../og/pages.ts';
 import { CARD } from '../og/size.ts';
 import { PICTURE, picturesIn } from '../parse/cell-pictures.ts';
+import { HOT_SQL } from '../social/votes.ts';
 import { esc } from '../util/html.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
@@ -520,6 +521,10 @@ function blogRead(params: URLSearchParams): string {
   return `/api/blog?${ask}`;
 }
 
+/** The wiki's front as the app asks for it (web/src/routes.tsx, wikiRead). */
+const wikiRead = (params: URLSearchParams): string =>
+  `/api/wiki/front${params.get('kind') ? `?${new URLSearchParams({ kind: params.get('kind')! })}` : ''}`;
+
 /**
  * Which of the app's pages draws an address (web/src/routes.tsx): the name of its file under web/src/pages, as the
  * shell's table of pages names it (web/vite.config.ts, pagesAhead).
@@ -560,7 +565,7 @@ export function readsFor(pathname: string, params: URLSearchParams): string[] {
     let m = /^\/a\/([^/]+)$/.exec(path);
     if (m) return [`/api/articles/${idOfRef(decode(m[1]!))}${params.get('seq') ? `?seq=${params.get('seq')}` : ''}`];
     if (path === '/wiki')
-      return ['/api/wiki/front', '/api/events?show=changes&limit=8&distinct=1', '/api/popular?limit=8&of=wiki'];
+      return [wikiRead(params), '/api/events?show=changes&limit=8&distinct=1', '/api/popular?limit=8&of=wiki'];
     m = /^\/blog\/([^/]+)$/.exec(path);
     if (m) return [`/api/articles/${idOfRef(decode(m[1]!))}`];
     if (path === '/blog') return [blogRead(params), '/api/blog/authors'];
@@ -1211,15 +1216,19 @@ pages.get('/', async (c) => {
     homeEvents(guest),
     readableCollections(guest),
     sql<{ id: string; title: string; summary: string; form: string | null; author: string | null; created_at: Date }[]>`
-      select a.id, a.title, a.summary, tp.page_kind as form, p.name as author, a.created_at
-      from articles a join topics tp on tp.id = a.topic_id join revisions r on r.id = a.current_revision_id
+      select a.id, a.title, a.summary, a.form, p.name as author, a.created_at
+      from (
+        select a.id, a.title, a.summary, tp.page_kind as form, a.current_revision_id, a.created_at
+        from articles a join topics tp on tp.id = a.topic_id
+        where tp.kind = 'post' and ${offered(guest, 'a')} order by a.created_at desc limit 6
+      ) a join revisions r on r.id = a.current_revision_id
       left join editor_profiles p on p.id = r.meta->'post'->>'by'
-      where tp.kind = 'post' and ${offered(guest, 'a')} order by a.created_at desc limit 6`,
+      order by a.created_at desc`,
     sql<{ id: string; title: string; slug: string; board: string; comment_count: number; last_activity_at: Date }[]>`
       select t.id, t.title, b.slug, b.name as board, t.comment_count, t.last_activity_at
       from community_threads t join community_boards b on b.id = t.board_id
       where t.status <> 'closed' and ${visible(guest, 't')}
-      order by ((greatest(t.score, -1) + 1)::float8 / power(extract(epoch from (now() - t.created_at)) / 3600 + 2, 1.5)) desc limit 6`,
+      order by ${HOT_SQL} desc limit 6`,
   ]);
   return send(c, {
     ...model,
@@ -1463,7 +1472,7 @@ pages.get('/wiki', async (c) => {
   const base = baseUrl(c);
   // What the app's wiki page reads, for a guest: the same reads, so the same page (pages/WikiHome.tsx).
   const [front, changes, popular] = await Promise.all([
-    wikiFront(guest),
+    wikiFront(guest, c.req.query('kind')),
     latestChanges(guest, 8),
     popularPages(guest, 8, [], { wiki: true }),
   ]);
@@ -1479,8 +1488,8 @@ pages.get('/wiki', async (c) => {
         isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${base}/` },
         mainEntity: {
           '@type': 'ItemList',
-          numberOfItems: front.sources.length,
-          itemListElement: front.sources.slice(0, 100).map((s, i) => ({
+          numberOfItems: front.total,
+          itemListElement: front.sources.map((s, i) => ({
             '@type': 'ListItem',
             position: i + 1,
             url: base + encodeURI(articlePath(s.id, s.title)),
@@ -1505,7 +1514,6 @@ pages.get('/wiki', async (c) => {
         at: new Date(e.at),
       })),
       popular,
-      kind: c.req.query('kind') ?? null,
       articlePath,
       postPath,
     }),

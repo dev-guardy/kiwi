@@ -493,6 +493,14 @@ describe('the wiki’s front page as the server writes it', () => {
         },
       ],
       counts: { sources: 4, pages: 1234, concepts: 2 },
+      kinds: [
+        { kind: 'regulation', n: 2 },
+        { kind: 'law', n: 1 },
+        { kind: 'other', n: 1 },
+      ],
+      kind: null,
+      total: 4,
+      next: null,
       ...over,
     },
     changes: [
@@ -541,30 +549,34 @@ describe('the wiki’s front page as the server writes it', () => {
     expect(html).not.toContain('wiki-more');
   });
 
-  it('narrows to a kind the address asks for, all of it; a kind nobody has is the whole list', () => {
-    const many = Array.from({ length: 14 }, (_, i) => source(`r${i}`, 'regulation'));
-    const front = { sources: [...many, source('c', 'law')], counts: { sources: 15, pages: 45, concepts: 2 } };
+  it('offers the rest of a longer list, and marks the kind the list is narrowed to', () => {
+    const many = Array.from({ length: 12 }, (_, i) => source(`r${i}`, 'regulation'));
+    const front = {
+      sources: many,
+      next: 12,
+      total: 15,
+      counts: { sources: 15, pages: 45, concepts: 2 },
+      kinds: [
+        { kind: 'regulation', n: 14 },
+        { kind: 'law', n: 1 },
+      ],
+    };
     const all = wikiFrontHtml(ko, view(front));
     expect(all.match(/<li class="wiki-row">/g)).toHaveLength(12);
-    expect(all).toContain(
-      '<div class="wiki-more"><button type="button" class="btn">자료 15개 모두 보기</button></div>',
-    );
-    const narrowed = wikiFrontHtml(ko, { ...view(front), kind: 'regulation' });
-    expect(narrowed.match(/<li class="wiki-row">/g)).toHaveLength(14);
+    expect(all).toContain('자료별 위키<span class="wiki-list-n">15</span></h2>');
+    expect(all).toContain('<div class="wiki-more"><button type="button" class="btn">자료 더 보기</button></div>');
+    const narrowed = wikiFrontHtml(ko, view({ ...front, kind: 'regulation', total: 14, next: null }));
     expect(narrowed).not.toContain('wiki-more');
     expect(narrowed).toContain(
       '<h2 id="wiki-sources" class="wiki-list-title">규정<span class="wiki-list-n">14</span></h2>',
     );
     expect(narrowed).toContain('<a href="/wiki?kind=regulation" class="on" aria-current="page">');
-    expect(wikiFrontHtml(ko, { ...view(front), kind: 'nothing' })).toContain(
-      '<a href="/wiki" class="on" aria-current="page">',
-    );
   });
 
   it('says so when no source has a page yet', () => {
-    expect(wikiFrontHtml(ko, view({ sources: [], counts: { sources: 0, pages: 0, concepts: 0 } }))).toContain(
-      '<p class="tile-empty">아직 위키로 정리된 자료 없음</p>',
-    );
+    expect(
+      wikiFrontHtml(ko, view({ sources: [], kinds: [], total: 0, counts: { sources: 0, pages: 0, concepts: 0 } })),
+    ).toContain('<p class="tile-empty">아직 위키로 정리된 자료 없음</p>');
   });
 
   it('uses the app’s own words, in each language, so nothing changes when the app takes over', async () => {
@@ -583,7 +595,7 @@ describe('the wiki’s front page as the server writes it', () => {
       'page.wiki.front.pages_other': 'wiki.pages_other',
       'page.wiki.front.concepts': 'wiki.concepts',
       'page.wiki.front.kinds': 'wiki.kinds',
-      'page.wiki.front.showAll': 'wiki.showAll',
+      'page.wiki.front.more': 'wiki.more',
       'page.wiki.front.across': 'wiki.across',
       'page.wiki.front.acrossSources_one': 'wiki.acrossSources_one',
       'page.wiki.front.acrossSources_other': 'wiki.acrossSources_other',

@@ -36,19 +36,19 @@ export function viewOf(format: string): ViewKind {
 }
 
 /** One printing a file at a time: a second reader asking while it is printed waits for the same result. */
-const printing = new Map<string, Promise<Uint8Array>>();
+const printing = new Map<string, Promise<string>>();
 /**
  * Files that could not be printed lately. A file LibreOffice gives up on can take its whole time limit to fail, and is
  * not tried again for each reader who opens it: they are shown its text for an hour, and then it is tried once more.
  */
 const unprintable = new TtlCache<true>(60 * 60_000, 1000);
 
-/** The file as a PDF: itself, or printed once and kept. Undefined when it has no printed form here. */
-export async function printedForm(v: { storage_key: string; format: string }): Promise<Uint8Array | undefined> {
-  if (v.format === 'pdf') return new Uint8Array(await getFile(v.storage_key));
+/** Where the file is stored as a PDF: itself, or printed once and kept. Undefined when it has no printed form here. */
+export async function printedForm(v: { storage_key: string; format: string }): Promise<string | undefined> {
+  if (v.format === 'pdf') return v.storage_key;
   if (viewOf(v.format) !== 'pdf') return undefined;
   const key = `views/${v.storage_key}.pdf`;
-  if ((await storedSize(key)) !== undefined) return new Uint8Array(await getFile(key));
+  if ((await storedSize(key)) !== undefined) return key;
   if (unprintable.get(key)) return undefined;
   const running = printing.get(key);
   if (running) return running.catch(() => undefined);
@@ -58,7 +58,7 @@ export async function printedForm(v: { storage_key: string; format: string }): P
     const ext = v.format === 'hwp3' ? 'hwp' : v.format;
     const pdf = await officeToPdf(new Uint8Array(await getFile(v.storage_key)), ext);
     await putFile(key, pdf);
-    return pdf;
+    return key;
   })();
   printing.set(key, job);
   try {

@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { randomId, sha256 } from '../util/ids.ts';
+import { TtlCache } from '../util/ttl-cache.ts';
 import { loadViewer, type Viewer } from './acl.ts';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
@@ -77,17 +78,16 @@ export async function login(
 export async function viewerFromLogin(loginName: string | undefined): Promise<Viewer | undefined> {
   if (!loginName) return undefined;
   const key = `login:${loginName}`;
-  const hit = viewerCache.get(key);
-  if (hit && Date.now() - hit.at < VIEWER_TTL_MS) return hit.viewer;
+  const kept = viewerCache.get(key);
+  if (kept) return kept;
   const [u] = await sql<{ id: string }[]>`select id from users where login = ${loginName} and not disabled`;
   const viewer = u ? await loadViewer(u.id) : undefined;
-  if (viewer) viewerCache.set(key, { at: Date.now(), viewer });
-  else viewerCache.delete(key);
+  if (viewer) viewerCache.set(key, viewer);
   return viewer;
 }
 
-const viewerCache = new Map<string, { at: number; viewer: Viewer }>();
-const VIEWER_TTL_MS = 15_000;
+/** Who the open sessions and the users a platform acts for are, for fifteen seconds at a time. */
+const viewerCache = new TtlCache<Viewer>(15_000, 10_000);
 
 /** Drop cached permissions in this process, after an administrator changed users, groups or readers. Other processes catch up within the TTL. */
 export const forgetViewers = (): void => viewerCache.clear();
@@ -96,15 +96,12 @@ export const forgetViewers = (): void => viewerCache.clear();
 export async function viewerFromToken(token: string | undefined): Promise<Viewer | undefined> {
   if (!token) return undefined;
   const id = sha256(token);
-  const hit = viewerCache.get(id);
-  if (hit && Date.now() - hit.at < VIEWER_TTL_MS) return hit.viewer;
+  const kept = viewerCache.get(id);
+  if (kept) return kept;
   const [s] = await sql<{ user_id: string }[]>`select user_id from sessions where id = ${id} and expires_at > now()`;
-  if (!s) {
-    viewerCache.delete(id);
-    return undefined;
-  }
+  if (!s) return undefined;
   const viewer = await loadViewer(s.user_id);
-  if (viewer) viewerCache.set(id, { at: Date.now(), viewer });
+  if (viewer) viewerCache.set(id, viewer);
   return viewer;
 }
 

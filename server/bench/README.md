@@ -17,6 +17,7 @@ From `server/`, with the development stack up (`docker compose -f compose.dev.ya
 ```sh
 npm run bench -- fill                 # about 5 minutes and 6 GB for 10,000 documents
 npm run bench -- fill --docs 500      # a smaller wiki, same proportions
+npm run bench -- social --docs 500    # only the blog and the community, written again over what is there
 
 # a server on the bench, on its own port, with no worker and no patrol
 env $(npm run -s bench -- env) PORT=4121 npx tsx src/main-api.ts
@@ -54,6 +55,7 @@ for one group or a pair of groups, at three levels.
 | daily use counts for 60 days, searches, clicks | 1,200,000 / 400,000 / 160,000 |
 | what is read most, and which result each search led to | 116,000 / 160,000 |
 | people, groups | 2,000 / 60 |
+| blog posts, community threads, comments on them | 5,000 / 10,000 / 50,000 |
 | search: pages, passages, names to complete | 136,000 / 1,190,000 / 252,000 |
 
 On disk: 3.7 GB in PostgreSQL and 1.9 GB in OpenSearch.

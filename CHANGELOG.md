@@ -11,6 +11,21 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Reading stays quick as the wiki grows. Every read was timed on a wiki of 2,000 sources and 28,000 pages
+  (`server/bench`), and the ones that went through a whole table no longer do: the wiki's front page answers in 7 ms
+  where it took 300 to 670, and is 5 KB where it was 430 to 670 (it sends its sources a page at a time,
+  `GET /api/wiki/sources`); a source's page in 13 to 50 ms where it took 140 to 190; the blog's figures in 2 where they
+  took 120. A page asks the database for what it shows in three rounds rather than thirty. Migration 052 adds the
+  indexes.
+- A search asks for its key words, its other names and its vector side by side, and says where its time went
+  (`Server-Timing`). What people type is no longer kept in the database as vectors.
+- Files and pictures are sent as they are read from the disk, in parts where a viewer asks for a part, and not again
+  to a browser that has them.
+- The pages listed as leading to a page are the ones most linked to, and sixty of those the reader may read; sixty of
+  all were taken first, and a reader of few groups could be shown almost none.
+- A question's ending is no longer marked as a match in a result's text ("되나" marked every "되").
+- A statement of the API that runs longer than a minute is ended (`DATABASE_STATEMENT_TIMEOUT_MS`), and a search
+  engine that does not answer is waited for 15 seconds.
 - HWP and HWPX files are read with what their text boxes hold (and groups of them, a table in a box kept a table),
   their footnotes after the paragraph that calls them and their endnotes at the end; a notice laid out inside a text
   box was read as empty, and an exam's answers in its endnotes were lost. HWP 3.0 files are read by the same engine,

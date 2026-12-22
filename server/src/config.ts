@@ -43,6 +43,8 @@ function networks(name: string, fallback = ''): string[] {
 
 export const config = {
   databaseUrl: str('DATABASE_URL', 'postgres://kiwi:kiwi@127.0.0.1:54329/kiwi'),
+  /** How long one statement of the API may run (db.ts, limitStatements); 0 for no limit. The worker has none. */
+  databaseStatementMs: num('DATABASE_STATEMENT_TIMEOUT_MS', 60_000),
   opensearchUrl: str('OPENSEARCH_URL', 'http://127.0.0.1:9209'),
   indexPrefix: str('INDEX_PREFIX', 'kiwi'),
   dataDir: resolve(str('DATA_DIR', resolve(import.meta.dirname, '../../data'))),

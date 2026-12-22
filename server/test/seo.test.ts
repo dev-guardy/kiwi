@@ -321,6 +321,7 @@ describe('the reads a page asks for with itself', () => {
       '/api/events?show=changes&limit=8&distinct=1',
       '/api/popular?limit=8&of=wiki',
     ]);
+    expect(at('/wiki', 'kind=slide deck&agent=edp_1')[1]).toBe('/api/wiki/front?kind=slide+deck');
     expect(at('/blog', 'tag=보안&form=howto')).toEqual([
       '/api/me',
       '/api/blog?tag=%EB%B3%B4%EC%95%88&form=howto&size=48',
