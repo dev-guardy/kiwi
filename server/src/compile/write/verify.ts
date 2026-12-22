@@ -4,7 +4,7 @@
 
 import { report } from '../../agents/activity.ts';
 import { prompts, unlabel } from '../../content/index.ts';
-import { chat } from '../../llm/client.ts';
+import { chat, readsOnce } from '../../llm/client.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { estimateTokens } from '../../util/text.ts';
 import {
@@ -25,7 +25,7 @@ import { lineKey } from '../human.ts';
 import { citationAsWord, citedIds, localizeCitations, marksOf, resolveCitations, setMark, units } from '../markup.ts';
 import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
-import { verifierMessage } from './calls.ts';
+import { sharedOpening, verifierMessage } from './calls.ts';
 import { numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
 import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
 import type { DocInfo, Ev } from './types.ts';
@@ -53,8 +53,13 @@ export function verifyReplyCap(shown: string[]): number {
   return Math.min(VERIFY_REPLY_MAX, Math.max(2048, Math.ceil(worst * 1.2)));
 }
 
-/** Lines asked about in one call: twenty verdicts with their quotes fit under the cap with room to spare. */
+/**
+ * Lines asked about in one call. A check takes as long as its longest reply is to write, and a verdict is about as long
+ * as its line: twenty took 18 seconds, half of what writing a page takes. Where the server keeps the passages it has
+ * read, more calls of fewer lines cost little and finish together; elsewhere each call reads all the passages again.
+ */
 const VERIFY_CHUNK = 20;
+const VERIFY_CHUNK_KEPT = 8;
 
 export interface VerifyNote {
   verdict: string;
@@ -245,6 +250,9 @@ export async function verify(
     return q.text;
   };
 
+  // Calls that will read this evidence: a part for every `size` lines.
+  const size = readsOnce('verify') ? VERIFY_CHUNK_KEPT : VERIFY_CHUNK;
+  const checks = Math.max(1, Math.ceil(targets.length / size));
   // A reply cut short, or broken off, has still judged the lines before the break: those verdicts
   // stand and the rest is asked again, in halves when nothing at all came back. A line that has
   // no verdict after that is not published as if it had passed: it is held back (`hold`), and a
@@ -266,6 +274,7 @@ export async function verify(
         system: sharedSystem(),
         maxTokens: verifyReplyCap(shown),
         user: verifierMessage(evidence, shown.join('\n')),
+        ahead: { opening: sharedOpening(evidence), calls: checks },
         json: true,
         stopWhenRepeating: true,
       });
@@ -304,19 +313,16 @@ export async function verify(
   let checkedUnits = 0;
   report('verifying', { progress: { done: 0, total: targets.length } });
   const chunks: Array<typeof targets> = [];
-  for (let i = 0; i < targets.length; i += VERIFY_CHUNK) chunks.push(targets.slice(i, i + VERIFY_CHUNK));
+  for (let i = 0; i < targets.length; i += size) chunks.push(targets.slice(i, i + size));
   if (chunks.length === 0) chunks.push([]);
   const run = async (chunk: typeof targets, c: number) => {
     await check(chunk, c === 0 && checkSummary, 0);
     checkedUnits += chunk.length;
     report('verifying', { progress: { done: checkedUnits, total: targets.length } });
   };
-  // The first chunk goes alone. Every chunk begins with the same instructions and the same
-  // evidence, and a model server that keeps what it has just read (most do; llm_calls records
-  // how much) reads it once and charges the others a fraction. Started together, none of them
-  // finds anything kept: on the pages long enough to need chunks, the evidence is most of the bill.
-  await run(chunks[0]!, 0);
-  await Promise.all(chunks.slice(1).map((chunk, c) => run(chunk, c + 1)));
+  // All at once. They begin with the same instructions and the same evidence, which is read once and ahead of them
+  // where that pays (llm/ahead.ts); before, the first went alone so that the others might find what it had read.
+  await Promise.all(chunks.map((chunk, c) => run(chunk, c)));
   for (const i of goneWithTheirList(lines, new Set(lines.flatMap((_, i) => (out[i] === null ? [i] : [])))))
     out[i] = null;
   return { lines: out, summary: outSummary, stats, notes, support, held };

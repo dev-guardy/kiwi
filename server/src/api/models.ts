@@ -8,6 +8,7 @@
  * A key is taken in and never given back: an answer says only that there is one.
  */
 import { Hono } from 'hono';
+import { runnersForModel } from '../agents/roster.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import type { Key } from '../i18n/index.ts';
@@ -152,6 +153,7 @@ modelsAdmin.put('/', async (c) => {
     await chooseModels(works, by);
     for (const [kind, choice] of works)
       log.info(choice ? 'model chosen' : 'model taken away', { kind, model: choice?.model, by: c.get('viewer').login });
+    if (works.some(([kind]) => kind === 'chat')) await runnersForModel();
     if (!before.writer && writerSet()) await profileUnread();
     if (embeddingsEnabled() && config.embedding.model !== before.embedding) await queueReindex(by);
   }

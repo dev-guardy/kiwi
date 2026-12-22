@@ -63,7 +63,7 @@ import {
   withoutRepeatedLines,
 } from '../shape.ts';
 import { type AmendContext, amendDraft } from './amend.ts';
-import { callWriter, type Gap, writerMessage } from './calls.ts';
+import { callWriter, forLaterCheck, type Gap } from './calls.ts';
 import { COVER_ROUNDS, carriedBy, findGaps, lostIn, patchCoverage } from './carried.ts';
 import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut } from './evidence.ts';
 import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
@@ -256,7 +256,7 @@ export async function build(
     }
 
     report('writing');
-    const draft = await callWriter(topic.kind, writerMessage(topic.kind, renderEvidence(ev, docs), parts), taskId);
+    const draft = await callWriter(topic.kind, renderEvidence(ev, docs), parts, taskId, config.compile.verify ? 1 : 0);
     body = resolveCitations(draft.body.replace(/^#\s+.*\n/, '').replace(MARK, ''), idOf).text;
     summary = resolveCitations(draft.summary, idOf).text;
     body = rewriteLinks(body, offered);
@@ -417,20 +417,12 @@ export async function build(
           const others = new Set<number>();
           for (const [i, l] of lines.entries()) if (!p.added.has(l)) others.add(i);
           // Against the passages the added lines were written from and cite; the rest of the
-          // sources was read once already for the lines that stand.
+          // sources was read once already for the lines that stand (and costs little where it is kept: forLaterCheck).
           const about = new Set([
             ...gaps.map((g) => g.ev.id),
             ...lines.flatMap((l) => (p.added.has(l) ? citedIds(l) : [])),
           ]);
-          const v = await verify(
-            lines,
-            '',
-            ev.filter((e) => about.has(e.id)),
-            docs,
-            others,
-            taskId,
-            false,
-          );
+          const v = await verify(lines, '', forLaterCheck(ev, docs, about), docs, others, taskId, false);
           // A line written to cover a passage stands on what the passage states. One whose only
           // support is the title of its source was made up from the title (claims.ts, titleOnly).
           const source = new Map(ev.map((e) => [e.id, e.document_id]));

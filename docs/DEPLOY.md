@@ -85,9 +85,9 @@ Values used by the deployment only:
 | `OPENSEARCH_HEAP` | `1g` | OpenSearch JVM heap |
 | `OPENSEARCH_DISK_LOW`, `OPENSEARCH_DISK_HIGH`, `OPENSEARCH_DISK_FLOOD` | `4gb`, `3gb`, `2gb` | Free disk space at which OpenSearch gives new data no place, and at which it takes no more writes. Sizes and not percentages, so that a large disk is not refused with tens of gigabytes left |
 | `WORKER_REPLICAS` | `1` | Number of worker containers |
-| `AGENTS`, `AGENTS_MAX` | `WORKER_CONCURRENCY` (6), `32` | Runners working at once on a new installation, and the most an administrator can switch on ([Agents and runners](#agents-and-runners)) |
+| `AGENTS`, `AGENTS_MAX` | 12 with OpenRouter, else 6; `32` | Runners working at once on a new installation, and the most an administrator can switch on ([Agents and runners](#agents-and-runners)) |
 | `WORKER_MAX_SEATS` | `32` | The most runners one worker process may run. Workers share the runners evenly, so lower it only to keep a small machine below its share |
-| `LLM_CONCURRENCY` | `8` | Model calls one process makes at a time |
+| `LLM_CONCURRENCY` | 24 with OpenRouter, else 8 | Model calls one process makes at a time |
 | `WORKER_LEASE_SECONDS` | `900` | A task that runs longer than this is taken to be abandoned and picked up by another worker |
 | `WORKER_STOP_GRACE_SECONDS` | `50` | How long a stopping worker lets its running tasks finish before handing them back to the queue. Keep it under the container's stop grace (1 minute in `compose.yaml`) |
 | `POSTGRES_MAX_CONNECTIONS`, `POSTGRES_SHARED_BUFFERS` | `200`, `256MB` | PostgreSQL limits |
@@ -396,8 +396,9 @@ Two things do the work, and they are counted apart ([GLOSSARY.md](GLOSSARY.md)):
 Everyone who can use the wiki can watch the work in the **Office** (`/office`); what is being worked on is named
 only to people who may read it.
 
-- **How many runners.** `AGENTS` is the number on a new installation (it defaults to `WORKER_CONCURRENCY`, 6;
-  the variable keeps the name it had before runners and agents were told apart). After the first start the
+- **How many runners.** `AGENTS` is the number on a new installation (left empty: 12 where the writing model is
+  reached through OpenRouter, 6 with a server of your own; the variable keeps the name it had before runners and
+  agents were told apart). A model connected in the console later brings its number with it, as long as nobody set one. After the first start the
   number is kept in the database and changed in **Admin → Runners**, up to `AGENTS_MAX` (default 32), taking
   effect within seconds without a restart. Changing `AGENTS` in `.env` later does nothing.
 - **Names.** A runner can be renamed in the console (up to 12 characters, no two alike).
@@ -405,8 +406,8 @@ only to people who may read it.
   or a file read again, by a chosen runner or by whichever is free first. Orders go ahead of ordinary work and
   can be taken back until they start. Rewriting a page that holds lines written by people asks for
   confirmation, because it gives those lines up.
-- **What bounds them.** The work is model calls. One worker process makes at most `LLM_CONCURRENCY` (default 8)
-  calls at a time whatever the number of runners, so more runners than the model server can serve only queue
+- **What bounds them.** The work is model calls. One worker process makes at most `LLM_CONCURRENCY` calls (24 with
+  OpenRouter, else 8) at a time whatever the number of runners, so more runners than the model server can serve only queue
   inside the worker.
 - **With several worker containers** (`WORKER_REPLICAS`), the workers share the runners evenly among themselves
   (8 runners and 2 workers: 4 each). `WORKER_MAX_SEATS` is only a cap, for a machine that should run fewer than
@@ -581,7 +582,7 @@ Change `WORKER_REPLICAS` in `.env` and run `docker compose up -d`. To try it onc
 
 Workers share one task queue in PostgreSQL, and a task about the same thing never runs twice at once, so adding workers is safe. Adding workers does not by itself add concurrency: that is the number of runners ([Agents and runners](#agents-and-runners)). More workers spread the runners over more processes, which matters when one process is short of memory or CPU, and keeps work going when a container is lost.
 
-- **The model server is the limit.** Each worker makes up to `LLM_CONCURRENCY` (default 8) calls at once, so the model server sees up to `WORKER_REPLICAS × LLM_CONCURRENCY` concurrent calls. Add only as much as it can serve.
+- **The model server is the limit.** Each worker makes up to `LLM_CONCURRENCY` calls at once (24 with OpenRouter, else 8), so the model server sees up to `WORKER_REPLICAS × LLM_CONCURRENCY` concurrent calls. Add only as much as it can serve.
 - **Seats.** Workers share the runners evenly; `WORKER_MAX_SEATS` caps what one of them takes (see [Agents and runners](#agents-and-runners)).
 - **Database connections**: `api` and each worker use up to 20 connections. The default `POSTGRES_MAX_CONNECTIONS=200` leaves room for up to 8 workers. Beyond that, raise it.
 - **The watched folder** is scanned by every worker on its own. The same file does not come in twice (when two workers pick it up in the same moment, one logs a warning and steps back), but each worker reads every file in the folder once when it starts. Allow for that with a large folder on a slow network share.

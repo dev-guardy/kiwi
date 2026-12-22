@@ -102,6 +102,9 @@ export const writerTask = (kind: keyof typeof prompts.writer.role): string =>
 export const sharedSystem = (): string => prompts.shared.system;
 
 export const sourcesFirst = (renderedSources: string, task: string, rest: string[] = []): string =>
-  [prompts.shared.sources(renderedSources), prompts.shared.task(task), ...rest].join('\n\n');
+  [sourcesOpening(renderedSources), prompts.shared.task(task), ...rest].join('\n\n');
+
+/** What both messages begin with. Sent by itself ahead of them where the model server keeps what it has read (llm/ahead.ts). */
+export const sourcesOpening = (renderedSources: string): string => prompts.shared.sources(renderedSources);
 
 export const amendSystem = (): string => `${prompts.amend.system}\n\n${prompts.editorialRules}`;

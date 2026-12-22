@@ -31,7 +31,7 @@
  */
 import { z } from 'zod';
 import { config } from '../../config.ts';
-import { chat, chatJson, embeddingsEnabled, modelFor, rerank, rerankEnabled } from '../../llm/client.ts';
+import { callsAtOnce, chat, chatJson, embeddingsEnabled, modelFor, rerank, rerankEnabled } from '../../llm/client.ts';
 import { lexicalFit } from '../../search/clauses.ts';
 import { namedFirst } from '../../search/given.ts';
 import { type BulkOp, bulk, os, SearchError } from '../../search/os.ts';
@@ -97,7 +97,7 @@ const CHILD_DIVISOR = 4;
 /** Documents cut, embedded and indexed at once while an index is built. */
 const DOCUMENTS_AT_ONCE = 4;
 /** Model calls at once while an index is built: as many as the deployment lets through at once (LLM_CONCURRENCY). */
-const BUILDING_AT_ONCE = Math.max(4, config.llm.concurrency);
+const BUILDING_AT_ONCE = Math.max(4, callsAtOnce());
 /** How much of a long document a model is shown to situate one chunk of it: its opening, and what stands around the chunk. */
 const SITUATE_HEAD_TOKENS = 3000;
 const SITUATE_AROUND_TOKENS = 9000;

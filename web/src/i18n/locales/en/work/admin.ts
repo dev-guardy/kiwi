@@ -493,6 +493,7 @@ export const admin = {
   'admin.purpose.relate': 'Relations between sources',
   'admin.purpose.vision': 'Reading figures',
   'admin.purpose.conflicts': 'Finding disagreements',
+  'admin.purpose.ahead': 'Reading shared sources ahead',
   'admin.purpose.review': 'Review',
   'admin.purpose.answer': 'Answer',
 

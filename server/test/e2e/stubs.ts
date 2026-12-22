@@ -388,7 +388,20 @@ export async function startStubModel(o: StubModelOptions): Promise<StubModel> {
             .end(JSON.stringify({ error: { message: 'not found' } }));
           return;
         }
-        const body = JSON.parse(await readBody(req)) as { messages: Array<{ role: string; content: unknown }> };
+        const body = JSON.parse(await readBody(req)) as {
+          messages: Array<{ role: string; content: unknown }>;
+          max_tokens?: number;
+        };
+        // What several calls begin with, sent ahead of them for one token of reply (llm/ahead.ts): no role's work.
+        if (body.max_tokens === 1) {
+          res.writeHead(200, { 'content-type': 'application/json' }).end(
+            JSON.stringify({
+              choices: [{ message: { role: 'assistant', content: '.' }, finish_reason: 'length' }],
+              usage: { prompt_tokens: 1, completion_tokens: 1 },
+            }),
+          );
+          return;
+        }
         const system = String(body.messages.find((m) => m.role === 'system')?.content ?? '');
         const user = String(body.messages.find((m) => m.role === 'user')?.content ?? '');
         // A shared system prompt names no role: the task after the sources does.

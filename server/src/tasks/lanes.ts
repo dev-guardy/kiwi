@@ -17,6 +17,7 @@
  * Everything here is a rule on plain values. The queries that feed them are in queue.ts.
  */
 import { config } from '../config.ts';
+import { callsAtOnce } from '../llm/client.ts';
 
 export type Lane = 'control' | 'light' | 'intake' | 'web' | 'model';
 /** Every lane, in the order a free agent looks at lanes that are otherwise equal. */
@@ -73,7 +74,7 @@ export function laneCaps(): Record<Lane, number> {
     intake: Math.max(1, config.vision.concurrency),
     // Fetching from the web waits on other people's servers; how politely is kept per host (web/intake.ts).
     web: Math.max(1, config.web.concurrency),
-    model: Math.max(1, config.llm.concurrency),
+    model: callsAtOnce(),
   };
 }
 

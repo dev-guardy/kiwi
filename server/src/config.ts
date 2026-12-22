@@ -156,7 +156,8 @@ export const config = {
     maxOutputTokens: num('LLM_MAX_OUTPUT_TOKENS', 16_000),
     // What the model takes in at once, where it was chosen in the console and its server says (llm/window.ts).
     window: undefined as Window | undefined,
-    concurrency: num('LLM_CONCURRENCY', 8),
+    // Calls at a time from one process. 0: by the provider (llm/provider.ts, atOnce).
+    concurrency: num('LLM_CONCURRENCY', 0),
     timeoutMs: num('LLM_TIMEOUT_MS', 300_000),
     // off | low | medium | high: how much a model that can think does so before it answers. The pipeline asks for
     // JSON and plain answers and never reads the thinking, so it is off unless a model writes better with it.
@@ -273,7 +274,8 @@ export const config = {
   // Agents: the seats work is done at. The number of enabled seats is set in the admin console and
   // kept in the database; AGENTS is only what a new installation starts with.
   agents: {
-    initial: num('AGENTS', num('WORKER_CONCURRENCY', 6)),
+    // Runners on a new installation. 0: by the writing model's provider (agents/roster.ts, startingRunners).
+    initial: num('AGENTS', 0),
     max: num('AGENTS_MAX', 32),
     // The most seats one worker process may hold. Worker processes share the enabled seats evenly
     // among themselves; this only caps what a single one takes (a small machine among large ones).

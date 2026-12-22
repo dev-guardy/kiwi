@@ -24,9 +24,11 @@ const model: Server = createServer((req, res) => {
   let raw = '';
   req.on('data', (c: Buffer) => (raw += c.toString()));
   req.on('end', () => {
-    const body = JSON.parse(raw) as { messages: Array<{ role: string; content: string }> };
-    asked.push(body.messages.find((m) => m.role === 'user')?.content ?? '');
-    const content = JSON.stringify(replies.shift() ?? { editorial: [] });
+    const body = JSON.parse(raw) as { messages: Array<{ role: string; content: string }>; max_tokens?: number };
+    // What a round's questions begin with, read ahead of them (llm/ahead.ts), is no question.
+    const ahead = body.max_tokens === 1;
+    if (!ahead) asked.push(body.messages.find((m) => m.role === 'user')?.content ?? '');
+    const content = ahead ? '.' : JSON.stringify(replies.shift() ?? { editorial: [] });
     res.writeHead(200, { 'content-type': 'application/json' }).end(
       JSON.stringify({
         choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],

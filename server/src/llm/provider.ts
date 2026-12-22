@@ -46,6 +46,13 @@ export function reasoningOf(setting: string | undefined): Reasoning {
   return level;
 }
 
+/**
+ * How many calls to make at a time where nobody set it (`LLM_CONCURRENCY`): a router to hosted models serves many at
+ * once, and a page being checked asks for several; a server of one's own is given what one GPU answers well.
+ */
+export const atOnce = (setting: number, provider: Provider): number =>
+  Math.max(1, setting > 0 ? setting : provider === 'openrouter' ? 24 : 8);
+
 /** What a request to this provider carries to set how much its model thinks. */
 export function reasoningBody(provider: Provider, reasoning: Reasoning): Record<string, unknown> {
   switch (provider) {

@@ -297,6 +297,27 @@ describe.skipIf(!db)('the queue', () => {
     expect(order).toHaveLength(schedule.PULL_PAGES + 3 + 1 + 3);
   });
 
+  it('starts with the runners the writing model takes, until someone sets their number', async () => {
+    const { ensureSeats, runnersForModel, setAgentCount } = await import('../src/agents/roster.ts');
+    const { live } = await import('../src/config.ts');
+    const { forgetSetting } = await import('../src/settings.ts');
+    const own = live.llm.baseUrl;
+    const enabled = async () => (await sql<{ n: number }[]>`select count(*)::int as n from agents where enabled`)[0]!.n;
+    await sql`delete from settings where key = 'agents.count'`;
+    forgetSetting('agents.count');
+    expect(await ensureSeats()).toBe(6);
+    live.llm.baseUrl = 'https://openrouter.ai/api/v1';
+    try {
+      await runnersForModel();
+      expect(await enabled()).toBe(12);
+      await setAgentCount(6, 'usr_admin');
+      await runnersForModel();
+      expect(await enabled()).toBe(6);
+    } finally {
+      live.llm.baseUrl = own;
+    }
+  });
+
   it('shares the seats out among the worker processes that are alive', async () => {
     const { ensureSeats, fairShare, setAgentCount } = await import('../src/agents/roster.ts');
     await ensureSeats();

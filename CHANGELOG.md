@@ -11,6 +11,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Pages are written sooner and for less with a hosted model. What a page's calls begin with alike, its sources, is read
+  once ahead of them, and the calls after it are charged a fifth for it; its lines are checked in smaller parts, all at
+  once. The same twelve pages took 42 seconds where they took 66 (the middle one), and cost 11% less. How many calls
+  and tasks go on at a time follows the provider where nobody set it: 24 and 12 through OpenRouter, 8 and 6 otherwise.
 - Reading stays quick as the wiki grows. Every read was timed on a wiki of 2,000 sources and 28,000 pages
   (`server/bench`), and the ones that went through a whole table no longer do: the wiki's front page answers in 7 ms
   where it took 300 to 670, and is 5 KB where it was 430 to 670 (it sends its sources a page at a time,

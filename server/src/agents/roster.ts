@@ -8,7 +8,8 @@
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { defaultLocale, LOCALES, type Locale, translator } from '../i18n/index.ts';
-import { getSetting, setSetting } from '../settings.ts';
+import { providers } from '../llm/client.ts';
+import { forgetSetting, getSetting, setSetting } from '../settings.ts';
 
 /** A holder that has not been heard from for this long has left its seat. */
 export const SEAT_STALE_SECONDS = 45;
@@ -39,6 +40,14 @@ function lookOf(seat: number): { skin: number; hair: number; hairColor: number; 
   };
 }
 
+/**
+ * Runners on a new installation where nobody said how many (`AGENTS`). A task spends nearly all its time waiting for the
+ * writing model: a router to hosted models answers a dozen tasks as fast as one, a server of one's own what its GPU takes.
+ */
+const STARTING_RUNNERS = { hosted: 12, own: 6 };
+const startingRunners = (): number =>
+  config.agents.initial || (providers.chat === 'openrouter' ? STARTING_RUNNERS.hosted : STARTING_RUNNERS.own);
+
 /** Make sure every seat exists and the configured number is enabled. Safe to call from every process at start. */
 export async function ensureSeats(): Promise<number> {
   const max = Math.max(1, config.agents.max);
@@ -57,11 +66,28 @@ export async function ensureSeats(): Promise<number> {
               and not exists (select 1 from agents o where lower(o.name) = lower(${r.name}) and o.id <> ${r.id})`;
   }
   const wanted = await getSetting<number | null>('agents.count', null);
-  const count = Math.min(max, Math.max(1, wanted ?? config.agents.initial));
+  const count = Math.min(max, Math.max(1, wanted ?? startingRunners()));
   if (wanted === null)
     await sql`insert into settings (key, value) values ('agents.count', ${sql.json(count as never)}) on conflict (key) do nothing`;
   await sql`update agents set enabled = (seat <= ${count}) where enabled is distinct from (seat <= ${count})`;
   return count;
+}
+
+/**
+ * After a writing model is connected in the console: an installation that started without one began with the runners
+ * for a server of its own. Their number is made what this model takes, unless an administrator or `AGENTS` set it.
+ */
+export async function runnersForModel(): Promise<void> {
+  const count = Math.min(config.agents.max, startingRunners());
+  const [row] = await sql<{ value: number }[]>`
+    update settings set value = ${sql.json(count as never)}, updated_at = now()
+    where key = 'agents.count' and updated_by is null and value in (${sql.json(STARTING_RUNNERS.own as never)}, ${sql.json(STARTING_RUNNERS.hosted as never)})
+      and value <> ${sql.json(count as never)}
+    returning value`;
+  if (!row) return;
+  forgetSetting('agents.count');
+  await sql`update agents set enabled = (seat <= ${count}) where enabled is distinct from (seat <= ${count})`;
+  await sql`select pg_notify('agents', 'seats')`;
 }
 
 /** How many agents work at once. Takes effect within seconds: a seat switched off is left when its task ends. */

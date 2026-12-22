@@ -10,6 +10,7 @@ import { support, withoutQuoteSection } from '../amend.ts';
 import type { LineSupport } from '../claims.ts';
 import { citedIds, localizeCitations, MARK, numberHaystack, resolveCitations, sentencesOf, units } from '../markup.ts';
 import { leadSentencesInBody } from '../shape.ts';
+import { forLaterCheck } from './calls.ts';
 import { CITE, hardNumbers, inText, stripMarksKeepLines, tidy, wordsOf } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
 import type { DocInfo, Ev } from './types.ts';
@@ -111,14 +112,7 @@ export async function repairLead(
     let support = new Map<string, LineSupport>();
     if (config.compile.verify) {
       const cited = new Set(citedIds(lead));
-      const v = await verify(
-        [],
-        lead,
-        ev.filter((e) => cited.has(e.id)),
-        docs,
-        new Set(),
-        taskId,
-      );
+      const v = await verify([], lead, forLaterCheck(ev, docs, cited), docs, new Set(), taskId);
       lead = v.stats.failed ? null : v.summary;
       support = v.support;
     }

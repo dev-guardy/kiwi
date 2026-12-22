@@ -9,8 +9,9 @@ import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens } from '../util/text.ts';
 import { TtlCache } from '../util/ttl-cache.ts';
+import { type Ahead, ReadAhead, sessionOf } from './ahead.ts';
 import { bearer, HttpError, post } from './http.ts';
-import { requestExtras } from './provider.ts';
+import { atOnce, requestExtras } from './provider.ts';
 import { sendAdapted } from './quirks.ts';
 import { beforeLoop, repeating } from './repeat.ts';
 import { readStream, type Usage } from './stream.ts';
@@ -22,7 +23,7 @@ import { replyRoom } from './window.ts';
  * on a GPU server inside a closed network.
  */
 
-const gate = new Semaphore(config.llm.concurrency);
+const gate = new Semaphore(() => callsAtOnce());
 
 /** What requests to an endpoint carry, worked out again when what it is worked out from changes (llm/chosen.ts). */
 function extrasOf(read: () => Parameters<typeof requestExtras>[0]): () => ReturnType<typeof requestExtras> {
@@ -72,6 +73,9 @@ export const providers = {
     return forVision().provider;
   },
 };
+
+/** How many calls this process makes to the writing model at a time. */
+export const callsAtOnce = (): number => atOnce(config.llm.concurrency, providers.chat);
 
 /** Whether a model to write with is set at all (in the server's settings, or in the console: llm/chosen.ts). */
 export const writerSet = (): boolean => !!config.llm.baseUrl && !!config.llm.model;
@@ -138,6 +142,8 @@ export interface ChatOptions {
    * out that the database is unreachable or not migrated, which is exactly when records fail.
    */
   probe?: boolean;
+  /** The part of the message other calls begin with too, and how many of them there will be (llm/ahead.ts). */
+  ahead?: Ahead;
 }
 
 export interface ChatResult {
@@ -228,6 +234,18 @@ async function postWatching(
     clearTimeout(timer);
   }
 }
+
+/** What calls begin with alike is read once, ahead of them. */
+export const readAhead = new ReadAhead();
+/** The stage's model at its address, as what was learned of it is kept. */
+const learnedAs = (stage: Stage): string => `${config.llm.baseUrl}\n${modelFor(stage)}`;
+/** Whether calls of a stage that begin alike cost little more than one: its server keeps what it has read. */
+export const readsOnce = (stage: Stage): boolean => providers.chat === 'vllm' || readAhead.helps(learnedAs(stage));
+/** Whether a call of a stage that begins so would find its beginning kept. */
+export const isKept = (stage: Stage, system: string, opening: string, json: boolean): boolean =>
+  readAhead.keeps(learnedAs(stage), forModel(system), forModel(opening), json);
+/** A beginning is read in a second or two; a call does not wait longer for it to be read ahead. */
+const AHEAD_TIMEOUT_MS = 20_000;
 
 const retryable = (e: unknown) =>
   !(e instanceof HttpError) || e.status === 408 || e.status === 409 || e.status === 429 || e.status >= 500;
@@ -360,6 +378,45 @@ export function resetRecording(): void {
 const reportedCost = (u: Usage | undefined): number | null =>
   typeof u?.cost === 'number' && Number.isFinite(u.cost) ? u.cost : null;
 
+/**
+ * Sends what several calls begin with by itself, for one token of reply: the server has then read it, and charges and
+ * takes a fraction for it in the calls that follow (llm/ahead.ts). Recorded as a call of its own.
+ */
+async function readBeginning(
+  o: ChatOptions,
+  at: { baseUrl: string; apiKey: string | undefined; model: string },
+  opening: string,
+  extras: Record<string, unknown>,
+): Promise<void> {
+  const started = Date.now();
+  const purpose = 'read.ahead';
+  const data = (await gate.run(() =>
+    sendAdapted(
+      at,
+      {
+        model: at.model,
+        messages: [{ role: 'system', content: o.system }, ...(opening ? [{ role: 'user', content: opening }] : [])],
+        temperature: 0,
+        max_tokens: 1,
+        ...(o.json ? { response_format: { type: 'json_object' } } : {}),
+        ...extras,
+      },
+      (body) => post(`${at.baseUrl}/chat/completions`, at.apiKey, body, AHEAD_TIMEOUT_MS),
+    ),
+  )) as { usage?: Usage };
+  await record(
+    { ...(o.taskId ? { taskId: o.taskId } : {}), purpose, estimate: { prompt: `${o.system}\n${opening}`, reply: '' } },
+    at.model,
+    {
+      promptTokens: data.usage?.prompt_tokens ?? 0,
+      completionTokens: data.usage?.completion_tokens ?? 0,
+      cachedTokens: cachedOf(data.usage),
+      ms: Date.now() - started,
+    },
+    reportedCost(data.usage),
+  );
+}
+
 export async function chat(given: ChatOptions): Promise<ChatResult> {
   // No model is shown a picture's token, whatever asks it: tokens are put back where pictures belong by code.
   const o = { ...given, system: forModel(given.system), user: forModel(given.user) };
@@ -381,6 +438,17 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
     ? (url: string, key: string | undefined, body: Record<string, unknown>, ms: number) =>
         postWatching(url, key, body, ms, o.purpose)
     : post;
+  const extras = (seeing ? forVision() : forChat()).body;
+  const router = !seeing && providers.chat === 'openrouter';
+  const opening = forModel(o.ahead?.opening ?? '');
+  // One upstream for the calls that begin alike: what they share is kept there and nowhere else.
+  const routed = { ...(router ? { session_id: sessionOf(model, o.system, opening) } : {}), ...extras };
+  const placed =
+    seeing || o.probe || providers.chat === 'vllm'
+      ? undefined
+      : await readAhead.before(`${baseUrl}\n${model}`, o.system, !!o.json, o.ahead && { ...o.ahead, opening }, () =>
+          readBeginning(o, { baseUrl, apiKey, model }, opening, routed),
+        );
   const started = Date.now();
   try {
     const data = (await gate.run(() =>
@@ -408,7 +476,7 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
             max_tokens: maxTokens,
             ...(o.json ? { response_format: { type: 'json_object' } } : {}),
             ...(watched ? { stream: true, stream_options: { include_usage: true } } : {}),
-            ...(seeing ? forVision() : forChat()).body,
+            ...(placed ? routed : extras),
           },
           (body) => send(`${baseUrl}/chat/completions`, apiKey, body, config.llm.timeoutMs),
         ),
@@ -418,6 +486,7 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
       usage?: Usage;
       error?: { message?: string };
     };
+    readAhead.after(placed, cachedOf(data.usage));
     const choice = data.choices?.[0];
     const text = choice?.message?.content ?? '';
     if (!text.trim())

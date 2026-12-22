@@ -286,6 +286,7 @@ const PURPOSE: Array<[prefix: string, label: Key]> = [
   ['patrol.conflicts', 'admin.purpose.conflicts'],
   ['review', 'admin.purpose.review'],
   ['answer', 'admin.purpose.answer'],
+  ['read.ahead', 'admin.purpose.ahead'],
 ];
 const purposeLabel = (t: Translate, p: string) => {
   const hit = PURPOSE.find(([prefix]) => p === prefix || p.startsWith(`${prefix}.`));
