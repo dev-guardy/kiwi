@@ -103,4 +103,34 @@ describe('answers kept fresh', () => {
     await kept.get('c', () => made('c'));
     expect(made).toHaveBeenCalledTimes(4);
   });
+
+  it('keeps an answer for as long as working it out was worth', async () => {
+    // A hundred times what it took: a quick answer is soon asked for again, a slow one is kept as long as it may be.
+    const clock = vi.spyOn(performance, 'now');
+    const kept = new KeptFresh<string>(60_000, 600_000, 10, 100);
+    const taking = (ms: number, value: string) =>
+      vi.fn(async () => {
+        clock.mockReturnValue(base + ms);
+        return value;
+      });
+    const base = 1000;
+    clock.mockReturnValue(base);
+    const quick = taking(5, 'nothing yet');
+    await kept.get('small', quick);
+    await turn();
+    vi.advanceTimersByTime(400);
+    await kept.get('small', quick);
+    expect(quick).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(6_000);
+    clock.mockReturnValue(base);
+    expect(await kept.get('small', taking(5, 'a page'))).toBe('a page');
+    clock.mockReturnValue(base);
+    const slow = taking(700, 'many');
+    await kept.get('large', slow);
+    await turn();
+    vi.advanceTimersByTime(59_000);
+    await kept.get('large', slow);
+    expect(slow).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+  });
 });

@@ -7,8 +7,11 @@ import { KeptFresh } from './kept-fresh.ts';
  */
 const all: Array<{ clear(): void }> = [];
 
+/** How many times as long as it took an answer is kept: a hundredth of the time, at most, goes into working it out again. */
+const WORTH = 100;
+
 export function keptByScope<T>(freshMs: number, staleMs: number, max = 500): KeptFresh<T> {
-  const kept = new KeptFresh<T>(freshMs, staleMs, max);
+  const kept = new KeptFresh<T>(freshMs, staleMs, max, WORTH);
   all.push(kept);
   return kept;
 }
