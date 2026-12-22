@@ -3059,18 +3059,6 @@ p.home-scope {
 .rail li a.on .toc-num {
   color: inherit;
 }
-/* Beside a page of the wiki the contents come in once the box of contents at the start of the text is passed. */
-.rail-contents {
-  transition:
-    opacity var(--dur-2) var(--ease-out),
-    translate var(--dur-2) var(--ease-out);
-}
-@starting-style {
-  .rail-contents {
-    opacity: 0;
-    translate: 0 var(--move-1);
-  }
-}
 .article-head .crumb {
   display: flex;
   flex-wrap: wrap;
@@ -5335,23 +5323,6 @@ dialog.sheet-original .sheet-body {
   text-decoration: underline dotted var(--text-3);
   text-underline-offset: 0.2em;
   cursor: help;
-}
-
-/* The line under the byline that says what the last change of the content was, and the way to see it. */
-.change-line {
-  margin: var(--sp-5) 0 0;
-  font-size: var(--fs-small);
-  line-height: var(--lh-snug);
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-.change-line a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: var(--sp-4);
-  white-space: nowrap;
-  vertical-align: bottom;
 }
 
 /* A newer revision published while the page was open: said at the bottom of the window, never
@@ -8135,12 +8106,10 @@ html.ssr-first #root {
   padding: var(--sp-16) var(--sp-12) var(--sp-48);
   line-height: var(--lh-prose);
   overflow-wrap: anywhere;
-}
-/* A page written as running text (a list, a thread) is not the app's layout: shown at once, it would be seen to turn
-   into the app a moment later. It is held back that moment, under the bar: where the app takes the page over quickly
-   the reader never sees it; on a slow line it comes in then, and gives way to the app when that is ready. An article,
-   written in the app's own frame, is shown at once. */
-#ssr.text main:not(:has(> .reader)) {
+  /* A page written as running text (a list, a thread) is not the app's layout: shown at once, it would be seen to turn
+     into the app a moment later. It is held back that moment, under the bar: where the app takes the page over quickly
+     the reader never sees it; on a slow line it comes in then, and gives way to the app when that is ready. A page
+     written in the app's own frame (an article) is shown at once. */
   animation: ssr-text-in var(--dur-2) var(--ease-out) var(--ssr-hold) both;
 }
 @keyframes ssr-text-in {
@@ -8152,15 +8121,6 @@ html.ssr-first #root {
 /* Given way to the app before it was shown, it stays unseen while it leaves; shown already, it fades with the rest. */
 #ssr.leaving main {
   animation-play-state: paused;
-}
-/* An article the server wrote is in the app's own frame (seo.ts): the reader's grid, the rail a place held empty, so
-   these rules lay it out as they lay out the app's. The written page's own measure gives way to it. */
-#ssr.text main:has(> .reader) {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  line-height: inherit;
-  overflow-wrap: normal;
 }
 /* Where the app shows no rail (narrower than three columns), the server's rail is not there either. */
 @media (max-width: 1100px) {

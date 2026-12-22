@@ -9,6 +9,7 @@ import {
   type HomeView,
   headerHtml,
   homeHtml,
+  infoboxHtml,
   keepJoined,
   notFoundHtml,
   postHeadHtml,
@@ -234,15 +235,7 @@ describe('an article’s head as the server writes it', () => {
     see_also: [],
     links: {},
     revision: { seq: 3, created_at: at, author_type: 'ai', author_name: null, model: 'm', count: 3 },
-    content_revision: {
-      seq: 2,
-      prev_seq: 1,
-      created_at: at,
-      note: '‘절차’ 절 고침',
-      change_kind: 'update',
-      author_type: 'ai',
-      author_name: null,
-    },
+    content_revision: { seq: 2, created_at: at },
     sources: [{ issued: '2026-03-01' }],
     segments: [{ id: 'seg_a' }, { id: 'seg_b' }],
     as_of: null,
@@ -266,29 +259,34 @@ describe('an article’s head as the server writes it', () => {
     expect(html).toContain('<span class="sr-only">분류</span>');
     expect(html).toContain('주제');
     expect(html).toContain('<a href="/a/art_0-%EB%8B%B9%EC%A7%81%20%EC%98%88%EA%B7%9C">당직 예규</a>');
-    expect(html).toContain(
-      '<p class="change-line"><span>최근 변경: ‘절차’ 절 고침</span><a href="/a/art_1/diff?from=1&amp;to=2">',
-    );
   });
+});
 
-  it('says nothing about a change that only says the page was written again', () => {
-    const html = articleHeadHtml(
-      en,
-      head({
-        content_revision: {
-          seq: 2,
-          prev_seq: 1,
-          created_at: at,
-          note: 'Rewritten',
-          change_kind: 'update',
-          author_type: 'ai',
-          author_name: null,
-        },
-      }),
-      articlePath,
+describe('the box of a source’s facts as the server writes it', () => {
+  const doc = {
+    id: 'doc_1',
+    title: '당직 예규',
+    issuer: '총무과',
+    issued: '2026-03-01',
+    rule_no: '제4호',
+    doc_type: 'rule',
+  };
+  it('says when it was issued and took effect, what was changed, and what file it is', () => {
+    const html = infoboxHtml(
+      ko,
+      { ...doc, effective: '2026-04-01', revision_kind: '일부개정', format: 'hwp', pages: 11 },
+      null,
     );
-    expect(html).not.toContain('change-line');
-    expect(html).toContain('Written by AI');
+    expect(html).toContain(
+      '<th scope="row">발행/시행일</th><td>2026.03.01 / 2026.04.01<span class="infobox-quiet"> 일부개정</span></td>',
+    );
+    expect(html).toContain('<span class="infobox-format">HWP</span>원문 보기<span class="infobox-quiet">11쪽</span>');
+  });
+  it('gives one date where it took effect the day it was issued', () => {
+    const html = infoboxHtml(en, { ...doc, effective: '2026-03-01', pages: 1 }, null);
+    expect(html).toContain('<th scope="row">Issued</th>');
+    expect(html).toContain('1 page<');
+    expect(html).not.toContain(' / ');
   });
 });
 
@@ -336,16 +334,7 @@ describe('a post’s head as the server writes it', () => {
   });
 
   it('says a post was rewritten, and when, once it has been', () => {
-    const rewritten = {
-      seq: 2,
-      prev_seq: 1,
-      created_at: at,
-      note: '',
-      change_kind: 'update',
-      author_type: 'ai',
-      author_name: null,
-    };
-    const html = postHeadHtml(ko, post({ content_revision: rewritten }), '');
+    const html = postHeadHtml(ko, post({ content_revision: { seq: 2, created_at: at } }), '');
     expect(html).toMatch(/4분 분량 · 글 수정 <time [^>]+>2시간 전<\/time><\/small>/);
     expect(html).not.toContain('class="dek"');
   });

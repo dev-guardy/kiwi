@@ -578,6 +578,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Opening a page from a link, its contents list and facts no longer jump when the app takes over: the page the server
+  sends is the one the app draws, with the source's effective date, kind of revision, format and pages.
 - With no model connected, the drive says that what arrives waits for one, instead of "The agents are filing", and
   the mark beside Sources counts only work that can go on; both turned for ever in an installation without a model.
   They say as much while the agents are paused or the budget is spent. The mark asks for its number alone

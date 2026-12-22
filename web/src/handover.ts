@@ -81,7 +81,7 @@ export function handOver(): void {
     // A page the server wrote in the app's own shape (the home page, a page of the wiki, a post) is swapped in one
     // frame: nothing on it moves. One it wrote as running text (a thread, a list) is not the app's layout: it fades
     // out over the app, at the top of the page where the reader still is, rather than vanishing.
-    const shaped = !written.classList.contains('text') || !!written.querySelector('.article-head');
+    const shaped = !written.classList.contains('text');
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (shaped || calm || window.scrollY > FADE_WITHIN_PX) written.remove();
     else {

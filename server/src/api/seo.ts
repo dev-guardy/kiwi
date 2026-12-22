@@ -909,6 +909,7 @@ function articlePage(t: Translate, base: string, a: ArticleRow, head?: ArticleHe
     ],
     // The article as the app lays it out (its head, the lead, the text in the app's measure and type),
     // so nothing moves when the app takes the page over.
+    shape: 'app',
     body: [
       // In the app's own frame (pages/Article.tsx): the reader's grid in the style of the page, the contents' rail a
       // place held empty beside a page of the wiki, so the text stands where the app will draw it.

@@ -68,21 +68,18 @@ export const kiwiMark = (size: number): string =>
   `<svg class="kiwi-logo kiwi-mark" width="${size / 16}rem" height="${size / 16}rem" viewBox="62 242 550 550" fill="currentColor" aria-hidden="true">` +
   `<rect class="kiwi-line" x="533" y="686" width="63" height="18" rx="9"/><path fill-rule="evenodd" d="${KIWI_BIRD}"/><circle cx="448" cy="507" r="13.5"/></svg>`;
 
+const KIND_SHAPE: Record<string, string> = {
+  source: SHAPES.doc,
+  changes: SHAPES.diff,
+  concept: SHAPES.tag,
+  synthesis: SHAPES.files,
+  post: SHAPES.feather,
+  thread: SHAPES.chat,
+};
 /** `KindIcon`: the small mark that says what kind of thing a row is about. */
 function kindIcon(kind: string): string {
-  const [cls, shape] =
-    kind === 'source'
-      ? ['source', SHAPES.doc]
-      : kind === 'changes'
-        ? ['changes', SHAPES.diff]
-        : kind === 'concept'
-          ? ['concept', SHAPES.tag]
-          : kind === 'post'
-            ? ['post', SHAPES.feather]
-            : kind === 'thread'
-              ? ['thread', SHAPES.chat]
-              : ['', SHAPES.book];
-  return `<span class="kind-dot ${cls}">${icon(16, shape)}</span>`;
+  const shape = KIND_SHAPE[kind];
+  return `<span class="kind-dot ${shape ? kind : ''}">${icon(16, shape ?? SHAPES.book)}</span>`;
 }
 
 /* ───────────────────────── dates (web/src/util.ts) ───────────────────────── */
@@ -569,6 +566,10 @@ export interface ArticleHeadView {
     rule_no?: string | null;
     kind?: string | null;
     doc_type?: string | null;
+    effective?: string | null;
+    revision_kind?: string | null;
+    format?: string | null;
+    pages?: number | null;
   } | null;
   overview: { id: string } | null;
   family: Array<{ id: string; kind: string }>;
@@ -588,15 +589,7 @@ export interface ArticleHeadView {
     model: string | null;
     count: number;
   };
-  content_revision: {
-    seq: number;
-    prev_seq: number | null;
-    created_at: Date;
-    note: string;
-    change_kind: string;
-    author_type: string;
-    author_name: string | null;
-  } | null;
+  content_revision: { seq: number; created_at: Date } | null;
   sources: Array<{ issued?: string | null; issuer?: string | null }>;
   segments: Array<{ id: string; document_id?: string; current?: boolean; text?: string }>;
   as_of: string | null;
@@ -734,8 +727,6 @@ const PAGE_KIND: Record<string, Parameters<Translate>[0]> = {
   explainer: 'page.article.pageKind.explainer',
   roundup: 'page.article.pageKind.roundup',
 };
-/** A writer's note that only says the page was written again (web/src/pages/revisions.ts, noteBesides). */
-const BARE_NOTES = new Set(['다시 작성', 'Rewritten']);
 
 /**
  * The head of an article as the app draws it: what kind of page, the source it belongs to, the
@@ -768,8 +759,8 @@ function voicesOf(t: Translate, sources: ArticleHeadView['sources']): string {
 
 /**
  * The box of a source's facts beside its overview, as the app draws it (web: components/SourcePanel.tsx,
- * SourceInfobox): its kind, issuer, number, date, as-of day and a way into the file. The file's format and length
- * come with the app; the box has as many lines either way, so nothing under it moves.
+ * SourceInfobox): its kind, issuer, number, when it was issued and took effect, as-of day, and a way into the file with
+ * its format and length.
  */
 export function infoboxHtml(
   t: Translate,
@@ -787,15 +778,22 @@ export function infoboxHtml(
       ) ?? kindCode)
     : '';
   const row = (label: string, value: string) => `<tr><th scope="row">${esc(label)}</th><td>${value}</td></tr>`;
+  const quiet = (text: string) => `<span class="infobox-quiet">${esc(text)}</span>`;
+  const dates = [doc.issued, doc.effective === doc.issued ? null : doc.effective].filter((d) => !!d);
   return `<div class="infobox"><table><caption>${esc(shownDots(doc.title))}</caption><tbody>${[
     kind ? row(t('page.box.kind'), esc(kind)) : '',
     doc.issuer ? row(t('page.box.issuer'), esc(doc.issuer)) : '',
     doc.rule_no ? row(t('page.box.number'), esc(doc.rule_no)) : '',
-    doc.issued ? row(t('page.box.issued'), esc(dayText(t, doc.issued))) : '',
+    dates.length
+      ? row(
+          t(dates.length > 1 ? 'page.box.dates' : 'page.box.issued'),
+          `${esc(dates.map((d) => dayText(t, d!)).join(' / '))}${doc.revision_kind ? quiet(` ${doc.revision_kind}`) : ''}`,
+        )
+      : '',
     asOf ? row(t('page.box.asOf'), esc(dayText(t, asOf))) : '',
     row(
       t('page.box.file'),
-      `<a href="/d/${esc(doc.id)}" class="infobox-file">${esc(t('page.box.open'))}${icon(13, SHAPES.external)}</a>`,
+      `<a href="/d/${esc(doc.id)}" class="infobox-file">${doc.format ? `<span class="infobox-format">${esc(doc.format.toUpperCase())}</span>` : ''}${esc(t('page.box.open'))}${doc.pages ? quiet(t.n('page.box.pages', doc.pages)) : ''}${icon(13, SHAPES.external)}</a>`,
     ),
   ].join('')}</tbody></table></div>`;
 }
@@ -837,12 +835,7 @@ export function articleHeadHtml(
     : '';
   const cited = citedOf(a);
   const asOf = asOfOf(a);
-  const content = a.content_revision ?? {
-    ...a.revision,
-    prev_seq: a.revision.seq > 1 ? a.revision.seq - 1 : null,
-    change_kind: '',
-    note: '',
-  };
+  const content = a.content_revision ?? a.revision;
   const voices = a.kind === 'synthesis' ? voicesOf(t, a.sources) : '';
   const facts = [
     a.revision.author_type === 'user'
@@ -856,15 +849,6 @@ export function articleHeadHtml(
         : '',
     knowledgeHtml(t, a.knowledge),
   ].join('');
-  const raw = (content.note ?? '').trim();
-  const note = content.seq > 1 && content.change_kind !== 'create' && raw && !BARE_NOTES.has(raw) ? raw : '';
-  const change = note
-    ? `<p class="change-line"><span>${esc(content.author_type === 'user' ? t('page.article.change.byPerson', { name: content.author_name ?? t('page.article.anEditor'), note }) : t('page.article.change', { note }))}</span>${
-        content.prev_seq !== null
-          ? `<a href="/a/${esc(a.id)}/diff?from=${content.prev_seq}&amp;to=${content.seq}">${icon(14, SHAPES.diff)} ${esc(t('page.article.compare'))}</a>`
-          : ''
-      }</p>`
-    : '';
   // The head as the app sets a page of the wiki (web: pages/Article.tsx WikiHead): the title, one line of facts (who
   // wrote it, from what, when it last changed), then what it is filed under with the page's tools at the line's end.
   // A post keeps its own head.
@@ -914,7 +898,6 @@ export function articleHeadHtml(
     `<div class="wiki-facts">${facts}<span class="item">${stamp}</span></div>`,
     `<div class="wiki-strip"><p class="classify"><span class="sr-only">${esc(t('page.article.classify'))}</span><span class="classify-list">${filed}</span></p><nav class="wiki-tools" aria-label="${esc(t('page.article.tools'))}">${tools}</nav></div>`,
     seeAlso ? seeAlso.replace('<div class="aka">', '<p class="wiki-related">').replace(/<\/div>$/, '</p>') : '',
-    change,
     `</header>`,
   ].join('');
 }
