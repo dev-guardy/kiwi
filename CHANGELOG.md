@@ -578,6 +578,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A new edition of a long document is planned. Where its passages go was asked in one question whose answer did not fit,
+  three times over, and one edition in three was left without a plan; it is asked eighty passages at a time.
 - Opening a page from a link, its contents list and facts no longer jump when the app takes over: the page the server
   sends is the one the app draws, with the source's effective date, kind of revision, format and pages.
 - With no model connected, the drive says that what arrives waits for one, instead of "The agents are filing", and

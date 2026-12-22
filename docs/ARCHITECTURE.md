@@ -96,7 +96,7 @@ Limits. Candidates are found by text, title, place, statute record and profile t
 
 When a new version arrives, `segment/align.ts` pairs its passages with those of the earlier version. Same text is `same`, nearly the same text (including a regulation's clause whose number only shifted) is `modified`, no partner is `added`, and a passage only the earlier version has is removed.
 
-`compile/plan.ts` follows these links to move each topic's evidence onto the new passages, and notes, only on topics whose evidence changed, why they have to be written again. A page that cites a changed or removed passage without holding it as evidence (a passage search found for a concept, one its rewrite is still waiting on in review) is noted too, by its citations (`citations`). Only those topics are written again. The difference between two versions also becomes a `changes` topic of its own: a page that explains what changed.
+`compile/plan.ts` follows these links to move each topic's evidence onto the new passages, and notes, only on topics whose evidence changed, why they have to be written again. A page that cites a changed or removed passage without holding it as evidence (a passage search found for a concept, one its rewrite is still waiting on in review) is noted too, by its citations (`citations`). Only those topics are written again. Where the passages an edition brings go is asked of the model eighty at a time (`compile/attach.ts`), each window told what the last made of the pages; one whose answer is cut is asked in halves. The difference between two versions also becomes a `changes` topic of its own: a page that explains what changed.
 
 ### A page is amended, not written again
 

@@ -9,8 +9,10 @@ import { enqueue } from '../tasks/queue.ts';
 import { BAND, collectionOf, enqueueWrite } from '../tasks/schedule.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { someOf } from '../util/schema.ts';
 import { listingLike, normName } from '../util/text.ts';
 import { confirmAside } from './aside.ts';
+import { ATTACH_REPLY_MAX, attachPassages } from './attach.ts';
 import { attachContext } from './context.ts';
 import { editionName, settleEditionNames } from './edition-names.ts';
 import { relink } from './links.ts';
@@ -81,18 +83,6 @@ export function clipped(text: string, most: number): string {
   const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('·'), cut.lastIndexOf(','));
   return (at >= most * 0.8 ? cut.slice(0, at) : cut).replace(/[\s,;:·–—-]+$/, '');
 }
-
-/** A list whose items are kept when they read as `item` and left out when they do not: one malformed entry does not cost the plan. */
-const someOf = <T extends z.ZodTypeAny>(item: T) =>
-  z
-    .array(z.unknown())
-    .catch([])
-    .transform((list) =>
-      list.flatMap((x) => {
-        const r = item.safeParse(x);
-        return r.success ? [r.data as z.infer<T>] : [];
-      }),
-    );
 
 const Concept = z.object({
   name: z.string().min(1).max(80),
@@ -1032,20 +1022,27 @@ export async function planTask(
   } else if (unplaced.length) {
     const numberOf = (s: Seg) => s.ordinal + 1;
     const byNumber = new Map(unplaced.map((s) => [numberOf(s), s]));
-    const out = await chatJson(
-      {
-        purpose: 'compile.attach',
-        taskId: task.id,
-        maxTokens: 4000,
-        system: prompts.attach.system(config.compile.pageCarryTokens),
-        user: prompts.attach.user(
-          doc.title,
-          sectionTopics.map((t, i) => prompts.attach.page(i + 1, t.name, t.descriptor, t.tokens)).join('\n'),
-          render(unplaced, numberOf, 6000, untrusted),
+    const out = await attachPassages({
+      passages: unplaced,
+      numberOf,
+      pages: sectionTopics,
+      windowTokens: Math.floor(config.llm.contextTokens * 0.55),
+      ask: (passages, pages) =>
+        chatJson(
+          {
+            purpose: 'compile.attach',
+            taskId: task.id,
+            maxTokens: ATTACH_REPLY_MAX,
+            system: prompts.attach.system(config.compile.pageCarryTokens),
+            user: prompts.attach.user(
+              doc.title,
+              pages.map((p, i) => prompts.attach.page(i + 1, p.name, p.descriptor, p.tokens)).join('\n'),
+              render(passages, numberOf, 6000, untrusted),
+            ),
+          },
+          Attach,
         ),
-      },
-      Attach,
-    );
+    });
     const fresh = new Map<string, { title: string; summary: string; ids: string[] }>();
     const done = new Set<string>();
     const claimed = new Set<string>();
