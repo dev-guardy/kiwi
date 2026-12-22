@@ -23,7 +23,7 @@ import {
   useNavigationType,
   useSearchParams,
 } from 'react-router-dom';
-import { ApiError, get, type NotificationView, type Pipeline, post, type User } from './api';
+import { ApiError, get, type NotificationView, post, type User } from './api';
 import { setTextSize, TEXT_SIZES, type TextSize, textSize } from './appearance';
 import { KiwiLogo } from './components/brand';
 import { ArrowUp, Bell, Book, Chat, Clock, Doc, Feather, Grid, Lock, Moon, Sun, Users } from './components/icons';
@@ -444,9 +444,7 @@ function AgentSheetHost() {
 }
 
 /** The work of reading a file in, from its parse to its place in the index: what the mark beside the drive counts. */
-const READING = new Set(['parse', 'link', 'relate', 'file', 'index_document']);
-
-/** Files being read in (tasks waiting or running), marked beside the drive: not the agents' own work, which never ends. */
+/** Files being read in, marked beside the drive (server: api/views.ts, readingNow). */
 function useQueueSize(enabled: boolean): number {
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -456,12 +454,8 @@ function useQueueSize(enabled: boolean): number {
     }
     let alive = true;
     const tick = () =>
-      get<Pipeline>('/api/pipeline')
-        .then(
-          (p) =>
-            alive &&
-            setN(p.queue.filter((q) => q.status !== 'failed' && READING.has(q.kind)).reduce((a, q) => a + q.n, 0)),
-        )
+      get<{ reading: number }>('/api/pipeline/reading')
+        .then((r) => alive && setN(r.reading))
         .catch(() => {});
     tick();
     // Only while the window is in front of someone.

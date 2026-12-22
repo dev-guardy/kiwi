@@ -127,6 +127,17 @@ describe.skipIf(!db)('what the upload page is told', () => {
     expect(JSON.stringify(theirs)).not.toContain('Administrator');
   });
 
+  it('counts, for the mark beside the drive, the reading that can go on: what waits for a model is not under way', async () => {
+    const { enqueue } = await import('../src/tasks/queue.ts');
+    const reading = async () => (await get(admin, '/api/pipeline/reading')).body.reading as number;
+    const before = await reading();
+    await enqueue('relate', 'doc_reading_test', {});
+    expect(await reading()).toBe(before);
+    await enqueue('parse', 'ver_reading_test', {});
+    expect(await reading()).toBe(before + 1);
+    await sql`delete from tasks where key in ('doc_reading_test', 'ver_reading_test')`;
+  });
+
   it("says the same in a source's versions", async () => {
     const asAdmin = (await get(admin, `/api/documents/${documentId}`)).body;
     const v = asAdmin.versions.find((x: { id: string }) => x.id === versionId);

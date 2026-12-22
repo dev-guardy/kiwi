@@ -15,6 +15,7 @@ import { type Key, Rich, useT } from '../../i18n';
 import { fmtBytes, fmtDate, fmtNum } from '../../util';
 import { useMedia, useReaderMode } from '../reading';
 import { RelationDecide, RemoveSource, Reread } from './actions';
+import { TextReader } from './reader';
 import {
   extractionSentence,
   FLAGS,
@@ -54,10 +55,11 @@ function useViewLink() {
 
 // ───────── the original ─────────
 
-export function OriginalView({ shown }: { shown: Version | undefined }) {
+export function OriginalView({ doc, shown }: { doc: DocumentView; shown: Version | undefined }) {
   const t = useT();
   const [params] = useSearchParams();
-  const link = useViewLink();
+  // Pages the server could not draw are shown as text.
+  const [undrawn, setUndrawn] = useState<string | null>(null);
   if (!shown) return <Empty title={t('doc.original.none')} />;
   const page = Math.max(0, Math.trunc(Number(params.get('page'))) || 0);
   const file = `/api/versions/${shown.id}/file`;
@@ -92,7 +94,7 @@ export function OriginalView({ shown }: { shown: Version | undefined }) {
       </div>
     );
   // An HWP or HWPX file, page by page as the server draws it.
-  if (shown.view === 'pages')
+  if (shown.view === 'pages' && undrawn !== shown.id)
     return (
       <div className="doc-original">
         <HwpViewer
@@ -100,6 +102,7 @@ export function OriginalView({ shown }: { shown: Version | undefined }) {
           id={shown.id}
           title={shown.filename}
           mark={page ? { page } : undefined}
+          onUnavailable={() => setUndrawn(shown.id)}
         />
       </div>
     );
@@ -109,19 +112,18 @@ export function OriginalView({ shown }: { shown: Version | undefined }) {
         <img className="doc-picture" src={view} alt={shown.filename} />
       </div>
     );
-  return (
-    <Empty
-      title={t('doc.original.cannot', { format: shown.format.toUpperCase() })}
-      action={
-        <div className="doc-form-actions">
-          {download}
-          <Link className="btn small" to={link('text')}>
-            {t('doc.original.toText')}
-          </Link>
-        </div>
-      }
-    />
-  );
+  // A file with no printed form (Markdown, a table of values, a letter) is read as its text, as its readers do.
+  if (doc.segments.length > 0)
+    return (
+      <TextReader
+        doc={doc}
+        target={null}
+        terms={[]}
+        format={shown.format}
+        note={shown.view === 'pages' ? t('reader.notDrawn') : undefined}
+      />
+    );
+  return <Empty title={t('doc.original.cannot', { format: shown.format.toUpperCase() })} action={download} />;
 }
 
 // ───────── the extracted text ─────────

@@ -36,7 +36,7 @@ import { config } from '../config.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { profilesOf } from '../ingest/profile.ts';
-import { chatJson } from '../llm/client.ts';
+import { chatJson, writerSet } from '../llm/client.ts';
 import { currentPause, stopIfPaused } from '../pause.ts';
 import { getSetting } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
@@ -516,6 +516,13 @@ export async function fileTask(payload: Record<string, unknown>, task: { id: str
   return result;
 }
 
+/** Why what waits is not being filed though the agents file here, or null: it is on its way. */
+export async function filingWaits(): Promise<'model' | 'paused' | 'budget' | null> {
+  if (!writerSet()) return 'model';
+  if (await currentPause()) return 'paused';
+  return (await budgetState()).open === 'all' ? null : 'budget';
+}
+
 /**
  * Queue a round for every collection where a source waits to be filed (or for one). Called when a
  * source is linked, and by the patrol for what was missed while the agents were paused or the
@@ -523,9 +530,8 @@ export async function fileTask(payload: Record<string, unknown>, task: { id: str
  */
 export async function queueFiling(collectionId?: string): Promise<{ queued: number; why?: string }> {
   if ((await filing()) !== 'agent') return { queued: 0, why: 'off' };
-  if (!config.llm.model) return { queued: 0, why: 'no model' };
-  if (await currentPause()) return { queued: 0, why: 'paused' };
-  if ((await budgetState()).open !== 'all') return { queued: 0, why: 'budget' };
+  const why = await filingWaits();
+  if (why) return { queued: 0, why };
   const waiting = await sql<{ collection_id: string }[]>`
     select distinct collection_id from documents
     where filed_by = 'none' and current_version_id is not null and cardinality(security) = 0 ${collectionId ? sql`and collection_id = ${collectionId}` : sql``}`;

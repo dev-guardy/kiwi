@@ -15,7 +15,9 @@ import { type SourceIdentity, sourceIdentities } from '../ingest/identity.ts';
 import { processingState, stateColumns } from '../ingest/state.ts';
 import { contentDates } from '../ingest/timeline.ts';
 import type { Intake } from '../ingest/upload.ts';
+import { writerSet } from '../llm/client.ts';
 import type { Extraction } from '../parse/types.ts';
+import { currentPause, runnableKinds } from '../pause.ts';
 import { viewerScope } from '../search/acl-filter.ts';
 import { headingAnchor, plainText } from '../search/indexer.ts';
 import { postFacts } from '../social/posts.ts';
@@ -1843,6 +1845,17 @@ function withState<
 }
 
 /** Where every recently uploaded file stands in the pipeline. */
+/** The work of taking files in, which the bar marks beside the drive: not the agents' own, which never ends. */
+const READING = ['parse', 'link', 'relate', 'file', 'index_document'];
+
+/** How much of that work is under way: queued or running, and of a kind that may start now (pause.ts). */
+export async function readingNow(): Promise<number> {
+  const kinds = runnableKinds(READING, { paused: !!(await currentPause()), writer: writerSet() });
+  const [row] = await sql<{ n: number }[]>`
+    select count(*)::int as n from tasks where status in ('queued', 'running') and kind = any(${kinds})`;
+  return row?.n ?? 0;
+}
+
 export async function pipelineStatus(viewer: Viewer) {
   const files = await sql<
     {

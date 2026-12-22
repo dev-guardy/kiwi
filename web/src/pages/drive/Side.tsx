@@ -366,9 +366,23 @@ function ActivityList({
         <FilingSwitch tree={tree} onChanged={onChanged} />
       </div>
       {tree?.filing === 'agent' && col.waiting > 0 && (
-        <p className="drive-working">
-          <span className="nav-working" aria-hidden />
-          {t('drive.waiting.filing')} · {t.n('drive.waitingCount', col.waiting)}
+        <p className="drive-working" data-waits={tree.filing_waits ?? undefined}>
+          {!tree.filing_waits && <span className="nav-working" aria-hidden />}
+          <span>
+            {tree.filing_waits === 'model' ? (
+              <Link to="/admin?tab=models">{t('drive.waiting.model')}</Link>
+            ) : (
+              t(
+                tree.filing_waits === 'paused'
+                  ? 'drive.waiting.paused'
+                  : tree.filing_waits === 'budget'
+                    ? 'drive.waiting.budget'
+                    : 'drive.waiting.filing',
+              )
+            )}
+            {' · '}
+            {t.n('drive.waitingCount', col.waiting)}
+          </span>
         </p>
       )}
       {first.data && batches.length === 0 && <p className="drive-hint">{t('drive.act.empty')}</p>}

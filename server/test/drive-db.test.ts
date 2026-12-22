@@ -216,6 +216,8 @@ describe.skipIf(!db)('the drive', () => {
       await hand(t, 10 + i);
     // No model, no filing: they wait.
     expect(await round()).toEqual({ skipped: 'no model' });
+    // The drive says that it is a model they wait for, and nothing is marked as under way.
+    expect((await call('GET', '/api/drive')).body).toMatchObject({ filing: 'agent', filing_waits: 'model' });
     (config.llm as { model: string }).model = 'stub-librarian';
     try {
       const r = (await round()) as Record<string, unknown>;

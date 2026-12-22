@@ -15,7 +15,7 @@ import { ALL_AUDIENCE_ID, canSee, nameShown, type Viewer } from '../auth/acl.ts'
 import { knownGroups } from '../auth/groups.ts';
 import { sql } from '../db.ts';
 import { moveToCollection } from '../drive/collections.ts';
-import { filing, queueFiling } from '../drive/librarian.ts';
+import { filing, filingWaits, queueFiling } from '../drive/librarian.ts';
 import { FOLDER_DEPTH_MAX } from '../drive/plan.ts';
 import { setSecurity } from '../drive/security.ts';
 import {
@@ -213,6 +213,7 @@ async function driveTree(viewer: Viewer) {
     can_change: changes,
     groups: await groupsList(viewer),
     filing: await filing(),
+    filing_waits: await filingWaits(),
     trash_days: await trashDays(),
     levels: FOLDER_DEPTH_MAX,
   };

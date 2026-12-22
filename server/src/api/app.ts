@@ -93,6 +93,7 @@ import {
   RECENT_BY,
   RECENT_SHOWS,
   readableCollections,
+  readingNow,
   recentEvents,
   resolveNames,
   wikiOverview,
@@ -1282,6 +1283,7 @@ app.get('/api/events', async (c) => {
 });
 
 app.get('/api/pipeline', async (c) => c.json(await pipelineStatus(c.get('viewer'))));
+app.get('/api/pipeline/reading', async (c) => c.json({ reading: await readingNow() }));
 
 // What can be uploaded: every format the server reads (parse/registry.ts), for the upload form's accept list.
 app.get('/api/formats', (c) =>

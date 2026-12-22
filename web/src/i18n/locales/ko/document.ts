@@ -100,7 +100,6 @@ export const document: Record<keyof typeof en, string> = {
   'doc.original.note': '브라우저의 PDF 보기로 연 원문.',
   'doc.original.newTab': '새 탭에서 열기',
   'doc.original.cannot': '{format} 파일은 브라우저에서 바로 볼 수 없음',
-  'doc.original.toText': '추출 텍스트 보기',
   'doc.original.none': '이 버전에는 보관된 원문 없음',
 
   'doc.text.passages_one': '근거 구간 {n}개',

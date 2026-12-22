@@ -216,7 +216,7 @@ function UsedBy({ doc }: { doc: DocumentView }) {
  * A file with no printed form here (HWP, HWPX, text, a web page), as a document: its passages in order, headings as
  * headings, pictures as pictures, the passage asked for marked and brought into view.
  */
-function TextReader({
+export function TextReader({
   doc,
   target,
   terms,

@@ -68,6 +68,8 @@ export interface DriveTree {
   groups: DriveGroup[];
   /** Who files what arrives: the agents, or people alone. */
   filing: 'agent' | 'person';
+  /** Why what waits is not being filed now though the agents file: no model to file with, the agents paused, the budget spent. */
+  filing_waits: 'model' | 'paused' | 'budget' | null;
   trash_days: number;
   /** Levels of folders a collection may have. */
   levels: number;

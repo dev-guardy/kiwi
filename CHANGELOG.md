@@ -560,6 +560,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- With no model connected, the drive says that what arrives waits for one, instead of "The agents are filing", and
+  the mark beside Sources counts only work that can go on; both turned for ever in an installation without a model.
+  They say as much while the agents are paused or the budget is spent. The mark asks for its number alone
+  (`GET /api/pipeline/reading`), where it asked for the state of 200 files every eight seconds.
+- A file with no printed form (Markdown, plain text, CSV, a letter, a web page) opens as its text for administrators, as
+  it did for readers; they were told that it could not be shown.
 - A PDF opens in the app served by the web image. The script that reads PDFs was sent under a type no browser runs
   (nginx has none for `.mjs`), and every PDF, and every file printed to one, said that it could not be opened.
 - A scanned page compressed as fax (CCITT), JBIG2 or JPEG 2000 is drawn and read. The decoders of these were not given

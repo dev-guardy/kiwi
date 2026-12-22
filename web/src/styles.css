@@ -10141,6 +10141,9 @@ dialog[open]:not([data-leaving])::backdrop {
   font-size: var(--fs-small);
   font-weight: 600;
 }
+.drive-working[data-waits] {
+  color: var(--text-2);
+}
 .drive-batches {
   display: grid;
   gap: var(--sp-10);
@@ -11024,10 +11027,13 @@ dialog[open]:not([data-leaving])::backdrop {
 .drive-row .drive-upload-state {
   justify-content: flex-start;
 }
-/* Taking it back goes with reading it again, on one line under what it says of the file. */
+/* Taking it back goes with reading it again, on one line under what it says of the file; under an icon, where a line is
+   not wide enough for both, one above the other. */
 .drive-upload-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-1);
   white-space: nowrap;
 }

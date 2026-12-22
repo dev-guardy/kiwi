@@ -678,6 +678,8 @@ export function DrivePage() {
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 0;
   const canArrange = canChange && !!user?.is_admin;
   const filing = tree.data?.filing === 'agent';
+  // Asked for by hand, a round needs what any round does: a model, and agents at work.
+  const canFileNow = filing && !tree.data?.filing_waits;
 
   // What the place is, said under its name.
   const about: ReactNode = group
@@ -731,7 +733,7 @@ export function DrivePage() {
   const canTool = canChange && !!col && !searching && !want.group && want.place !== 'trash';
   const secondary: ReactNode = canTool && col && (
     <>
-      {!inInbox && !folder && !want.view && canArrange && col.sources > 0 && (
+      {!inInbox && !folder && !want.view && canArrange && !tree.data?.filing_waits && col.sources > 0 && (
         <button
           type="button"
           className="btn small quiet"
@@ -741,7 +743,7 @@ export function DrivePage() {
           <KiwiMark size={14} /> {t('drive.arrangeNow')}
         </button>
       )}
-      {inInbox && !folder && filing && col.waiting > 0 && (
+      {inInbox && !folder && canFileNow && col.waiting > 0 && (
         <button
           type="button"
           className="btn small quiet"

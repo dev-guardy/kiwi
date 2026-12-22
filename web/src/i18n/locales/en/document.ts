@@ -98,8 +98,7 @@ export const document = {
   'doc.title.from.filename': 'file name',
   'doc.original.note': 'The original as the browser’s PDF viewer shows it.',
   'doc.original.newTab': 'Open in a new tab',
-  'doc.original.cannot': 'A {format} file cannot be shown in the browser.',
-  'doc.original.toText': 'Read the extracted text',
+  'doc.original.cannot': '{format} files cannot be shown in the browser.',
   'doc.original.none': 'This version has no stored original.',
 
   // the extracted text
@@ -423,5 +422,5 @@ export const document = {
   'reader.used_one': '{n} page written from it',
   'reader.used_other': '{n} pages written from it',
   'reader.asText':
-    'A {format} file cannot be shown as printed here, so its content is laid out as a document. Download the original to see it as printed',
+    '{format} files cannot be shown as printed here, so the content is laid out as a document. Download the original to see it as printed',
 } as const;

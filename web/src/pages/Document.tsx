@@ -301,7 +301,7 @@ export function DocumentPage() {
         ))}
       </Sliding>
       <div key={view} className={`doc-body doc-body-${view}`}>
-        {view === 'original' && <OriginalView shown={shown} />}
+        {view === 'original' && <OriginalView doc={doc} shown={shown} />}
         {view === 'text' && <TextView doc={doc} shown={shown} unit={unit} target={target} isCurrent={isCurrent} />}
         {view === 'structure' && <StructureView doc={doc} unit={unit} />}
         {view === 'used' && <UsedView doc={doc} isCurrent={isCurrent} />}
