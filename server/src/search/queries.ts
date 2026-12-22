@@ -251,10 +251,10 @@ export function pagesQuery(typed: string, filters: unknown[], key = typed): Reco
   const as = [...new Set([typed, q])];
   // A long question is asked of fewer fields, so that OpenSearch takes it (search/clauses.ts).
   const fit = lexicalFit(q, fields, ['title^3', 'aliases^3', 'headings', 'lead', 'body', 'issuers']);
-  const marked = markedWords(q);
   return {
     size: POOL,
-    _source: ['article_id', 'kind'],
+    // Which page it is (an entry's id is its page's), and nothing of what it says.
+    _source: false,
     query: {
       bool: {
         filter: filters,
@@ -294,9 +294,27 @@ export function pagesQuery(typed: string, filters: unknown[], key = typed): Reco
         ],
       },
     },
+  };
+}
+
+/**
+ * Where the query's words stand in the pages themselves, for the few results no passage of which holds them
+ * (search/query.ts). Asked for apart from the pages: marking the words in the text of sixty pages took the engine longer
+ * than finding the pages did, and all but a few of the marks were thrown away.
+ */
+export function pageMarksQuery(ids: string[], said: string[]): Record<string, unknown> {
+  const words = [...new Set(said.map((q) => markedWords(q) ?? q))];
+  return {
+    size: ids.length,
+    _source: false,
+    query: {
+      bool: {
+        filter: [{ terms: { article_id: ids } }],
+        should: words.map((query) => ({ multi_match: { query, fields: ['lead', 'body'] } })),
+      },
+    },
     highlight: {
       ...HIGHLIGHT,
-      ...(marked ? { highlight_query: { multi_match: { query: marked, fields: ['lead', 'body'] } } } : {}),
       fields: {
         lead: { number_of_fragments: 1, fragment_size: 180 },
         body: { number_of_fragments: 1, fragment_size: 180 },

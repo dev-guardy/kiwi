@@ -259,10 +259,6 @@ export interface OsSearch<T> {
   hits?: { hits: Array<OsHit<T>> };
   error?: unknown;
 }
-export interface PageSrc {
-  article_id: string;
-  kind: string;
-}
 export interface PassageSrc {
   type: 'section' | 'segment';
   parent: string;

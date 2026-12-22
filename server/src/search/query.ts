@@ -25,7 +25,7 @@ import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
 import { embeddingsEnabled, rerank, rerankEnabled } from '../llm/client.ts';
 import { clicksFor, popularityOf } from '../popularity.ts';
 import { amendedNote, amendmentsOf } from '../segment/amended.ts';
-import { chosungKey, isChosungOnly, jamoKey, qwertyToHangul } from '../util/hangul.ts';
+import { chosungKey, isChosungOnly, jamoKey, mistypedIn, qwertyToHangul } from '../util/hangul.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { listingLike, normName, plainSnippet, withinEdits } from '../util/text.ts';
 import { aclFilters, viewerScope } from './acl-filter.ts';
@@ -45,6 +45,7 @@ import {
   namesSection,
   narrowingFilters,
   POOL,
+  pageMarksQuery,
   pagesQuery,
   passagesQuery,
   phraseFilters,
@@ -70,7 +71,6 @@ import type {
   Degraded,
   OsHit,
   OsSearch,
-  PageSrc,
   PassageHit,
   PassageSrc,
   Ranked,
@@ -121,11 +121,15 @@ const MAX_PASSAGES = 12;
  */
 const DEEPEN_RESULTS = 5;
 const DEEPEN_POOL = 40;
-const DEEPEN_JUDGED = 60;
+const DEEPEN_JUDGED = 40;
 /** Results whose passages are all judged, so that none is given in an order nobody judged: as many as an assistant may ask for. */
 const DEEPEN_GIVEN = 10;
-/** How much of a passage the cross-encoder reads. */
-const RERANK_CHARS = 1500;
+/**
+ * How much of a passage the cross-encoder reads, around the words that were found. Reading is most of what a search
+ * costs, and more of it does not order results better: measured on 632 queries and on 298 questions whose evidence
+ * is known, 800 characters did as well as 1500, for a fifth less to read.
+ */
+const RERANK_CHARS = 800;
 /** How far an amendment's page stands back after reranking when the query does not ask what changed. */
 const CHANGES_ASIDE = 0.75;
 
@@ -158,6 +162,8 @@ const HOLDS_BONUS = 0.15;
 const HOLDS_LEAST = 4;
 const HOLDS_MOST = 40;
 const HOLDS_RELEVANT = 0.5;
+/** What a page gains whose name is the query but for a slip of the finger: enough to go before pages that only speak of it, not before one that answers better by far. */
+const MISTYPED_LIFT = 0.3;
 export function isQuestion(q: string): boolean {
   return q.trim().split(/\s+/).length >= 3 || QUESTION.test(q);
 }
@@ -494,15 +500,16 @@ function pagesOf(vertical: Vertical): unknown[] {
 /**
  * A source's section before the source's overview. The overview says what each section holds, naming the posts or
  * the terms a section lists, and the cross-encoder finds it as relevant as the section that holds the answer (the
- * roster's row); judged about alike, the section comes first. An overview asked for by its own name stays where it is.
+ * roster's row); judged about alike, the section comes first. An overview asked for by its own name, or by the words of
+ * it ("주차관리 규정"), stays where it is.
  */
-export function partsFirst<C extends { exact: boolean; relevance?: number; score: number }>(
+export function partsFirst<C extends { exact: boolean; boost?: number; relevance?: number; score: number }>(
   list: C[],
   pageOf: (c: C) => { kind: string; document_id: string | null } | undefined,
 ): void {
   for (const whole of list) {
     const w = pageOf(whole);
-    if (w?.kind !== 'doc' || !w.document_id || whole.exact || whole.relevance === undefined) continue;
+    if (w?.kind !== 'doc' || !w.document_id || whole.exact || whole.boost || whole.relevance === undefined) continue;
     const parts = list.filter((c) => {
       const p = pageOf(c);
       return (
@@ -515,6 +522,43 @@ export function partsFirst<C extends { exact: boolean; relevance?: number; score
     // The best of them, by the cross-encoder, just above the overview; the order is the caller's to take again.
     const best = parts.sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0))[0];
     if (best) best.score = whole.score + 1e-6;
+  }
+}
+
+/** Results whose own text is looked through for the query's words: more than a page of results shows, as many as are put in order. */
+const MARKED = 60;
+
+/**
+ * Finds the query's words in the pages themselves, for the results that would otherwise show none: no passage of theirs
+ * holds one, or they were asked for by name and are shown by their lead. It is asked while the cross-encoder reads, so
+ * that nobody waits for it; without an answer a result shows its opening.
+ */
+async function markPages(list: Candidate[], said: string[]): Promise<void> {
+  const unmarked = new Map(
+    list
+      .slice(0, MARKED)
+      .filter(
+        (c) =>
+          c.type === 'article' &&
+          c.worded &&
+          (c.exact || ![...c.passages.values()].some((p) => p.snippet.includes('<mark>'))),
+      )
+      .map((c) => [c.id, c]),
+  );
+  if (unmarked.size === 0) return;
+  const res = await os<OsSearch<unknown>>(
+    'POST',
+    `/${INDEX.pages}/_search`,
+    pageMarksQuery([...unmarked.keys()], said),
+  ).catch((e) => {
+    log.warn('marking pages failed', { error: errorMessage(e) });
+    return undefined;
+  });
+  for (const h of res?.hits?.hits ?? []) {
+    const c = unmarked.get(h._id);
+    if (!c) continue;
+    c.leadSnippet = joinMarks(h.highlight?.lead?.[0]);
+    c.pageSnippet = c.leadSnippet ?? joinMarks(h.highlight?.body?.[0]);
   }
 }
 
@@ -641,7 +685,7 @@ async function retrieveRanked(
     ...(failed.length || refilling ? ['index' as const] : []),
   ];
   let i = 0;
-  const pages = usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [];
+  const pages = usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<unknown>>) : [];
   const lexical = (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>;
   // Nearest neighbours always exist, however unrelated the query. Lucene scores cosine as (1 + cos) / 2.
   const floor = (1 + config.embedding.minCosine) / 2;
@@ -649,7 +693,7 @@ async function retrieveRanked(
     ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>).filter((h) => h._score >= floor);
   const semantic = vector ? near() : [];
   const saidOtherwise = otherwise.map(() => ({
-    pages: usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [],
+    pages: usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<unknown>>) : [],
     lexical: (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>,
   }));
   const semanticOtherwise = vectorOtherwise ? near() : [];
@@ -715,14 +759,12 @@ async function retrieveRanked(
   const norm = normName(key);
   const typedNorm = normName(text);
   const named = (n: string | null | undefined) => !!n && (n === norm || n === typedNorm);
-  const addPages = (list: Array<OsHit<PageSrc>>) =>
+  const addPages = (list: Array<OsHit<unknown>>) =>
     list.forEach((h, rank) => {
-      const c = get('article', h._source.article_id);
+      const c = get('article', h._id);
       c.rrf += 1 / (RRF_K + rank + 1);
       c.grounded ||= matchedFully(h);
       c.worded = true;
-      c.pageSnippet ??= joinMarks(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0]);
-      c.leadSnippet ??= joinMarks(h.highlight?.lead?.[0]);
     });
   addPages(pages);
   // Under another of its names, a page or passage counts as one found under the name asked for: a list of its own.
@@ -900,7 +942,10 @@ async function retrieveRanked(
             : 0.8
         : whole && norm.length >= 4 && (wordsIn(text, a.title_norm) || wordsIn(key, a.title_norm))
           ? 0.4
-          : 0;
+          : // Its name, a keystroke or two off: before the pages that speak of it, where no page is called what was typed.
+            whole && !calledSo && !asking && mistypedIn(text, a.title)
+            ? MISTYPED_LIFT
+            : 0;
       // A section asked for by its source's title and its own name is named as surely as by its title;
       // with only a clear part of the source's title it still goes before any page that merely matches.
       const section =
@@ -954,6 +999,7 @@ async function retrieveRanked(
   list.sort(byScore);
 
   laps.lap('load');
+  const marking = markPages(list, [key, ...saidKeys]);
   // Cross-encoder over the head of the list, when one is configured and answers in time.
   let reranked = false;
   let unjudged = false;
@@ -1046,6 +1092,7 @@ async function retrieveRanked(
       unjudged = true;
   }
 
+  await marking;
   // Sub-pages under a document overview, the way site links sit under a home page.
   const docHits = list.slice(0, 50).filter((c) => c.type === 'article' && aById.get(c.id)?.kind === 'doc');
   const children = new Map<string, Array<{ id: string; title: string; name: string }>>();
@@ -1311,8 +1358,12 @@ async function didYouMean(q: string, viewer: Viewer): Promise<string | undefined
             { match: { 'text.bigram': { query: q, minimum_should_match: '70%' } } },
             // One or two keystrokes off a name ("당직근뮤"), or only its initial consonants ("ㄷㅈㄱㅁ").
             { fuzzy: { key_jamo: { value: jamoKey(q), fuzziness: 'AUTO', prefix_length: 2, boost: 2 } } },
+            // The name they spell in full before a longer one that begins with them.
             ...(isChosungOnly(q) && chosungKey(q).length >= 2
-              ? [{ prefix: { key_chosung: { value: chosungKey(q) } } }]
+              ? [
+                  { prefix: { key_chosung: { value: chosungKey(q) } } },
+                  { term: { key_chosung: { value: chosungKey(q) } } },
+                ]
               : []),
           ],
           minimum_should_match: 1,

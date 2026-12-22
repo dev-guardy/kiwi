@@ -11,6 +11,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Searches answer sooner: the middle one in 143 ms where it took 205, one in twenty in more than 229 where it was 360,
+  and an assistant's deep search in 513 where it took 656 (on the same machine, one wiki, nothing remembered). The words
+  of a page are marked only for the pages shown, and while the reranker reads; the reranker reads a fifth less and
+  orders results as well or a little better (first result right for 79.0% of 632 queries, 77.8% before).
+  `RERANK_TOP_N` is now 30 by default.
+- A name typed with a slip, or by its initial consonants, is offered as it is typed: for every such query of the test
+  set, where it was 73% of them. Suggestions stay while the next letter is typed instead of going and coming back.
 - Pages are written sooner and for less with a hosted model. What a page's calls begin with alike, its sources, is read
   once ahead of them, and the calls after it are charged a fifth for it; its lines are checked in smaller parts, all at
   once. The same twelve pages took 42 seconds where they took 66 (the middle one), and cost 11% less. How many calls

@@ -4,6 +4,7 @@ import {
   composeJamo,
   isChosungOnly,
   jamoKey,
+  mistypedIn,
   qwertyToHangul,
   qwertyToJamo,
   syllableKey,
@@ -114,5 +115,21 @@ describe('a particle after a title that ends in a stop', () => {
       '「내가 만든 문서, 30년 뒤에도 읽힐까?」를',
     );
     expect(withParticle('「그렇다!」', '이', '가')).toBe('「그렇다!」가');
+  });
+});
+
+describe('mistypedIn', () => {
+  it('finds a name a slip of the finger away, as a whole or among its words', () => {
+    expect(mistypedIn('근무성적평졍', '근무성적평정')).toBe(true);
+    expect(mistypedIn('시간외근무수댱', '공무원의 시간외근무수당 규정')).toBe(true);
+    expect(mistypedIn('개인정보호 훈령', '가람시 개인정보보호 훈령')).toBe(true);
+    expect(mistypedIn('사이버기간 훈령', '사이버기강 통합관리 훈령')).toBe(true);
+    expect(mistypedIn('verificaton report', 'Verification report 2026')).toBe(true);
+  });
+  it('is not for a name typed as it is, nor for a short word that is another word', () => {
+    expect(mistypedIn('근무성적평정', '근무성적평정')).toBe(false);
+    expect(mistypedIn('훈련', '훈령')).toBe(false);
+    expect(mistypedIn('기록물평가심의휘 구성', '기록물평가심의회')).toBe(false);
+    expect(mistypedIn('', '근무성적평정')).toBe(false);
   });
 });

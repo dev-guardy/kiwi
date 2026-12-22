@@ -1,6 +1,6 @@
 /** Hangul helpers for autocomplete: jamo keys, initial-consonant keys, keyboard-layout recovery. */
 
-import { MIDDLE_DOTS } from './text.ts';
+import { MIDDLE_DOTS, withinEditsInside } from './text.ts';
 
 const CHO = [
   'ㄱ',
@@ -298,4 +298,24 @@ export function withParticle(word: string, afterConsonant: string, afterVowel: s
   if (e === null) return `${word}${afterConsonant}(${afterVowel})`;
   if (e === 0) return word + afterVowel;
   return word + (e === 2 && afterConsonant === '으로' ? afterVowel : afterConsonant);
+}
+
+/** Keystrokes a word of this many may be off and still be the word that was meant; a short one must be right. */
+const slipsIn = (keys: number): number => (keys < 8 ? 0 : keys < 12 ? 1 : 2);
+
+/**
+ * Whether a name has every word typed in it, one of them a keystroke or two off ("근무성적평졍", "개인정보호 훈령"):
+ * what was meant and mistyped. False for a name that has the words as they were typed, which is found without this.
+ */
+export function mistypedIn(typed: string, name: string): boolean {
+  const words = typed.split(/\s+/).map(jamoKey).filter(Boolean);
+  const keys = jamoKey(name);
+  let slipped = false;
+  for (const w of words) {
+    if (keys.includes(w)) continue;
+    const slips = slipsIn(w.length);
+    if (slips === 0 || !withinEditsInside(w, keys, slips)) return false;
+    slipped = true;
+  }
+  return slipped;
 }

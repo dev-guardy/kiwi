@@ -5,7 +5,7 @@
 import { fullest, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { popularityOf } from '../popularity.ts';
-import { isChosungOnly, jamoKey, qwertyToJamo, syllableKey } from '../util/hangul.ts';
+import { isChosungOnly, jamoKey, mistypedIn, qwertyToJamo, syllableKey } from '../util/hangul.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { aclFilters, viewerScope } from './acl-filter.ts';
@@ -17,6 +17,8 @@ import { INDEX } from './schema.ts';
 
 /** How far readers may move a completion: enough to order near-ties, not to put a worse match first. */
 const SUGGEST_READERS_LIFT = 0.25;
+/** Names looked at for one that was meant and mistyped, where nothing begins or reads as typed. */
+const MISTYPED_LOOKED = 40;
 
 /**
  * Completions for a partly typed query. Works while a syllable is still being
@@ -33,32 +35,49 @@ export async function suggest(input: string, viewer: Viewer, size = 8): Promise<
   const should: unknown[] = [];
   if (isChosungOnly(q)) should.push({ prefix: { key_chosung: { value: syllableKey(q), boost: 2 } } });
   else {
+    // The very name typed, before the longer ones that begin with it, however much more those are read.
+    should.push({ term: { key_syll: { value: syllableKey(q), boost: 12 } } });
     should.push({ prefix: { key_syll: { value: syllableKey(q), boost: 4 } } });
     should.push({ prefix: { key_jamo: { value: jamoKey(q), boost: 3 } } });
     should.push({ match: { text: { query: q, operator: 'and', boost: 1.5 } } });
     if (syllableKey(q).length >= 2)
       should.push({ match: { 'text.bigram': { query: q, minimum_should_match: '100%', boost: 0.5 } } });
     const typed = qwertyToJamo(q);
-    if (typed) should.push({ prefix: { key_jamo: { value: typed, boost: 2 } } });
+    if (typed)
+      should.push(
+        { term: { key_jamo: { value: typed, boost: 6 } } },
+        { prefix: { key_jamo: { value: typed, boost: 2 } } },
+      );
   }
   let out: Suggestion[] = [];
-  try {
-    const res = await os<
-      OsSearch<{ display: string; target: string; kind: string; article_kind?: string; context?: string }>
-    >('POST', `/${INDEX.suggest}/_search`, {
-      size: size * 3,
-      _source: ['display', 'target', 'kind', 'article_kind', 'context'],
-      query: {
-        function_score: {
-          query: { bool: { filter: aclFilters(viewer), should, minimum_should_match: 1 } },
-          field_value_factor: { field: 'weight', missing: 1 },
-          boost_mode: 'multiply',
+  const named = async (should: unknown[], size: number) =>
+    (
+      await os<OsSearch<{ display: string; target: string; kind: string; article_kind?: string; context?: string }>>(
+        'POST',
+        `/${INDEX.suggest}/_search`,
+        {
+          size,
+          _source: ['display', 'target', 'kind', 'article_kind', 'context'],
+          query: {
+            function_score: {
+              query: { bool: { filter: aclFilters(viewer), should, minimum_should_match: 1 } },
+              field_value_factor: { field: 'weight', missing: 1 },
+              boost_mode: 'multiply',
+            },
+          },
         },
-      },
-    });
+      )
+    ).hits?.hits ?? [];
+  try {
     // One line per article: a section is listed by its own name, with its document beside it.
     // Among names that match about as well, the page people read more comes first.
-    const matched = res.hits?.hits ?? [];
+    let matched = await named(should, size * 3);
+    // A slip of the finger in a long name ("근무성적평졍") begins no name and is a word of none: the names that share most
+    // of its pairs of letters are looked through for the one that was meant.
+    if (matched.length === 0 && !isChosungOnly(q))
+      matched = (
+        await named([{ match: { 'text.bigram': { query: q, minimum_should_match: '50%' } } }], MISTYPED_LOOKED)
+      ).filter((h) => mistypedIn(q, h._source.display));
     const readers = await popularityOf([...new Set(matched.map((h) => h._source.target))]);
     const found = matched
       .map((h, at) => ({

@@ -4,6 +4,7 @@ import { get, type Suggestion } from '../api';
 import { useSearchTransfer } from '../handover';
 import { useT } from '../i18n';
 import { usePresence } from '../motion';
+import { ahead } from '../routes';
 import { kindLabel } from '../util';
 import { KindIcon, Search, X } from './icons';
 
@@ -24,6 +25,17 @@ import { KindIcon, Search, X } from './icons';
 const CARRIED = ['v', 'collection', 'type', 'issuer', 'from', 'to'];
 /** The collections a reader chose on the home page as where they usually search (comma-separated ids). */
 const SCOPE_KEY = 'kiwi.scope';
+
+/** A pause in typing this long, in milliseconds, and the names that fit are asked for. */
+const SUGGEST_AFTER = 60;
+
+/** Of the names shown, those that have what is typed now; all of them where none does, until the next are here. */
+function stillFitting(shown: Suggestion[], typed: string): Suggestion[] {
+  const text = typed.trim().toLowerCase();
+  if (!text) return [];
+  const fitting = shown.filter((s) => s.text.toLowerCase().includes(text));
+  return fitting.length ? fitting : shown;
+}
 
 /**
  * The address of a search for these words. A search already narrowed keeps its narrowing; a new
@@ -67,6 +79,8 @@ export function SearchBox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
+  /** Completions given since the field was entered, by what was typed. */
+  const lately = useRef(new Map<string, Suggestion[]>());
   const navigate = useNavigate();
   const location = useLocation();
   const [typed, setTyped] = useState(initial);
@@ -115,14 +129,21 @@ export function SearchBox({
       setItems([]);
       return;
     }
+    // Asked for a moment ago (a letter typed and taken back): there at once.
+    const kept = lately.current.get(text);
+    if (kept) {
+      setItems(kept);
+      return;
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       get<{ suggestions: Suggestion[] }>(`/api/suggest?q=${encodeURIComponent(text)}`, ctrl.signal)
         .then((r) => {
+          lately.current.set(text, r.suggestions);
           if (!ctrl.signal.aborted) setItems(r.suggestions);
         })
         .catch(() => {});
-    }, 90);
+    }, SUGGEST_AFTER);
     return () => {
       clearTimeout(timer);
       ctrl.abort();
@@ -212,7 +233,9 @@ export function SearchBox({
           onChange={(e) => {
             setQ(e.target.value);
             setTyped(e.target.value);
-            setItems([]);
+            // The names shown stay until the next ones are here, those that still fit what is typed: a list that closed
+            // and opened again at every letter could not be read.
+            setItems((before) => stillFitting(before, e.target.value));
             setActive(-1);
             setOpen(true);
           }}
@@ -220,10 +243,13 @@ export function SearchBox({
           // opens nothing: a list of other names under a finished search reads as suggested searches.
           onFocus={() => {
             setFocused(true);
+            // The page of results is what comes next: its file is here by the time a word has been typed.
+            void ahead('/search');
             setOpen(!!typed.trim() && typed !== initial);
           }}
           onBlur={() => {
             setFocused(false);
+            lately.current.clear();
             dismiss();
           }}
           onKeyDown={onKeyDown}

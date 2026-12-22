@@ -257,7 +257,7 @@ export const config = {
     baseUrl: opt('RERANK_BASE_URL'),
     apiKey: opt('RERANK_API_KEY'),
     model: str('RERANK_MODEL', 'baai/bge-reranker-v2-m3'),
-    topN: num('RERANK_TOP_N', 40),
+    topN: num('RERANK_TOP_N', 30),
     // Texts per request; keep at or below the server's own limit.
     batch: Math.max(1, num('RERANK_BATCH', 32)),
     timeoutMs: num('RERANK_TIMEOUT_MS', 1500),

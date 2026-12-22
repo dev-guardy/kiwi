@@ -148,6 +148,23 @@ export function withinEdits(a: string, b: string, max: number): boolean {
   return prev[b.length]! <= max;
 }
 
+/** Whether some stretch of `text` is `a` but for at most `max` letters put in, left out or changed. */
+export function withinEditsInside(a: string, text: string, max: number): boolean {
+  let prev = new Array<number>(text.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= text.length; j++) {
+      const v = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === text[j - 1] ? 0 : 1));
+      row.push(v);
+      if (v < best) best = v;
+    }
+    if (best > max) return false;
+    prev = row;
+  }
+  return Math.min(...prev) <= max;
+}
+
 export function truncate(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}…`;
 }
