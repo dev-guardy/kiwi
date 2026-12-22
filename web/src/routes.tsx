@@ -7,16 +7,11 @@
  * already here: the page is drawn in the same frame instead of after two round trips. The same
  * is done once at start for the address the window opened on, beside "who am I".
  */
-import { type ComponentType, createElement, lazy, type ReactElement, useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { articleId } from './address';
 import { work } from './i18n';
+import { type Loader, onDemand as page } from './on-demand';
 import { peek, prefetch } from './reads';
-
-interface Loader {
-  (): Promise<unknown>;
-  /** The file has arrived. */
-  done?: boolean;
-}
 
 /** The orders the list of sources can be put in, and the direction each starts in. ("issued" is the content date: ingest/timeline.ts.) */
 export const DOCUMENT_ORDER = { name: 'asc', issued: 'desc', cited: 'desc' } as const;
@@ -105,38 +100,6 @@ export function documentsRead(want: DocumentsWant): string | null {
 /** What the drive reads beside the sources at a place: the folders of every collection, and the trash when it is open. */
 export const DRIVE_READ = '/api/drive';
 export const TRASH_READ = '/api/drive/trash';
-
-/**
- * A page's file: asked for once, however many times it is wanted. Once the file is here the
- * page is drawn directly. `lazy` alone would suspend for a moment even then, and React holds
- * back for 300 ms whatever follows a fallback it has shown: a page whose code and data were
- * both fetched ahead would still arrive late.
- */
-function page<P extends object>(
-  load: () => Promise<ComponentType<P>>,
-): { load: Loader; Page: (props: P) => ReactElement } {
-  let asked: Promise<{ default: ComponentType<P> }> | undefined;
-  let Here: ComponentType<P> | undefined;
-  const once = () =>
-    (asked ??= load().then(
-      (Page) => {
-        Here = Page;
-        file.done = true;
-        return { default: Page };
-      },
-      (error: unknown) => {
-        // A file that failed to arrive (the line dropped) is asked for again the next time.
-        asked = undefined;
-        throw error;
-      },
-    ));
-  const file: Loader = once;
-  const Waited = lazy(once);
-  // Chosen when the page is put in the window and kept while it stays there, so it is never taken out and put back.
-  // biome-ignore lint/correctness/noComponentHookFactories: page() is called once for each route when this module loads, never in a render; each route needs a component type of its own, so that going to another page draws that page afresh
-  const Page = (props: P) => createElement(useState(() => (Here ?? Waited) as ComponentType<P>)[0], props);
-  return { load: file, Page };
-}
 
 export const home = page(() => import('./pages/Home').then((m) => m.HomePage));
 export const search = page(() => import('./pages/Search').then((m) => m.SearchPage));

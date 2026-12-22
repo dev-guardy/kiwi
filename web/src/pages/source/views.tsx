@@ -6,12 +6,11 @@
 import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { DocumentView, PassageFlag, Version } from '../../api';
-import { HwpViewer } from '../../components/HwpViewer';
 import { Contents, Download, External, Link2 } from '../../components/icons';
-import { PdfViewer } from '../../components/PdfViewer';
 import { Figure, SegText } from '../../components/SegText';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Empty, SectionLabel, Time } from '../../components/ui';
+import { HwpViewer, PdfViewer } from '../../components/viewers';
 import { type Key, Rich, useT } from '../../i18n';
 import { fmtBytes, fmtDate, fmtNum } from '../../util';
 import { useMedia, useReaderMode } from '../reading';

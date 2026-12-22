@@ -13,7 +13,7 @@
  */
 import { createReadStream, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Context } from 'hono';
 import { officeEnabled, officeToPdf } from '../parse/office.ts';
@@ -72,7 +72,16 @@ export async function printedForm(v: { storage_key: string; format: string }): P
   }
 }
 
-/** pdf.js's own files: its character maps and standard fonts, as the server's copy has them. */
+/** pdf.js's own files that a browser asks for as a file needs them, as the server's copy has them. */
+const PDFJS_KINDS = new Set(['cmaps', 'standard_fonts', 'wasm', 'iccs']);
+/** By extension. The decoders are compiled as they arrive only under their own type, and a script runs only under one. */
+const PDFJS_TYPES: Record<string, string> = {
+  '.pfb': 'font/ttf',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.js': 'text/javascript',
+};
+
 const pdfjsRoot = (() => {
   try {
     return dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
@@ -84,12 +93,12 @@ const pdfjsRoot = (() => {
 export function pdfjsAsset(c: Context) {
   const kind = c.req.param('kind');
   const name = c.req.param('name') ?? '';
-  if (!pdfjsRoot || (kind !== 'cmaps' && kind !== 'standard_fonts') || !/^[\w.-]+$/.test(name) || name.startsWith('.'))
+  if (!pdfjsRoot || !kind || !PDFJS_KINDS.has(kind) || !/^[\w.-]+$/.test(name) || name.startsWith('.'))
     return c.notFound();
   const path = join(pdfjsRoot, kind, name);
   if (!existsSync(path)) return c.notFound();
   return c.body(Readable.toWeb(createReadStream(path)) as ReadableStream, 200, {
-    'content-type': name.endsWith('.pfb') || name.endsWith('.ttf') ? 'font/ttf' : 'application/octet-stream',
+    'content-type': PDFJS_TYPES[extname(name)] ?? 'application/octet-stream',
     // The same version's files never change.
     'cache-control': 'public, max-age=31536000, immutable',
   });

@@ -18,8 +18,17 @@ import { type Loading, PageFrame, type PageMark, type PageProps, type PageSource
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
-const CMAPS = '/api/pdfjs/cmaps/';
-const FONTS = '/api/pdfjs/standard_fonts/';
+/**
+ * pdf.js's own files, which the server has (server: api/view.ts), fetched as a file needs them: character maps, fonts,
+ * and the decoders of what scanners write (fax, JBIG2, JPEG 2000), without which such a page is drawn blank.
+ */
+const PDFJS_FILES = {
+  cMapUrl: '/api/pdfjs/cmaps/',
+  cMapPacked: true,
+  standardFontDataUrl: '/api/pdfjs/standard_fonts/',
+  wasmUrl: '/api/pdfjs/wasm/',
+  iccUrl: '/api/pdfjs/iccs/',
+};
 /** Pages read for a passage with no page given, at the most. */
 const SEEK_PAGES = 400;
 
@@ -70,9 +79,7 @@ export function PdfViewer({
     const task = pdfjs.getDocument({
       url: src,
       withCredentials: true,
-      cMapUrl: CMAPS,
-      cMapPacked: true,
-      standardFontDataUrl: FONTS,
+      ...PDFJS_FILES,
     });
     task.promise
       .then(async (d) => {

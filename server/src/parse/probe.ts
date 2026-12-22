@@ -3,13 +3,8 @@
  * whether its pages will need the vision model, without reading it. Run in a process of
  * its own like any reading of untrusted bytes (parse/isolate.ts).
  */
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { MAX_OPENED_PIXELS } from './figures.ts';
 import { garbledText } from './pdf.ts';
-
-const require = createRequire(import.meta.url);
-const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'));
+import { PDF_OPENING } from './pdfjs.ts';
 
 export interface Probe {
   /** Pages in the file, and how many of the first ones were looked at. */
@@ -29,14 +24,7 @@ export async function probePdf(data: Uint8Array): Promise<Probe> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({
     data: new Uint8Array(data),
-    cMapUrl: `${join(pdfRoot, 'cmaps')}/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
-    useSystemFonts: false,
-    disableFontFace: true,
-    // No picture in the file is opened larger than any picture may be (figures.ts).
-    maxImageSize: MAX_OPENED_PIXELS,
-    verbosity: 0,
+    ...PDF_OPENING,
   });
   try {
     const doc = await task.promise;

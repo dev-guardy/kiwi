@@ -15,10 +15,8 @@
  */
 import {
   forwardRef,
-  lazy,
   memo,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -50,12 +48,9 @@ import { Figure, SegText } from './SegText';
 import { Sheet } from './Sheet';
 import { SourceRef } from './SourceRef';
 import { Badge } from './ui';
+import { HwpViewer, PdfViewer } from './viewers';
 
 export type Quote = NonNullable<Article['quotes']>[number];
-
-// The viewers of a source's file are loaded when a citation shows one: pdf.js is no part of reading a page.
-const PdfViewer = lazy(() => import('./PdfViewer').then((m) => ({ default: m.PdfViewer })));
-const HwpViewer = lazy(() => import('./HwpViewer').then((m) => ({ default: m.HwpViewer })));
 
 /**
  * The cited place in the source's own file, as the file shows it: the page of a printed file (a PDF, or an office
@@ -89,21 +84,17 @@ function Original({ s, doc, onShown }: { s: Segment; doc: SourceDoc | undefined;
   const whole = (compact: boolean) =>
     view === 'image' ? (
       <img src={file} alt={title} loading="lazy" onError={() => setFailed(true)} />
+    ) : view === 'pdf' ? (
+      <PdfViewer src={file} title={title} mark={mark} tools={compact ? open : undefined} compact={compact} />
     ) : (
-      <Suspense fallback={<div className="src-original-wait" aria-busy="true" />}>
-        {view === 'pdf' ? (
-          <PdfViewer src={file} title={title} mark={mark} tools={compact ? open : undefined} compact={compact} />
-        ) : (
-          <HwpViewer
-            id={id}
-            title={title}
-            mark={mark}
-            tools={compact ? open : undefined}
-            compact={compact}
-            onUnavailable={() => setFailed(true)}
-          />
-        )}
-      </Suspense>
+      <HwpViewer
+        id={id}
+        title={title}
+        mark={mark}
+        tools={compact ? open : undefined}
+        compact={compact}
+        onUnavailable={() => setFailed(true)}
+      />
     );
   return (
     <>

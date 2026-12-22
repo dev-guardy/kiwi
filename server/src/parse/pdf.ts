@@ -1,20 +1,16 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { opensItem, opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
 import { picturesIn } from './cell-pictures.ts';
-import { canvas, FigureSink, isBlank, MAX_OPENED_PIXELS } from './figures.ts';
+import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
 import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
 import { collectRulings, findTables, type Matrix, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
+import { PDF_OPENING } from './pdfjs.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
 import { boxedLines, expandCells, oneThingEach, rowLine } from './table.ts';
 import { type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
-
-const require = createRequire(import.meta.url);
-const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'));
 
 type Item = TextRun;
 
@@ -817,14 +813,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({
     data: new Uint8Array(data),
-    cMapUrl: `${join(pdfRoot, 'cmaps')}/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
-    useSystemFonts: false,
-    disableFontFace: true,
-    // No picture in the file is opened larger than any picture may be (figures.ts).
-    maxImageSize: MAX_OPENED_PIXELS,
-    verbosity: 0,
+    ...PDF_OPENING,
   });
   let doc: Awaited<typeof task.promise>;
   try {

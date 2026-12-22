@@ -17,6 +17,9 @@ COPY web/package.json web/
 RUN pnpm install --frozen-lockfile --filter @kiwi/web
 COPY web ./web
 RUN pnpm --filter @kiwi/web build
+# nginx knows a file by its extension, and has none for a module script (.mjs): it would go out as plain bytes, which no
+# browser runs. The build names them .js (web/vite.config.ts).
+RUN if find web/dist -name '*.mjs' | grep .; then echo "module scripts nginx has no type for" >&2; exit 1; fi
 # The one inline script the pages carry is allowed by its hash (see the template).
 COPY docker/web/default.conf.template ./default.conf.template
 RUN hash="$(cat web/dist/boot.sha256)" \

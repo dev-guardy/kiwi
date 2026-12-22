@@ -15,18 +15,15 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { config } from '../config.ts';
 import { isSpeakerNote, words } from '../content/index.ts';
 import { withoutSecrets } from '../util/env.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { canvas, FigureSink, MAX_OPENED_PIXELS } from './figures.ts';
+import { canvas, FigureSink } from './figures.ts';
+import { PDF_OPENING } from './pdfjs.ts';
 import { type Line, type ParsedFile, ParseFailure, type StoredImage } from './types.ts';
-
-const require = createRequire(import.meta.url);
-const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'));
 
 let found: boolean | undefined;
 /** Whether files can be converted here: a converter is named and the file is there. */
@@ -206,14 +203,7 @@ export async function renderPdfPages(
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(pdf),
-    cMapUrl: `${join(pdfRoot, 'cmaps')}/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
-    useSystemFonts: false,
-    disableFontFace: true,
-    // No picture in the file is opened larger than any picture may be (figures.ts).
-    maxImageSize: MAX_OPENED_PIXELS,
-    verbosity: 0,
+    ...PDF_OPENING,
   }).promise;
   const images = new Map<number, StoredImage>();
   const { createCanvas } = await canvas();

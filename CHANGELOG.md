@@ -23,6 +23,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   fetched with those screens (`scripts/check-words.mjs` keeps the two apart, and finds words nothing shows: 167 were taken
   out); a source's overview page no longer fetches every passage of the source to list its pages, nor counts as the
   source opened; a small picture is re-encoded from a hundred bytes to each pixel across, where only one of 120 KB was.
+- A source's page is drawn before the viewer of its file is here, which is fetched for the kind of file it is; a PDF no
+  longer brings the faces HWP files are drawn in, nor an HWP file the PDF library.
 - Files and pictures are sent as they are read from the disk, in parts where a viewer asks for a part, and not again
   to a browser that has them.
 - The pages listed as leading to a page are the ones most linked to, and sixty of those the reader may read; sixty of
@@ -558,6 +560,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A PDF opens in the app served by the web image. The script that reads PDFs was sent under a type no browser runs
+  (nginx has none for `.mjs`), and every PDF, and every file printed to one, said that it could not be opened.
+- A scanned page compressed as fax (CCITT), JBIG2 or JPEG 2000 is drawn and read. The decoders of these were not given
+  to the PDF library, which then draws the page blank and reports nothing: the reader saw an empty sheet, and so did the
+  vision model. Scans read before are read again with `cli reparse`.
 - A search while the search engine is down or its index is being made again says so (503, or `degraded: index`) where it
   answered "no results"; an empty answer is no longer kept for the next person who asks.
 - An index that is lost is made again from the database by itself.

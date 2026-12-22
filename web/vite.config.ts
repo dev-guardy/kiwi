@@ -225,6 +225,9 @@ export default defineConfig({
     emptyOutDir: process.env.KIWI_KEEP_DIST ? false : undefined,
     rolldownOptions: {
       output: {
+        // pdf.js's worker is an `.mjs`, which nginx has no type for: sent as one, no browser runs it and no PDF opens.
+        assetFileNames: ({ names }) =>
+          names.some((n) => n.endsWith('.mjs')) ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]',
         // Libraries in files of their own, apart from the app's code: they change only when a
         // dependency is upgraded, so a release of the app leaves them in every browser's cache.
         // `react` is needed by every page and is fetched with the entry; the Markdown reader

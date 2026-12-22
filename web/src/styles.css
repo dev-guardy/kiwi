@@ -5185,12 +5185,6 @@ del.struck {
   gap: var(--sp-3) var(--sp-6);
   padding: var(--sp-2) var(--sp-4);
 }
-.src-original-wait {
-  height: 28rem;
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-  background: var(--bg-sunken);
-}
 .src-picture {
   margin: 0;
 }
@@ -11536,6 +11530,7 @@ dialog[open]:not([data-leaving])::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3) var(--sp-10);
+  min-height: calc(var(--h-1) + 2 * var(--sp-3) + 1px);
   padding: var(--sp-3) var(--sp-6);
   border-bottom: 1px solid var(--line);
   background: var(--bg-raised);

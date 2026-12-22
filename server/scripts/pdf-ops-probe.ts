@@ -1,19 +1,13 @@
 // Shows how a PDF page draws its paths (table rulings), with the operators around them.
 // Usage: tsx scripts/pdf-ops-probe.ts <file.pdf> <page> [maxPaths]
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { PDF_OPENING } from '../src/parse/pdfjs.ts';
 
-const require = createRequire(import.meta.url);
-const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'));
 const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
 const [file, pageArg, maxArg] = process.argv.slice(2);
 const task = pdfjs.getDocument({
   data: new Uint8Array(await readFile(file!)),
-  cMapUrl: `${join(pdfRoot, 'cmaps')}/`,
-  cMapPacked: true,
-  standardFontDataUrl: `${join(pdfRoot, 'standard_fonts')}/`,
-  verbosity: 0,
+  ...PDF_OPENING,
 });
 const doc = await task.promise;
 const page = await doc.getPage(Number(pageArg ?? 1));
