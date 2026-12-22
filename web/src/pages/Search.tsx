@@ -657,20 +657,22 @@ function Result({
         links.length > 0 && (
           <p className="sub-links">
             {more.length > 0 && <span className="sub-label">{t('search.more.label')}</span>}
-            {links.map((l, i) => (
-              <Fragment key={l.key}>
-                {i > 0 && (
-                  <span className="sep" aria-hidden="true">
-                    {' '}
-                    ·{' '}
-                  </span>
-                )}
-                <Link to={l.to} onClick={click}>
-                  {linkText(l)}
-                </Link>
-              </Fragment>
-            ))}
-            {rest > 0 && <span className="sub-rest"> {t('search.more.rest', { n: rest })}</span>}
+            <span className="names">
+              {links.map((l, i) => (
+                <Fragment key={l.key}>
+                  {i > 0 && (
+                    <span className="sep" aria-hidden="true">
+                      {' '}
+                      ·{' '}
+                    </span>
+                  )}
+                  <Link to={l.to} onClick={click}>
+                    {linkText(l)}
+                  </Link>
+                </Fragment>
+              ))}
+            </span>
+            {rest > 0 && <span className="sub-rest">{t('search.more.rest', { n: rest })}</span>}
           </p>
         )
       )}

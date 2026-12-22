@@ -583,6 +583,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- The titles of recent changes stand on one edge, whether a line is one change or many, and a result's "and 5 more" is
+  never cut off with the names before it.
 - One review in eleven was thrown away whole, because its answer ran longer than its room, and one malformed remark
   let a proposal pass with none looked at. The first is asked again in halves; the second costs that remark only.
 - A new edition of a long document is planned. Where its passages go was asked in one question whose answer did not fit,

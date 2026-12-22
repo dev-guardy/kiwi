@@ -2407,13 +2407,17 @@ p.home-scope {
 .result .snippet .date {
   color: var(--text-3);
 }
-/* Links into a result's sections: one line, cut at its end rather than wrapped. */
+/* Links into a result's sections: one line, the names cut at its end rather than wrapped, how many more never. */
 .result .sub-links {
+  display: flex;
   margin: var(--sp-3) 0 0;
-  overflow: hidden;
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
   white-space: nowrap;
+}
+.result .sub-links .names {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 /* Links in a row of their own, told apart by their colour and weight, not by the line a link in a sentence has. */
@@ -2430,7 +2434,11 @@ p.home-scope {
 /* Before the other results of the same source, and the count of those not listed. */
 .result .sub-links .sub-label,
 .result .sub-links .sub-rest {
+  flex: none;
   color: var(--text-3);
+}
+.result .sub-links .sub-rest {
+  margin-left: var(--sp-3);
 }
 .result .sub-links .sub-label {
   margin-right: var(--sp-6);
@@ -7327,18 +7335,6 @@ dialog.confirm .actions {
 .rc-row .rc-time {
   font-weight: 500;
 }
-.rc-toggle:before {
-  content: "";
-  width: 0.375rem;
-  height: 0.375rem;
-  margin-right: var(--sp-2);
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent-line);
-}
-.rc-toggle[aria-expanded="true"]:before {
-  background: var(--accent);
-}
 .rc-list > li + li {
   border-top: 1px solid var(--line);
 }
@@ -9452,12 +9448,15 @@ dialog[open]:not([data-leaving])::backdrop {
 .knowledge-kind {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-3);
   margin: var(--sp-2) 0 0;
   color: var(--text-3);
   font-size: var(--fs-ui);
 }
+/* As wide as its picture, which then stands on the title's edge. */
 .knowledge-kind .kind-dot {
+  width: 1rem;
+  height: 1rem;
   color: var(--accent);
 }
 .knowledge-kind .kind {
