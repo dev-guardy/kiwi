@@ -13,7 +13,7 @@ export const article = {
   'article.tools': 'Page tools',
   'article.tools.original': 'Original',
   /** The time the content last changed, as an encyclopedia stamps a page. */
-  'article.stamp': 'Last modified: {when}',
+  'article.stamp': 'Edited {when}',
   /** The line under the title that says what the page is filed under. */
   'article.classify': 'Filed under',
   /** The list of a page's citations at its end. */

@@ -18,6 +18,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   `RERANK_TOP_N` is now 30 by default.
 - A name typed with a slip, or by its initial consonants, is offered as it is typed: for every such query of the test
   set, where it was 73% of them. Suggestions stay while the next letter is typed instead of going and coming back.
+- Pages turn in one piece. The search field and the logo travel between the first page and the bar, and a title pressed
+  in a list becomes the title of the page it opens. Menus and cards grow from what opened them, buttons give under the
+  pointer, and a second citation's card is there at once. All of it is off for a reader who asked for less movement
+  (docs/DESIGN.md, Motion).
+- A wiki page's head is three lines where it was six; a result says where it is from in one line where it took two; the
+  search field stands over the results it found. The written answer is a plain panel, and its words come up as they are
+  written.
 - Pages are written sooner and for less with a hosted model. What a page's calls begin with alike, its sources, is read
   once ahead of them, and the calls after it are charged a fifth for it; its lines are checked in smaller parts, all at
   once. The same twelve pages took 42 seconds where they took 66 (the middle one), and cost 11% less. How many calls

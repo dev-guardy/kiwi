@@ -973,7 +973,7 @@ export function PostLines({
             <li key={p.article_id}>
               {/* The title is read first; the form stands before it on a wide screen, under it on a phone. */}
               <Link to={p.path} className="post-line">
-                <span className="post-line-title">
+                <span className="post-line-title" data-title>
                   <KeepJoined text={p.title} />
                 </span>
                 <span className="post-line-facts">

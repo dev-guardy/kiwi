@@ -108,3 +108,45 @@ export function rehypeKeepMarks(isMark: (href: string) => boolean) {
   };
   return () => (tree: Hast) => walk(tree);
 }
+
+/** What a text is made of when it arrives word by word: the words, and the spaces between them. */
+const WORDS = /\S+|\s+/g;
+
+/**
+ * Each word of a text in an element of its own (`.w`), so that the stylesheet can bring it up as it arrives. Words that
+ * were there stay the elements they were, whatever is added after them: React knows them by their place among the spans
+ * beside them, so a word is one span whether it stands alone, takes a middle dot or a citation's mark. The last of the
+ * plugins, and only while the text is being written: what is finished is plain text again.
+ */
+export function rehypeWords() {
+  const walk = (node: Hast) => {
+    if (!node.children || node.tagName === 'code' || node.tagName === 'pre') return;
+    node.children = node.children.flatMap((child): Hast[] => {
+      if (child.type === 'text' && child.value?.trim()) {
+        return (child.value.match(WORDS) ?? []).map((word) =>
+          word.trim()
+            ? {
+                type: 'element',
+                tagName: 'span',
+                properties: { className: ['w'] },
+                children: [{ type: 'text', value: word }],
+              }
+            : { type: 'text', value: word },
+        );
+      }
+      if (child.tagName === 'span') child.properties = { className: ['nb', 'w'] };
+      else walk(child);
+      return [child];
+    });
+  };
+  return (tree: Hast) => walk(tree);
+}
+
+/**
+ * A Markdown text cut off where it has been written to, made to read as what it will be: bold words are bold from their
+ * first letter and not from their last, and a citation is not seen half written ("[1").
+ */
+export function closedSoFar(text: string): string {
+  const cut = text.replace(/\s*\[[^\]\n]*$/, '').replace(/\*+$/, '');
+  return (cut.match(/\*\*/g)?.length ?? 0) % 2 ? `${cut}**` : cut;
+}

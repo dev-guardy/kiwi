@@ -2612,7 +2612,6 @@
   grid-template-areas:
     "meta meta"
     "title title"
-    "tags tags"
     "excerpt excerpt"
     "origin origin"
     "vote actions";
@@ -2706,31 +2705,24 @@
   color: var(--visited);
 }
 .thread-flairs {
-  grid-area: tags;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin-top: var(--sp-4);
+  align-items: center;
+  gap: var(--sp-5);
+  margin-left: auto;
 }
-/* What kind of post: a small grey badge. Where it stands: a word, green when it is solved. */
+/* What kind of post, and where it stands: words, the second green when it is solved. */
 .flair,
 .status {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-1);
   font-size: var(--fs-caption);
   font-weight: 500;
   line-height: var(--lh-text);
   white-space: nowrap;
 }
 .flair {
-  background: var(--bg-soft);
-  color: var(--text-2);
-}
-.status {
-  padding-inline: var(--sp-1);
+  color: var(--text-3);
 }
 .status.solved {
   color: var(--ok);
@@ -2987,8 +2979,6 @@
   list-style: none;
 }
 .community-how li {
-  display: flex;
-  gap: var(--sp-5);
   color: var(--text-2);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
@@ -2997,16 +2987,6 @@
   display: block;
   color: var(--text);
   font-weight: 500;
-}
-.community-how-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--h-1);
-  height: var(--h-1);
-  border-radius: var(--r-2);
-  background: var(--bg-soft);
-  color: var(--text-3);
 }
 .member-faces {
   display: grid;
@@ -3246,7 +3226,6 @@ a.member:hover .member-name {
   grid-template-areas:
     "vote meta"
     "vote title"
-    "vote tags"
     "vote body"
     "vote origin"
     "vote actions";
@@ -3266,9 +3245,6 @@ a.member:hover .member-name {
   font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-2);
-}
-.thread-post .thread-flairs {
-  margin-top: var(--sp-6);
 }
 .thread-body {
   grid-area: body;
@@ -3388,12 +3364,6 @@ a.member:hover .member-name {
   width: var(--sp-24);
   height: var(--h-1);
   margin: var(--sp-5) 0 0;
-}
-.skeleton > .sk-tags {
-  grid-area: tags;
-  width: 18%;
-  height: var(--sp-10);
-  margin-top: var(--sp-4);
 }
 .skeleton > .sk-lines {
   grid-area: excerpt;
@@ -3651,7 +3621,7 @@ a.member:hover .member-name {
   font-weight: 600;
 }
 /* A thread's mark: a Q for a question, as a Q&A board marks one; a bubble for a discussion or a thing learned, in the
-   colour of its kind (.flair). In the community tab it stands where a result's round mark does, as large. */
+   colour of its kind (.flair). In the community tab it stands where a result's mark does, as small. */
 .thread-mark {
   display: grid;
   flex: none;
@@ -3674,10 +3644,9 @@ a.member:hover .member-name {
   color: var(--tag-amber);
 }
 .result-source > .thread-mark {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--r-2);
-  font-size: var(--fs-ui);
+  width: 1.25rem;
+  height: 1.25rem;
+  font-size: var(--fs-caption);
 }
 /* Under a thread of the community tab: who asked, its answers and votes, when it last moved, and whether it is
    settled, the badge at the end. */
@@ -3871,7 +3840,6 @@ a.member:hover .member-name {
     grid-template-areas:
       "meta meta"
       "title title"
-      "tags tags"
       "excerpt excerpt"
       "origin origin"
       "vote actions";
@@ -3881,7 +3849,6 @@ a.member:hover .member-name {
     grid-template-areas:
       "meta meta"
       "title title"
-      "tags tags"
       "body body"
       "origin origin"
       "vote actions";

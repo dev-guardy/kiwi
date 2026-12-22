@@ -1,8 +1,9 @@
 /**
  * Motion, in one place.
  *
- * The stylesheet owns how things move: three durations, two easings and one scale of
- * distances (`--dur-*`, `--ease-*`, `--move-*` in styles.css), which a reader who asked for
+ * The stylesheet owns how things move: three durations, two easings and a spring, one scale of
+ * distances and two of size (`--dur-*`, `--ease-*`, `--spring`, `--move-*`, `--grow`, `--press`
+ * in styles.css), which a reader who asked for
  * reduced motion gets as "no movement, a short fade". Nothing here has a number of its own;
  * what needs a duration in script reads the token, so the two cannot drift apart.
  *
@@ -49,6 +50,38 @@ export function usePresence(open: boolean, step: Duration = 1): { shown: boolean
   }, [open, shown, step]);
   return { shown: open || shown, leaving: !open && shown };
 }
+
+/**
+ * How long the pointer rests on a mark before its card is shown, and is off both before the card is put away: passing
+ * over is not asking, and there is a gap to cross from the mark to the card. A wait and not a motion: it is the same for
+ * a reader who asked for less movement.
+ */
+export const REST_MS = 200;
+/** The same for the next card, once one has been looked at. */
+const NEXT_MS = 60;
+/** How long after a card was put away the next one still counts as looked at in the same go. */
+const WARM_FOR = 400;
+let cards = 0;
+let lastCard = Number.NEGATIVE_INFINITY;
+
+/**
+ * The cards that marks in a text show when the pointer rests on them (a citation's source, an answer's number). The
+ * first waits to be asked for. A reader going along a line from one mark to the next has asked already: the next card is
+ * there at once, without its motion. `useCard` says that a card is up; `cardsWarm` whether one is, or just was;
+ * `cardWait` how long to wait for the next.
+ */
+export function useCard(up: boolean): void {
+  useEffect(() => {
+    if (!up) return;
+    cards++;
+    return () => {
+      cards--;
+      lastCard = performance.now();
+    };
+  }, [up]);
+}
+export const cardsWarm = (): boolean => cards > 0 || performance.now() - lastCard < WARM_FOR;
+export const cardWait = (): number => (cardsWarm() ? NEXT_MS : REST_MS);
 
 /**
  * Content that opens and closes in place, pushing what follows: its height is animated by
@@ -157,18 +190,99 @@ export function Sliding({
   );
 }
 
+type Moving = 'look' | 'page';
+interface Transition {
+  finished: Promise<void>;
+}
+/** The change being made now, if any: one that starts before the last has ended takes its place. */
+let moving: Transition | undefined;
+
 /**
- * A change of the whole page's look (the theme) or of the page itself: the browser cross-fades
- * from the page as it was to the page as it is, in one piece, where it can; elsewhere the
- * change is simply made. The length is the stylesheet's.
+ * Makes a change of the whole window as a view transition, where the browser has them: a picture of the window as it was
+ * gives way to the window as it is. `kind` is on the document while it lasts (`data-moving`), for the stylesheet to say
+ * what moves by itself and how. Elsewhere, and for a reader who asked for less movement, the change is simply made.
  */
-export function crossFade(change: () => void): void {
-  const start = (document as Document & { startViewTransition?: (update: () => void) => unknown }).startViewTransition;
+function inOnePiece(kind: Moving, change: () => void, after?: () => void): void {
+  const start = (document as Document & { startViewTransition?: (update: () => void) => Transition })
+    .startViewTransition;
   if (!start || duration(2) <= 0) {
     change();
     return;
   }
-  start.call(document, () => flushSync(change));
+  const root = document.documentElement;
+  root.dataset.moving = kind;
+  const now = start.call(document, () => {
+    flushSync(change);
+    after?.();
+  });
+  moving = now;
+  const over = () => {
+    if (moving !== now) return;
+    moving = undefined;
+    delete root.dataset.moving;
+  };
+  now.finished.then(over, over);
+}
+
+/** A change of the whole page's look (the theme, a list shown another way): one cross-fade of the window. */
+export const crossFade = (change: () => void): void => inOnePiece('look', change);
+
+/** The link last pressed, and when: where the reader's eye is as the page it leads to opens. */
+let pressed: { link: HTMLAnchorElement; at: number } | undefined;
+/** Longer after the press than this, a page that opens is not the answer to it. */
+const PRESS_LASTS = 1500;
+
+/** Remembers which link was pressed, for `turnPage`. Mounted once, by the router. */
+export function usePressedLink(): void {
+  useEffect(() => {
+    const remember = (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      pressed = link instanceof HTMLAnchorElement ? { link, at: performance.now() } : undefined;
+    };
+    document.addEventListener('click', remember, { capture: true });
+    return () => document.removeEventListener('click', remember, { capture: true });
+  }, []);
+}
+
+/** What a title says, spaces aside. */
+const wordsOf = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** How many lines an element's text takes: a title set on one line does not turn into one set on three. */
+function linesOf(el: Element): number {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const tops = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top / 8)));
+  return tops.size;
+}
+
+/**
+ * The page giving way to the next one. The bar stays where it is, the search field travels between the first page and the
+ * bar, and what is between them changes. When the link pressed was a title, and the page it opens is called the same, the
+ * title itself travels: what was pressed becomes what is read.
+ */
+export function turnPage(change: () => void): void {
+  const link = pressed && performance.now() - pressed.at < PRESS_LASTS ? pressed.link : undefined;
+  pressed = undefined;
+  const from = link?.isConnected ? (link.querySelector<HTMLElement>('[data-title]') ?? link) : undefined;
+  const said = from ? wordsOf(from) : '';
+  const lines = from && said ? linesOf(from) : 0;
+  let to: HTMLElement | null = null;
+  if (from && lines) from.style.setProperty('view-transition-name', 'subject');
+  inOnePiece(
+    'page',
+    () => {
+      change();
+    },
+    () => {
+      from?.style.removeProperty('view-transition-name');
+      const title = document.querySelector<HTMLElement>('main h1');
+      if (!title || !lines || wordsOf(title) !== said || linesOf(title) !== lines) return;
+      to = title;
+      title.style.setProperty('view-transition-name', 'subject');
+    },
+  );
+  const over = () => to?.style.removeProperty('view-transition-name');
+  if (moving) moving.finished.then(over, over);
+  else from?.style.removeProperty('view-transition-name');
 }
 
 /**

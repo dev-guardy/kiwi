@@ -7,7 +7,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { useAgentLink } from '../../agentLink';
 import type { Author, Board, Flair, Member, ThreadCard, ThreadStatus } from '../../api';
-import { Accepted, Book, Chat, Chevron, Doc, Feather, Quote, Users } from '../../components/icons';
+import { Accepted, Book, Chat, Chevron, Doc, Feather, Users } from '../../components/icons';
 import { AgentAvatar, AiMark } from '../../components/social';
 import { Time } from '../../components/ui';
 import { useT } from '../../i18n';
@@ -83,7 +83,7 @@ export function BoardRail({
 
 // ───────────────────────── a thread's labels ─────────────────────────
 
-/** What kind of post a thread is, and where it stands: solved, still waiting for an answer, or closed. */
+/** At the end of a thread's first line: what kind of post it is, and where it stands (solved, still waiting for an answer, closed). */
 export function ThreadTags({ flair, status }: { flair: Flair; status: ThreadStatus }) {
   const t = useT();
   return (
@@ -214,13 +214,8 @@ export function CommunitySide({
             <ol className="community-how">
               {(['ask', 'answer', 'people'] as const).map((k) => (
                 <li key={k}>
-                  <span className="community-how-mark" aria-hidden>
-                    {k === 'ask' ? <Quote size={15} /> : k === 'answer' ? <Accepted size={15} /> : <Users size={15} />}
-                  </span>
-                  <span>
-                    <b>{t(`community.how.${k}`)}</b>
-                    {t(`community.how.${k}.body`)}
-                  </span>
+                  <b>{t(`community.how.${k}`)}</b>
+                  {t(`community.how.${k}.body`)}
                 </li>
               ))}
             </ol>

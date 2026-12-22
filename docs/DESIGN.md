@@ -35,7 +35,7 @@ Shadows are the blue-grey of the ink, never black, and only on what floats or is
 
 - `--shadow-sm`: the chosen chip of a segmented control, a pixel up from its track.
 - `--shadow`: a menu, a popover, a card under the pointer.
-- `--shadow-lg`: a dialog, a sheet, the search island.
+- `--shadow-lg`: a dialog, a sheet, what the search suggests.
 
 A surface at rest has no shadow; it is told from the canvas by its colour and a hairline.
 
@@ -113,7 +113,15 @@ word in its colour, not a filled pill. "AI" beside an agent's name is a small gr
 edge, for what is done to the thing a row is about. One primary button per place.
 
 **The island.** The search is a pill of ink in the bar and large on the first page; what it suggests opens under it
-on the same ink, its rows lifted on `--island-raised`. It is the only dark surface in the light theme.
+on the same ink, its rows lifted on `--island-raised`. It is the only dark surface in the light theme, and it casts no
+shadow. On the search page it stands over the column of the results, edge to edge with them.
+
+**A result.** One quiet line of where it is from (the mark of its kind, what holds it, where in it), its title, two
+lines of what it says, one line of facts. The mark is a drawing in the grey of the line, never a badge or a disc. The
+written answer beside the results is a tile like any other: that a model wrote it is said in words, not with a colour.
+
+**A wiki page's head.** The title; its other names; one line of facts, the time of the last edit among them; then one
+line between two hairlines with what the page is filed under on the left and what can be done with it on the right.
 
 **Rows that scroll sideways** (chips, tabs, cards on a narrow screen). No scrollbar under them; the edge with more past
 it fades (a scroll-driven animation, so the page the server writes shows it too), a mouse can drag the row
@@ -154,8 +162,48 @@ stroke finished before it stops. With reduced motion, or in a tab nobody is look
 **Notes about a post.** The line that says a post was brought up to date is a small note on `--bg-soft` above the text,
 never a quotation in it.
 
+## Motion
+
+Motion says one of three things: this answered you, this came from there, this is what you pressed. Whatever says none
+of them does not move. The numbers are tokens at the top of `web/src/styles.css`, and nothing has a duration or a curve
+of its own.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--dur-1` | 120 ms | A control answering (hover, press, focus), and anything leaving. |
+| `--dur-2` | 200 ms | Something appearing or changing size where it stands: a menu, a card, a dialog, a disclosure. |
+| `--dur-3` | 360 ms | Something crossing the page: a marker, the search field, a title, a sheet. |
+| `--ease-out` | a quick start, a soft landing | Arriving and answering. |
+| `--ease-in-out` | | One thing giving way to another in its place. |
+| `--spring` | damped to 0.86 of critical | Travelling between two places on the page. It does not bounce. |
+| `--grow`, `--press` | 0.96, 0.97 | The size a menu starts at; how far a button gives. |
+
+**What leaves goes faster than what comes,** and goes nowhere: it fades where it is. What comes next is what is looked
+at.
+
+**What opens grows from what opened it.** A menu from the corner under its button, a citation's card from its number, a
+sheet from its edge. A dialog belongs to the whole page and comes forward from the middle.
+
+**One thing in several places is one thing.** The marker under a tab slides to the next tab. The search field goes from
+the first page up into the bar, and its logo with it. A title that was pressed in a list grows into the title of the
+page it opens, when it is the same words on as many lines (`turnPage` in `web/src/motion.tsx`, over the browser's view
+transitions; `data-title` marks the title in a link that holds more). Everything else on a page turning is a short fade
+out and then a fade in, one after the other: two pages laid over each other are read as neither. Nothing is animated on
+the way back, where a reader expects to be at once.
+
+**Reading along asks once.** The first citation card waits until the pointer has rested on a number; the next one,
+within 400 ms of the last, is there at once and without its motion (`cardsWarm`).
+
+**An answer being written** comes up word by word as it arrives, and nothing blinks beside it.
+
+**Buttons give.** All of a button goes to 0.97 under the pointer; the place that can be pressed keeps its size.
+
+A reader who asked their system for less movement gets none: the durations are zero, sizes start at 1, and pages change
+without a transition.
+
 ## What we do not do
 
 Icon tiles beside headings, cards inside cards, coloured category letters, pills for every tag, gradients, emoji,
-a colour for each section, borders and shadows together at rest, and a twelfth font size because a place seemed to
+a colour for each section, a bar of colour down the side of a block to make it look important, a tinted panel for what
+a model wrote, a caret that blinks while text arrives, borders and shadows together at rest, and a twelfth font size because a place seemed to
 want one.

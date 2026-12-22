@@ -29,7 +29,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, type Article, type DocumentView, get, type Segment, type SourceDoc } from '../api';
 import { copyText } from '../clipboard';
 import { useT } from '../i18n';
-import { duration, usePresence } from '../motion';
+import { cardWait, REST_MS, useCard, usePresence } from '../motion';
 import { kindName } from '../pages/source/words';
 import {
   meaningfulPath,
@@ -625,10 +625,11 @@ export const CitePopover = forwardRef<
   }, []);
   // Hover waits a moment both ways: passing over a mark on the way elsewhere shows nothing, and the
   // pointer can cross from the mark into the card without losing it.
-  const later = useCallback((then: () => void) => {
+  const later = useCallback((then: () => void, ms = REST_MS) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(then, duration(2));
+    timer.current = window.setTimeout(then, ms);
   }, []);
+  useCard(!!shown);
   useImperativeHandle(
     ref,
     () => ({
@@ -647,7 +648,7 @@ export const CitePopover = forwardRef<
         if (el.matches(':focus-visible')) {
           window.clearTimeout(timer.current);
           open();
-        } else later(open);
+        } else later(open, cardWait());
       },
       pin(seg, n, el, marks) {
         window.clearTimeout(timer.current);
@@ -672,7 +673,9 @@ export const CitePopover = forwardRef<
       const h = card.offsetHeight;
       const w = card.offsetWidth;
       const below = r.bottom + gap + h <= window.innerHeight - gap || r.top - gap - h < top();
-      card.style.left = `${Math.max(12, Math.min(r.left - 20, window.innerWidth - w - 12))}px`;
+      const left = Math.max(12, Math.min(r.left - 20, window.innerWidth - w - 12));
+      card.style.left = `${left}px`;
+      card.style.setProperty('--from', `${r.left + r.width / 2 - left}px`);
       card.style.top = `${below ? r.bottom + gap : r.top - gap - h}px`;
       card.dataset.side = below ? 'below' : 'above';
       return true;

@@ -68,8 +68,9 @@ const narrowingOf = (params: URLSearchParams) =>
   NARROWING.flatMap((k) => (params.get(k) ? [`&${k}=${encodeURIComponent(params.get(k)!)}`] : [])).join('');
 
 // The answer is Markdown, and the Markdown reader is the largest thing the reading pages
-// carry. Results are listed without it; it is fetched while the answer is being written.
-const AnswerText = lazy(() => import('../components/AnswerText').then((m) => ({ default: m.AnswerText })));
+// carry. Results are listed without it; it is fetched once an answer is asked for, and is there before its first word.
+const answerText = () => import('../components/AnswerText').then((m) => ({ default: m.AnswerText }));
+const AnswerText = lazy(answerText);
 
 /**
  * A snippet as the server sends it, with what is left of a table's ruling taken out: cells
@@ -219,6 +220,7 @@ function AnswerBox({ q, narrowing }: { q: string; narrowing: string }) {
     setState('loading');
     setProblem('');
     setOpen(false);
+    void answerText().catch(() => {});
     // An EventSource cannot send headers, so the language of the page travels in the address.
     const es = new EventSource(`/api/answer?q=${encodeURIComponent(q)}&lang=${activeLocale()}${narrowing}`);
     es.addEventListener('sources', (e) => setSources(JSON.parse((e as MessageEvent).data) as AnswerSource[]));
@@ -274,7 +276,7 @@ function AnswerBox({ q, narrowing }: { q: string; narrowing: string }) {
     <section className="answer" aria-live="polite" aria-busy={state === 'loading' || state === 'streaming'}>
       <div className="answer-head">
         <span className="answer-brand">
-          {state === 'loading' ? <KiwiMotion name="search" /> : <KiwiMark size={22} />}
+          {state === 'loading' || state === 'streaming' ? <KiwiMotion name="search" /> : <KiwiMark size={18} />}
         </span>{' '}
         {t('search.answer.title')}
         <span className="note">{t('search.answer.note')}</span>
@@ -292,8 +294,7 @@ function AnswerBox({ q, narrowing }: { q: string; narrowing: string }) {
           {(state === 'streaming' || state === 'done') && (
             <Suspense fallback={skeleton}>
               <div className="answer-body">
-                <AnswerText body={open ? body : lead} sources={shown} />
-                {state === 'streaming' && <span className="cursor" />}
+                <AnswerText body={open ? body : lead} sources={shown} writing={state === 'streaming'} />
               </div>
             </Suspense>
           )}
@@ -496,26 +497,22 @@ function ResultSource({ h, page, by }: { h: Hit; page: string; by: Byline | unde
     const form = formLabel(t, by.form);
     return (
       <div className="result-source">
-        <AgentAvatar id={by.author.id} size={28} />
-        <span className="result-where">
-          <span className="result-name">
-            <span className="result-name-text">{by.author.name}</span>
-          </span>
-          <span className="result-path">
-            {t('search.tab.blog')}
-            {form && (
-              <>
-                <span className="sep">›</span>
-                {form}
-              </>
-            )}
-            {by.at && (
-              <>
-                <span className="dot">·</span>
-                <Time iso={by.at} mode="date" />
-              </>
-            )}
-          </span>
+        <AgentAvatar id={by.author.id} size={20} />
+        <span className="result-name">{by.author.name}</span>
+        <span className="result-path">
+          {t('search.tab.blog')}
+          {form && (
+            <>
+              <span className="sep">›</span>
+              {form}
+            </>
+          )}
+          {by.at && (
+            <>
+              <span className="dot">·</span>
+              <Time iso={by.at} mode="date" />
+            </>
+          )}
         </span>
       </div>
     );
@@ -523,26 +520,22 @@ function ResultSource({ h, page, by }: { h: Hit; page: string; by: Byline | unde
   const { name, path } = placeOf(t, h, page);
   return (
     <div className="result-source">
-      <span className={`result-icon${h.format ? ` ${formatTag(h.format)}` : ''}`}>
+      <span className={`result-mark${h.format ? ` ${formatTag(h.format)}` : ''}`}>
         <KindIcon kind={h.kind} />
       </span>
-      <span className="result-where">
-        <span className="result-name">
-          <span className="result-name-text">{name}</span>
-          {h.format && <span className={`file-format ${formatTag(h.format)}`}>{h.format.toUpperCase()}</span>}
+      <span className="result-name">{name}</span>
+      {h.format && <span className={`file-format ${formatTag(h.format)}`}>{h.format.toUpperCase()}</span>}
+      {path.length > 0 && (
+        <span className="result-path">
+          {path.map((part, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one result's place, in order
+            <Fragment key={i}>
+              {i > 0 && <span className="sep">›</span>}
+              {part}
+            </Fragment>
+          ))}
         </span>
-        {path.length > 0 && (
-          <span className="result-path">
-            {path.map((part, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one result's place, in order
-              <Fragment key={i}>
-                {i > 0 && <span className="sep">›</span>}
-                {part}
-              </Fragment>
-            ))}
-          </span>
-        )}
-      </span>
+      )}
     </div>
   );
 }
@@ -732,15 +725,11 @@ function ThreadResult({ th }: { th: ThreadHit }) {
     <article className={`result thread-result ${th.flair}`}>
       <div className="result-source">
         <ThreadMark flair={th.flair} />
-        <span className="result-where">
-          <span className="result-name">
-            <span className="result-name-text">{th.board.name}</span>
-          </span>
-          <span className="result-path">
-            {t('search.tab.community')}
-            <span className="sep">›</span>
-            {t(`community.flair.${th.flair}`)}
-          </span>
+        <span className="result-name">{th.board.name}</span>
+        <span className="result-path">
+          {t('search.tab.community')}
+          <span className="sep">›</span>
+          {t(`community.flair.${th.flair}`)}
         </span>
       </div>
       <h3>
@@ -1294,10 +1283,7 @@ function ResultsSkeleton({ v }: { v: string }) {
             <div key={i} className="result-skeleton">
               <div className="result-source">
                 <span className="skeleton icon" />
-                <span className="result-where">
-                  <span className="skeleton name" />
-                  <span className="skeleton path" />
-                </span>
+                <span className="skeleton name" />
               </div>
               <span className="skeleton title" />
               <span className="skeleton line" />

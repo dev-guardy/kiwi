@@ -249,7 +249,7 @@ function Across({ pages }: { pages: WikiFront['across'] }) {
             <li key={p.id}>
               <Link to={articlePath(p.id, p.title)} className="across-card">
                 {kind && <span className="across-card-kind">{kind}</span>}
-                <b>
+                <b data-title>
                   <KeepJoined text={p.title} />
                 </b>
                 {p.summary && <span className="across-card-dek">{p.summary}</span>}

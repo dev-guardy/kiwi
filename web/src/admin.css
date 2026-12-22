@@ -673,22 +673,21 @@
   background: var(--bg-raised);
   color: var(--text);
   box-shadow: var(--shadow);
+  transform-origin: top right;
   transition:
     opacity var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out),
+    scale var(--dur-2) var(--ease-out),
     display var(--dur-1) allow-discrete,
     overlay var(--dur-1) allow-discrete;
   opacity: 0;
-  translate: 0 calc(-1 * var(--move-1));
 }
 .adm-menu-pop:popover-open {
   opacity: 1;
-  translate: none;
 }
 @starting-style {
   .adm-menu-pop:popover-open {
     opacity: 0;
-    translate: 0 calc(-1 * var(--move-1));
+    scale: var(--grow);
   }
 }
 .adm-menu-pop button {

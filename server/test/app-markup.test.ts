@@ -251,20 +251,19 @@ describe('an article’s head as the server writes it', () => {
 
   it('draws what the app draws above the text: title and tools, other names, the facts and the last change, where it is filed', () => {
     const html = articleHeadHtml(ko, head(), articlePath);
-    // The title's width in ems, as the app works it out, so the tools stand where the app puts them.
-    expect(html).toContain(
-      '<div class="wiki-title" style="--title-em: 2;"><h1>신고</h1><nav class="wiki-tools" aria-label="문서 도구">',
+    expect(html).toContain('<h1>신고</h1>');
+    // What it is filed under, and at the line's end the page's tools.
+    expect(html).toMatch(
+      /<div class="wiki-strip"><p class="classify">.+<\/p><nav class="wiki-tools" aria-label="문서 도구">/,
     );
     // The page's own name is not another name of it.
     expect(html).toContain('<div class="aka">다른 이름: <span>당직 신고</span></div>');
     // Only the citations this reader can follow are counted.
     expect(html).toContain('<span class="item">출처 2건</span>');
     expect(html).toContain('<span class="item">기준일 2026.03.01</span>');
-    expect(html).toMatch(
-      /<span class="wiki-stamp">최근 수정 시각: <time datetime="[^"]+">2026\.\d\d\.\d\d \d\d:\d\d<\/time><\/span>/,
-    );
+    expect(html).toMatch(/<span class="item"><time datetime="[^"]+">2026\.\d\d\.\d\d \d\d:\d\d<\/time> 수정<\/span>/);
     expect(html).toContain('<span class="t">역사</span><span class="n">3</span>');
-    expect(html).toContain('<span class="classify-label">분류</span>');
+    expect(html).toContain('<span class="sr-only">분류</span>');
     expect(html).toContain('주제');
     expect(html).toContain('<a href="/a/art_0-%EB%8B%B9%EC%A7%81%20%EC%98%88%EA%B7%9C">당직 예규</a>');
     expect(html).toContain(

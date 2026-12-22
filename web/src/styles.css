@@ -187,19 +187,49 @@
   --w-wide: 78rem;
   /* Motion. Everything that moves or fades takes its numbers from here; nothing else in the
      stylesheets (or in script: see motion.tsx) has a duration or a curve of its own.
-     --dur-1  a control answering: hover, press, focus, a menu, tooltip or row appearing;
-     --dur-2  something changing place or size: a disclosure, the marker under a tab, a page;
-     --dur-3  a large surface arriving or a quantity growing: a sheet, a progress bar.
+     --dur-1  a control answering (hover, press, focus), and anything leaving;
+     --dur-2  something appearing or changing size where it stands: a menu, a card, a dialog, a disclosure;
+     --dur-3  something crossing the page: a marker, the search field, a title, a sheet; a quantity growing.
      --ease-out      arriving and answering (quick start, soft landing);
-     --ease-in-out   travelling between two places.
+     --ease-in-out   one thing giving way to another in place;
+     --spring        travelling between two places on the page: the marker under a tab, the search field, a title. A
+                     spring with no bounce to speak of: it leaves at once and lands softly, as a hand moves a thing.
      --move-1..3     how far a thing travels as it appears: a tooltip, a menu or notice, a sheet.
+     --grow          how large a menu or a card starts, growing out of the corner it hangs from.
+     --press         how far a button gives under the pointer.
      --loop          whether endless animations (skeleton shimmer, live dot, loading bar) run.
      Reduced motion stops the transitions and pauses loops. */
-  --dur-1: 110ms;
-  --dur-2: 180ms;
-  --dur-3: 260ms;
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 360ms;
   --ease-out: cubic-bezier(0.16, 0.8, 0.24, 1);
   --ease-in-out: cubic-bezier(0.32, 0.08, 0.18, 1);
+  /* x(t) of a spring damped to 0.86 of critical, at twenty even steps of the time it takes to come to rest. */
+  --spring: linear(
+    0,
+    0.049,
+    0.162,
+    0.3,
+    0.438,
+    0.565,
+    0.674,
+    0.763,
+    0.834,
+    0.887,
+    0.927,
+    0.955,
+    0.975,
+    0.988,
+    0.996,
+    1.001,
+    1.004,
+    1.005,
+    1.005,
+    1.005,
+    1
+  );
+  --grow: 0.96;
+  --press: 0.97;
   --move-1: 0.25rem;
   --move-2: 0.5rem;
   --move-3: 1rem;
@@ -217,6 +247,8 @@
     --move-1: 0rem;
     --move-2: 0rem;
     --move-3: 0rem;
+    --grow: 1;
+    --press: 1;
     --loop: paused;
   }
 }
@@ -581,9 +613,14 @@ main:focus {
 .header-search {
   min-width: 0;
 }
-/* The search page: the box is as wide as a line of reading, and the results start under it. */
+/* The search page: the field is as wide as a line of reading, and stands over the column of its results, edge to edge. */
 .header[data-search] {
   --header-search: var(--w-measure);
+}
+@media (min-width: 1100px) {
+  .header[data-search] {
+    grid-template-columns: calc(var(--rail) - var(--sp-12)) minmax(0, var(--header-search)) minmax(max-content, 1fr);
+  }
 }
 /* Elsewhere the box waits small beside the places, one word in it, and opens to the width of its column when it is
    used (focused, or holding words): it opens into room the bar keeps for it, so nothing else in the bar moves. */
@@ -662,8 +699,8 @@ main:focus {
 }
 .nav[data-ind="on"]::after {
   transition:
-    transform var(--dur-3) var(--ease-in-out),
-    width var(--dur-3) var(--ease-in-out);
+    transform var(--dur-3) var(--spring),
+    width var(--dur-3) var(--spring);
 }
 /* The reader's controls: squares of a field's height, a surface with a hairline edge. */
 .header-tools > button,
@@ -1375,7 +1412,6 @@ button.chip:hover {
   height: var(--h-4);
   padding: 0 var(--sp-6) 0 var(--sp-4);
   gap: var(--sp-4);
-  box-shadow: var(--shadow-lg);
 }
 .searchbox-field:hover:not(:focus-within) {
   border-color: var(--island-raised);
@@ -1384,9 +1420,7 @@ button.chip:hover {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--island) 18%, transparent);
 }
 .searchbox.large .searchbox-field:focus-within {
-  box-shadow:
-    var(--shadow-lg),
-    0 0 0 4px color-mix(in srgb, var(--island) 14%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--island) 14%, transparent);
 }
 .searchbox input {
   flex: 1;
@@ -2232,22 +2266,15 @@ p.home-scope {
 .result-skeleton .skeleton {
   display: block;
 }
-.result-skeleton .result-where {
-  gap: var(--sp-3);
-}
 .result-skeleton .icon {
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
+  width: 1rem;
+  height: 1rem;
+  border-radius: var(--r-1);
 }
 .result-skeleton .name {
-  width: 3.5rem;
-  height: 0.8125rem;
-}
-.result-skeleton .path {
-  width: 10rem;
-  height: 0.6875rem;
+  width: 11rem;
+  height: 0.75rem;
 }
 .result-skeleton .title {
   width: min(24rem, 72%);
@@ -2284,67 +2311,55 @@ p.home-scope {
   color: var(--text);
   font-weight: 600;
 }
-/* Where a result is from, before its title, as a search engine names the site and its address over a page: a round
-   mark of its kind (a file's in its format's colour, a post's its author, a thread's a Q), then what holds it (the
-   wiki, the blog, the files; an author, a board) over where in it. Two lines, or one in the middle of two, so that
-   every result starts alike. */
+/* Where a result is from, over its title: the mark of its kind (a file's in its format's colour, a post's its author, a
+   thread's a Q), what holds it, and where in it. One quiet line, the same height whatever it says: the title is what is
+   looked for. */
 .result-source {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  min-width: 0;
-  min-height: 2.25rem;
-  margin-bottom: var(--sp-2);
-}
-.result-source > .avatar {
-  flex: none;
-}
-.result-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--accent);
-}
-.result .result-icon .kind-dot {
-  color: inherit;
-}
-.result-icon[class*="tag-"] {
-  color: var(--tag);
-}
-.result-where {
-  display: grid;
-  min-width: 0;
-  line-height: var(--lh-snug);
-}
-.result-name {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   min-width: 0;
-  color: var(--text);
-  font-size: var(--fs-ui);
-  font-weight: 500;
+  height: 1.25rem;
+  margin-bottom: var(--sp-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
   white-space: nowrap;
 }
-.result-name-text {
+.result-source > .avatar {
+  flex: none;
+}
+.result-mark {
+  display: grid;
+  flex: none;
+}
+.result-mark[class*="tag-"] {
+  color: var(--tag);
+}
+.result-mark .kind-dot {
+  width: 1rem;
+  height: 1rem;
+  color: inherit;
+}
+.result-name {
   min-width: 0;
   overflow: hidden;
+  color: var(--text-2);
+  font-weight: 500;
   text-overflow: ellipsis;
 }
 .result-path {
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  flex: none;
 }
-.result-path :is(.sep, .dot) {
+.result-path::before {
+  content: "·";
+  margin-right: var(--sp-3);
+}
+.result-path .sep {
   margin: 0 var(--sp-2);
+}
+.result-path .dot {
+  margin: 0 var(--sp-3);
 }
 .kind-dot {
   width: 1.25rem;
@@ -2427,12 +2442,10 @@ p.home-scope {
   font-size: var(--fs-small);
   font-weight: 400;
 }
-/* The first result's links, two by two beside a line that ties them to it, as a search engine lists the pages of
-   the site it found first. On a phone they are rows, one under another, each as tall as a finger needs. */
+/* The first result's links, two by two under it, as a search engine lists the pages of the site it found first. On a
+   phone they are rows, one under another, each as tall as a finger needs. */
 .sitelinks {
-  margin: var(--sp-4) 0 0;
-  padding-left: var(--sp-8);
-  border-left: 2px solid var(--line);
+  margin: var(--sp-3) 0 0;
 }
 .sitelinks-label,
 .sitelinks-rest {
@@ -2474,10 +2487,6 @@ p.home-scope {
   color: var(--text-3);
 }
 @media (max-width: 640px) {
-  .sitelinks {
-    padding-left: 0;
-    border-left: 0;
-  }
   .sitelinks-label {
     margin-bottom: var(--sp-2);
   }
@@ -2551,12 +2560,7 @@ p.home-scope {
 .search-module-icon {
   display: grid;
   flex: none;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--r-2);
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-3);
 }
 .search-module-more {
   display: inline-flex;
@@ -2811,34 +2815,31 @@ p.home-scope {
 /* The written answer, in a card of its own: what a model wrote is set apart from what the wiki says. */
 .answer {
   margin: 0 0 var(--sp-8);
-  padding: var(--sp-8) var(--sp-10) var(--sp-10);
-  border: 1px solid var(--accent-line);
+  padding: var(--sp-6) var(--sp-10) var(--sp-10);
+  border: 1px solid var(--line);
   border-radius: var(--r-3);
-  background: linear-gradient(
-    150deg,
-    color-mix(in srgb, var(--accent-soft) 62%, var(--bg-raised)),
-    var(--bg-raised) 80%
-  );
+  background: var(--bg-raised);
 }
 .answer-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-4);
-  font-size: var(--fs-body);
-  font-weight: 600;
-  color: var(--accent);
-  margin-bottom: var(--sp-8);
+  gap: var(--sp-1) var(--sp-3);
+  margin-bottom: var(--sp-4);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
 }
 .answer-brand {
   display: inline-grid;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
   place-content: center;
+  color: var(--logo);
 }
 .answer-head .note {
-  flex-basis: 100%;
-  font-size: var(--fs-small);
+  margin-left: auto;
+  font-size: var(--fs-caption);
   font-weight: 400;
   color: var(--text-3);
 }
@@ -2898,26 +2899,6 @@ p.home-scope {
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
   color: var(--text-2);
-  animation: peek-in var(--dur-1) var(--ease-out);
-  transition: opacity var(--dur-1) var(--ease-out);
-}
-.peek.leaving {
-  opacity: 0;
-}
-@keyframes peek-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.25rem);
-  }
-}
-.peek.above {
-  animation-name: peek-in-above;
-}
-@keyframes peek-in-above {
-  from {
-    opacity: 0;
-    transform: translateY(0.25rem);
-  }
 }
 .peek-from {
   margin: 0 0 var(--sp-2);
@@ -3001,17 +2982,13 @@ p.home-scope {
   line-height: var(--lh-snug);
   color: var(--text-3);
 }
-.cursor {
-  display: inline-block;
-  width: 0.4375rem;
-  height: 1rem;
-  background: var(--accent);
-  vertical-align: -2px;
-  animation: blink 1s steps(2) infinite;
-  animation-play-state: var(--loop);
+/* The words of an answer being written, each coming up out of the page as it arrives (rehypeWords in typeset.tsx): what
+   is read does not blink beside itself. */
+.answer-body .w {
+  animation: word-in var(--dur-3) var(--ease-out);
 }
-@keyframes blink {
-  50% {
+@keyframes word-in {
+  from {
     opacity: 0;
   }
 }
@@ -3928,95 +3905,20 @@ del.struck {
    facts; numbered sections that fold from their headings; citations that open as footnotes do, and
    are listed at the end. */
 
-/* The title, and at its right the tools: one strip of buttons, as an encyclopedia has. A long title
-   takes the line, and the strip goes under it at the right. */
-.wiki-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-6) var(--sp-10);
-}
-/* As wide as the title would be set on one line (--title-em, worked out in Article.tsx): one that
-   cannot sit beside the tools takes the whole line, and they go under it. */
-.wiki-title h1 {
-  flex: 1 1 min(100%, calc(var(--title-em, 12) * 1em));
-  min-width: 0;
-}
-.wiki-tools {
-  display: flex;
-  flex: none;
-  margin-left: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-2);
-  background: var(--bg-raised);
-}
-.wiki-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  height: var(--h-2);
-  padding: 0 var(--sp-6);
-  color: var(--text-2);
-  font-size: var(--fs-ui);
-  font-weight: 500;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
-}
-.wiki-tool + .wiki-tool {
-  border-left: 1px solid var(--line);
-}
-.wiki-tool:first-child {
-  border-radius: var(--r-2) 0 0 var(--r-2);
-}
-.wiki-tool:last-child {
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-}
-.wiki-tool:only-child {
-  border-radius: var(--r-2);
-}
-.wiki-tool:hover {
-  background: var(--bg-soft);
-  color: var(--text);
-  text-decoration: none;
-}
-.wiki-tool svg {
-  color: var(--text-3);
-  transition: color var(--dur-1) var(--ease-out);
-}
-.wiki-tool:hover svg {
-  color: var(--accent);
-}
-.wiki-tool .n {
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-}
-.wiki-tool .count-slot {
-  min-width: 1ch;
-}
-/* Who wrote it, what it cites and as of when; at the right, the time it last changed. */
-.wiki-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-10);
-  margin-top: var(--sp-6);
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-  color: var(--text-2);
-}
-/* The facts on one line, a dot in the space between two of them. A dot that would begin a line
-   stands outside the row's edge, where the row cuts it away. */
+/* Under the title, one line of facts: who wrote it, what it cites, as of when, how it stands, when it last changed.
+   A dot in the space between two of them; one that would begin a line stands outside the row's edge, where the row
+   cuts it away. */
 .wiki-facts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-1) var(--sp-10);
+  gap: var(--sp-1) var(--sp-8);
   min-width: 0;
+  margin-top: var(--sp-6);
   overflow: hidden;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
 }
 .wiki-facts .item {
   position: relative;
@@ -4025,18 +3927,64 @@ del.struck {
   gap: var(--sp-2);
   min-width: 0;
 }
+/* "2026.12.23 02:19" and "edited" are words of one line, not parts of a row. */
+.wiki-facts .item:has(> time) {
+  display: inline-block;
+}
 .wiki-facts .item::before {
   content: "·";
   position: absolute;
-  left: calc(var(--sp-10) * -1);
-  width: var(--sp-10);
+  left: calc(var(--sp-8) * -1);
+  width: var(--sp-8);
   color: var(--text-3);
   text-align: center;
 }
-.wiki-stamp {
-  margin-left: auto;
-  color: var(--text-3);
+/* The line between the head and the text: what the page is filed under, and at its end what can be done with it. */
+.wiki-strip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-12);
+  margin-top: var(--sp-8);
+  padding-block: var(--sp-2);
+  border-block: 1px solid var(--line);
+}
+.wiki-tools {
+  display: flex;
+  flex: none;
+  /* The last word ends where the text does; what is under the pointer reaches past it. */
+  margin-right: calc(-1 * var(--sp-4));
+}
+.wiki-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-1);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.wiki-tool:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.wiki-tool svg {
+  color: var(--text-3);
+}
+.wiki-tool .n {
+  color: var(--text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.wiki-tool .count-slot {
+  min-width: 1ch;
 }
 /* A page's standing against the sources in force (components/knowledge.tsx, KnowledgeState; the server draws the same,
    api/app-markup.ts): one item of its facts line, a dot in the state's colour and its words, opening its claims. The
@@ -4103,25 +4051,14 @@ del.struck {
   animation: office-pulse 1.8s ease-in-out infinite;
   animation-play-state: var(--loop);
 }
-/* What the page is filed under: its kind, the source it is part of, its categories. A ruled box of
-   one line (or as many as it wraps to), a bar between its parts. */
+/* What the page is filed under: its kind, the source it is part of, its categories, a bar between two of them. */
 .classify {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-6);
-  margin: var(--sp-6) 0 0;
-  padding: var(--sp-3) var(--sp-6);
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-  background: var(--bg-raised);
+  min-width: 0;
+  margin: 0;
+  padding-block: calc((var(--h-1) - 1lh) / 2);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
   color: var(--text-2);
-}
-.classify-label {
-  flex: none;
-  color: var(--text);
-  font-weight: 600;
 }
 /* A bar in the space between two parts; one that would begin a line stands outside the list's edge, cut away. */
 .classify-list {
@@ -4167,11 +4104,9 @@ del.struck {
 .classify a {
   color: var(--link);
 }
-/* Other pages on the same subject: a line set off by a rule at its side, under the head. */
+/* Other pages on the same subject. */
 .wiki-related {
-  margin: var(--sp-5) 0 0;
-  padding: var(--sp-1) 0 var(--sp-1) var(--sp-6);
-  border-left: 2px solid var(--accent-line);
+  margin: var(--sp-4) 0 0;
   font-size: var(--fs-small);
   color: var(--text-2);
 }
@@ -4624,24 +4559,6 @@ del.struck {
   color: var(--text);
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
-  transform-origin: 1.5rem 0;
-  transition:
-    opacity var(--dur-1) var(--ease-out),
-    scale var(--dur-1) var(--ease-out);
-}
-.cite-pop[data-side="above"] {
-  transform-origin: 1.5rem 100%;
-}
-.cite-pop[data-leaving] {
-  opacity: 0;
-  scale: 0.97;
-  pointer-events: none;
-}
-@starting-style {
-  .cite-pop {
-    opacity: 0;
-    scale: 0.96;
-  }
 }
 .cite-pop-head {
   display: flex;
@@ -4915,24 +4832,16 @@ del.struck {
   font-weight: 500;
 }
 
-/* A phone: the tools as words in a strip, the time under the facts, a heading's space a little less. */
+/* A phone: the tools on a line of their own under what the page is filed under, each as tall as a finger needs. */
 @media (max-width: 640px) {
-  .wiki-tool {
-    padding: 0 var(--sp-5);
-  }
-  .wiki-tool svg,
-  .wiki-tool.sources {
-    display: none;
-  }
-  .wiki-tool.sources + .wiki-tool {
-    border-left: 0;
-  }
-  .wiki-meta {
+  .wiki-strip {
     flex-direction: column;
-    align-items: flex-start;
   }
-  .wiki-stamp {
-    margin-left: 0;
+  .wiki-tools {
+    margin-left: calc(-1 * var(--sp-4));
+  }
+  .wiki-tool {
+    height: var(--h-2);
   }
 }
 @media print {
@@ -5497,7 +5406,7 @@ dialog.sheet-original .sheet-body {
   border: 1px solid var(--island-line);
   border-radius: var(--r-pill);
   background: var(--island);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow);
   translate: -50% 0;
 }
 /* The reading tools float over the text as the island does: a pill of ink, its choices lifted on it. */
@@ -5560,6 +5469,8 @@ dialog.sheet {
   color: var(--text);
   box-shadow: var(--shadow);
   overflow: hidden;
+  /* It comes from its edge, whole: it does not grow. */
+  scale: 1;
   transition:
     opacity var(--dur-3) var(--ease-out),
     translate var(--dur-3) var(--ease-out),
@@ -8985,7 +8896,6 @@ h4:hover > .h-link,
    something changed state (appeared, left, opened, moved to another tab) and nothing more:
    short, without overshoot, and never on a thing that did not change. */
 
-/* Keep hit targets stationary. The surface inside the target responds to the press. */
 :where(button, a.btn, .nav a, .facet a, .filter-chip, .adm-nav a, .doc-contents a, .rc-row, .hist li, .home-list .row) {
   transition:
     background-color var(--dur-1) var(--ease-out),
@@ -9015,21 +8925,31 @@ h4:hover > .h-link,
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
-:where(.btn, .search-go, .header-tools button, .editor-tools button, .office-pan button, .filter-chip):active:not(
-  :disabled
+/* A button gives under the pointer, all of it, and comes back a little slower than it went. What can be pressed does not
+   shrink with it: a press that began on its edge still lands on it. */
+:where(.btn, .search-go, .header-tools button, .editor-tools button, .office-pan button, .filter-chip, .to-top) {
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out),
+    scale var(--dur-2) var(--ease-out);
+}
+:is(.btn, .search-go, .header-tools button, .editor-tools button, .office-pan button, .filter-chip, .to-top):active:not(
+  :disabled,
+  [aria-disabled="true"]
 ) {
-  filter: brightness(0.94);
+  position: relative;
+  scale: var(--press);
+  transition-duration: var(--dur-1);
 }
-:where(.btn, .header-tools button, .search-go, .editor-tools button, .office-pan button, .filter-chip) svg {
-  transition: scale var(--dur-1) var(--ease-out);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :where(.btn, .header-tools button, .search-go, .editor-tools button, .office-pan button, .filter-chip):active:not(
-      :disabled
-    )
-    svg {
-    scale: 0.9;
-  }
+:is(.btn, .search-go, .header-tools button, .editor-tools button, .office-pan button, .filter-chip):active:not(
+  :disabled
+)::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-1));
 }
 :is(
   .tabs,
@@ -9107,7 +9027,8 @@ h4:hover > .h-link,
     border-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out),
     box-shadow var(--dur-1) var(--ease-out),
-    opacity var(--dur-1) var(--ease-out);
+    opacity var(--dur-1) var(--ease-out),
+    scale var(--dur-2) var(--ease-out);
 }
 .btn:active:not(:disabled) {
   background: var(--bg-sunken);
@@ -9148,63 +9069,169 @@ time {
   box-shadow: 0 1px 0.75rem rgba(0, 0, 0, 0.04);
 }
 
-/* One page giving way to the next, and one theme to the other: a cross-fade of the whole
-   window, so the header (the same in both) does not flicker and nothing slides. */
+/* A change of the whole window (motion.tsx, inOnePiece). The look (the theme): one cross-fade of all of it, so that no
+   part turns at its own moment. */
+::view-transition {
+  background: var(--bg);
+}
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--dur-2);
   animation-timing-function: var(--ease-in-out);
 }
+/* The page: what goes and what comes are not laid over each other, which shows two texts at once and reads as a blur.
+   The old one is gone first, in half the time, and the new one comes up a step into its place. The bar is the same bar
+   on both sides and does not take part; the logo, the search field and a title that was pressed travel. */
+html[data-moving="page"] .header {
+  view-transition-name: bar;
+}
+html[data-moving="page"] .header:not([data-home]) .searchbox-field,
+html[data-moving="page"] .home-search .searchbox-field {
+  view-transition-name: island;
+}
+html[data-moving="page"] .header:not([data-home]) .brand .kiwi-logo,
+html[data-moving="page"] .header[data-home]:not([data-logo]) ~ main .home-logo .kiwi-logo {
+  view-transition-name: logo;
+}
+html[data-moving="page"]::view-transition-old(root) {
+  animation: page-out var(--dur-1) var(--ease-out) both;
+}
+html[data-moving="page"]::view-transition-new(root) {
+  animation: page-in var(--dur-3) var(--ease-out) both;
+  animation-delay: calc(var(--dur-1) / 2);
+}
+html[data-moving="page"]::view-transition-old(bar) {
+  display: none;
+}
+html[data-moving="page"]::view-transition-new(bar) {
+  animation: none;
+}
+html[data-moving="page"]::view-transition-group(island),
+html[data-moving="page"]::view-transition-group(logo),
+html[data-moving="page"]::view-transition-group(subject) {
+  animation-duration: var(--dur-3);
+  animation-timing-function: var(--spring);
+}
+/* What travels goes over the bar, into its place in it. */
+html[data-moving="page"]::view-transition-group(bar) {
+  z-index: 1;
+}
+html[data-moving="page"]::view-transition-group(island),
+html[data-moving="page"]::view-transition-group(logo),
+html[data-moving="page"]::view-transition-group(subject) {
+  z-index: 2;
+}
+/* The field is the ink itself, of whatever size: its words keep theirs, at its left edge, and are at once the ones it
+   will hold. */
+html[data-moving="page"]::view-transition-group(island) {
+  overflow: clip;
+  border-radius: var(--r-pill);
+  background: var(--island);
+}
+html[data-moving="page"]::view-transition-old(island) {
+  display: none;
+}
+html[data-moving="page"]::view-transition-new(island) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+  animation: none;
+}
+/* The logo is one drawing in two sizes: the larger picture of it is shown the whole way, so that it is never soft. */
+html[data-moving="page"]::view-transition-old(logo),
+html[data-moving="page"]::view-transition-new(logo) {
+  width: auto;
+  height: 100%;
+  animation: none;
+}
+html[data-moving="page"]:has(.header[data-home])::view-transition-old(logo),
+html[data-moving="page"]:not(:has(.header[data-home]))::view-transition-new(logo) {
+  display: none;
+}
+/* A title is from the first moment the one that will be read, set small where it was pressed, and grows into its place:
+   two of them, one in the weight of a list and one in the weight of a heading, would be read as a blur. */
+html[data-moving="page"]::view-transition-old(subject) {
+  display: none;
+}
+html[data-moving="page"]::view-transition-new(subject) {
+  width: auto;
+  height: 100%;
+  animation: none;
+}
+html[data-moving="page"] .searchbox.in-bar {
+  /* It is of its new width at once: the travelling field is what is seen to change. */
+  transition: none;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--move-2);
+  }
+}
 
-/* What appears over the page (menus, suggestions, tooltips, notices) eases in from a step
-   away, on the side it hangs from, and leaves the same way (usePresence in motion.tsx). */
+/* What appears over the page (menus, cards, notices) grows out of the corner it hangs from, so that the eye is told what
+   it belongs to, and is gone in half the time without going anywhere: it is what comes next that is looked at. The
+   suggestions under the search field are the field grown longer, and only slide (usePresence in motion.tsx). */
+.usermenu .menu,
+.filter-panel {
+  transform-origin: top right;
+}
+.cite-pop,
+.pop,
+.amend-pop,
+.peek {
+  transform-origin: var(--from, 1.25rem) top;
+}
+.cite-pop[data-side="above"],
+.pop.above,
+.peek.above {
+  transform-origin: var(--from, 1.25rem) bottom;
+}
 .usermenu .menu,
 .suggest,
 .filter-panel,
+.cite-pop,
 .pop,
 .amend-pop,
+.peek,
 .adm-toast {
   transition:
     opacity var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
+    scale var(--dur-2) var(--ease-out),
+    translate var(--dur-2) var(--ease-out);
 }
 .usermenu .menu[data-leaving],
 .suggest[data-leaving],
 .filter-panel[data-leaving],
+.cite-pop[data-leaving],
 .pop[data-leaving],
 .amend-pop[data-leaving],
+.peek[data-leaving],
 .adm-toast[data-leaving] {
   opacity: 0;
   pointer-events: none;
-}
-.usermenu .menu[data-leaving],
-.suggest[data-leaving],
-.filter-panel[data-leaving] {
-  translate: 0 calc(-1 * var(--move-1));
-}
-.pop[data-leaving],
-.amend-pop[data-leaving] {
-  translate: 0 var(--move-1);
-}
-.pop.above[data-leaving] {
-  translate: 0 calc(-1 * var(--move-1));
 }
 .adm-toast[data-leaving] {
   translate: 0 var(--move-2);
 }
 @starting-style {
   .usermenu .menu,
-  .suggest,
-  .filter-panel {
-    opacity: 0;
-    translate: 0 calc(-1 * var(--move-1));
-  }
+  .filter-panel,
+  .cite-pop,
   .pop,
-  .amend-pop {
+  .amend-pop,
+  .peek {
     opacity: 0;
-    translate: 0 var(--move-1);
+    scale: var(--grow);
   }
-  .pop.above {
+  .suggest {
+    opacity: 0;
     translate: 0 calc(-1 * var(--move-1));
   }
   .adm-toast {
@@ -9212,15 +9239,20 @@ time {
     translate: 0 var(--move-2);
   }
 }
+/* The next card along a line of text, after one was just looked at, is there at once (useCard in motion.tsx). */
+.peek[data-at-once] {
+  transition: none;
+}
 
-/* Dialogs rise a little as the page dims behind them, and go back the way they came. Closed
+/* Dialogs come forward a little as the page dims behind them, and go back the way they came. Closed
    by the browser (close(), Escape) or taken out of the page by the app (leaveBehind): the
    same two states. */
 dialog {
   opacity: 0;
-  translate: 0 var(--move-2);
+  scale: var(--grow);
   transition:
     opacity var(--dur-2) var(--ease-out),
+    scale var(--dur-2) var(--ease-out),
     translate var(--dur-2) var(--ease-out),
     overlay var(--dur-2) allow-discrete,
     display var(--dur-2) allow-discrete;
@@ -9235,7 +9267,7 @@ dialog::backdrop {
 dialog[open]:not([data-leaving]),
 dialog[open]:not([data-leaving])::backdrop {
   opacity: 1;
-  translate: 0 0;
+  scale: 1;
 }
 @starting-style {
   dialog[open],
@@ -9243,7 +9275,7 @@ dialog[open]:not([data-leaving])::backdrop {
     opacity: 0;
   }
   dialog[open] {
-    translate: 0 var(--move-2);
+    scale: var(--grow);
   }
 }
 .leaving-scrim {
@@ -9318,9 +9350,9 @@ dialog[open]:not([data-leaving])::backdrop {
 .tabs[data-ind="on"]::after,
 .rail ul[data-ind="on"]::after {
   transition:
-    transform var(--dur-2) var(--ease-in-out),
-    width var(--dur-2) var(--ease-in-out),
-    height var(--dur-2) var(--ease-in-out);
+    transform var(--dur-3) var(--spring),
+    width var(--dur-3) var(--spring),
+    height var(--dur-3) var(--spring);
 }
 
 /* A list that is being added to while it is watched: the new row eases in. Rows that were
@@ -9359,6 +9391,7 @@ dialog[open]:not([data-leaving])::backdrop {
   transition:
     opacity var(--dur-2) var(--ease-out),
     translate var(--dur-2) var(--ease-out),
+    scale var(--dur-2) var(--ease-out),
     background-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out);
 }
@@ -9617,8 +9650,8 @@ dialog[open]:not([data-leaving])::backdrop {
 .segmented[data-ind="on"]::before,
 .hist-filter[data-ind="on"]::before {
   transition:
-    transform var(--dur-2) var(--ease-in-out),
-    width var(--dur-2) var(--ease-in-out);
+    transform var(--dur-3) var(--spring),
+    width var(--dur-3) var(--spring);
 }
 
 /* ───────────────────────── The drive (/docs) ─────────────────────────

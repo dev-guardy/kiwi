@@ -467,7 +467,9 @@ function usePop() {
     const left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8));
     const below = r.bottom + gap + m.offsetHeight <= window.innerHeight - 8;
     m.style.left = `${left}px`;
-    m.style.top = `${below || r.top - gap - m.offsetHeight < 8 ? r.bottom + gap : r.top - gap - m.offsetHeight}px`;
+    const under = below || r.top - gap - m.offsetHeight < 8;
+    m.style.top = `${under ? r.bottom + gap : r.top - gap - m.offsetHeight}px`;
+    m.style.transformOrigin = under ? 'top right' : 'bottom right';
   };
   const hide = (back = true) => {
     pop.current?.hidePopover();

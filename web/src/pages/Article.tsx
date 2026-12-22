@@ -68,7 +68,7 @@ import { SourceRef } from '../components/SourceRef';
 import { AgentAvatar, AiMark, LikeButton } from '../components/social';
 import { Badge, KeepJoined, Time } from '../components/ui';
 import { Rich, type Translate, useT } from '../i18n';
-import { duration, useIndicator, usePresence } from '../motion';
+import { cardWait, useCard, useIndicator, usePresence } from '../motion';
 import { shownDots, unitOfFormat } from '../passage';
 import { useArriving, useRead } from '../reads';
 import { blogRead } from '../routes';
@@ -203,8 +203,11 @@ const HoverCard = forwardRef<PopHandle>(function HoverCard(_props, ref) {
     n: number;
     x: number;
     y: number;
+    /** How far from the card's left edge its mark is. */
+    from: number;
     above: boolean;
   } | null>(null);
+  useCard(!!state);
   const waiting = useRef(0);
   const hide = useCallback(() => {
     window.clearTimeout(waiting.current);
@@ -226,6 +229,7 @@ const HoverCard = forwardRef<PopHandle>(function HoverCard(_props, ref) {
   }, [hide]);
   useImperativeHandle(ref, () => ({
     show(seg, n, el) {
+      const wait = cardWait();
       hide();
       if (!seg || !el || !n || el.classList.contains('on')) return;
       // Passing over a citation on the way to a different control should not obscure the text.
@@ -234,16 +238,18 @@ const HoverCard = forwardRef<PopHandle>(function HoverCard(_props, ref) {
         const r = el.getBoundingClientRect();
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const above = r.bottom + 14 * rem > window.innerHeight && r.top > window.innerHeight / 2;
+        const x = Math.max(12, Math.min(r.left - 20, window.innerWidth - 23.75 * rem - 12));
         setState({
           seg,
           n,
-          x: Math.max(12, Math.min(r.left - 20, window.innerWidth - 23.75 * rem - 12)),
-          y: above ? r.top - 8 : r.bottom + 8,
+          x,
+          y: above ? window.innerHeight - r.top + 8 : r.bottom + 8,
+          from: r.left + r.width / 2 - x,
           above,
         });
       };
       if (el.matches(':focus-visible')) show();
-      else waiting.current = window.setTimeout(show, duration(2));
+      else waiting.current = window.setTimeout(show, wait);
     },
   }));
   // What was shown last stays for the length of its exit.
@@ -260,11 +266,7 @@ const HoverCard = forwardRef<PopHandle>(function HoverCard(_props, ref) {
       className={`pop${card.above ? ' above' : ''}`}
       role="tooltip"
       data-leaving={leaving || undefined}
-      style={{
-        left: card.x,
-        top: card.y,
-        transform: card.above ? 'translateY(-100%)' : undefined,
-      }}
+      style={{ left: card.x, [card.above ? 'bottom' : 'top']: card.y, '--from': `${card.from}px` } as CSSProperties}
     >
       <div className="src">
         <span className="cite on">{card.n}</span>
@@ -1521,10 +1523,94 @@ function WikiHead({
     : '';
   return (
     <>
-      <div className="wiki-title" style={{ '--title-em': titleEms(article.short_title) } as CSSProperties}>
-        <h1>
-          <KeepJoined text={article.short_title} />
-        </h1>
+      <h1>
+        <KeepJoined text={article.short_title} />
+      </h1>
+      {aliases.length > 0 && (
+        <div className="aka">
+          <Rich
+            text={t('article.aka', { names: '<names></names>' })}
+            parts={{
+              names: () =>
+                aliases.map((a, i) => {
+                  const page = article.links[normName(a)];
+                  return (
+                    <span key={a}>
+                      {i > 0 && ' · '}
+                      {page && page.id !== article.id ? <Link to={`/a/${page.id}`}>{a}</Link> : a}
+                    </span>
+                  );
+                }),
+            }}
+          />
+        </div>
+      )}
+      <div className="wiki-facts">
+        {article.revision.author_type === 'user' ? (
+          <span className="item">
+            <Pencil size={13} /> {t('edit.byline', { name: article.revision.author_name ?? t('people.editor') })}
+          </span>
+        ) : (
+          <span className="item" title={article.revision.model ?? ''}>
+            <KiwiMark size={14} /> {t('article.byAI')}
+          </span>
+        )}
+        <span className="item">
+          {article.sources.length > 1
+            ? `${t.n('article.sources', cited)} · ${t.n('article.documents', article.sources.length)}`
+            : t.n('article.sources', cited)}
+        </span>
+        {voices ? (
+          <span className="item">{voices}</span>
+        ) : (
+          asOf && <span className="item">{t('article.asOf', { date: fmtDate(asOf) })}</span>
+        )}
+        {current && <KnowledgeState status={article.knowledge} onOpen={onClaims} />}
+        <span className="item">
+          <Rich
+            text={t('article.stamp', { when: '<when></when>' })}
+            parts={{ when: () => <Time iso={updated} mode="datetime" /> }}
+          />
+        </span>
+      </div>
+      <div className="wiki-strip">
+        <p className="classify">
+          <span className="sr-only">{t('article.classify')}</span>
+          <span className="classify-list">
+            <span className="classify-item classify-kind">
+              <KindIcon kind={article.kind} />
+              {kindLabel(t, article.kind)}
+              {pageKind && <span className="classify-quiet"> · {pageKind}</span>}
+            </span>
+            {doc && article.kind !== 'doc' && (
+              <span className="classify-item">
+                <Link to={parent ? `/a/${parent}` : `/d/${doc.id}`} title={article.overview?.summary || undefined}>
+                  {shownDots(doc.title)}
+                </Link>
+                {docFacts && <span className="classify-quiet">{docFacts}</span>}
+              </span>
+            )}
+            {article.restricted && (
+              <span
+                className="classify-item"
+                title={t('article.restricted.hint', {
+                  sources:
+                    article.sources
+                      .filter((s) => s.restricted)
+                      .map((s) => s.title)
+                      .join(', ') || t('article.restricted.byClearance'),
+                })}
+              >
+                <Lock size={12} /> {t('doc.restricted')}
+              </span>
+            )}
+            {article.categories.map((c) => (
+              <Link key={c} className="classify-item" to={`/search?q=${encodeURIComponent(c)}`}>
+                {c}
+              </Link>
+            ))}
+          </span>
+        </p>
         <nav className="wiki-tools" aria-label={t('article.tools')}>
           {canEdit && current && (
             <Link className="wiki-tool" to={`/a/${article.id}/edit`}>
@@ -1567,92 +1653,6 @@ function WikiHead({
           )}
         </nav>
       </div>
-      {aliases.length > 0 && (
-        <div className="aka">
-          <Rich
-            text={t('article.aka', { names: '<names></names>' })}
-            parts={{
-              names: () =>
-                aliases.map((a, i) => {
-                  const page = article.links[normName(a)];
-                  return (
-                    <span key={a}>
-                      {i > 0 && ' · '}
-                      {page && page.id !== article.id ? <Link to={`/a/${page.id}`}>{a}</Link> : a}
-                    </span>
-                  );
-                }),
-            }}
-          />
-        </div>
-      )}
-      <div className="wiki-meta">
-        <span className="wiki-facts">
-          {article.revision.author_type === 'user' ? (
-            <span className="item">
-              <Pencil size={13} /> {t('edit.byline', { name: article.revision.author_name ?? t('people.editor') })}
-            </span>
-          ) : (
-            <span className="item" title={article.revision.model ?? ''}>
-              <KiwiMark size={14} /> {t('article.byAI')}
-            </span>
-          )}
-          <span className="item">
-            {article.sources.length > 1
-              ? `${t.n('article.sources', cited)} · ${t.n('article.documents', article.sources.length)}`
-              : t.n('article.sources', cited)}
-          </span>
-          {voices ? (
-            <span className="item">{voices}</span>
-          ) : (
-            asOf && <span className="item">{t('article.asOf', { date: fmtDate(asOf) })}</span>
-          )}
-          {current && <KnowledgeState status={article.knowledge} onOpen={onClaims} />}
-        </span>
-        <span className="wiki-stamp">
-          <Rich
-            text={t('article.stamp', { when: '<when></when>' })}
-            parts={{ when: () => <Time iso={updated} mode="datetime" /> }}
-          />
-        </span>
-      </div>
-      <p className="classify">
-        <span className="classify-label">{t('article.classify')}</span>
-        <span className="classify-list">
-          <span className="classify-item classify-kind">
-            <KindIcon kind={article.kind} />
-            {kindLabel(t, article.kind)}
-            {pageKind && <span className="classify-quiet"> · {pageKind}</span>}
-          </span>
-          {doc && article.kind !== 'doc' && (
-            <span className="classify-item">
-              <Link to={parent ? `/a/${parent}` : `/d/${doc.id}`} title={article.overview?.summary || undefined}>
-                {shownDots(doc.title)}
-              </Link>
-              {docFacts && <span className="classify-quiet">{docFacts}</span>}
-            </span>
-          )}
-          {article.restricted && (
-            <span
-              className="classify-item"
-              title={t('article.restricted.hint', {
-                sources:
-                  article.sources
-                    .filter((s) => s.restricted)
-                    .map((s) => s.title)
-                    .join(', ') || t('article.restricted.byClearance'),
-              })}
-            >
-              <Lock size={12} /> {t('doc.restricted')}
-            </span>
-          )}
-          {article.categories.map((c) => (
-            <Link key={c} className="classify-item" to={`/search?q=${encodeURIComponent(c)}`}>
-              {c}
-            </Link>
-          ))}
-        </span>
-      </p>
       {(article.see_also?.length ?? 0) > 0 && (
         <p className="wiki-related">
           <Rich
@@ -1671,18 +1671,6 @@ function WikiHead({
       )}
     </>
   );
-}
-
-/**
- * About how wide a title is set, in ems of its own size: a Hangul or Han letter a little under an
- * em, another letter about half, a space a quarter. The title row lets a title that will not sit
- * beside the page's tools take the whole line, and the tools go under it, rather than squeeze it
- * into a narrow column of three lines.
- */
-function titleEms(title: string): number {
-  let em = 0;
-  for (const ch of title) em += /[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 0.95 : /\s/.test(ch) ? 0.28 : 0.56;
-  return Math.ceil(em);
 }
 
 /** How a page is laid out: an entry of the wiki, or a post of the blog. */

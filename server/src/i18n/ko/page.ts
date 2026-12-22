@@ -55,7 +55,7 @@ export const page = {
   'page.article.comments': '댓글',
   'page.article.citations': '출처',
   'page.article.classify': '분류',
-  'page.article.stamp': '최근 수정 시각: {when}',
+  'page.article.stamp': '{when} 수정',
   'page.article.toc': '목차',
   'page.article.toc.fold': '접기',
   'page.article.toc.unfold': '펼치기',

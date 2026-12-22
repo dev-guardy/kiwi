@@ -1,23 +1,26 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Markdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import { useT } from '../i18n';
-import { usePresence } from '../motion';
+import { cardsWarm, cardWait, REST_MS, useCard, usePresence } from '../motion';
 import { type AnswerSource, answerLink } from '../pages/Search';
-import { rehypeKeepDots, rehypeKeepMarks } from '../typeset';
+import { closedSoFar, rehypeKeepDots, rehypeKeepMarks, rehypeWords } from '../typeset';
 
 /** The answer's numbers, each with the word it follows (typeset.tsx). */
 const KEEP_MARKS = rehypeKeepMarks((href) => href.startsWith('ans:'));
 
-/** The written answer above the results: a few paragraphs, with "[n]" turned into marks that show what each was written from. */
-export function AnswerText({ body, sources }: { body: string; sources: AnswerSource[] }) {
+/**
+ * The written answer above the results: a few paragraphs, with "[n]" turned into marks that show what each was written
+ * from. `writing` while more of it is on its way: each word then comes up as it arrives.
+ */
+export function AnswerText({ body, sources, writing }: { body: string; sources: AnswerSource[]; writing: boolean }) {
   return (
     <Markdown
       urlTransform={(url) => url}
       // A word and the middle dot after it on one line: no line starts with the dot (typeset.tsx). Its spans are the
       // only ones: Markdown's own HTML is not read.
-      rehypePlugins={[KEEP_MARKS, rehypeKeepDots]}
+      rehypePlugins={writing ? [KEEP_MARKS, rehypeKeepDots, rehypeWords] : [KEEP_MARKS, rehypeKeepDots]}
       allowedElements={['p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'span']}
       unwrapDisallowed
       components={{
@@ -27,14 +30,13 @@ export function AnswerText({ body, sources }: { body: string; sources: AnswerSou
         },
       }}
     >
-      {body}
+      {writing ? closedSoFar(body) : body}
     </Markdown>
   );
 }
 
-/** Before a pointer that rests on a mark opens it, and before one that left it closes it: passing over is not asking. */
-const OPEN_AFTER_MS = 220;
-const CLOSE_AFTER_MS = 160;
+/** The mark whose source is up, if any: there is one at a time, and one that was pressed stays. */
+let up: { close: () => void; pinned: boolean } | undefined;
 const GAP = 6;
 const EDGE = 8;
 
@@ -47,8 +49,10 @@ function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [place, setPlace] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const [atOnce, setAtOnce] = useState(false);
+  const [place, setPlace] = useState<{ left: number; top: number; from: number; above: boolean } | null>(null);
   const { shown, leaving } = usePresence(open);
+  useCard(open);
   const button = useRef<HTMLButtonElement>(null);
   const peek = useRef<HTMLDivElement>(null);
   const timer = useRef(0);
@@ -64,6 +68,15 @@ function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
     setPinned(false);
   }, []);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    const me = { close, pinned };
+    if (up?.close !== close) up?.close();
+    up = me;
+    return () => {
+      if (up === me) up = undefined;
+    };
+  }, [open, pinned, close]);
 
   // Under the number where there is room, over it where there is not; never past the window's edges.
   useLayoutEffect(() => {
@@ -75,9 +88,11 @@ function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
       const w = p.offsetWidth;
       const h = p.offsetHeight;
       const above = b.bottom + GAP + h > window.innerHeight - EDGE && b.top - GAP - h >= EDGE;
+      const left = Math.min(Math.max(EDGE, b.left + b.width / 2 - w / 2), window.innerWidth - w - EDGE);
       setPlace({
-        left: Math.min(Math.max(EDGE, b.left + b.width / 2 - w / 2), window.innerWidth - w - EDGE),
+        left,
         top: above ? b.top - GAP - h : b.bottom + GAP,
+        from: b.left + b.width / 2 - left,
         above,
       });
     };
@@ -136,10 +151,16 @@ function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
           }
         }}
         onPointerEnter={(e) => {
-          if (e.pointerType === 'mouse' && !open) later(() => setOpen(true), OPEN_AFTER_MS);
+          if (e.pointerType !== 'mouse' || open || up?.pinned) return;
+          // Passing over is not asking: the first waits for the pointer to rest. The next one along the text does not.
+          const warm = cardsWarm();
+          later(() => {
+            setAtOnce(warm);
+            setOpen(true);
+          }, cardWait());
         }}
         onPointerLeave={(e) => {
-          if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), open ? CLOSE_AFTER_MS : 0);
+          if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), open ? REST_MS : 0);
         }}
       >
         {s.n}
@@ -150,11 +171,17 @@ function Mark({ s, after }: { s: AnswerSource; after: boolean }) {
           <div
             ref={peek}
             id={id}
-            className={`peek${leaving ? ' leaving' : ''}${place?.above ? ' above' : ''}`}
-            style={place ? { left: place.left, top: place.top } : { visibility: 'hidden', left: 0, top: 0 }}
+            className={`peek${place?.above ? ' above' : ''}`}
+            data-leaving={leaving || undefined}
+            data-at-once={(atOnce && !leaving) || undefined}
+            style={
+              place
+                ? ({ left: place.left, top: place.top, '--from': `${place.from}px` } as CSSProperties)
+                : { visibility: 'hidden', left: 0, top: 0 }
+            }
             onPointerEnter={() => window.clearTimeout(timer.current)}
             onPointerLeave={(e) => {
-              if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), CLOSE_AFTER_MS);
+              if (e.pointerType === 'mouse' && !pinned) later(() => setOpen(false), REST_MS);
             }}
           >
             <p className="peek-from">

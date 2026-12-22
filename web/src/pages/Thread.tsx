@@ -86,11 +86,11 @@ export function ThreadPage() {
                 </Link>
                 <Time iso={th.created_at} />
                 <span className="thread-views">{t.n('community.views', th.views)}</span>
+                <ThreadTags flair={th.flair} status={th.status} />
               </div>
               <h1 id="thread-title" className="thread-title">
                 <KeepJoined text={th.title} />
               </h1>
-              <ThreadTags flair={th.flair} status={th.status} />
               <div className="thread-body">
                 <SocialText text={th.body} />
               </div>

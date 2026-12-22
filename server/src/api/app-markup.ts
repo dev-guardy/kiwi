@@ -745,16 +745,6 @@ const BARE_NOTES = new Set(['다시 작성', 'Rewritten']);
  * for a signed-in reader or a page being rewritten are left to the app.
  */
 /**
- * About how wide a title is set, in ems of its own size (web: pages/Article.tsx, titleEms): the title row lets one that
- * will not sit beside the page's tools take the whole line, as the app does, so the tools are where the app puts them.
- */
-export function titleEms(title: string): number {
-  let em = 0;
-  for (const ch of title) em += /[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 0.95 : /\s/.test(ch) ? 0.28 : 0.56;
-  return Math.ceil(em);
-}
-
-/**
  * Whose views a page across sources weighs and from when (web: pages/Article.tsx, voicesOf): the issuers of its sources,
  * oldest to newest. Empty when no source names one.
  */
@@ -858,8 +848,7 @@ export function articleHeadHtml(
     a.revision.author_type === 'user'
       ? `<span class="item">${icon(14, SHAPES.pencil)} ${esc(t('page.article.byPerson', { name: a.revision.author_name ?? t('page.article.anEditor') }))}</span>`
       : `<span class="item"${a.revision.model ? ` title="${esc(a.revision.model)}"` : ''}>${icon(14, SHAPES.spark)} ${esc(t('page.article.byAI'))}</span>`,
-    `<span class="item">${esc(t.n('page.article.cited', cited.size))}</span>`,
-    a.sources.length > 1 ? `<span class="item">${esc(t.n('page.article.sources', a.sources.length))}</span>` : '',
+    `<span class="item">${esc([t.n('page.article.cited', cited.size), a.sources.length > 1 ? t.n('page.article.sources', a.sources.length) : ''].filter(Boolean).join(' · '))}</span>`,
     voices
       ? `<span class="item">${esc(voices)}</span>`
       : asOf
@@ -876,8 +865,9 @@ export function articleHeadHtml(
           : ''
       }</p>`
     : '';
-  // The head as the app sets a page of the wiki (web: pages/Article.tsx WikiHead): the title with its tools beside it,
-  // who wrote it and from what with when it last changed, and what it is filed under. A post keeps its own head.
+  // The head as the app sets a page of the wiki (web: pages/Article.tsx WikiHead): the title, one line of facts (who
+  // wrote it, from what, when it last changed), then what it is filed under with the page's tools at the line's end.
+  // A post keeps its own head.
   const tools = [
     `<a class="wiki-tool" href="/a/${esc(a.id)}/history">${icon(15, SHAPES.history)}<span class="t">${esc(t('page.article.history'))}</span>${a.revision.count > 1 ? `<span class="n">${a.revision.count}</span>` : ''}</a>`,
     a.topic_id
@@ -919,10 +909,10 @@ export function articleHeadHtml(
   ].join('');
   return [
     `<header class="article-head">`,
-    `<div class="wiki-title" style="--title-em: ${titleEms(a.short_title)};"><h1>${keepJoined(a.short_title)}</h1><nav class="wiki-tools" aria-label="${esc(t('page.article.tools'))}">${tools}</nav></div>`,
+    `<h1>${keepJoined(a.short_title)}</h1>`,
     aka,
-    `<div class="wiki-meta"><span class="wiki-facts">${facts}</span><span class="wiki-stamp">${stamp}</span></div>`,
-    `<p class="classify"><span class="classify-label">${esc(t('page.article.classify'))}</span><span class="classify-list">${filed}</span></p>`,
+    `<div class="wiki-facts">${facts}<span class="item">${stamp}</span></div>`,
+    `<div class="wiki-strip"><p class="classify"><span class="sr-only">${esc(t('page.article.classify'))}</span><span class="classify-list">${filed}</span></p><nav class="wiki-tools" aria-label="${esc(t('page.article.tools'))}">${tools}</nav></div>`,
     seeAlso ? seeAlso.replace('<div class="aka">', '<p class="wiki-related">').replace(/<\/div>$/, '</p>') : '',
     change,
     `</header>`,

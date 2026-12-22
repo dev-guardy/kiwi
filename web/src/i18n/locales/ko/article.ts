@@ -12,7 +12,7 @@ export const article: Record<keyof typeof en, string> = {
   'article.sections.openAll': '모두 펼치기',
   'article.tools': '문서 도구',
   'article.tools.original': '원문',
-  'article.stamp': '최근 수정 시각: {when}',
+  'article.stamp': '{when} 수정',
   'article.classify': '분류',
   'article.footnotes': '출처',
   'article.footnotes.back': '본문의 출처 {n} 위치로',

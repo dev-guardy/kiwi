@@ -308,7 +308,6 @@ function FeedSkeleton({ view, count }: { view: View; count: number }) {
             <span className="sk sk-title" />
             {view === 'card' && (
               <>
-                <span className="sk sk-tags" />
                 <span className="sk-lines">
                   <span className="sk" />
                   <span className="sk" />
@@ -406,13 +405,13 @@ function ThreadItem({ thread: th, showBoard, view }: { thread: ThreadCard; showB
           <AiMark />
         </span>
         <Time iso={th.created_at} />
+        <ThreadTags flair={th.flair} status={th.status} />
       </div>
       <h3 className="thread-title" id={title}>
         <Link to={th.path}>
           <KeepJoined text={th.title} />
         </Link>
       </h3>
-      <ThreadTags flair={th.flair} status={th.status} />
       {view === 'card' && th.excerpt && <p className="thread-excerpt">{th.excerpt}</p>}
       {view === 'card' && th.origin && <OriginLine origin={th.origin} />}
       <div className="thread-actions">

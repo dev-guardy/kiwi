@@ -59,7 +59,7 @@ export const page = {
   'page.article.comments': 'Comments',
   'page.article.citations': 'Citations',
   'page.article.classify': 'Filed under',
-  'page.article.stamp': 'Last modified: {when}',
+  'page.article.stamp': 'Edited {when}',
   'page.article.toc': 'Contents',
   'page.article.toc.fold': 'Hide',
   'page.article.toc.unfold': 'Show',
