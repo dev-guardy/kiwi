@@ -7,8 +7,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 import { ApiError, del, patch, post } from '../api';
 import { External, Play, Plus } from '../components/icons';
 import { Badge, Time, type Tone } from '../components/ui';
-import { Rich, type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, type Translate, useT } from '../i18n';
 import { fmtNum } from '../util';
 import { errorText } from './api';
 import {

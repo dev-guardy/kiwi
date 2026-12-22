@@ -9,6 +9,7 @@
  */
 import { type ComponentType, createElement, lazy, type ReactElement, useEffect, useState } from 'react';
 import { articleId } from './address';
+import { work } from './i18n';
 import { peek, prefetch } from './reads';
 
 interface Loader {
@@ -141,17 +142,17 @@ export const home = page(() => import('./pages/Home').then((m) => m.HomePage));
 export const search = page(() => import('./pages/Search').then((m) => m.SearchPage));
 export const article = page(() => import('./pages/Article').then((m) => m.ArticlePage));
 export const history = page(() => import('./pages/History').then((m) => m.HistoryPage));
-export const review = page(() => import('./pages/Review').then((m) => m.ReviewPage));
+export const review = page(() => work(import('./pages/Review')).then((m) => m.ReviewPage));
 export const revisionDiff = page(() => import('./pages/History').then((m) => m.RevisionDiffPage));
-export const edit = page(() => import('./pages/Edit').then((m) => m.EditPage));
-export const documents = page(() => import('./pages/drive/Drive').then((m) => m.DrivePage));
+export const edit = page(() => work(import('./pages/Edit')).then((m) => m.EditPage));
+export const documents = page(() => work(import('./pages/drive/Drive')).then((m) => m.DrivePage));
 export const documentPage = page(() => import('./pages/Document').then((m) => m.DocumentPage));
 export const compare = page(() => import('./pages/Compare').then((m) => m.ComparePage));
-export const files = page(() => import('./pages/Files').then((m) => m.FilesPage));
+export const files = page(() => work(import('./pages/Files')).then((m) => m.FilesPage));
 export const recent = page(() => import('./pages/Recent').then((m) => m.RecentPage));
-export const office = page(() => import('./pages/Office').then((m) => m.OfficePage));
-export const admin = page(() => import('./pages/Admin').then((m) => m.AdminPage));
-export const account = page(() => import('./pages/Account').then((m) => m.AccountPage));
+export const office = page(() => work(import('./pages/Office')).then((m) => m.OfficePage));
+export const admin = page(() => work(import('./pages/Admin')).then((m) => m.AdminPage));
+export const account = page(() => work(import('./pages/Account')).then((m) => m.AccountPage));
 export const wiki = page(() => import('./pages/Wiki').then((m) => m.WikiRedirect));
 export const wikiHome = page(() => import('./pages/WikiHome').then((m) => m.WikiHomePage));
 export const blog = page(() => import('./pages/Blog').then((m) => m.BlogPage));

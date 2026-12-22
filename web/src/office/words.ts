@@ -4,8 +4,7 @@
  */
 import type { Disposition } from '../admin/editors/types';
 import type { PixelName } from '../components/KiwiMotion';
-import { inEveryLocale, type Translate } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { inEveryLocale, type Key, type Translate } from '../i18n';
 import { type Character, habitOf, type Mood } from './cast';
 import { ORDER, position } from './dispositions';
 import type { IconName } from './icons';

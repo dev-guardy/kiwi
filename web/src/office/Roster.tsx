@@ -5,8 +5,7 @@
  */
 import { Link } from 'react-router-dom';
 import { Lock } from '../components/icons';
-import { type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, type Translate, useT } from '../i18n';
 import { AgentFace, AgentFigure, forHowLong } from './bits';
 import { type Character, habitOf } from './cast';
 import { DidLine, RESULT_VERBS } from './Lists';

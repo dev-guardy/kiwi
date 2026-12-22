@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, patch } from '../api';
-import { activeLocale } from '../i18n';
+import { activeLocale, work } from '../i18n';
 import { keepAnswer, peek, readQuietly, read as readShared } from '../reads';
 import type { MockOffice } from './mock';
 import type { OfficeSnapshot } from './types';
@@ -100,7 +100,7 @@ export function useOffice(viewer: string, admin: boolean, { quiet = false }: { q
 
     const startMock = () => {
       // The pretend office is code nobody else needs: it is fetched only when it is asked for.
-      void import('./mock').then(({ createMockOffice, mockOptionsFromUrl }) => {
+      void work(import('./mock')).then(({ createMockOffice, mockOptionsFromUrl }) => {
         if (!alive) return;
         const m = createMockOffice(mockOptionsFromUrl(window.location.search, admin));
         mock.current = m;

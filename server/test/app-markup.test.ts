@@ -612,8 +612,6 @@ describe('the wiki’s front page as the server writes it', () => {
       'page.article.kind.concept': 'kind.concept',
       'page.article.kind.changes': 'kind.changes',
       'page.article.kind.synthesis': 'kind.synthesis',
-      'page.home.concepts.links_one': 'home.concepts.links_one',
-      'page.home.concepts.links_other': 'home.concepts.links_other',
       ...Object.fromEntries(
         [
           'regulation',

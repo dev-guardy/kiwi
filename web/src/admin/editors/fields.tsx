@@ -3,8 +3,7 @@
  * what the chosen value does: an administrator never has to guess what a setting is for.
  */
 import { type ReactNode, useId } from 'react';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { fmtNum } from '../../util';
 import { AgentIcon } from './bits';
 

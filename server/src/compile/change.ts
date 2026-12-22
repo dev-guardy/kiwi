@@ -195,10 +195,13 @@ function sentencesOf(line: string): Array<{ raw: string; cites: string[] }> {
 export function claimsOf(t: Pick<PageText, 'summary' | 'body'>): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
-  for (const line of [t.summary, ...t.body.split('\n')]) {
+  const lines = [t.summary, ...t.body.split('\n')];
+  for (const [at, line] of lines.entries()) {
     const s = line.trim();
     if (!s || /^#{1,6}\s/.test(s) || /^\|?\s*:?-{2,}/.test(s) || EMBED_LINE.test(s) || isTombstone(s) || /^>/.test(s))
       continue;
+    // The bold line above a passage shown whole names it (compile/write/build.ts).
+    if (/^\*\*[^*]+\*\*$/.test(s) && EMBED_LINE.test(lines.slice(at + 1).find((l) => l.trim()) ?? '')) continue;
     for (const { raw, cites } of sentencesOf(s)) {
       const text = plain(raw);
       const key = claimKey(raw);

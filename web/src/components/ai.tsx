@@ -18,8 +18,7 @@ import {
   type ReasonView,
   type RejectCode,
 } from '../api';
-import { Rich, type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, type Translate, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { Clock, History as HistoryIcon, Lock } from './icons';
 import { Badge, Time, type Tone } from './ui';

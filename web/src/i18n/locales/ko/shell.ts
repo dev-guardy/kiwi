@@ -15,7 +15,6 @@ export const shell: Record<keyof typeof en, string> = {
   'nav.documents': '자료',
   'nav.recent': '최근 변경',
   'nav.office': '작업실',
-  'nav.files': '올리기',
 
   'theme.title': '화면 밝기',
   'theme.toLight': '밝은 화면으로',

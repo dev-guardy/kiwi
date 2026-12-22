@@ -16,8 +16,7 @@ import { ProposalBadge, Reasons, rejectLabel } from '../components/ai';
 import { Alert, Check, Chevron, Lock, Pause, Pencil } from '../components/icons';
 import { ChangedPair, readable, shortened } from '../components/TextDiff';
 import { Badge, Empty, SectionLabel, Time } from '../components/ui';
-import { Rich, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { useRead } from '../reads';
 import { fmtDate, fmtNum, kindLabel } from '../util';
@@ -99,6 +98,7 @@ function Loaded({ p, reload }: { p: Proposal; reload: () => Promise<void> }) {
   // A reloaded proposal (decided, or written again) starts with every change chosen again.
   useEffect(() => setTake(new Set(changed)), [changed]);
   const [view, setView] = useState<View>(p.current ? 'changes' : 'proposed');
+  const quote = (id: string) => t('diff.quote', { name: p.quoted[id] ?? t('passage.unnamed') });
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [dialog, setDialog] = useState<'reject' | 'hold' | null>(null);
@@ -263,13 +263,13 @@ function Loaded({ p, reload }: { p: Proposal; reload: () => Promise<void> }) {
           </Sliding>
           {!p.current && p.base_seq === null && <p className="adm-hint">{t('review.newPage')}</p>}
           {view === 'changes' && p.hunks && p.current ? (
-            <Changes busy={!!busy} hunks={p.hunks} take={take} onTake={canPick ? setTake : null} />
+            <Changes busy={!!busy} hunks={p.hunks} quote={quote} take={take} onTake={canPick ? setTake : null} />
           ) : view === 'current' && p.current ? (
-            <PlainText title={p.current.title} summary={p.current.summary} body={p.current.body} />
+            <PlainText {...p.current} quote={quote} />
           ) : (
-            <PlainText title={p.proposed.title} summary={p.proposed.summary} body={p.proposed.body} />
+            <PlainText {...p.proposed} quote={quote} />
           )}
-          <Claims claims={p.claims} />
+          <Claims claims={p.claims} fresh={p.base_seq === null} />
         </div>
 
         <aside className="review-rail" aria-label={t('review.why')}>
@@ -394,8 +394,8 @@ function Banners({ p }: { p: Proposal }) {
 }
 
 /** A changed block as it reads, without blank lines: a blank line inside a tinted block reads as an empty line added or removed. */
-const tight = (text: string) =>
-  readable(text)
+const tight = (text: string, quote: (id: string) => string) =>
+  readable(text, quote)
     .trim()
     .replace(/\n{2,}/g, '\n');
 
@@ -403,11 +403,13 @@ const tight = (text: string) =>
 function Changes({
   busy,
   hunks,
+  quote,
   take,
   onTake,
 }: {
   busy: boolean;
   hunks: Hunk[];
+  quote: (id: string) => string;
   take: Set<number>;
   onTake: ((next: Set<number>) => void) | null;
 }) {
@@ -443,7 +445,7 @@ function Changes({
         {hunks.map((h) => {
           if (h.kind === 'same') {
             // Unchanged text between changes, set like the changes: one line per paragraph, no blank lines.
-            const text = tight(h.before);
+            const text = tight(h.before, quote);
             if (!text || h.part === 'title') return null;
             return (
               <div key={h.i} className="diff-line same">
@@ -476,8 +478,8 @@ function Changes({
                 )}
               </div>
               <ChangedPair
-                before={h.part === 'title' ? h.before : tight(h.before)}
-                after={h.part === 'title' ? h.after : tight(h.after)}
+                before={h.part === 'title' ? h.before : tight(h.before, quote)}
+                after={h.part === 'title' ? h.after : tight(h.after, quote)}
               />
             </div>
           );
@@ -488,15 +490,25 @@ function Changes({
 }
 
 /** A text as it reads, headings set apart. */
-function PlainText({ title, summary, body }: { title: string; summary: string; body: string }) {
+function PlainText({
+  title,
+  summary,
+  body,
+  quote,
+}: {
+  title: string;
+  summary: string;
+  body: string;
+  quote: (id: string) => string;
+}) {
   const t = useT();
-  const blocks = blocksOf(readable(body));
+  const blocks = blocksOf(readable(body, quote));
   return (
     <div className="review-text">
       <p className="review-text-title">
         <span className="review-part">{t('review.titleChange')}</span> {title}
       </p>
-      <p className="review-text-lead">{readable(summary)}</p>
+      <p className="review-text-lead">{readable(summary, quote)}</p>
       {blocks.map((b, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one proposed text, in order; they hold no state
         <TextBlock key={i} b={b} />
@@ -595,8 +607,8 @@ function ClaimItem({ c }: { c: ClaimView }) {
   );
 }
 
-/** The claims the proposal adds and removes, each with what it cites. */
-function Claims({ claims }: { claims: Proposal['claims'] }) {
+/** The claims the proposal adds and removes, each with what it cites. `fresh`: it is a page of its own, not a change of one. */
+function Claims({ claims, fresh }: { claims: Proposal['claims']; fresh: boolean }) {
   const t = useT();
   if (!claims) return null;
   const none = claims.added.length === 0 && claims.removed.length === 0;
@@ -604,7 +616,7 @@ function Claims({ claims }: { claims: Proposal['claims'] }) {
     <section className="review-claims" aria-labelledby="review-claims">
       <SectionLabel id="review-claims">{t('review.claims')}</SectionLabel>
       {none ? (
-        <p className="ai-quiet">{t('review.claims.none')}</p>
+        <p className="ai-quiet">{t(fresh ? 'review.claims.noneNew' : 'review.claims.none')}</p>
       ) : (
         <div className="review-claim-cols">
           {(['added', 'removed'] as const).map((side) =>

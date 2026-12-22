@@ -31,6 +31,7 @@ import { stopIfPaused } from '../pause.ts';
 import { getSetting } from '../settings.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { truncate } from '../util/text.ts';
+import { namedReason } from './named.ts';
 import type { Actor } from './store.ts';
 import { trashSource } from './trash.ts';
 
@@ -235,10 +236,15 @@ export async function nothingToLookUp(sources: Source[], lines: Map<string, stri
       },
       Reply,
     );
+    const shown = { folders: [], sources: group.map((s) => s.title) };
     for (const r of reply.sources) {
       const s = group[r.source - 1];
       if (s && r.keep === false && r.confidence >= NOTHING_CONFIDENCE && r.reason.trim())
-        out.push({ id: s.id, title: s.title, reason: prompts.drive.weed.nothing(truncate(r.reason.trim(), 300)) });
+        out.push({
+          id: s.id,
+          title: s.title,
+          reason: prompts.drive.weed.nothing(truncate(namedReason(r.reason, shown), 300)),
+        });
     }
   }
   return out;

@@ -8,8 +8,8 @@
   "pages": 31,
   "migration": "052_reads_at_size.sql",
   "rows": {
-    "bytes": 506661,
-    "sha256": "07f8a90b75489de333baa211cae98a9ad1115967f0d94e33d5afd23ea43fd2af",
+    "bytes": 507884,
+    "sha256": "113f23dccc1b669ba241b8ab7b274cd64dabe913f72380ffc3ae547f96c7c90b",
     "tables": {
       "folders": 7,
       "documents": 16,

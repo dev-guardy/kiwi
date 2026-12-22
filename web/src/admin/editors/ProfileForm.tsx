@@ -7,8 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, patch, post } from '../../api';
 import { Alert } from '../../components/icons';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { ORDER } from '../../office/dispositions';
 import { LeaningSheet } from '../../office/Leanings';
 import { errorText } from '../api';

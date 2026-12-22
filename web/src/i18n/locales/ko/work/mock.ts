@@ -1,4 +1,4 @@
-import type { mock as en } from '../en/mock';
+import type { mock as en } from '../../en/work/mock';
 
 export const mock: Record<keyof typeof en, string> = {
   'mock.kind.ingest': '읽기',

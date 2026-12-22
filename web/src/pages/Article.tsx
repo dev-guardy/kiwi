@@ -293,7 +293,7 @@ export function ArticlePage() {
   // An overview page lists the document's other pages with a line about each. That line is only
   // in the document's own answer, so it is a second read; it fills the foot of the page.
   const family = useRead<DocumentView>(
-    article?.kind === 'doc' && article.document ? `/api/documents/${article.document.id}` : null,
+    article?.kind === 'doc' && article.document ? `/api/documents/${article.document.id}?passages=0` : null,
   ).data;
   const children = useMemo(
     () => (article && family ? family.articles.filter((x) => x.id !== article.id) : []),

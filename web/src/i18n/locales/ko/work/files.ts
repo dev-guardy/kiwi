@@ -1,4 +1,4 @@
-import type { files as en } from '../en/files';
+import type { files as en } from '../../en/work/files';
 
 export const files: Record<keyof typeof en, string> = {
   'files.title': '올리기',

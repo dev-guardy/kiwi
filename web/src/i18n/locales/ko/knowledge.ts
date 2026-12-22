@@ -16,7 +16,6 @@ export const knowledge: Record<keyof typeof en, string> = {
   'knowledge.hint.conflict': '지금 시행 중인 자료가 일부 주장과 다르게 말함',
   'knowledge.hint.scheduled': '이 글이 다루는 규정이 {date}부터 바뀜',
   'knowledge.hint.historical': '이 글의 내용은 지난 시점에 적용되던 것',
-  'knowledge.open': '이 글의 주장 보기',
 
   'knowledge.panel.title': '주장',
   'knowledge.panel.lead': '이 글이 말하는 사실을 하나씩, 무엇에 근거하는지와 함께',
@@ -38,7 +37,6 @@ export const knowledge: Record<keyof typeof en, string> = {
   'knowledge.claim.posts_other': '블로그 {n}개',
   'knowledge.claim.answers_one': '답변 {n}개',
   'knowledge.claim.answers_other': '답변 {n}개',
-  'knowledge.claim.challenges': '이의 제기',
   'knowledge.relation.rests_on': '근거',
   'knowledge.relation.supports': '뒷받침',
   'knowledge.relation.supersedes': '대체',
@@ -82,7 +80,6 @@ export const knowledge: Record<keyof typeof en, string> = {
   'knowledge.feed.title': '지식 변경',
   'knowledge.feed.lead': '새 자료가 위키·블로그·커뮤니티에서 바꾼 것',
   'knowledge.feed.empty': '아직 바뀐 것 없음. 새 자료가 들어오면 바뀐 내용이 여기에 나옴',
-  'knowledge.feed.more': '작업실',
   'knowledge.event.arrived': '새 자료 「{title}」 도착 · 주장 {n}개와 맞춰 봄',
   'knowledge.event.arrivedNone': '새 자료 「{title}」 도착',
   'knowledge.event.again': '자료 「{title}」 · 주장 {n}개와 다시 맞춰 봄',

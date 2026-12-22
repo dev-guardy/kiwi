@@ -13,7 +13,6 @@ export const shell = {
   'nav.documents': 'Sources',
   'nav.recent': 'Recent changes',
   'nav.office': 'Office',
-  'nav.files': 'Upload',
 
   'theme.title': 'Theme',
   'theme.toLight': 'Switch to the light theme',

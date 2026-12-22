@@ -4,8 +4,7 @@
  */
 import type { ReactNode, SVGProps } from 'react';
 import { Badge } from '../../components/ui';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { fmtNum } from '../../util';
 import type { Agent, Duty, Role } from './types';
 

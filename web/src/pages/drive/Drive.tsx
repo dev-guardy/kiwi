@@ -41,8 +41,7 @@ import { Pager } from '../../components/Pager';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Steady } from '../../components/ui';
 import { useSearchTransfer } from '../../handover';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { duration, Sliding, usePresence } from '../../motion';
 import { useRead } from '../../reads';
 import {

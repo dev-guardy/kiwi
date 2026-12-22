@@ -19,6 +19,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   indexes.
 - A search asks for its key words, its other names and its vector side by side, and says where its time went
   (`Server-Timing`). What people type is no longer kept in the database as vectors. Its answer is half the size.
+- A first visit fetches less. The words of the console, the drive, the review and the editor are a file of their own,
+  fetched with those screens (`scripts/check-words.mjs` keeps the two apart, and finds words nothing shows: 167 were taken
+  out); a source's overview page no longer fetches every passage of the source to list its pages, nor counts as the
+  source opened; a small picture is re-encoded from a hundred bytes to each pixel across, where only one of 120 KB was.
 - Files and pictures are sent as they are read from the disk, in parts where a viewer asks for a part, and not again
   to a browser that has them.
 - The pages listed as leading to a page are the ones most linked to, and sixty of those the reader may read; sixty of
@@ -576,6 +580,13 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A sentence cited before its full stop and again after it is cited once.
 - The words read in a picture keep their lines, where a model wrote its line breaks out as `\n`.
 - An address that names no board says the page is not there, not that the board is empty.
+- A proposal's page says which passage is shown whole where one is; it left the place empty and the passage's name in
+  asterisks, and counted that name as a claim without a source.
+- The reasons in the drive's activity name the folders and sources they are about. They said "F6" and "N25", the numbers
+  the librarian's model was shown them under.
+- A source and its passage are named once where they have one name ("Parking near docks Parking near docks (p. 1)").
+- The upload page no longer shows sources as being planned once the record of their planning is gone, or when they came
+  with a sample wiki. Every kind of work waiting there is named.
 
 - A picture asked for at a width the server makes (now 320, 480 and 760 pixels) is sent re-encoded when it is heavy,
   however near that width it is: a screenshot kept as a large PNG was sent whole. Cards and the citation popup asked

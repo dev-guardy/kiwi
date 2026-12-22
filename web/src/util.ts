@@ -1,5 +1,4 @@
-import { activeLocale, type Locale, type Translate, tNow } from './i18n';
-import type { Key } from './i18n/locales/en';
+import { activeLocale, type Key, type Locale, type Translate, tNow } from './i18n';
 
 /** Same normal form the server uses for titles and names. */
 export function normName(s: string): string {
@@ -164,29 +163,11 @@ export function pageKindLabel(t: Translate, pageKind: string | null | undefined)
   return key ? t(key) : '';
 }
 
-const TASK_KEY: Record<string, Key> = {
-  parse: 'task.parse',
-  link: 'task.link',
-  index_document: 'task.index_document',
-  plan: 'task.plan',
-  write: 'task.write',
-  discover: 'task.discover',
-  patrol: 'task.patrol',
-  profile: 'task.profile',
-  relate: 'task.relate',
-  review: 'task.review',
-  organise: 'task.organise',
-  post: 'task.post',
-  visit: 'task.visit',
-  reply: 'task.reply',
-  trial: 'task.trial',
-  fetch: 'task.fetch',
-  web_run: 'task.web_run',
-};
-/** The name of a kind of pipeline task. A kind this build does not know is shown as the server names it. */
+/** The name of a kind of pipeline task (`task.<kind>`). A kind this build does not know is shown as the server names it. */
 export function taskLabel(t: Translate, kind: string): string {
-  const key = TASK_KEY[kind];
-  return key ? t(key) : kind;
+  const key = `task.${kind}` as Key;
+  const name = t(key);
+  return name === key ? kind : name;
 }
 
 /** Stable id for a heading, shared by the table of contents and the rendered heading. */

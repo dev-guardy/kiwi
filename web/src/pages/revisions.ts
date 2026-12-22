@@ -1,5 +1,5 @@
 import type { Tone } from '../components/ui';
-import type { Key } from '../i18n/locales/en';
+import type { Key } from '../i18n';
 
 /** What kind of revision it was, and how its chip is tinted. */
 export const REVISION_KIND: Record<string, [Key, Tone | '']> = {

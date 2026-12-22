@@ -166,6 +166,11 @@ describe('changing one claim of a text', () => {
     for (const c of claimsOf(text)) expect(locate(text, c.key)).not.toBeNull();
     expect(sentences('가. [@a] 나? 다!')).toEqual(['가. [@a]', '나?', '다!']);
   });
+  it('counts no claim in the name over a passage shown whole, only in a bold line of its own', () => {
+    const shown =
+      '## 관련 원문\n\n**가람시 견인 실적 보고서**\n\n{{원문:seg_a}}\n\n**견인은 모두 412건이었다.**[@seg_b]';
+    expect(claimsOf({ summary: '', body: shown }).map((c) => c.cites)).toEqual([['seg_b']]);
+  });
   it('replaces one sentence of a line and leaves the others', () => {
     const k = claimKey('교대는 2시간마다 한다.');
     const out = replaceClaim(text, k, '교대는 평일 2시간, 휴일 3시간마다 한다. [@s3][@s9]')!;

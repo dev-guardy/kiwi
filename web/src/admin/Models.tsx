@@ -7,8 +7,7 @@ import { useId, useState } from 'react';
 import { post, put } from '../api';
 import { Alert, Check, Lock } from '../components/icons';
 import { Badge } from '../components/ui';
-import { Rich, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, useT } from '../i18n';
 import { fmtNum } from '../util';
 import {
   errorText,

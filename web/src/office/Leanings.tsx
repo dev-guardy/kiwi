@@ -12,8 +12,7 @@
  */
 import { useId } from 'react';
 import type { Disposition, Dispositions, Kind } from '../admin/editors/types';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import {
   applies,
   awayFromUsual,

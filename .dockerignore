@@ -30,8 +30,5 @@ compose*.yaml
 scripts/
 server/scripts/
 server/test/
-web/scripts/
-# …except the style check, which the web build runs (web/package.json, "build").
-!web/scripts/check-styles.mjs
 docker/opensearch/
 docker/postgres/

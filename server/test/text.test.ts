@@ -7,6 +7,7 @@ import {
   normForHash,
   normName,
   openingWords,
+  sourceAndPassage,
 } from '../src/util/text.ts';
 
 describe('normForHash', () => {
@@ -315,4 +316,16 @@ describe('openingWords', () => {
     expect(out.length).toBeLessThanOrEqual(48);
     expect(out).toBe('A bay is one parking position of a dock. Each…');
   });
+});
+
+describe('sourceAndPassage', () => {
+  it.each([
+    ['Travel rules', 'Article 3 (Allowances)', 'Travel rules Article 3 (Allowances)'],
+    // The passage is named by the title, or by a part of it.
+    ['Parking near docks', 'Parking near docks (p. 1)', 'Parking near docks (p. 1)'],
+    ['Quarterly report, first half', 'First half', 'Quarterly report, first half'],
+    // The title is only spoken of in the passage's name: whose passage it is still has to be said.
+    ['규정', '제3조(규정의 적용)', '규정 제3조(규정의 적용)'],
+    ['', '제3조', '제3조'],
+  ])('%s, %s', (title, label, said) => expect(sourceAndPassage(title, label)).toBe(said));
 });

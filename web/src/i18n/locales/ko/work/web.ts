@@ -1,4 +1,4 @@
-import type { web as en } from '../en/web';
+import type { web as en } from '../../en/work/web';
 
 export const web: Record<keyof typeof en, string> = {
   'webIntake.open': '웹 자료',

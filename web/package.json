@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && node scripts/check-styles.mjs && vite build",
+    "build": "tsc --noEmit && node scripts/check-styles.mjs && node scripts/check-words.mjs && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && node scripts/check-styles.mjs",
+    "typecheck": "tsc --noEmit && node scripts/check-styles.mjs && node scripts/check-words.mjs",
     "check:styles": "node scripts/check-styles.mjs"
   },
   "dependencies": {

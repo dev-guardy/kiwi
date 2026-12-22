@@ -10,7 +10,7 @@ import { prompts, words } from '../../content/index.ts';
 import { writerModel } from '../../llm/client.ts';
 import { isFigureText } from '../../segment/segmenter.ts';
 import { errorMessage, log } from '../../util/log.ts';
-import { estimateTokens, listingLike, normName } from '../../util/text.ts';
+import { estimateTokens, listingLike, normName, sourceAndPassage } from '../../util/text.ts';
 import { definedBeside, rowLabels, type SourcedName, tiedNames } from '../aliases.ts';
 import {
   type Amendment,
@@ -599,11 +599,7 @@ export async function build(
     if (toQuote.length) {
       // A page of one document shows the passage under its box alone; a page across documents says whose it is.
       const ofOne = topic.kind === 'section' || topic.kind === 'doc';
-      const named = (g: Gap) => {
-        const title = docs.get(g.ev.document_id)?.title ?? '';
-        // A news article's passage is labelled with the article's title: said once, not twice.
-        return !title ? g.ev.label : normName(title).includes(normName(g.ev.label)) ? title : `${title} ${g.ev.label}`;
-      };
+      const named = (g: Gap) => sourceAndPassage(docs.get(g.ev.document_id)?.title ?? '', g.ev.label);
       // A page on one subject across sources lists a source it could say nothing of the subject from, and does not
       // print it: whole, an article about something else stood under the page of a man it named once.
       const listed = topic.kind === 'concept';

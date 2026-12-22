@@ -3,8 +3,7 @@ import { get, post, type User } from '../api';
 import { KiwiLogo } from '../components/brand';
 import { greet } from '../components/logoMotion';
 import { PasswordField } from '../components/PasswordField';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 
 /** Why single sign-on sent someone back without signing them in. The server keeps the details. */
 const SSO_ERRORS: Record<string, Key> = {

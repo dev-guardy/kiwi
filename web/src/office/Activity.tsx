@@ -8,8 +8,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { get } from '../api';
 import { Time } from '../components/ui';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import type { Subject } from './types';
 
 const KINDS = ['written', 'verified', 'amended', 'talked'] as const;

@@ -1,5 +1,6 @@
 /** The rules a folder tree is kept by, whatever its collection holds (drive/plan.ts). Pure. */
 import { describe, expect, it } from 'vitest';
+import { namedReason } from '../src/drive/named.ts';
 import {
   catchAll,
   countOps,
@@ -487,4 +488,23 @@ describe('reading the tags of a stated tree', () => {
     expect(readArrangement(folders, [{ file: 1, folder: 'a' }], existing)).toBeDefined();
     expect(readArrangement(folders, [{ file: 1, folder: 'F2' }], existing)).toBeUndefined();
   });
+});
+
+describe('the reasons in the drive’s record', () => {
+  const listed = {
+    folders: ['규정', '인사·복무', 'Security frameworks'],
+    sources: ['출장비 규정', '구별 견인 데이터'],
+  };
+  it.each([
+    ['공무 출장은 F2(인사·교육·복무) 폴더에 해당함.', '공무 출장은 인사·교육·복무 폴더에 해당함.'],
+    ['규정 묶음(F1) 아래에 두되 F1 바로 아래에 둔다.', '규정 묶음 아래에 두되 ‘규정’ 바로 아래에 둔다.'],
+    ["F2 '인사·복무' 폴더에 같은 자료가 2건 있음.", "'인사·복무' 폴더에 같은 자료가 2건 있음."],
+    ["새로 들어온 '출장비 규정'(N1)을 추가함.", "새로 들어온 '출장비 규정'을 추가함."],
+    ['N2(구별 견인 자료)은 지역별 자료임.', '구별 견인 자료는 지역별 자료임.'],
+    ['N1과 같은 연속 간행물.', '‘출장비 규정’과 같은 연속 간행물.'],
+    ['N2와 F2가 가까움.', '‘구별 견인 데이터’와 ‘인사·복무’가 가까움.'],
+    ['It fits the framework folder (F3) and F3 only.', 'It fits the framework folder and ‘Security frameworks’ only.'],
+    // Not a number of the list, or not a number of a list at all.
+    ['F9 폴더와 F-15, JADC2, SDF2는 그대로 둔다.', 'F9 폴더와 F-15, JADC2, SDF2는 그대로 둔다.'],
+  ])('says %s by name', (said, read) => expect(namedReason(said, listed)).toBe(read));
 });

@@ -8,8 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge } from '../../components/ui';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { fmtNum } from '../../util';
 import { Empty, LoadError, Pending, SectionHead, useLoad } from '../ui';
 import { AddAgentDialog, ImportDialog } from './AddDialogs';

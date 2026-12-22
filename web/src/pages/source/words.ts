@@ -14,8 +14,7 @@ import type {
   Version,
 } from '../../api';
 import type { Tone } from '../../components/ui';
-import type { Translate } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import type { Key, Translate } from '../../i18n';
 import { closedUp, unitOfFormat, withoutPlace } from '../../passage';
 import { DOC_TYPES, fmtDate } from '../../util';
 

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Time } from '../components/ui';
-import { activeLocale, Rich, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { activeLocale, type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { typedSoFar, useSettled } from '../typing';
 import { fmtDate, fmtNum } from '../util';

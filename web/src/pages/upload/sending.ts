@@ -11,7 +11,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { languageHeader } from '../../api';
-import type { Key } from '../../i18n/locales/en';
+import type { Key } from '../../i18n';
 import { staleAll } from '../../reads';
 
 export type SendStatus = 'waiting' | 'sending' | 'sent' | 'duplicate' | 'failed' | 'cancelled';

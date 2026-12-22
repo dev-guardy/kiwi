@@ -3,8 +3,7 @@
  * said in words. Only what differs from the wiki without profiles is listed, so a profile with
  * middle leanings says it changes nothing, which is what the code does with it.
  */
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { fmtNum } from '../../util';
 import type { Fields, Effects as Fx } from './types';
 

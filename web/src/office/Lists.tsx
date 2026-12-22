@@ -11,8 +11,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'rea
 import { Link, type To } from 'react-router-dom';
 import { Lock } from '../components/icons';
 import { Time } from '../components/ui';
-import { Rich, type Translate, useEveryLocale, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, type Translate, useEveryLocale, useT } from '../i18n';
 import { AgentFigure, PixelIcon } from './bits';
 import { lookFor } from './cast';
 import { type AgentView, type EditorView, type FeedItem, isWorking, STATE_LABEL } from './types';

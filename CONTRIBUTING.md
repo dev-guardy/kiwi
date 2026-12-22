@@ -238,7 +238,7 @@ The project ships in English, with Korean complete beside it. Three places hold 
 
 | Where | What | Language chosen by |
 | --- | --- | --- |
-| `web/src/i18n/locales/<locale>/<area>.ts` | Everything the web app shows | The deployment (`DEFAULT_LOCALE`) |
+| `web/src/i18n/locales/<locale>/<area>.ts`, and `work/<area>.ts` for the screens of those who keep the wiki | Everything the web app shows | The deployment (`DEFAULT_LOCALE`) |
 | `server/src/i18n/<locale>/<area>.ts` | What the server words from data only it holds: errors, labels on search results, what an agent is doing | The request (`?lang=`, else `Accept-Language`, else `DEFAULT_LOCALE`) |
 | `server/src/content/<lang>.ts` | What is written into the wiki and read by everyone later (revision notes, labels of passages, warnings kept with a file), and the prompts given to models | The deployment (`CONTENT_LANG`) |
 
@@ -248,11 +248,12 @@ Writing the strings:
 - Sentence case. Full sentences end with a period; labels and buttons do not. No exclamation marks, no apology, no cheer. Say what happened and what to do next.
 - One sentence is one key. Never join fragments in code: word order differs between languages. Values go in as `{name}`; a count has `<key>_one` and `<key>_other` and is read with `t.n()`.
 - English defines the keys. Add the English string first, then every other locale; the type checker fails until all have it.
+- A reader's browser does not fetch `work/`: it comes with the console, the drive, the review and the editor. `pnpm typecheck` says when a string is on the wrong side, and when nothing shows it any more.
 - A title or a name never goes into text that is stored or sent to more than one person: the server builds such sentences per viewer (see `server/src/agents/view.ts`).
 
 ### Adding a language
 
-1. **Web.** Copy `web/src/i18n/locales/en/` to `locales/<lang>/` and translate each area file, typed as the Korean ones are (`Record<keyof typeof en, string>`); add `locales/<lang>.ts` beside `ko.ts`; register the locale in `web/src/i18n/index.tsx` (`Locale`, `DICTIONARIES`, `isLocale`).
+1. **Web.** Copy `web/src/i18n/locales/en/` to `locales/<lang>/` and translate each area file, typed as the Korean ones are (`Record<keyof typeof en, string>`); add `locales/<lang>.ts` and `locales/<lang>-work.ts` beside the Korean ones; register the locale in `web/src/i18n/index.tsx` (`Locale`, `FILES`, `DICTIONARIES`, `isLocale`).
 2. **Server messages.** The same under `server/src/i18n/<lang>/` and `<lang>.ts`, registered in `server/src/i18n/index.ts`. Let `DEFAULT_LOCALE` accept it in `server/src/config.ts`.
 3. **Content pack**, only if pages should be written in the language. Add `server/src/content/<lang>.ts` with the same entries in the same order as `ko.ts`, which defines the shape, and register it in `PACKS` in `content/index.ts`; let `CONTENT_LANG` accept it in `config.ts`. Read `ko.ts` and `en.ts` side by side first: the labels a prompt names must be the labels the code puts around what the model is shown, and `server/test/content.test.ts` checks that for every pack. Add the new pack to that test.
 4. **What a pack does not cover.** How sources are split (`server/src/segment/segmenter.ts`) and how text is analysed for search (`server/src/search/schema.ts`) are code, written so far for Korean and English. A language with other heading conventions or one that needs its own analyser needs work there, and search queries of its own to measure it with (`cli eval --queries`).
@@ -328,7 +329,7 @@ in **Admin → Agents** (`web/src/admin/editors/`), which reads only `/api/admin
     as the wiki did before profiles.
   - A choice is a parameter the code uses, never only a sentence added to a prompt.
   - `server/test/agents.test.ts` shows each disposition changing what it should and nothing else. Add to it.
-  - The console needs its words in every language (`web/src/i18n/locales/<locale>/agents.ts`): the
+  - The console needs its words in every language (`web/src/i18n/locales/<locale>/agents.ts` and `work/agents.ts`): the
     disposition's label and one-line hint (`agents.d.<key>`, `.hint`), and for each choice its label
     and the behaviour it gives (`agents.d.<key>.<choice>`, `.note`). The effects panel
     (`web/src/admin/editors/Effects.tsx`) lists what a profile changes from the parameters the server

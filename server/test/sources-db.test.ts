@@ -367,6 +367,12 @@ describe.skipIf(!db)('files becoming sources', () => {
     expect(facts?.relations).toContainEqual(
       expect.objectContaining({ kind: 'corrects', side: 'to', other: { document_id: notice, title: '정정 공지' } }),
     );
+    // For its overview page, the same without the passages, which are most of it.
+    expect(facts!.segments.length).toBeGreaterThan(0);
+    expect(await views.loadDocument(reader as never, reportA, undefined, { passages: false })).toEqual({
+      ...facts,
+      segments: [],
+    });
   });
 
   it('reading a file again changes no date, no revision and no source', async () => {

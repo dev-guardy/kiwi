@@ -8,7 +8,7 @@
  * characters in the room. `agents` (the name is the API's, kept for its users) are the runners:
  * slots that run one task each, the capacity. A runner at work names the agent it works as.
  */
-import type { Key } from '../i18n/locales/en';
+import type { Key } from '../i18n';
 import type { LeaningNumbers } from './dispositions';
 import type { Role } from './kiwi';
 

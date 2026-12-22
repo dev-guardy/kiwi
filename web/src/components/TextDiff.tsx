@@ -22,16 +22,21 @@ import {
   stretches,
   type Token,
 } from '../compare-text';
-import { type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, type Translate, useT } from '../i18n';
 import { useMedia } from '../pages/reading';
 import { passageName, sourcedName, unitOfFormat } from '../passage';
 import { stripMarkup } from '../util';
 import { Badge } from './ui';
 
-/** A page's stored text as a reader reads it, one line per line. */
-export function readable(text: string): string {
-  return stripMarkup(text)
+/** The bold line that names a passage shown whole, above it (server: compile/write/build.ts); `quote` names it already. */
+const NAME_OF_QUOTE = /^\*\*[^*\n]+\*\*[ \t]*\n+(?=\{\{원문:[a-z0-9_]+\}\})/gm;
+
+/** A page's stored text as a reader reads it, one line per line. `quote` says what stands where a passage is shown whole. */
+export function readable(text: string, quote: (id: string) => string): string {
+  return stripMarkup(
+    text.replace(NAME_OF_QUOTE, '').replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (_, id: string) => quote(id)),
+  )
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .split('\n')
     .filter((l) => !/^\s*\|?\s*:?-{2,}[\s|:-]*$/.test(l))
     .map((l) => {

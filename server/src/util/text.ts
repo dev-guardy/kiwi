@@ -79,6 +79,12 @@ export function normName(s: string): string {
     .replace(/[“”"'‘’`「」『』《》〈〉<>()[\]{}.,:;!?·ㆍ・\-–—~]/g, '');
 }
 
+/** A source and a passage of it, named together. Where the passage's name is the title over again ("The report (p. 1)") or a part of it, it is said once. */
+export function sourceAndPassage(title: string, label: string, between = ' '): string {
+  if (!title || normName(label).startsWith(normName(title))) return label;
+  return normName(title).includes(normName(label)) ? title : `${title}${between}${label}`;
+}
+
 /**
  * Cheap token estimate that is safe for Korean. Real tokenizers differ by model;
  * budgets built on this leave headroom rather than aim for exactness.

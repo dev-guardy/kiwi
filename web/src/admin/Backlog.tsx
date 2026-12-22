@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { patch } from '../api';
-import { activeLocale, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { activeLocale, type Key, useT } from '../i18n';
 import { fmtNum, fmtTime } from '../util';
 import { errorText } from './api';
 import { Empty, FormError, LoadError, Pending, TableFrame, TextField, useEvery, useLoad, useNotify } from './ui';

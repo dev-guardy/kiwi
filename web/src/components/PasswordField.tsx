@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import { Eye } from './icons';
 
 /** A password, with the button that shows it. Hidden again while it is being sent. */

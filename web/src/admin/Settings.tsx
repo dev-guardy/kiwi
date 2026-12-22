@@ -3,8 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { type AiSettings, patch } from '../api';
 import { Lock } from '../components/icons';
 import { Badge, Empty, Time } from '../components/ui';
-import { Rich, type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, type Translate, useT } from '../i18n';
 import { fmtNum } from '../util';
 import { errorText, type OpsSettings, type SettingsHistory } from './api';
 import {

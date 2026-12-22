@@ -10,8 +10,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { ApiError, type DocumentList, get, patch, post } from '../api';
 import { Pencil } from '../components/icons';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import { typedSoFar, useSettled } from '../typing';
 import type { AgentView } from './types';
 import './manage.css';

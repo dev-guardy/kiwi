@@ -44,6 +44,7 @@ import { BAND, budgetState } from '../tasks/schedule.ts';
 import { readState, writeState } from '../tasks/state.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { truncate } from '../util/text.ts';
+import { namedReason } from './named.ts';
 import {
   type Desired,
   type FileNode,
@@ -256,6 +257,7 @@ async function fileBatch(
     FileReply,
   );
   const folderAt = (n: number | null) => (n === null ? null : (listed[n - 1]?.id ?? `missing:${n}`));
+  const shown = { folders: listed.map((f) => f.name), sources: waiting.map((s) => cards.get(s.id)!.title) };
   const said: Filing[] = reply.files.flatMap((f) => {
     const s = waiting[f.file - 1];
     if (!s) return [];
@@ -265,7 +267,7 @@ async function fileBatch(
         folder: f.new ? null : folderAt(f.folder),
         create: f.new ? { parent: folderAt(f.new.parent), name: f.new.name, about: f.new.about } : null,
         confidence: f.confidence,
-        reason: f.reason.trim(),
+        reason: namedReason(f.reason, shown),
       },
     ];
   });
@@ -378,7 +380,14 @@ async function arrange(collectionId: string, root: string | null, actor: Actor, 
         : o,
   );
   const applied = await applyOps(collectionId, ops, actor, {
-    reason: truncate(reply.reason.trim() || reply.axes.trim(), 400),
+    reason: truncate(
+      namedReason(reply.reason.trim() || reply.axes, {
+        // A folder the new tree goes on with is said by the name it has there.
+        folders: listed.map((f) => read.folders.find((d) => d.was === f.id)?.name ?? f.name),
+        sources: sources.map((s) => cards.get(s.id)!.title),
+      }),
+      400,
+    ),
   });
   add(round, applied);
   log.info('a folder tree was stated anew', {

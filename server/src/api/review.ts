@@ -66,6 +66,7 @@ import {
 } from '../settings.ts';
 import { POST_HOURS, SOCIAL_KEYS, socialSettings, VISIT_MINUTES } from '../social/clock.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { sourceAndPassage } from '../util/text.ts';
 import { pageAi, reasonsFor, sourcesFor } from './ai-view.ts';
 import { type Ctx, type Env, Refuse, refuse, refused } from './context.ts';
 import { documentVisible, segmentsByIds, shortTitle, visible } from './views.ts';
@@ -145,6 +146,33 @@ type Cite =
       current: boolean;
     }
   | { segment_id: string; restricted: true; label: null; document_id: null; document_title: null; current: boolean };
+/** Passages by their ids, and the sources among theirs that this viewer may open. */
+async function passagesOf(viewer: Viewer, ids: string[]) {
+  const segs = new Map((await segmentsByIds([...new Set(ids)])).map((x) => [x.id, x]));
+  const docIds = [...new Set([...segs.values()].map((x) => x.document_id))];
+  const docs = docIds.length
+    ? await sql<
+        { id: string; audience_id: string; level: number }[]
+      >`select id, audience_id, level from documents where id = any(${docIds})`
+    : [];
+  const open = new Set(
+    docs.filter((d) => canSee(viewer, { required_audiences: [d.audience_id], level: d.level })).map((d) => d.id),
+  );
+  return { segs, open };
+}
+
+/** What the passages shown whole in these texts are, by their ids: a reviewer reads which passage stands there. */
+async function quotedIn(viewer: Viewer, texts: string[]): Promise<Record<string, string>> {
+  const ids = texts.flatMap((text) => [...text.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => m[1]!));
+  if (ids.length === 0) return {};
+  const { segs, open } = await passagesOf(viewer, ids);
+  return Object.fromEntries(
+    [...segs]
+      .filter(([, x]) => open.has(x.document_id))
+      .map(([id, x]) => [id, sourceAndPassage(x.doc_title, x.label, ' · ')]),
+  );
+}
+
 /**
  * Claims as the review screen shows them: each with the passages it cites, and whether a person
  * turned the same claim down before. A passage of a source this viewer may not open is counted,
@@ -157,20 +185,9 @@ async function claimsView(
   variantKey: string,
   change: { added: Claim[]; removed: Claim[] },
 ) {
-  const segs = new Map(
-    (await segmentsByIds([...new Set([...change.added, ...change.removed].flatMap((c) => c.cites))])).map((x) => [
-      x.id,
-      x,
-    ]),
-  );
-  const docIds = [...new Set([...segs.values()].map((x) => x.document_id))];
-  const docs = docIds.length
-    ? await sql<
-        { id: string; audience_id: string; level: number }[]
-      >`select id, audience_id, level from documents where id = any(${docIds})`
-    : [];
-  const open = new Set(
-    docs.filter((d) => canSee(viewer, { required_audiences: [d.audience_id], level: d.level })).map((d) => d.id),
+  const { segs, open } = await passagesOf(
+    viewer,
+    [...change.added, ...change.removed].flatMap((c) => c.cites),
   );
   const earlier = await sql<
     {
@@ -376,6 +393,7 @@ review.get('/proposals/:id', async (c) => {
         }
       : null,
     proposed: { title: p.title, summary: p.summary, body: p.body },
+    quoted: await quotedIn(viewer, [p.body, shownCurrent?.body ?? '']),
     // The text cut where it differs, numbered: approving in part names the hunks to take (compile/change.ts). Null when the page it would replace is not this viewer's to read.
     hunks: comparable ? hunksOf(shownCurrent, p) : null,
     claims: change ? await claimsView(viewer, p.topic_id, p.variant_key, change) : null,

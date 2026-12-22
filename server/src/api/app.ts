@@ -37,7 +37,7 @@ import { suggest } from '../search/suggest.ts';
 import { amendedNote } from '../segment/amended.ts';
 import { mayEdit, mayHandIn, mayUpload } from '../settings.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
-import { THUMB_BYTES, THUMB_WIDTHS, thumbnail } from '../storage.ts';
+import { heaviest, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { used } from '../usage.ts';
 import { Attempts } from '../util/attempts.ts';
@@ -693,8 +693,10 @@ app.get('/api/documents', async (c) => {
 });
 
 app.get('/api/documents/:id', async (c) => {
-  const d = await loadDocument(c.get('viewer'), c.req.param('id'), c.req.query('version') || undefined);
-  if (d) used('document', d.id, 'view');
+  // `passages=0`: its facts alone, as its overview page shows them. That is not the source opened.
+  const passages = c.req.query('passages') !== '0';
+  const d = await loadDocument(c.get('viewer'), c.req.param('id'), c.req.query('version') || undefined, { passages });
+  if (d && passages) used('document', d.id, 'view');
   return d ? c.json(d) : notFound(c);
 });
 
@@ -976,7 +978,7 @@ async function sendMedia(c: Context<Env>, m: MediaRow | undefined) {
   let mime = m.mime;
   // Made smaller where it is much wider than asked for, and re-encoded where it is heavy whatever its width (a
   // screenshot kept as a PNG of a megabyte): never wider than it is.
-  if (THUMB_WIDTHS.includes(w) && (m.width > w * 1.25 || m.bytes > THUMB_BYTES)) {
+  if (THUMB_WIDTHS.includes(w) && (m.width > w * 1.25 || m.bytes > heaviest(w))) {
     try {
       key = await thumbnail(m.id, m.storage_key, w);
       mime = 'image/webp';

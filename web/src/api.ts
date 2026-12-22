@@ -1316,6 +1316,8 @@ export interface Proposal {
     created_at: string;
   } | null;
   proposed: { title: string; summary: string; body: string };
+  /** The passages the texts show whole, by id: the source and the passage's name. One the viewer may not open is not in it. */
+  quoted: Record<string, string>;
   hunks: Hunk[] | null;
   claims: { added: ClaimView[]; removed: ClaimView[]; more: number } | null;
   impact: { linked_from: { pages: PageRef[]; total: number }; shares_evidence: { pages: PageRef[]; total: number } };

@@ -5,8 +5,7 @@
  * (Leanings.tsx); this is what both read. Pure.
  */
 import type { Disposition, Dispositions, Kind, Role } from '../admin/editors/types';
-import type { Translate } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import type { Key, Translate } from '../i18n';
 import { fmtNum } from '../util';
 
 /** What each leaning sets, as GET /api/agents and POST /api/admin/editors/effects give it. */

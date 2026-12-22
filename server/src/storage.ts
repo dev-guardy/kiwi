@@ -43,8 +43,11 @@ export async function storedSize(key: string): Promise<number | undefined> {
 
 /** Widths a picture is served at besides its own: a result tile, and a column of text. */
 export const THUMB_WIDTHS = [320, 480, 760];
-/** A picture stored larger than this is sent re-encoded at the width asked for, however near that width it is. */
-export const THUMB_BYTES = 120_000;
+/**
+ * A picture stored larger than this is sent re-encoded at the width asked for, however near that width it is: a hundred
+ * bytes to each pixel across, so that a list's small picture is not sent as heavy as an article's.
+ */
+export const heaviest = (width: number): number => width * 100;
 export const thumbKey = (mediaId: string, width: number) => `thumbs/${mediaId.slice(0, 2)}/${mediaId}-${width}.webp`;
 
 /** Copies being made: a second reader asking for one meanwhile waits for the same. */

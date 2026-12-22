@@ -13,8 +13,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { del, post } from '../api';
 import { Lock, Refresh } from '../components/icons';
 import { Badge, Time, type Tone } from '../components/ui';
-import { type Translate, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, type Translate, useT } from '../i18n';
 import { fmtNum, taskLabel } from '../util';
 import {
   errorText,

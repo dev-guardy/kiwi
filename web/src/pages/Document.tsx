@@ -3,8 +3,7 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import type { DocumentView } from '../api';
 import { useSession } from '../app';
 import { Book, Clock, Contents, Doc, Download, History, KindIcon, Link2, Lock } from '../components/icons';
-import { Rich, useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { useArriving, useRead } from '../reads';
 import { reportSeen } from '../seen';

@@ -6,8 +6,7 @@
 import { useEffect, useId, useState } from 'react';
 import { post } from '../../api';
 import { Badge, Time } from '../../components/ui';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { fmtNum } from '../../util';
 import { errorText } from '../api';
 import { Dialog, Empty, FormError, LoadError, Pending, useLoad, useNotify } from '../ui';

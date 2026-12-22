@@ -33,8 +33,7 @@ import {
   User,
   Users,
 } from '../components/icons';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import '../admin.css';
 
 /**

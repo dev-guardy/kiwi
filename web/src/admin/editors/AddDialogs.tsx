@@ -5,8 +5,7 @@
 import { useId, useState } from 'react';
 import { ApiError, post } from '../../api';
 import { Badge } from '../../components/ui';
-import { useT } from '../../i18n';
-import type { Key } from '../../i18n/locales/en';
+import { type Key, useT } from '../../i18n';
 import { errorText } from '../api';
 import { Dialog, FormError, TextField, useNotify } from '../ui';
 import { AgentMark, ROLE_LABEL } from './bits';

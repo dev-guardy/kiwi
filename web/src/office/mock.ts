@@ -12,8 +12,7 @@
  * The agents carry the names of the examples an administrator starts from (agents/presets), and
  * the runners are numbered, never named: the room's people are agents, runners are capacity.
  */
-import { tNow } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, tNow } from '../i18n';
 import {
   type AgentState,
   type AgentView,

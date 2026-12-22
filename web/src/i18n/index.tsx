@@ -21,44 +21,81 @@
  * CONTENT_LANG, decided on the server.
  */
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
-import type { Key } from './locales/en';
+import type { en } from './locales/en';
+import type { enWork } from './locales/en-work';
 import { withParticle } from './particle';
 
 export type Locale = 'en' | 'ko';
 /** Every locale carries exactly the keys English has. */
-export type Complete = Record<Key, string>;
+export type ReaderWords = Record<keyof typeof en, string>;
+export type WorkWords = Record<keyof typeof enWork, string>;
+export type Key = keyof ReaderWords | keyof WorkWords;
+type Words = Partial<Record<Key, string>>;
 
 /**
  * A deployment shows one language, so a page fetches that language's words and not the
- * other's (each is about a quarter of a megabyte of text). The server names the file in the
- * page it writes (`<link rel="modulepreload" data-words>`, see vite.config.ts and the API's
- * seo.ts), so it arrives beside the app's own code rather than after it. main.tsx starts
- * the app once they are here.
+ * other's. The server names the file in the page it writes (`<link rel="modulepreload"
+ * data-words>`, see vite.config.ts and the API's seo.ts), so it arrives beside the app's own
+ * code rather than after it. main.tsx starts the app once they are here.
+ *
+ * More than half of the text belongs to the screens of those who keep the wiki. It is a file
+ * of its own (`work`), fetched with the first of those screens (`loadWork`, routes.tsx), and
+ * `scripts/check-words.mjs` holds the readers' pages to the other.
  */
-const LOADERS: Record<Locale, () => Promise<Complete>> = {
-  en: () => import('./locales/en').then((m) => m.en),
-  ko: () => import('./locales/ko').then((m) => m.ko),
+const FILES: Record<Locale, { read: () => Promise<Words>; work: () => Promise<Words> }> = {
+  en: {
+    read: () => import('./locales/en').then((m) => m.en),
+    work: () => import('./locales/en-work').then((m) => m.enWork),
+  },
+  ko: {
+    read: () => import('./locales/ko').then((m) => m.ko),
+    work: () => import('./locales/ko-work').then((m) => m.koWork),
+  },
 };
-const LOCALES = Object.keys(LOADERS) as Locale[];
-const DICTIONARIES: Partial<Record<Locale, Complete>> = {};
-const LOADING = new Map<Locale, Promise<Complete>>();
+const LOCALES = Object.keys(FILES) as Locale[];
+/** What has arrived of each language. The objects stay the same ones: a translator made early finds later words. */
+const DICTIONARIES: Record<Locale, Words> = { en: {}, ko: {} };
+const ASKED = new Map<() => Promise<Words>, Promise<void>>();
+const HERE = new Set<() => Promise<Words>>();
+/** Whether a screen that needs the second file has been opened: from then on a language is complete with both. */
+let atWork = false;
+const filesOf = (locale: Locale) => (atWork ? [FILES[locale].read, FILES[locale].work] : [FILES[locale].read]);
+const complete = (locale: Locale): boolean => filesOf(locale).every((file) => HERE.has(file));
+
+function fetchOnce(locale: Locale, file: () => Promise<Words>): Promise<void> {
+  let asked = ASKED.get(file);
+  if (!asked) {
+    asked = file().then(
+      (words) => {
+        Object.assign(DICTIONARIES[locale], words);
+        HERE.add(file);
+      },
+      (error: unknown) => {
+        // A file that failed to arrive (the line dropped) is asked for again the next time.
+        ASKED.delete(file);
+        throw error;
+      },
+    );
+    ASKED.set(file, asked);
+  }
+  return asked;
+}
 
 /** A locale's words, fetched once. */
-export function loadWords(locale: Locale): Promise<Complete> {
-  const have = DICTIONARIES[locale];
-  if (have) return Promise.resolve(have);
-  let loading = LOADING.get(locale);
-  if (!loading) {
-    loading = LOADERS[locale]().then((dict) => (DICTIONARIES[locale] = dict));
-    LOADING.set(locale, loading);
-  }
-  return loading;
+export async function loadWords(locale: Locale): Promise<void> {
+  await Promise.all(filesOf(locale).map((file) => fetchOnce(locale, file)));
+}
+
+/** The rest of the words, for a screen of those who keep the wiki: the screen's file, once they are here with it. */
+export async function work<T>(screen: Promise<T>): Promise<T> {
+  atWork = true;
+  const [here] = await Promise.all([screen, loadWords(active)]);
+  return here;
 }
 
 const isLocale = (v: unknown): v is Locale => v === 'en' || v === 'ko';
 /** The locale whose words are here, preferring the one asked for. */
-const loaded = (wanted: Locale): Locale | undefined =>
-  DICTIONARIES[wanted] ? wanted : LOCALES.find((l) => DICTIONARIES[l]);
+const loaded = (wanted: Locale): Locale | undefined => [wanted, ...LOCALES].find((l) => HERE.has(FILES[l].read));
 
 /**
  * The locale on screen, for code that runs outside a component: formatters, and the
@@ -108,13 +145,13 @@ const TRANSLATORS = new Map<Locale, Translate>();
  * recognising a stock phrase that the server worded in its own language. A component that
  * relies on it calls `useEveryLocale()`, which fetches the other languages and draws again.
  */
-export const inEveryLocale = (key: Key): (string | undefined)[] => LOCALES.map((l) => DICTIONARIES[l]?.[key]);
+export const inEveryLocale = (key: Key): (string | undefined)[] => LOCALES.map((l) => DICTIONARIES[l][key]);
 
 /** Fetches every language's words (see `inEveryLocale`); the component is drawn again when they are here. */
 export function useEveryLocale(): void {
   const [, drawAgain] = useState(0);
   useEffect(() => {
-    if (LOCALES.every((l) => DICTIONARIES[l])) return;
+    if (LOCALES.every(complete)) return;
     let live = true;
     void Promise.all(LOCALES.map(loadWords)).then(() => live && drawAgain((n) => n + 1));
     return () => {
@@ -128,7 +165,7 @@ export const tNow = (): Translate => translator(active);
 
 function build(locale: Locale): Translate {
   // Words not here yet (only before the app has started): the keys themselves, never a crash.
-  const dict: Partial<Complete> = DICTIONARIES[locale] ?? {};
+  const dict = DICTIONARIES[locale];
   const number = new Intl.NumberFormat(locale);
   const t = ((key: Key, vars?: Vars) => fill(dict[key] ?? key, vars)) as Translate;
   t.n = (key, count, vars) => {
@@ -143,11 +180,11 @@ function build(locale: Locale): Translate {
 
 function translator(locale: Locale): Translate {
   let t = TRANSLATORS.get(locale);
-  if (!t && DICTIONARIES[locale]) {
+  if (!t) {
     t = build(locale);
     TRANSLATORS.set(locale, t);
   }
-  return t ?? build(locale);
+  return t;
 }
 
 const LocaleContext = createContext<Translate | null>(null);
@@ -159,7 +196,7 @@ export function LocaleProvider({ fallback, children }: { fallback?: string | nul
   // DEFAULT_LOCALE): shown in the words already here until the others arrive.
   const locale = loaded(wanted) ?? wanted;
   useEffect(() => {
-    if (DICTIONARIES[wanted]) return;
+    if (complete(wanted)) return;
     let live = true;
     void loadWords(wanted).then(() => live && drawAgain((n) => n + 1));
     return () => {

@@ -1312,7 +1312,16 @@ export async function mayRemove(viewer: Viewer, documentId: string): Promise<boo
   return !!r && r.n > 0 && r.n === r.mine;
 }
 
-export async function loadDocument(viewer: Viewer, id: string, versionId?: string) {
+/**
+ * A source as a reader sees it: its facts, its readings, the pages on it, and its passages with the pages citing each.
+ * `passages: false` leaves the passages out, for whoever shows only the facts: a long source's are megabytes.
+ */
+export async function loadDocument(
+  viewer: Viewer,
+  id: string,
+  versionId?: string,
+  { passages = true }: { passages?: boolean } = {},
+) {
   const [d] = await sql<
     {
       id: string;
@@ -1401,31 +1410,32 @@ export async function loadDocument(viewer: Viewer, id: string, versionId?: strin
   ]);
   const shown =
     versions.find((v) => v.id === versionId) ?? versions.find((v) => v.id === d.current_version_id) ?? versions[0];
-  const segments = shown
-    ? await sql<
-        {
-          id: string;
-          ordinal: number;
-          kind: string;
-          label: string;
-          path: string[];
-          text: string;
-          change: string;
-          page: number | null;
-          page_end: number | null;
-          page_label: string | null;
-          material: boolean;
-          media_w: number | null;
-          media_h: number | null;
-          quality: string[];
-        }[]
-      >`
+  const segments =
+    passages && shown
+      ? await sql<
+          {
+            id: string;
+            ordinal: number;
+            kind: string;
+            label: string;
+            path: string[];
+            text: string;
+            change: string;
+            page: number | null;
+            page_end: number | null;
+            page_label: string | null;
+            material: boolean;
+            media_w: number | null;
+            media_h: number | null;
+            quality: string[];
+          }[]
+        >`
         select s.id, vs.ordinal, s.kind, vs.label, vs.path, s.text, vs.change, vs.page_start as page, vs.page_end, vs.page_label, s.material, m.width as media_w, m.height as media_h,
                coalesce(q.flags, '{}') as quality
         from version_segments vs join segments s on s.id = vs.segment_id left join media m on m.id = s.media_id
         left join passage_quality q on q.version_id = vs.version_id and q.ordinal = vs.ordinal
         where vs.version_id = ${shown.id} order by vs.ordinal`
-    : [];
+      : [];
   // Which articles cite each segment: provenance read from the source side. A page citing a passage of an earlier
   // reading of the file cites the passage it went to (ingest/successors.ts).
   const ids = segments.map((s) => s.id);
@@ -1870,7 +1880,11 @@ export async function pipelineStatus(viewer: Viewer) {
            (select count(*)::int from topics t where t.document_id = v.document_id and t.status = 'active') as topics,
            (select count(*)::int from topics t where t.document_id = v.document_id and t.status = 'active' and t.dirty) as dirty,
            (select count(*)::int from topics t join articles a on a.topic_id = t.id where t.document_id = v.document_id and a.status <> 'retired') as articles,
-           exists (select 1 from tasks k where k.kind = 'plan' and k.key = v.document_id and k.status = 'done') as planned
+           -- Its pages are planned, or are being planned again. (The work done is not kept for ever, and came with no wiki that
+           -- was loaded: a source with pages has been planned.)
+           case when exists (select 1 from tasks k where k.kind = 'plan' and k.key = v.document_id and k.status in ('queued', 'running')) then false
+                else exists (select 1 from topics t where t.document_id = v.document_id)
+                  or exists (select 1 from tasks k where k.kind = 'plan' and k.key = v.document_id and k.status = 'done') end as planned
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     order by v.created_at desc limit 200`;
   // Read as their files are: by their source's readers, or before they are one, by their collection's or their

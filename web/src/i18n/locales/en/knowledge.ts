@@ -15,7 +15,6 @@ export const knowledge = {
   'knowledge.hint.conflict': 'The sources in force now say otherwise about some of its claims.',
   'knowledge.hint.scheduled': 'A rule it describes changes on {date}.',
   'knowledge.hint.historical': 'What it says applied at a time that is past.',
-  'knowledge.open': 'Claims of this page',
 
   'knowledge.panel.title': 'Claims',
   'knowledge.panel.lead': 'What this page states, one fact at a time, with what each rests on.',
@@ -37,7 +36,6 @@ export const knowledge = {
   'knowledge.claim.posts_other': '{n} blog posts',
   'knowledge.claim.answers_one': '{n} answer',
   'knowledge.claim.answers_other': '{n} answers',
-  'knowledge.claim.challenges': 'Challenges',
   'knowledge.relation.rests_on': 'Rests on',
   'knowledge.relation.supports': 'Borne out by',
   'knowledge.relation.supersedes': 'Replaced by',
@@ -81,7 +79,6 @@ export const knowledge = {
   'knowledge.feed.title': 'What changed',
   'knowledge.feed.lead': 'What new material changed in the wiki, the blog and the community',
   'knowledge.feed.empty': 'Nothing has changed yet. When new material comes in, what it changes shows here.',
-  'knowledge.feed.more': 'Office',
   'knowledge.event.arrived': 'New material “{title}” read against {n} claims',
   'knowledge.event.arrivedNone': 'New material “{title}” came in',
   'knowledge.event.again': 'Read “{title}” again against {n} claims',

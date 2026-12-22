@@ -24,8 +24,7 @@ import { type Dispositions, KIND_ROLES, type Kind, type Role } from '../admin/ed
 import { ApiError, patch, post } from '../api';
 import { Alert, Check } from '../components/icons';
 import { Badge } from '../components/ui';
-import { useT } from '../i18n';
-import type { Key } from '../i18n/locales/en';
+import { type Key, useT } from '../i18n';
 import { AgentFace, PixelIcon } from './bits';
 import type { Character } from './cast';
 import { dispositionsOf, type LeaningNumbers, ORDER, position } from './dispositions';
