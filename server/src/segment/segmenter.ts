@@ -725,6 +725,12 @@ export const isFigureText = (text: string): boolean => text.startsWith(FIGURE_MA
 export const withoutFigureMark = (text: string): string =>
   isFigureText(text) ? text.slice(FIGURE_MARK.length).trimStart() : text;
 
+/** A line cut out of a stored figure text, as a result shows it: without either marker, whose words the reader's search may have marked. */
+export const figureSnippet = (html: string): string =>
+  html
+    .replace(/^\[(?:<mark>)?그림(?:<\/mark>)?\]\s*/, '')
+    .replace(/(^|\n)(?:<mark>)?그림(?:<\/mark>)? 속 (?:<mark>)?글자(?:<\/mark>)?:\s*/g, '$1');
+
 /** The caption and description of a stored figure text, without the letters read off the picture. */
 export const figureDescription = (text: string): string =>
   withoutFigureMark(text).split(`\n${FIGURE_LETTERS}`)[0]!.trim();

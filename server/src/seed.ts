@@ -1,14 +1,14 @@
 import { ALL_AUDIENCE_ID, ensureAudience } from './auth/acl.ts';
+import { FIRST_ADMIN_PASSWORD_MIN, wantsFirstAdmin } from './auth/first-admin.ts';
 import { createUser } from './auth/session.ts';
 import { sql } from './db.ts';
 import { defaultLocale, LOCALES, translator } from './i18n/index.ts';
 import { randomId } from './util/ids.ts';
+import { log } from './util/log.ts';
 
 const DEV_ADMIN_PASSWORD = 'kiwi-admin';
-/** The first administrator's password, at the least, on a production server. */
-const FIRST_ADMIN_PASSWORD_MIN = 12;
 
-/** Minimum data for a working instance: the everyone-audience, a pool, an admin. */
+/** Minimum data for a working instance: the everyone-audience, a pool, an admin where one is named. */
 export async function seed(): Promise<{ collectionId: string }> {
   // What is created here is named once, in the deployment's language. Nothing that exists is renamed:
   // the shared collection is known by the name it was given, whichever language gave it.
@@ -23,30 +23,24 @@ export async function seed(): Promise<{ collectionId: string }> {
     { id: string }[]
   >`select id from collections where name = any(${shared}) order by created_at limit 1`;
   const collectionId = col!.id;
-  const [admin] = await sql<{ id: string }[]>`select id from users where login = 'admin'`;
-  if (!admin) {
-    // An empty value (a copied .env.example) is no password at all. A development checkout gets a
-    // known one; a production build (the image sets NODE_ENV) never creates an administrator
-    // whose password is printed in the README.
-    const given = process.env.KIWI_ADMIN_PASSWORD?.trim();
-    if (!given && process.env.NODE_ENV === 'production') {
-      throw new Error(
-        'KIWI_ADMIN_PASSWORD is not set. It is the password of the administrator created on the first start; set it and start again.',
-      );
-    }
-    // The administrator of a server others reach signs in with it until someone changes it: not a word to guess.
-    if (given && given.length < FIRST_ADMIN_PASSWORD_MIN && process.env.NODE_ENV === 'production') {
+  if (await wantsFirstAdmin()) {
+    // An empty value (a copied .env.example) is no password at all. A development checkout gets a known one; a
+    // production build (the image sets NODE_ENV) never has an administrator whose password is printed in the README:
+    // it asks whoever opens it first to make their own (auth/first-admin.ts).
+    const production = process.env.NODE_ENV === 'production';
+    const password = process.env.KIWI_ADMIN_PASSWORD?.trim() || (production ? '' : DEV_ADMIN_PASSWORD);
+    if (production && password && password.length < FIRST_ADMIN_PASSWORD_MIN)
       throw new Error(
         `KIWI_ADMIN_PASSWORD is shorter than ${FIRST_ADMIN_PASSWORD_MIN} characters. Set a longer one and start again.`,
       );
-    }
-    const password = given || DEV_ADMIN_PASSWORD;
-    await createUser({ login: 'admin', name: t('seed.admin'), password, isAdmin: true, clearance: 9 }).catch(
-      async (e: unknown) => {
-        const [now] = await sql`select 1 from users where login = 'admin'`;
-        if (!now) throw e;
-      },
-    );
+    if (password)
+      await createUser({ login: 'admin', name: t('seed.admin'), password, isAdmin: true, clearance: 9 }).catch(
+        async (e: unknown) => {
+          const [now] = await sql`select 1 from users where login = 'admin'`;
+          if (!now) throw e;
+        },
+      );
+    else log.info('no administrator yet: open the site to make the first one');
   }
   return { collectionId };
 }

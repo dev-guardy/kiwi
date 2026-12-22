@@ -11,7 +11,7 @@ import { patrolMinutes, REFRESH_KEY, REFRESH_MAX, refreshPerRound } from '../com
 import { config } from '../config.ts';
 import { sql, type Tx } from '../db.ts';
 import { GROUP_COLORS, groupColor } from '../drive/security.ts';
-import { defaultLocale, type Key, type Translate, translator } from '../i18n/index.ts';
+import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
 import { retryExtraction, versionsToRetry } from '../ingest/retry.ts';
 import type { ExtractionStatus } from '../parse/types.ts';
 import { editBy, setSetting, UPLOAD_BY, type UploadBy, uploadBy } from '../settings.ts';
@@ -23,8 +23,9 @@ import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { pageOf, SORT_DIRECTIONS } from '../util/paging.ts';
 import { normName } from '../util/text.ts';
-import { type Ctx, type Env, Refuse, refuse, refused } from './context.ts';
+import { type Env, Refuse, refuse, refused } from './context.ts';
 import { listDisagreements, reviewDisagreement } from './disagreements.ts';
+import { bool, idList, level, loginOf, password, readBody, text } from './input.ts';
 import { readRightsChanged } from './read-rights.ts';
 import { containing, documentVisible, typedFilter } from './views.ts';
 
@@ -48,50 +49,6 @@ admin.use('*', async (c, next) => {
   if (!c.get('viewer')?.isAdmin) return refuse(c, 403, 'auth.adminsOnly');
   return next();
 });
-
-// ───────────────────────── input ─────────────────────────
-
-async function readBody(c: Ctx): Promise<Record<string, unknown>> {
-  const b: unknown = await c.req.json().catch(() => null);
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Refuse(400, 'error.badRequest');
-  return b as Record<string, unknown>;
-}
-
-function text(value: unknown, label: Key, min: number, max: number): string {
-  if (typeof value !== 'string') throw new Refuse(400, 'validate.text', { label });
-  const v = value.trim();
-  // Control characters have no place in a name and make lists unreadable.
-  if (/[\u0000-\u001f\u007f]/.test(v)) throw new Refuse(400, 'validate.control', { label });
-  if (v.length < min) throw new Refuse(400, min <= 1 ? 'validate.required' : 'validate.min', { label, min });
-  if (v.length > max) throw new Refuse(400, 'validate.max', { label, max });
-  return v;
-}
-
-function level(value: unknown, label: Key): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 9)
-    throw new Refuse(400, 'validate.level', { label });
-  return value;
-}
-
-function bool(value: unknown, label: Key): boolean {
-  if (typeof value !== 'boolean') throw new Refuse(400, 'validate.bool', { label });
-  return value;
-}
-
-function password(value: unknown): string {
-  if (typeof value !== 'string' || value.length < 8) throw new Refuse(400, 'validate.password.min');
-  if (value.length > 200) throw new Refuse(400, 'validate.password.max');
-  return value;
-}
-
-const ID = /^[\w-]{1,64}$/;
-
-function idList(value: unknown, label: Key, max = 500): string[] {
-  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string' || !ID.test(v)))
-    throw new Refuse(400, 'validate.list', { label });
-  if (value.length > max) throw new Refuse(400, 'validate.listMax', { label, max });
-  return [...new Set(value as string[])];
-}
 
 /** Ids from `ids` that are not in `table`. */
 async function missing(tx: Tx | typeof sql, table: 'groups' | 'users', ids: string[]): Promise<string[]> {
@@ -275,8 +232,7 @@ function changed(
 
 admin.post('/users', async (c) => {
   const b = await readBody(c);
-  const login = text(b.login, 'field.login', 2, 64);
-  if (/\s/.test(login)) throw new Refuse(400, 'admin.login.space');
+  const login = loginOf(b.login);
   const name = b.name === undefined || b.name === '' ? login : text(b.name, 'field.name', 1, 80);
   const pw = password(b.password);
   const clearance = b.clearance === undefined ? 0 : level(b.clearance, 'field.clearance');
@@ -337,7 +293,7 @@ admin.patch('/users/:id', async (c) => {
                        is_admin = coalesce(${isAdmin}::boolean, is_admin), disabled = coalesce(${disabled}::boolean, disabled)
       where id = ${id}`;
     if (groups) await setGroups(tx, id, groups);
-    // A disabled account's open sessions end with it.
+    // A disabled account's open sessions end with it. Its tokens open nothing while it is disabled (auth/acl.ts, loadViewer).
     if (disabled === true) await tx`delete from sessions where user_id = ${id}`;
     const diff = changed(before.record, (await rightsOf(tx, id))!.record);
     // An administrator may change their own account, rights included; the record says it was their own.
@@ -368,6 +324,8 @@ admin.post('/users/:id/password', async (c) => {
     const token = c.get('token');
     const gone =
       await tx`delete from sessions where user_id = ${id} and id <> ${token ? sha256(token) : ''} returning id`;
+    // Whoever made a token with the old password is shut out as well.
+    if (id !== viewer.userId) await tx`delete from access_tokens where user_id = ${id}`;
     // Who set whose password, and when: someone who sets another's password can sign in as them.
     await recordAccessChange(tx, viewer, {
       action: 'user.password_reset',

@@ -123,10 +123,10 @@ export function toEditor(text: string, numberOf: (id: string) => number | undefi
   const literal = text.replace(BRACKETED, (whole, escaped: string | undefined, numbers: string) =>
     escaped ? whole : `\\[${numbers}]`,
   );
-  // The editor shows the token under its stored name, whatever the content language: the client writes it that way too.
-  return localizeCitations(literal, numberOf, EMBED)
+  // The marks are named in the language the pages are written in, as its models write them.
+  return localizeCitations(literal, numberOf)
     .replace(/\[S(\d+)\]/g, '[$1]')
-    .replace(/\{\{원문:S(\d+)\}\}/g, '{{원문:$1}}');
+    .replace(LOCAL_EMBED, (_, n: string) => `{{${words.embed}:${n}}}`);
 }
 
 /** What the editor sent → stored text. `unknown` lists numbers that are not in the source list. */

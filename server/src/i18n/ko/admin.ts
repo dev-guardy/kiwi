@@ -64,4 +64,21 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.task.missing': '작업을 찾을 수 없음',
   'admin.task.notFailed': '실패한 작업만 다시 실행 가능',
   'admin.task.changed': '이미 다시 실행되었거나 상태가 바뀐 작업',
+
+  'sample.trouble.none': '이 KiWi에 들어 있지 않은 샘플',
+  'sample.trouble.broken': '샘플 파일이 빠졌거나 바뀌었음',
+  'sample.trouble.notEmpty': '이미 내용이 있는 위키. 샘플은 빈 위키에만 들어감',
+  'sample.trouble.mixed': '샘플 옆에 자료가 추가되어 한꺼번에 비울 수 없음. 샘플 자료는 드라이브에서 삭제',
+  'sample.trouble.notLoaded': '불러온 샘플이 없음',
+  'models.trouble.address': '서버 주소가 아님. http:// 또는 https://로 시작해야 함',
+  'models.trouble.unreachable': 'KiWi 서버에서 이 주소로 연결되지 않음',
+  'models.trouble.key': '서비스가 이 키를 받지 않음',
+  'models.trouble.credit': '이 서비스 계정의 잔액 부족',
+  'models.trouble.model': '서비스에 없는 모델',
+  'models.trouble.dimensions': '이 모델의 벡터 길이는 {got}, 검색 색인은 {want}. bge-m3처럼 {want} 길이의 모델 필요',
+  'models.trouble.window':
+    '이 모델이 지금 한 번에 읽는 길이는 {got}토큰, 에이전트에 필요한 길이는 {want}토큰 이상. Ollama는 OLLAMA_CONTEXT_LENGTH=32768로 다시 시작, 다른 서버는 컨텍스트 길이를 늘려 모델을 다시 불러오면 됨',
+  'models.trouble.refused': '서비스가 요청을 거절함',
+  'models.trouble.wrong': '응답은 왔지만 이 용도에 맞는 모델이 아님',
+  'models.onServer': '서버 설정(.env)에서 정한 모델. 바꾸려면 서버 설정에서 변경',
 };

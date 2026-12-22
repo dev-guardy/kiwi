@@ -4,7 +4,7 @@ import { mendTables } from '../src/compile/amend.ts';
 import { localizeCitations, resolveCitations } from '../src/compile/markup.ts';
 import { titleLike } from '../src/compile/patrol.ts';
 import { leadRepeatsBody } from '../src/compile/write/lead.ts';
-import { inheritCites, placeEmbeds, sameWords, showOnce, tidy } from '../src/compile/write/lines.ts';
+import { goneWithTheirList, inheritCites, placeEmbeds, sameWords, showOnce, tidy } from '../src/compile/write/lines.ts';
 import {
   isNothing,
   isQuoteHeading,
@@ -144,8 +144,8 @@ describe('the verbatim-source token', () => {
   });
 
   it('is shown to a model in the language pages are written in', () => {
-    expect(localizeCitations('See.[@seg_a]\n{{원문:seg_b}}', numberOf, en.words.embed)).toBe('See.[S1]\n{{source:S2}}');
-    expect(localizeCitations('{{원문:seg_b}}', numberOf, ko.words.embed)).toBe('{{원문:S2}}');
+    // English: test/english-marks.test.ts.
+    expect(localizeCitations('See.[@seg_a]\n{{원문:seg_b}}', numberOf)).toBe('See.[S1]\n{{원문:S2}}');
   });
 
   it('keeps its stored name in the editor and is taken from a person in either spelling', () => {
@@ -288,6 +288,27 @@ describe('what holds whatever the writer said', () => {
       '끝.[@seg_a]',
     ];
     expect(inheritCites(led)[4]).toBe('| 1 | 성희롱 등의 행위 [@seg_b] |');
+  });
+
+  it('leaves no item of a list behind whose other items were taken out for citing nothing', () => {
+    const list = [
+      '## Where a dock goes',
+      'It must not stand:',
+      '- within 3 metres of a crossing',
+      '- on tactile paving',
+      '',
+      '- at a stop',
+      '  - within 5 metres of it',
+      '- [[District rules]]',
+      '- near a station[@seg_a]',
+      'Ask the district.',
+      '- on a pavement',
+    ];
+    expect(goneWithTheirList(list, new Set([2]))).toEqual([3]);
+    // An item under another is of another list, and one that goes for what it cites takes none with it.
+    expect(goneWithTheirList(list, new Set([6]))).toEqual([]);
+    expect(goneWithTheirList(list, new Set([8]))).toEqual([]);
+    expect(goneWithTheirList(list, new Set([1]))).toEqual([]);
   });
 
   it('takes a pass that moved no word for no change, whatever more it read', () => {

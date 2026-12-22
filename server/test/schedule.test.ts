@@ -12,7 +12,12 @@ import { assertThrowaway, createTestDatabase, NO_DATABASE_URL } from './helpers/
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const db = await createTestDatabase();
-Object.assign(process.env, { DATABASE_URL: db?.url ?? NO_DATABASE_URL });
+Object.assign(process.env, {
+  DATABASE_URL: db?.url ?? NO_DATABASE_URL,
+  // Written work waits while there is no model to do it (pause.ts, runnableKinds); here handlers of the test's own do it.
+  LLM_BASE_URL: 'http://127.0.0.1:1',
+  LLM_MODEL: 'none-asked',
+});
 
 const { lift } = await import('../src/popularity.ts');
 const { BAND, backlogLines, budgetOpen, classOf, cleanBudget, openUpTo, writeBand } = await import(

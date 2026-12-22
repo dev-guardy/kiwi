@@ -716,7 +716,7 @@ const inPart = (x: Given) => x.lined !== undefined || (x.p.part?.n ?? 1) > 1;
  * passage of a source that one of its lines answers comes as those lines (byTheirLines).
  */
 export const textGiven = (x: Given): { text: string; cut: boolean } => ({
-  text: x.lined ?? partShown(x.p.text, x.p.part),
+  text: x.lined ?? partShown(figureForReader(x.p.text), x.p.part),
   cut: inPart(x),
 });
 
@@ -882,9 +882,10 @@ const PAGE_KINDS: Record<string, string> = {
   source: 'a source',
 };
 
-/** What a model is told a model server's lateness cost the search. */
+/** What a model is told a server's lateness cost the search. */
 const WENT_WITHOUT: Record<Degraded, string> = {
   meaning: 'it was searched by its words alone',
+  index: 'a part of the index was not searched',
   order: 'some passages come in an order nobody judged',
   reading: 'the question was searched as it stands',
 };
@@ -926,7 +927,7 @@ export function searchText(
   if (searched_for) out.push(`No passage has the quoted words as written. Searched for: ${searched_for}`);
   if (degraded.length)
     out.push(
-      `A model server was late, so ${degraded.map((d) => WENT_WITHOUT[d]).join(', and ')}. Asking again in a moment gets the whole search.`,
+      `A server was late, so ${degraded.map((d) => WENT_WITHOUT[d]).join(', and ')}. Asking again in a moment gets the whole search.`,
     );
   out.push(`${kept.length} passages, best first. Open a ref for all of a page, a source or a passage.`);
   // Passages in full while they fit the budget (the first always), then one line each: what it is and its ref.

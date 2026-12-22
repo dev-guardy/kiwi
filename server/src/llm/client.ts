@@ -9,8 +9,12 @@ import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens } from '../util/text.ts';
 import { TtlCache } from '../util/ttl-cache.ts';
+import { bearer, HttpError, post } from './http.ts';
 import { requestExtras } from './provider.ts';
-import { repeating } from './repeat.ts';
+import { sendAdapted } from './quirks.ts';
+import { beforeLoop, repeating } from './repeat.ts';
+import { readStream, type Usage } from './stream.ts';
+import { replyRoom } from './window.ts';
 
 /**
  * Model access. Everything goes through OpenAI-compatible HTTP endpoints so the
@@ -20,31 +24,58 @@ import { repeating } from './repeat.ts';
 
 const gate = new Semaphore(config.llm.concurrency);
 
+/** What requests to an endpoint carry, worked out again when what it is worked out from changes (llm/chosen.ts). */
+function extrasOf(read: () => Parameters<typeof requestExtras>[0]): () => ReturnType<typeof requestExtras> {
+  let from = '';
+  let kept: ReturnType<typeof requestExtras> | undefined;
+  return () => {
+    const o = read();
+    const now = JSON.stringify(o);
+    if (!kept || now !== from) {
+      kept = requestExtras(o);
+      from = now;
+    }
+    return kept;
+  };
+}
+
 /**
  * What requests to the chat model's endpoint carry besides the request itself, and what requests to the vision model's
  * own endpoint carry (llm/provider.ts). Both are checked when the process starts: a wrong setting stops it there, not
  * on the first call. A vision model reached at the chat model's endpoint is told what the chat model is; one on an
  * endpoint of its own thinks not at all (it is asked to read a picture, not to reason about it).
  */
-const forChat = requestExtras({
+const forChat = extrasOf(() => ({
   provider: config.llm.provider,
   baseUrl: config.llm.baseUrl,
   reasoning: config.llm.reasoning,
   extraBody: config.llm.extraBody,
   extraBodyName: 'LLM_EXTRA_BODY',
-});
-const forVision = config.vision.baseUrl
-  ? requestExtras({
-      provider: config.vision.provider,
-      baseUrl: config.vision.baseUrl,
-      reasoning: 'off',
-      extraBody: config.vision.extraBody,
-      extraBodyName: 'VISION_EXTRA_BODY',
-    })
-  : forChat;
+}));
+const forOwnVision = extrasOf(() => ({
+  provider: config.vision.provider,
+  baseUrl: config.vision.baseUrl,
+  reasoning: 'off',
+  extraBody: config.vision.extraBody,
+  extraBodyName: 'VISION_EXTRA_BODY',
+}));
+const forVision = () => (config.vision.baseUrl ? forOwnVision() : forChat());
+forChat();
+forVision();
 
 /** The provider of the chat model's endpoint and of the vision model's, as they are told what the request does not say. */
-export const providers = { chat: forChat.provider, vision: forVision.provider };
+export const providers = {
+  get chat() {
+    return forChat().provider;
+  },
+  get vision() {
+    return forVision().provider;
+  },
+};
+
+/** Whether a model to write with is set at all (in the server's settings, or in the console: llm/chosen.ts). */
+export const writerSet = (): boolean => !!config.llm.baseUrl && !!config.llm.model;
+const NO_WRITER = 'no writing model is set: connect one in Admin → Models, or set LLM_BASE_URL and LLM_MODEL';
 
 /** The stages of the work a model can be chosen for (LLM_MODEL_WRITE, _VERIFY, _PLAN, _ANSWER). */
 export type Stage = keyof typeof config.llm.stage;
@@ -90,10 +121,17 @@ export interface ChatOptions {
   /** Pictures shown with the user message. The call then goes to the vision model and its endpoint. */
   images?: Array<{ mime: string; data: Uint8Array }>;
   /**
-   * Receive the reply as it is generated and stop it once it goes round in circles (llm/repeat.ts).
-   * A reply stopped so is reported as cut at the token limit: its callers already split the work then.
+   * Receive the reply as it is generated and stop it once it goes round in circles (llm/repeat.ts). JSON is always
+   * watched: a small model filling in a form is what most often ends in a loop. A reply stopped so is reported as cut
+   * short (`truncated`): its callers already split the work then.
    */
   stopWhenRepeating?: boolean;
+  /**
+   * What the reply said before it went round in circles is taken when it holds what was asked for (JSON only). For a
+   * reply whose last field is the only one that runs on: the words copied from a picture. Never for a list whose missing
+   * entries would be read as answers not given.
+   */
+  keepBeforeLoop?: boolean;
   /**
    * A connection check (`cli check`): a few tokens to see that a model answers at all. It is not
    * recorded and is not stopped while other calls are (mayCall): the check is how an operator finds
@@ -108,21 +146,14 @@ export interface ChatResult {
   completionTokens: number;
   model: string;
   ms: number;
-  /** The reply stopped at the token limit, not at its end. */
+  /** The reply stopped at the token limit, or was stopped going round in circles, not at its end. */
   truncated: boolean;
+  /** It was stopped going round in circles. */
+  looped: boolean;
   /** Tokens of the prompt the provider had seen before and did not process again (0 when it does not say). */
   cachedTokens: number;
   /** What the provider charged for the call, in US dollars (0 when it does not say). */
   cost: number;
-}
-
-/** What an OpenAI-compatible endpoint reports about a call; which fields are present varies by provider. */
-interface Usage {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  cost?: number;
-  prompt_tokens_details?: { cached_tokens?: number };
-  prompt_cache_hit_tokens?: number;
 }
 
 const cachedOf = (u: Usage | undefined): number =>
@@ -138,41 +169,14 @@ export class TruncatedError extends Error {
   }
 }
 
-class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function post(url: string, apiKey: string | undefined, body: unknown, timeoutMs: number): Promise<unknown> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const text = await res.text();
-    if (!res.ok) throw new HttpError(res.status, `${res.status} ${text.slice(0, 400)}`);
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new HttpError(502, `non-JSON response: ${text.slice(0, 200)}`);
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
+/** The reason a reply ended that was stopped here, among those a server gives. */
+const LOOPED = 'looped';
+/** Replies with less room than this are not watched: a loop in them ends as soon as it could be told. */
+const WATCHED_FROM = 1000;
 
 /**
- * `post` for a streamed reply, read as it comes and stopped when it starts repeating itself.
- * Returns what a whole reply returns, with the reason it finished: 'length' when it was stopped,
- * which the callers treat as a reply cut short, since a loop is the commonest way of reaching the limit.
+ * `post` for a streamed reply, read as it comes and stopped when it starts repeating itself. Returns what a whole reply
+ * returns, with the reason it finished.
  */
 async function postWatching(
   url: string,
@@ -183,14 +187,11 @@ async function postWatching(
 ): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  let text = '';
-  let usage: Usage | undefined;
-  let finish: string | undefined;
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-      body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
+      headers: { 'content-type': 'application/json', ...bearer(apiKey) },
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     if (!res.ok || !res.body) throw new HttpError(res.status, `${res.status} ${(await res.text()).slice(0, 400)}`);
@@ -203,47 +204,29 @@ async function postWatching(
         throw new HttpError(502, `non-JSON response: ${whole.slice(0, 200)}`);
       }
     }
-    const decoder = new TextDecoder();
-    let buffer = '';
+    // Looked at every few hundred characters: the check reads back over the recent text.
     let checked = 0;
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true });
-      for (let nl = buffer.indexOf('\n'); nl !== -1; nl = buffer.indexOf('\n')) {
-        const line = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        try {
-          const j = JSON.parse(payload) as {
-            choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>;
-            usage?: Usage;
-          };
-          text += j.choices?.[0]?.delta?.content ?? '';
-          finish = j.choices?.[0]?.finish_reason ?? finish;
-          if (j.usage) usage = j.usage;
-        } catch {
-          /* keep-alive comments and partial frames */
-        }
-      }
-      // Looked at every few hundred characters: the check reads back over the recent text.
-      if (text.length - checked >= 200) {
-        checked = text.length;
-        if (repeating(text)) {
-          log.warn('model output repeating; stopped', { purpose, characters: text.length, tail: text.slice(-80) });
-          finish = 'length';
-          ctrl.abort();
-          break;
-        }
-      }
+    const read = await readStream(res.body as unknown as AsyncIterable<Uint8Array>, (_, text) => {
+      if (text.length - checked < 200) return;
+      checked = text.length;
+      return repeating(text) ? 'stop' : undefined;
+    });
+    if (read.stopped) {
+      ctrl.abort();
+      log.warn('model output repeating; stopped', {
+        purpose,
+        characters: read.text.length,
+        tail: read.text.slice(-80),
+      });
     }
-  } catch (e) {
-    if (finish !== 'length') throw e;
+    // A stopped stream reports no usage: what was generated is then estimated from the text (record() marks it so).
+    return {
+      choices: [{ message: { content: read.text }, finish_reason: read.stopped ? LOOPED : read.finish }],
+      usage: read.usage,
+    };
   } finally {
     clearTimeout(timer);
   }
-  // A stopped stream reports no usage: what was generated is then estimated from the text (record() marks it so).
-  return { choices: [{ message: { content: text }, finish_reason: finish }], usage };
 }
 
 const retryable = (e: unknown) =>
@@ -384,10 +367,17 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
   const model = o.model ?? (seeing ? config.vision.model : undefined) ?? modelFor(stageOf(o.purpose));
   const baseUrl = (seeing ? config.vision.baseUrl : undefined) ?? config.llm.baseUrl;
   const apiKey = (seeing ? config.vision.apiKey : undefined) ?? config.llm.apiKey;
-  if (!baseUrl || !model)
-    throw new Error('LLM_BASE_URL and LLM_MODEL are not set: no model has been chosen for this instance.');
+  if (!baseUrl || !model) throw new Error(NO_WRITER);
   if (!o.probe) mayCall();
-  const send = o.stopWhenRepeating
+  // What was learned of the writing model says nothing of another one.
+  const window = !seeing && model === config.llm.model ? config.llm.window : undefined;
+  const maxTokens = replyRoom(
+    window ? estimateTokens(`${o.system}\n${o.user}`) : 0,
+    o.maxTokens ?? config.llm.maxOutputTokens,
+    window,
+  );
+  const watched = !!(o.stopWhenRepeating ?? o.json) && maxTokens >= WATCHED_FROM;
+  const send = watched
     ? (url: string, key: string | undefined, body: Record<string, unknown>, ms: number) =>
         postWatching(url, key, body, ms, o.purpose)
     : post;
@@ -395,9 +385,8 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
   try {
     const data = (await gate.run(() =>
       withRetry(o.purpose, () =>
-        send(
-          `${baseUrl}/chat/completions`,
-          apiKey,
+        sendAdapted(
+          { baseUrl, model },
           {
             model,
             messages: [
@@ -416,11 +405,12 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
                 : { role: 'user', content: o.user },
             ],
             temperature: o.temperature ?? 0.2,
-            max_tokens: o.maxTokens ?? config.llm.maxOutputTokens,
+            max_tokens: maxTokens,
             ...(o.json ? { response_format: { type: 'json_object' } } : {}),
-            ...(seeing && config.vision.baseUrl ? forVision.body : forChat.body),
+            ...(watched ? { stream: true, stream_options: { include_usage: true } } : {}),
+            ...(seeing ? forVision() : forChat()).body,
           },
-          config.llm.timeoutMs,
+          (body) => send(`${baseUrl}/chat/completions`, apiKey, body, config.llm.timeoutMs),
         ),
       ),
     )) as {
@@ -434,18 +424,20 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
       throw new Error(
         `empty model response${data.error?.message ? `: ${data.error.message}` : ''} (finish: ${choice?.finish_reason ?? '?'})`,
       );
+    const looped = choice?.finish_reason === LOOPED;
     const result: ChatResult = {
       text,
       promptTokens: data.usage?.prompt_tokens ?? 0,
       completionTokens: data.usage?.completion_tokens ?? 0,
       model,
       ms: Date.now() - started,
-      truncated: choice?.finish_reason === 'length',
+      truncated: looped || choice?.finish_reason === 'length',
+      looped,
       cachedTokens: cachedOf(data.usage),
       cost: data.usage?.cost ?? 0,
     };
     // The end of a cut reply tells a long answer (a list stopped mid-item) from a model going round in circles.
-    if (result.truncated)
+    if (result.truncated && !looped)
       log.warn('model output truncated', {
         purpose: o.purpose,
         completion: result.completionTokens,
@@ -475,20 +467,13 @@ export async function chatStream(
 ): Promise<ChatResult> {
   const o = { ...given, system: forModel(given.system), user: forModel(given.user) };
   const model = o.model ?? modelFor(stageOf(o.purpose));
-  if (!config.llm.baseUrl || !model)
-    throw new Error('LLM_BASE_URL and LLM_MODEL are not set: no model has been chosen for this instance.');
+  if (!config.llm.baseUrl || !model) throw new Error(NO_WRITER);
   if (!o.probe) mayCall();
   const started = Date.now();
-  let text = '';
-  let usage: Usage = {};
   try {
-    const res = await fetch(`${config.llm.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(config.llm.apiKey ? { authorization: `Bearer ${config.llm.apiKey}` } : {}),
-      },
-      body: JSON.stringify({
+    const res = await sendAdapted(
+      { baseUrl: config.llm.baseUrl, model },
+      {
         model,
         messages: [
           { role: 'system', content: o.system },
@@ -498,44 +483,32 @@ export async function chatStream(
         max_tokens: o.maxTokens ?? 1500,
         stream: true,
         stream_options: { include_usage: true },
-        ...forChat.body,
-      }),
-      signal: signal ?? AbortSignal.timeout(config.llm.timeoutMs),
+        ...forChat().body,
+      },
+      async (body) => {
+        const r = await fetch(`${config.llm.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...bearer(config.llm.apiKey) },
+          body: JSON.stringify(body),
+          signal: signal ?? AbortSignal.timeout(config.llm.timeoutMs),
+        });
+        if (!r.ok || !r.body) throw new HttpError(r.status, `${r.status} ${(await r.text()).slice(0, 300)}`);
+        return r;
+      },
+    );
+    const read = await readStream(res.body as unknown as AsyncIterable<Uint8Array>, (delta) => {
+      onDelta(delta);
+      return undefined;
     });
-    if (!res.ok || !res.body) throw new HttpError(res.status, `${res.status} ${(await res.text()).slice(0, 300)}`);
-    const decoder = new TextDecoder();
-    let buffer = '';
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true });
-      for (let nl = buffer.indexOf('\n'); nl !== -1; nl = buffer.indexOf('\n')) {
-        const line = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        try {
-          const j = JSON.parse(payload) as {
-            choices?: Array<{ delta?: { content?: string | null } }>;
-            usage?: typeof usage;
-          };
-          const delta = j.choices?.[0]?.delta?.content;
-          if (delta) {
-            text += delta;
-            onDelta(delta);
-          }
-          if (j.usage) usage = j.usage;
-        } catch {
-          /* keep-alive comments and partial frames */
-        }
-      }
-    }
+    const { text, usage = {} } = read;
     const result: ChatResult = {
       text,
       promptTokens: usage.prompt_tokens ?? 0,
       completionTokens: usage.completion_tokens ?? 0,
       model,
       ms: Date.now() - started,
-      truncated: false,
+      truncated: read.finish === 'length',
+      looped: false,
       cachedTokens: cachedOf(usage),
       cost: usage.cost ?? 0,
     };
@@ -569,19 +542,49 @@ export function extractJson(text: string): unknown {
   }
 }
 
+/** JSON cut off in the middle, closed where it stands: the string it was in, then every bracket still open. Pure. */
+export function closedJson(text: string): string {
+  const start = text.search(/[[{]/);
+  if (start === -1) return text;
+  let body = text.slice(start);
+  const open: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (const c of body) {
+    if (escaped) escaped = false;
+    else if (inString && c === '\\') escaped = true;
+    else if (c === '"') inString = !inString;
+    else if (inString) continue;
+    else if (c === '{') open.push('}');
+    else if (c === '[') open.push(']');
+    else if (c === '}' || c === ']') open.pop();
+  }
+  if (escaped) body = body.slice(0, -1);
+  return `${body}${inString ? '"' : ''}${open.reverse().join('')}`;
+}
+
+/** How freely a reply that went round in circles is asked for again: the same way, it would go round again. */
+const AGAIN_TEMPERATURE = 0.6;
+
 /**
  * Ask for JSON and validate it. A reply that does not parse or does not match the
  * schema is sent back once with the exact error; schema checks are the contract,
- * the prompt is only advice.
+ * the prompt is only advice. One that went round in circles is asked for once more, less
+ * predictably; one that ran out of room is not, since it would again.
  */
 export async function chatJson<T>(o: ChatOptions, schema: z.ZodType<T>): Promise<T> {
-  let user = o.user;
+  let { user, temperature } = o;
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await chat({ ...o, user, json: true });
+    const res = await chat({ ...o, user, temperature, json: true });
     try {
-      return schema.parse(extractJson(res.text));
+      const said = res.looped && o.keepBeforeLoop ? closedJson(beforeLoop(res.text)) : res.text;
+      return schema.parse(extractJson(said));
     } catch (e) {
+      if (res.looped && attempt === 0) {
+        temperature = Math.max(AGAIN_TEMPERATURE, temperature ?? 0);
+        continue;
+      }
       if (res.truncated) throw new TruncatedError(o.purpose);
       lastError =
         e instanceof z.ZodError
@@ -623,7 +626,14 @@ export function nextServer(list: string): string {
 }
 
 /** Four requests at once to each embedding server. */
-const embedGate = new Semaphore(4 * Math.max(1, serversOf(config.embedding.baseUrl).length));
+const embedGate = new Semaphore(() => 4 * Math.max(1, serversOf(config.embedding.baseUrl).length));
+
+/** OpenAI's third embedding models give a vector of the length asked for, and one longer than the index holds unasked. */
+export const embeddingBody = (model: string, input: string[]): Record<string, unknown> => ({
+  model,
+  input,
+  ...(/(?:^|\/)text-embedding-3-/.test(model) ? { dimensions: config.embedding.dims } : {}),
+});
 
 export async function embed(texts: string[]): Promise<number[][]> {
   if (!config.embedding.baseUrl) throw new Error('embeddings are not configured');
@@ -642,7 +652,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
           post(
             `${nextServer(config.embedding.baseUrl!)}/embeddings`,
             config.embedding.apiKey,
-            { model: config.embedding.model, input: b.inputs },
+            embeddingBody(config.embedding.model, b.inputs),
             120_000,
           ),
         )) as { data?: Array<{ index: number; embedding: number[] }> };

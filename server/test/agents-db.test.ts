@@ -13,7 +13,9 @@ const db = await createTestDatabase();
 Object.assign(process.env, {
   DATABASE_URL: db?.url ?? NO_DATABASE_URL,
   LLM_CONCURRENCY: '4',
+  // Written work waits while there is no model to do it; here handlers of the test's own do it.
   LLM_BASE_URL: 'http://127.0.0.1:1',
+  LLM_MODEL: 'none-asked',
 });
 
 describe.skipIf(!db)('agents in the database', () => {

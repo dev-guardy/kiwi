@@ -26,6 +26,7 @@ import { discover } from './auth/oidc.ts';
 import { config } from './config.ts';
 import { sql } from './db.ts';
 import { chat, embed, modelFor, providers, rerank, type Stage, serversOf } from './llm/client.ts';
+import { windowOf } from './llm/window.ts';
 import { askPages, engineOf } from './parse/layout.ts';
 import { os } from './search/os.ts';
 import { INDEX } from './search/schema.ts';
@@ -267,10 +268,17 @@ async function chatModels(): Promise<Check[]> {
             probe: true,
           }),
         );
-        return ok(
-          name,
-          `${model} at ${place(config.llm.baseUrl)} (${providers.chat}) answered in ${Date.now() - started} ms${await note}`,
-        );
+        const at = `${model} at ${place(config.llm.baseUrl)} (${providers.chat})`;
+        const answered = `${at} answered in ${Date.now() - started} ms${await note}`;
+        // Asked now that it has answered: a server that loads models when they are called for has it in memory.
+        const window = await windowOf({ base_url: config.llm.baseUrl, model, api_key: config.llm.apiKey });
+        const needed = config.llm.contextTokens + config.llm.maxOutputTokens;
+        return window && window.tokens < needed
+          ? failed(
+              name,
+              `${answered}, and takes ${window.tokens} tokens at once, fewer than LLM_CONTEXT_TOKENS and LLM_MAX_OUTPUT_TOKENS add up to (${needed}): lower them to fit, or run the model with a longer context`,
+            )
+          : ok(name, answered);
       } catch (e) {
         return failed(name, `${model} at ${place(config.llm.baseUrl)} (${providers.chat}): ${said(e)}`);
       }

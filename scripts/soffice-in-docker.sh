@@ -8,7 +8,7 @@
 #
 # In the Docker deployment none of this is needed: the worker runs inside that image.
 set -eu
-image="${KIWI_OFFICE_IMAGE:-kiwi/server:latest}"
+image="${KIWI_OFFICE_IMAGE:-ghcr.io/dev-guardy/kiwi-server:latest}"
 for a; do
   shift
   # The profile directory named by the caller is a path on this machine; inside the container use one of its own.

@@ -38,16 +38,18 @@ OUT_DIR=${OUT_DIR:-$ROOT/dist}
 NAME=kiwi-$VERSION
 BUNDLE=$NAME-${PLATFORM//\//-}.tar
 IMAGES=(server web opensearch postgres)
+# As compose.yaml names them.
+PREFIX=ghcr.io/dev-guardy/kiwi-
 
 echo "==> KiWi $VERSION for $PLATFORM"
 
 build() {
   local name=$1
   shift
-  echo "==> building kiwi/$name:$VERSION"
+  echo "==> building $PREFIX$name:$VERSION"
   # --provenance=false: a plain single-platform image, which every `docker load` understands.
   docker build --platform "$PLATFORM" --provenance=false \
-    -t "kiwi/$name:$VERSION" -t "kiwi/$name:latest" "$@"
+    -t "$PREFIX$name:$VERSION" -t "$PREFIX$name:latest" "$@"
 }
 build server -f docker/server/Dockerfile .
 build web -f docker/web/Dockerfile .
@@ -58,10 +60,10 @@ build postgres docker/postgres
 # machine's architecture would only be noticed inside the closed network.
 refs=()
 for name in "${IMAGES[@]}"; do
-  ref=kiwi/$name:$VERSION
+  ref=$PREFIX$name:$VERSION
   got=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")
   [ "$got" = "$PLATFORM" ] || { echo "$ref is $got, expected $PLATFORM" >&2; exit 1; }
-  refs+=("$ref" "kiwi/$name:latest")
+  refs+=("$ref" "$PREFIX$name:latest")
 done
 
 STAGE=$(mktemp -d)

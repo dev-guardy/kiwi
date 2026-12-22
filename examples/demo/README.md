@@ -6,8 +6,8 @@ Seorin Investment Research, the Garam Urban Mobility Lab, RoveDock and every per
 rule and date in these files were made up for the demo. No part of it was copied from a real
 document. It is licensed with the project, under the Apache License 2.0.
 
-Run it with `pnpm demo`, evaluate it with `pnpm demo:eval`, or load the prepared result with
-`pnpm demo:sample`: see [docs/DEMO.md](../../docs/DEMO.md).
+Run it with `pnpm demo` and evaluate it with `pnpm demo:eval`: see [docs/DEMO.md](../../docs/DEMO.md). The Korean
+[sample wiki](../sample/README.md) was written from it.
 
 ## What is here
 
@@ -17,7 +17,6 @@ Run it with `pnpm demo`, evaluate it with `pnpm demo:eval`, or load the prepared
 | `files/` | The sources as a person would upload them (PDF, HWPX, DOCX, PPTX, XLSX, CSV, TXT, MD), built from `src/` by `pnpm demo:corpus`. The build is reproducible: the same `src/` gives the same bytes, and `pnpm demo:corpus --check` says whether `files/` is up to date. |
 | `extra/` | Material that is not part of the first import: `dongbu-parking-rules-2026-12.txt`, the third edition of the Dongbu rules (towing fee 25,000 → 20,000 won) to add by hand and watch the wiki follow (docs/DEMO.md, "Try it yourself"), and `garam-faq-draft.md`, a withdrawn draft the demo uploads and then deletes. |
 | `expect.json` | The ground truth the evaluation suite checks against: what each file must yield, how files relate, the facts pages must state and how, the searches that must find them, and the access rules. |
-| `sample/` | Made by `pnpm demo:snapshot`: the demo wiki after a real run, as plain SQL (`kiwi-demo.sql`: every table's definition, the rows of only the tables a reader needs; no sign-ins, sessions, logs, model calls, settings or password hashes), its data directory and a manifest listing what is carried. Loaded by `pnpm demo:sample`. Holds only this corpus, what the agents wrote from it and the demo's two accounts. |
 
 The builder is `scripts/demo/build-corpus.mts`. It uses only what the repository already
 depends on: PDF is written directly (text in the standard Helvetica faces, tables with ruling

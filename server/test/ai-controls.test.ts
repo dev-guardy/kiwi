@@ -144,10 +144,18 @@ describe('reasons kept on a locked page', () => {
 });
 
 describe('the pause', () => {
+  const kinds = ['parse', 'link', 'plan', 'write', 'index_document', 'patrol'];
   it('holds back what calls a model, and nothing else', () => {
-    const kinds = ['parse', 'link', 'plan', 'write', 'index_document', 'patrol'];
-    expect(runnableKinds(kinds, false)).toEqual(kinds);
-    expect(runnableKinds(kinds, true)).toEqual(['link', 'index_document', 'patrol']);
+    expect(runnableKinds(kinds, { paused: false, writer: true })).toEqual(kinds);
+    expect(runnableKinds(kinds, { paused: true, writer: true })).toEqual(['link', 'index_document', 'patrol']);
+  });
+  it('is not the want of a model: files are read, and only what writes waits', () => {
+    expect(runnableKinds(kinds, { paused: false, writer: false })).toEqual([
+      'parse',
+      'link',
+      'index_document',
+      'patrol',
+    ]);
   });
 });
 

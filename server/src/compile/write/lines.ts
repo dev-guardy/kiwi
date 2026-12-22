@@ -62,6 +62,35 @@ export function exempt(text: string, next: string | undefined): boolean {
   return false;
 }
 
+const LIST_ITEM = /^(\s*)(?:[-*+]|\d{1,2}[.)])\s+/;
+
+/**
+ * Items that go with the items beside them. A list that cites nothing loses to the checks every item that states
+ * something, and one as short as a label stays, being exempt: of the places where a dock may not stand, "on tactile
+ * paving" was left alone under "Where a dock goes". So where an item citing nothing was taken out (`gone`), those of the
+ * same list that cite nothing either go too: not one with items of its own, nor one that points to a page. Pure.
+ */
+export function goneWithTheirList(lines: readonly string[], gone: ReadonlySet<number>): number[] {
+  const out = new Set<number>();
+  const indent = (i: number) => LIST_ITEM.exec(lines[i] ?? '')?.[1]?.length;
+  const bare = (i: number) => !/\[@|\[\[|\{\{/.test(lines[i]!);
+  for (const at of gone) {
+    const depth = indent(at);
+    if (depth === undefined || !bare(at)) continue;
+    for (const step of [-1, 1])
+      for (let i = at + step; i >= 0 && i < lines.length; i += step) {
+        if (!lines[i]!.trim()) continue;
+        const d = indent(i);
+        if (d === undefined || d < depth) break;
+        if (d > depth || gone.has(i) || !bare(i)) continue;
+        let below = i + 1;
+        while (below < lines.length && !lines[below]!.trim()) below++;
+        if ((indent(below) ?? -1) <= depth) out.add(i);
+      }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 export function setCites(line: string, ids: string[]): string {
   const bare = line.replace(CITE, '').replace(/\s+$/, '');
   const marks = [...new Set(ids)].map((id) => `[@${id}]`).join('');

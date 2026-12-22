@@ -99,6 +99,7 @@ export const office: Record<keyof typeof en, string> = {
   'office.kind.link': '버전 정리',
   'office.kind.plan': '기획',
   'office.kind.write': '집필',
+  'office.kind.reindex': '검색 색인 채우기',
   'office.kind.index_document': '색인',
   'office.kind.file': '자료 정리',
   'office.kind.patrol': '순찰',

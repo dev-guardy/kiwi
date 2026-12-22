@@ -1051,6 +1051,7 @@ pages.get('/robots.txt', (c) => {
     ? [
         'User-agent: *',
         'Disallow: /api/',
+        'Disallow: /account',
         'Disallow: /admin',
         'Disallow: /files',
         'Disallow: /login',
@@ -1416,6 +1417,7 @@ const APP_PAGES: Array<[RegExp, Parameters<Translate>[0]?]> = [
   [/^\/d\/[^/]+\/compare\/[^/]+\/?$/],
   [/^\/files\/?$/],
   [/^\/admin\/?$/],
+  [/^\/account\/?$/, 'page.account.title'],
   [/^\/login\/?$/, 'page.login.title'],
 ];
 

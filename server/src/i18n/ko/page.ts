@@ -23,6 +23,7 @@ export const page = {
   'page.recent.title': '최근 변경',
   'page.login.title': '로그인',
   'page.office.title': '작업실',
+  'page.account.title': '내 계정',
   'page.history.title': '역사',
   'page.review.title': '편집 제안',
   'page.notFound.title': '이 주소에 페이지 없음',

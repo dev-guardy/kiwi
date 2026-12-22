@@ -13,7 +13,7 @@ import { viewerScope } from '../search/acl-filter.ts';
 import { placeOf } from '../social/ask.ts';
 import { allBoards } from '../social/boards.ts';
 import { COMMENT_MAX, CommentRefused, postComment, removeComment } from '../social/comments.ts';
-import { plainOf } from '../social/ground.ts';
+import { dekOf, plainOf } from '../social/ground.ts';
 import type { CommentRow, ThreadRow } from '../social/threads.ts';
 import { HOT_SQL, likesOf, VOTE_TARGETS, type VoteTarget, vote, votesOf } from '../social/votes.ts';
 import { keptByScope } from '../util/scoped.ts';
@@ -67,7 +67,7 @@ async function postCards(viewer: Viewer, rows: PostRow[]) {
     topic_id: r.topic_id,
     path: postPath(r.article_id, r.title),
     title: r.title,
-    dek: r.summary,
+    dek: dekOf(r.title, r.summary),
     form: r.meta.post?.form ?? null,
     tags: r.meta.post?.tags ?? [],
     cover: r.meta.post?.cover && pictures.has(r.meta.post.cover) ? `/api/media/${r.meta.post.cover}` : null,

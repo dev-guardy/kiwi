@@ -296,6 +296,12 @@ the installation. The places are tracked in [docs/STATUS.md](docs/STATUS.md#defe
   MCP, `/api/agent/*`, reading (search, pages, sources, passages, media, the community) and handing
   files in. The console (accounts, groups, the drive, export, settings, orders) is refused to it
   even when it names an administrator (`server/src/api/app.ts`, `platformMay`).
+- A personal token (`kiwi_pat_…`, `server/src/auth/tokens.ts`) lets a person's own assistant ask as
+  them. It is 256 random bits, shown once and kept as a SHA-256 hash. It reaches MCP and reading
+  only: nothing is changed with it, and it cannot make another token or reach the account or the
+  console, whoever its owner is (`tokenMay`). It is refused on a request that carries a foreign
+  `Origin`, ends with its date or its owner's account, and is taken back by its owner or by an
+  administrator's reset of their password. Making one and taking it back are recorded.
 
 ### Model servers and other services on the network
 
@@ -389,7 +395,7 @@ The server writes one JSON object per line to standard output and standard error
 
 Never logged:
 
-- passwords, session or service tokens, cookies, `Authorization` headers;
+- passwords, session, service or personal tokens, cookies, `Authorization` headers;
 - API keys and the OIDC client secret;
 - the database URL or its password. A lost connection is logged with the error, which names the
   host and port it tried;

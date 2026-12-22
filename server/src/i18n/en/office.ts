@@ -102,6 +102,7 @@ export const office = {
   'office.kind.link': 'Filing versions',
   'office.kind.plan': 'Planning',
   'office.kind.write': 'Writing',
+  'office.kind.reindex': 'Filling the search index',
   'office.kind.index_document': 'Indexing',
   'office.kind.file': 'Filing sources',
   'office.kind.patrol': 'Patrol',

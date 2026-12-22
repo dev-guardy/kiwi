@@ -25,6 +25,7 @@ import { revisitTask } from '../knowledge/revisit.ts';
 import { organiseTask } from '../review/organise.ts';
 import { reviewTask } from '../review/task.ts';
 import { indexDocument } from '../search/indexer.ts';
+import { reindexTask } from '../search/rebuild.ts';
 import { postTask } from '../social/blog.ts';
 import { replyTask } from '../social/comments.ts';
 import { visitTask } from '../social/community.ts';
@@ -132,6 +133,8 @@ export function buildWorker(
     profile: profileTask,
     relate: relateTask,
     index_document: (p) => indexDocument(String(p.documentId)),
+    // Everything indexed again, for vectors it did not have (search/rebuild.ts).
+    reindex: reindexTask,
     plan: planTask,
     // The write task names the page itself: one task may write several variants for different readers.
     write: writeTask,

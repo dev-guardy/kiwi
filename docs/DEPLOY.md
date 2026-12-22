@@ -8,17 +8,18 @@ The commands for the KiWi stack were run and confirmed on Docker Engine 27.5.1 a
 
 | Service | Image | What it does | Storage (volume) |
 | --- | --- | --- | --- |
-| `web` | `kiwi/web` | nginx. Serves the app (static files) and passes `/api` and `/mcp` on to `api`. **The only published port** (8080 by default) | none |
-| `api` | `kiwi/server` | HTTP API, MCP server | `data` |
-| `worker` | `kiwi/server` | Reading files, writing, amending, indexing, the watched folder, the patrol | `data`, (watched folder) |
-| `postgres` | `kiwi/postgres` | All primary data (sources, pages, permissions, the task queue) | `pg` |
-| `opensearch` | `kiwi/opensearch` | The search index (with the Korean analyser nori). Can be rebuilt from the database | `os` |
+| `web` | `kiwi-web` | nginx. Serves the app (static files) and passes `/api` and `/mcp` on to `api`. **The only published port** (8080 by default) | none |
+| `api` | `kiwi-server` | HTTP API, MCP server | `data` |
+| `worker` | `kiwi-server` | Reading files, writing, amending, indexing, the watched folder, the patrol | `data`, (watched folder) |
+| `postgres` | `kiwi-postgres` | All primary data (sources, pages, permissions, the task queue) | `pg` |
+| `opensearch` | `kiwi-opensearch` | The search index (with the Korean analyser nori). Can be rebuilt from the database | `os` |
 
+- The images of a release are at `ghcr.io/dev-guardy/`, for x86-64 and arm64, and `compose.yaml` alone is enough to run them. Where they cannot be pulled, Compose builds them from the repository.
 - `api` and `worker` are the same image with a different command.
 - The `data` volume is shared by `api` and every `worker`. It holds the uploaded originals (`files/`) and the pictures taken out of sources (`media/`). It must be a persistent volume and it is part of the backup.
 - PostgreSQL and OpenSearch publish no port. OpenSearch runs with its security plugin off, so its port must not be opened.
-- The models are not part of this stack: the writer (chat model), embeddings, reranker and vision model. Write the addresses of servers inside your network into `.env`. [`compose.models.yaml`](#models-on-your-own-gpu-server) runs them on a GPU server of yours.
-- All settings and secrets come from `.env`. The images contain no configuration.
+- The models are not part of this stack: the writer (chat model), embeddings, reranker and vision model. Choose them in the console (Admin → Models), or write the addresses of servers inside your network into `.env`. [`compose.models.yaml`](#models-on-your-own-gpu-server) runs them on a GPU server of yours.
+- All settings and secrets come from `.env`, or are chosen in the console and kept in the database. The images contain no configuration.
 
 ## Requirements and sizing
 
@@ -33,7 +34,7 @@ The commands for the KiWi stack were run and confirmed on Docker Engine 27.5.1 a
 
 - Image sizes: server 556 MB, web 97 MB, postgres 415 MB, opensearch 2.25 GB (uncompressed).
 
-Memory used by the containers when idle, as measured (2 sources, OpenSearch heap 2g):
+Memory used by the containers when idle, as measured (2 sources, OpenSearch heap 2g; the default is 1g):
 
 | Container | Memory |
 | --- | --- |
@@ -48,7 +49,7 @@ The following are starting points, not figures from a load test. Adjust them to 
 | Scale | CPU | Memory | What to adjust |
 | --- | --- | --- | --- |
 | Trial, small (hundreds of sources) | 4 cores | 8 GB | defaults |
-| Department or organisation (thousands of sources and more) | 8 cores or more | 16 GB or more | `OPENSEARCH_HEAP=4g` or more, `POSTGRES_SHARED_BUFFERS` up to a quarter of memory and `POSTGRES_EFFECTIVE_CACHE_SIZE` about half, more runners and `WORKER_REPLICAS` |
+| Department or organisation (thousands of sources and more) | 8 cores or more | 16 GB or more | `OPENSEARCH_HEAP=2g` to `4g` or more, `POSTGRES_SHARED_BUFFERS` up to a quarter of memory and `POSTGRES_EFFECTIVE_CACHE_SIZE` about half, more runners and `WORKER_REPLICAS` |
 
 - **OpenSearch heap** (`OPENSEARCH_HEAP`): about half of the memory meant for OpenSearch. The container uses a few hundred MB more than the heap.
 - **The API** receives uploads into memory. One file may be up to 100 MB and the app sends up to four at a time, so several large uploads at once need a few hundred MB more.
@@ -58,14 +59,15 @@ The following are starting points, not figures from a load test. Adjust them to 
 
 ## Settings
 
-Copy `.env.example` to `.env` and edit it. Every variable has a comment. The Compose stack requires four values, and `docker compose` stops and names the one that is missing.
+The stack starts without any: whoever opens the site first makes the administrator's account and chooses the models there. To set something beforehand, copy `.env.example` to `.env` and edit it. Every variable has a comment. **On a server that others can reach, set the first two.**
 
 | Variable | Meaning |
 | --- | --- |
-| `POSTGRES_PASSWORD` | Password of the stack's PostgreSQL. It goes into a connection URL as it is, so use letters, digits, `-` and `_` only. It is fixed when the database volume is first created |
-| `KIWI_ADMIN_PASSWORD` | Password of the administrator `admin` created on the first start, 12 characters or more (a production server refuses a shorter one). Not used once the account exists |
-| `LLM_BASE_URL` | Address of the writer's model server (OpenAI-compatible, up to and including `/v1`) |
-| `LLM_MODEL` | Name of the writer model |
+| `KIWI_ADMIN_PASSWORD` | Password of the administrator `admin` created on the first start, 12 characters or more (a production server refuses a shorter one). Left empty, the first person to open the site becomes the administrator. Not used once there is one |
+| `POSTGRES_PASSWORD` | Password of the stack's PostgreSQL, whose port is not published. `kiwi` when left empty. It goes into a connection URL as it is, so use letters, digits, `-` and `_` only. It is fixed when the database volume is first created |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Address of the writer's model server (OpenAI-compatible, up to and including `/v1`), its model and its key. A model named here is the operator's: the console shows it and does not change it |
+
+**Models chosen in the console** are tried before they are used, and take effect within seconds in every process. Their API keys are kept in the database (table `settings`) as they are: no page, log or history shows them again, but a backup of the database holds them. Where that is not acceptable, name the models in `.env`.
 
 What differs in the Compose stack:
 
@@ -80,7 +82,8 @@ Values used by the deployment only:
 | `WEB_PORT`, `WEB_BIND` | `8080`, `0.0.0.0` | Host port and address the app is served on |
 | `TRUSTED_PROXY` | `127.0.0.1` | Address or range of a TLS proxy in front ([HTTPS](#https-and-a-proxy-in-front)) |
 | `API_TRUSTED_PROXIES` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Networks whose `X-Forwarded-For`, `-Host` and `-Proto` the API believes: the stack's `web`, which reaches it over the stack's own network. The API's port is not published, so nothing else can. Outside Compose the default is `127.0.0.1,::1` |
-| `OPENSEARCH_HEAP` | `2g` | OpenSearch JVM heap |
+| `OPENSEARCH_HEAP` | `1g` | OpenSearch JVM heap |
+| `OPENSEARCH_DISK_LOW`, `OPENSEARCH_DISK_HIGH`, `OPENSEARCH_DISK_FLOOD` | `4gb`, `3gb`, `2gb` | Free disk space at which OpenSearch gives new data no place, and at which it takes no more writes. Sizes and not percentages, so that a large disk is not refused with tens of gigabytes left |
 | `WORKER_REPLICAS` | `1` | Number of worker containers |
 | `AGENTS`, `AGENTS_MAX` | `WORKER_CONCURRENCY` (6), `32` | Runners working at once on a new installation, and the most an administrator can switch on ([Agents and runners](#agents-and-runners)) |
 | `WORKER_MAX_SEATS` | `32` | The most runners one worker process may run. Workers share the runners evenly, so lower it only to keep a small machine below its share |
@@ -110,13 +113,15 @@ For a Korean deployment set both to `ko`. Changing `CONTENT_LANG` later affects 
 ## First installation: a server with internet access
 
 ```bash
-cp .env.example .env
-# fill in POSTGRES_PASSWORD, KIWI_ADMIN_PASSWORD, LLM_BASE_URL and LLM_MODEL in .env
-docker compose up -d --build
+git clone https://github.com/dev-guardy/kiwi.git && cd kiwi
+printf 'KIWI_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 12)" > .env    # on a server that others can reach
+docker compose up -d
 docker compose ps
 ```
 
-The first build takes a few minutes while base images are downloaded. When `docker compose ps` shows `postgres`, `opensearch`, `api` and `web` as `healthy`, sign in at `http://<server address>:8080` as `admin` with the password from `.env`.
+When `docker compose ps` shows `postgres`, `opensearch`, `api` and `web` as `healthy`, open `http://<server address>:8080`. Sign in as `admin` with the password in `.env`; without one, the page asks for the administrator's name and password. **Admin → Overview** then has the first steps: a finished sample wiki to look at (it needs no model, and is cleared away with a click), the models, and the first sources.
+
+To build the images yourself although they can be pulled, run `docker compose up -d --build`; the first build takes a few minutes while base images are downloaded.
 
 Compose keeps the start order. `api` starts once the database and OpenSearch are ready, applies migrations and creates the default collection and the administrator. `worker` and `web` start after `api` is `healthy`.
 
@@ -150,7 +155,7 @@ tar -xf kiwi-<version>-<platform>.tar
 cd kiwi-<version>
 docker load -i images.tar.gz
 cp .env.example .env
-# edit .env (see "Settings" above). KIWI_VERSION is already set to this bundle's version
+# edit .env (see "Settings" above): KIWI_ADMIN_PASSWORD at least. KIWI_VERSION is already set to this bundle's version
 docker compose up -d
 docker compose ps
 ```
@@ -163,7 +168,7 @@ All of them but the layout service are OpenAI-compatible HTTP endpoints. Point a
 
 | Purpose | Variables | When left empty |
 | --- | --- | --- |
-| Writer: the chat model that plans, writes, verifies and answers | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Nothing is written. Compose refuses to start |
+| Writer: the chat model that plans, writes, verifies and answers | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Nothing is written until one is set here or chosen in the console |
 | What kind of server the writer's is, and how much its model thinks | `LLM_PROVIDER`, `LLM_REASONING`, `LLM_EXTRA_BODY` | Told from the address (OpenRouter at openrouter.ai, a plain OpenAI-compatible server elsewhere); no thinking |
 | Model for the steps where judgement matters most | `LLM_STRONG_MODEL` | `LLM_MODEL` is used |
 | Embeddings | `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMS`, `EMBEDDING_API_KEY` | Keyword search only |
@@ -171,8 +176,9 @@ All of them but the layout service are OpenAI-compatible HTTP endpoints. Point a
 | Vision model (describing figures, reading scanned pages, reading laid-out slides) | `VISION_MODEL`, `VISION_BASE_URL`, `VISION_API_KEY`, `VISION_CONCURRENCY` | Pictures are kept and shown but not read. Scanned pages yield no text |
 | Layout of PDF pages: where each table is and where its cells are, ruled or not (Docling Serve) | `LAYOUT_BASE_URL`, `LAYOUT_API_KEY`, `LAYOUT_PAGES_PER_REQUEST`, `LAYOUT_CONCURRENCY`, `LAYOUT_TIMEOUT_MS` | A table is found from the lines drawn between its cells; one printed without them, as most tables of an analyst's report are, is read as rows of text |
 
-- `LLM_BASE_URL` and `LLM_MODEL` have no default. Where the text of your sources is sent is for you to say; until both are set, nothing is written. Compose requires them so that a forgotten value is noticed at start, not as tasks that fail later.
-- Set `LLM_CONTEXT_TOKENS` to the input limit of the model you actually run, and `LLM_MAX_OUTPUT_TOKENS` (default 16000) so that the two together fit its window. Set larger than the model allows, calls fail.
+- There is no default writer. Where the text of your sources is sent is for you to say, in `.env` or in the console (**Admin → Models**, which can also find the models of an address and tries one before it is used). Until there is one, files are read, linked and searched, and the work that needs a writer waits in the queue.
+- **A model has to take in 16,000 tokens at once, and writes better pages with 32,000 or more.** Many servers on a machine of one's own run a model with far less to save memory (Ollama gives 4,096 on a graphics card with under 24 GB), and some cut the front off a longer request without saying so. A model chosen in the console is asked for its window when it is connected (OpenRouter, vLLM, Ollama, LM Studio and llama.cpp say it): one too short is refused with what to do, and what the agents read at a time is made to fit the others. For a model named in `.env`, set `LLM_CONTEXT_TOKENS` (default 96000) and `LLM_MAX_OUTPUT_TOKENS` (default 16000) so that the two together fit its window; `cli check` says when they do not.
+- **Ollama.** `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`, with `OLLAMA_HOST=0.0.0.0` on Linux so that the containers reach it (Docker Desktop reaches it as it is). In the console, choose Ollama and leave the address as it stands; in `.env` it is `http://host.docker.internal:11434/v1`. `ollama pull bge-m3` gives search by meaning.
 - `LLM_TIMEOUT_MS` (default 300000) is how long one model call may take. A call that takes longer is abandoned and counts as a failed attempt.
 - `LLM_PROVIDER` says what kind of server `LLM_BASE_URL` is: `openrouter`, `vllm`, or `openai` for any other OpenAI-compatible server (Ollama, LM Studio, llama.cpp, TGI). Every request has the OpenAI form; the provider decides only how the settings that form has no field for are sent. Left empty it is `openrouter` at openrouter.ai and `openai` anywhere else, so set `vllm` for a vLLM server. `cli check` names the provider beside each model it reaches. An unknown value stops the process at start.
 - `LLM_REASONING` (`off`, `low`, `medium` or `high`; default `off`) is how much a model that can think does so before it answers. The pipeline reads only the answers, so thinking costs time and tokens and is off unless your model writes better with it. It is sent as OpenRouter's `reasoning` (`{"enabled":false}`, or `{"effort":"<level>"}`), as vLLM's `chat_template_kwargs.enable_thinking` (any level but `off` is on: the chat templates of Qwen3, DeepSeek and the like have no levels), or as OpenAI's `reasoning_effort` (`off` sends nothing, as a server that does not know the field may refuse it).
@@ -183,7 +189,7 @@ All of them but the layout service are OpenAI-compatible HTTP endpoints. Point a
 - `EMBEDDING_BASE_URL` and `RERANK_BASE_URL` may each name several servers of the same model, comma-separated (`http://gpu1:8002/v1,http://gpu2:8002/v1`): requests go to them in turn, and as many embedding requests run at once as four per server. `cli check` asks each one.
 - **The layout service** is sent each PDF, in parts of `LAYOUT_PAGES_PER_REQUEST` pages (default 8, `LAYOUT_CONCURRENCY` at once, default 2, each within `LAYOUT_TIMEOUT_MS`, default 600000), and asked where the tables are and where their cells are. It reads no text: the cells are filled with the text of the PDF itself, every piece of it once, and a note under a table stays text ([ARCHITECTURE.md](ARCHITECTURE.md#tables)). What it said of a file is kept under `DATA_DIR/layout` by the file's checksum and the service's version, so that the readings of one file agree and the service is asked once; while it cannot be reached, a file read again uses the layout kept last for it, and a file it never saw is read without one. The extraction record names the service (`layout`) and counts the tables it found (`tables_by_layout`) and the pages it did not read (`pages_without_layout`). `cli check` sends it a page. After switching it on, read the PDFs already taken in again: `cli reparse --all`.
 - `EMBEDDING_DIMS` must equal the dimensions of the embedding model. After changing the embedding model or its dimensions the [index has to be rebuilt](#rebuilding-the-search-index).
-- `EMBEDDING_MIN_COSINE` is specific to the model. After changing the embedding model, set it again (`server/scripts/score-probe.ts` in the repository).
+- `EMBEDDING_MIN_COSINE` is specific to the model. The server knows that of `bge-m3`, `text-embedding-3` and `multilingual-e5-large`; for another, set it (`server/scripts/score-probe.ts` in the repository measures it).
 - `RERANK_MIN_SCORE` is specific to the reranker ([below](#the-reranker-and-its-threshold)).
 - If the model server is slow and one page takes more than 15 minutes to write, raise `WORKER_LEASE_SECONDS`. Left as it is, the same task can run twice.
 
@@ -195,7 +201,7 @@ docker compose exec api node -e "fetch(process.env.LLM_BASE_URL + '/models').the
 
 `200` and a list of models means it is connected (a server that does not offer `/models` answers 404, which also means it was reached). On `no connection`, check the address, the firewall and the address the model server listens on.
 
-Without any model, uploading, reading files, linking passages and searching source text still work. The stages that write (planning, writing) need the writer; if it cannot be reached, those tasks are retried a few times and then stay failed.
+Without any model, uploading, reading files, linking passages and searching source text still work. The stages that write (planning, writing) wait for a writer to be connected; if one is set and cannot be reached, those tasks are retried a few times and then stay failed.
 
 ### Models on your own GPU server
 
@@ -299,9 +305,9 @@ Fill `MODEL_DIR` on a connected machine by starting the stack there once (or by 
 
 With a reranker, the first `RERANK_TOP_N` results (default 40) are judged against the query again, in requests of `RERANK_BATCH` (default 32) texts. If no answer comes within `RERANK_TIMEOUT_MS` (default 1500), the results are returned as they were, so a slow reranker costs quality, not availability. An assistant's search (MCP, `/api/agent/search`) waits longer, `RERANK_ASSISTANT_TIMEOUT_MS` (default 6000): an assistant takes seconds to answer anyway, and passages nobody judged cost it more than the wait does.
 
-A search made without a model server that was late says so (`degraded`: `meaning` when the embedding server gave no vector for the query and it was searched by words alone, `order` when the reranker gave no order, and for an assistant `reading` when the model did not read the question in time) and is not kept in the result cache. A server that fails twice in a row is left alone for two seconds, then twice as long each time it is found still down, up to half a minute, and is asked again at once when a call answers in time: a shared GPU's busy moment costs a few searches their ranking, not half a minute of them.
+A search made without a model server that was late says so (`degraded`: `meaning` when the embedding server gave no vector for the query and it was searched by words alone, `index` when a part of the search index did not answer, `order` when the reranker gave no order, and for an assistant `reading` when the model did not read the question in time) and is not kept in the result cache. A server that fails twice in a row is left alone for two seconds, then twice as long each time it is found still down, up to half a minute, and is asked again at once when a call answers in time: a shared GPU's busy moment costs a few searches their ranking, not half a minute of them.
 
-`RERANK_MIN_SCORE` makes the reranker's score a threshold as well: a result scored below it is not a result. This is what makes a query about something your sources do not cover come back empty. It assumes scores between 0 and 1 (TEI, Cohere-style servers). The default `0` keeps everything; `0.01` is the value measured for `bge-reranker-v2-m3`.
+`RERANK_MIN_SCORE` makes the reranker's score a threshold as well: a result scored below it is not a result. This is what makes a query about something your sources do not cover come back empty. It assumes scores between 0 and 1 (TEI, Cohere-style servers). The server knows the threshold of the rerankers it was measured with (`0.01` for `bge-reranker-v2-m3` and Cohere's); any other model keeps everything until you set one, and `0` keeps everything.
 
 For an assistant (`/api/agent/search`, MCP) the search does more than for a results page: it reads further into its first results and has the reranker judge each passage, follows the citations of the best page sections to the passages they were written from, and has the answering model read the question first (`SEARCH_PLAN=on`, the default: one short call, at most `SEARCH_PLAN_TIMEOUT_MS`, default 4000, after which the question is searched as it stands). The reading says whether the question asks several things (each is then searched on its own), asks about one source as a whole (its overview, its table of contents and the lead of each of its pages are given), or asks what several sources say of one subject (the sources are given in turn); and which source the question says its answer is to come from, by issuer, date or title (that source is then searched on its own as well, and what is found there goes before what the reranker found about as good from elsewhere). The reading "a whole source" is checked against the reranker where there is one: the source is given part by part only when its overview is judged about as good an answer as the best passage, because the model says "whole" of questions about one matter in a source as well. With no model configured, or `SEARCH_PLAN=off`, every question is one search, and a source is given part by part only where its overview stands first. A long passage of a source that one of its lines answers is given by the lines that answer, as the reranker judges them; with no reranker, passages are given whole. The MCP tools answer in text written for a model, passages in full up to `AGENT_TEXT_TOKENS` (default 8000) and the rest named in a line each; raise it where your assistant's model has the context to spare, lower it where tool results are cut short. What these are worth is measured in [COMPARISON.md](COMPARISON.md).
 
@@ -449,9 +455,11 @@ docker compose logs worker | grep inbox
 
 ## Connecting AI assistants and chat platforms
 
-MCP (`/mcp`) and REST (`/api/agent/search`, `/api/agent/open`) come in through the `web` port. Register `http://<KiWi server>:8080/mcp` at the platform's server.
+MCP (`/mcp`) and REST (`/api/agent/search`, `/api/agent/open`) come in through the `web` port.
 
-Put a random string of 24 characters or more into `KIWI_SERVICE_TOKEN` in `.env`, and have the platform's server send these headers with every request:
+**A person's own assistant** (Claude Code, Codex, Cursor, …) needs nothing from the operator: its owner makes a token under **My account** and pastes what the page gives. Such a token reads what its owner may read and changes nothing. Making and taking back tokens is recorded under **Admin → Access changes**. `PERSONAL_TOKENS=off` turns them off, the existing ones included.
+
+**A chat platform** asks for all its users. Register `http://<KiWi server>:8080/mcp` at the platform's server. Put a random string of 24 characters or more into `KIWI_SERVICE_TOKEN` in `.env`, and have the platform's server send these headers with every request:
 
 ```
 Authorization: Bearer <KIWI_SERVICE_TOKEN>

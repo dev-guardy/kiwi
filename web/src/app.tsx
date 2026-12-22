@@ -38,6 +38,7 @@ import { LocaleProvider, useT } from './i18n';
 import type { Key } from './i18n/locales/en';
 import { crossFade, useIndicator, usePresence, useScrolledPast } from './motion';
 import { isWorking, type OfficeSnapshot } from './office/types';
+import { FirstAdminPage } from './pages/FirstAdmin';
 import { LoginPage } from './pages/Login';
 import { NotFoundPage } from './pages/NotFound';
 import { useMedia } from './pages/reading';
@@ -59,6 +60,8 @@ interface Session {
   canHandIn: boolean;
   /** Whether this person may edit the pages they can read. Never a guest. */
   canEdit: boolean;
+  /** Whether a model is connected that writes the short answer beside search results. */
+  answers: boolean;
   signIn: () => void;
   signOut: () => Promise<void>;
 }
@@ -156,17 +159,26 @@ export function Started() {
   );
 }
 
+/** What /api/me says to someone not signed in while there is no administrator. */
+interface Setup {
+  password_min: number;
+}
+
 export function App() {
+  const navigate = useNavigate();
   const [user, setUser] = useState<User | null | undefined>(undefined);
   // The drive's reads are asked ahead for an administrator only (routes.tsx).
   useEffect(() => openDrive(!!user?.is_admin), [user]);
   // Whether the server lets people read without signing in.
   const [guests, setGuests] = useState(false);
+  const [answers, setAnswers] = useState(true);
   const [canUpload, setCanUpload] = useState(false);
   const [canHandIn, setCanHandIn] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   // Interface language configured by the deployment.
   const [locale, setLocale] = useState<string | null>(null);
+  // Nobody administers this installation yet: whoever opens it is asked to (pages/FirstAdmin.tsx).
+  const [setup, setSetup] = useState<Setup | null>(null);
   // A single sign-on that failed comes back with the reason in the address: show the login form, which explains it.
   const [signingIn, setSigningIn] = useState(() => new URLSearchParams(window.location.search).has('sso_error'));
   // The server did not answer at all: that is not "signed out", and a login form would be the wrong thing to show.
@@ -189,13 +201,17 @@ export function App() {
         can_upload?: boolean;
         can_hand_in?: boolean;
         can_edit?: boolean;
+        answers?: boolean;
         locale?: string;
+        setup?: Setup;
       }>('/api/me')
         .then((r) => {
+          setSetup(r.setup ?? null);
           setGuests(!!r.guest_access);
           setCanUpload(!!r.can_upload);
           setCanHandIn(!!(r.can_hand_in ?? r.can_upload));
           setCanEdit(!!r.can_edit);
+          setAnswers(r.answers !== false);
           setDown(false);
           rememberShell(!!r.user || !!r.guest_access);
           rememberAdmin(!!r.user?.is_admin);
@@ -211,6 +227,7 @@ export function App() {
           const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
           setDown(!refused);
           if (!refused) return;
+          setSetup((e.data?.setup as Setup | undefined) ?? null);
           rememberShell(false);
           rememberAdmin(false);
           setGuests(false);
@@ -260,12 +277,37 @@ export function App() {
     return (
       <LocaleProvider fallback={locale}>
         <SessionContext.Provider
-          value={{ user: null, pending: true, canUpload: false, canHandIn: false, canEdit: false, signIn, signOut }}
+          value={{
+            user: null,
+            pending: true,
+            canUpload: false,
+            canHandIn: false,
+            canEdit: false,
+            answers: true,
+            signIn,
+            signOut,
+          }}
         >
           <Shell theme={theme} toggleTheme={toggleTheme}>
             {null}
           </Shell>
         </SessionContext.Provider>
+      </LocaleProvider>
+    );
+  }
+  if (!user && setup) {
+    return (
+      <LocaleProvider fallback={locale}>
+        <FirstAdminPage
+          passwordMin={setup.password_min}
+          onSignedIn={(u) => {
+            forgetAll();
+            setUser(u);
+            // What is to be done first is there: a model, sources, people.
+            navigate('/admin', { replace: true });
+            void whoAmI();
+          }}
+        />
       </LocaleProvider>
     );
   }
@@ -288,7 +330,9 @@ export function App() {
 
   return (
     <LocaleProvider fallback={locale}>
-      <SessionContext.Provider value={{ user, pending: false, canUpload, canHandIn, canEdit, signIn, signOut }}>
+      <SessionContext.Provider
+        value={{ user, pending: false, canUpload, canHandIn, canEdit, answers, signIn, signOut }}
+      >
         <Shell theme={theme} toggleTheme={toggleTheme}>
           <PageGuarded>
             <Suspense fallback={null}>
@@ -328,6 +372,7 @@ export function App() {
                   path="/admin"
                   element={user?.is_admin ? <pages.admin.Page /> : <AdminGate onSignIn={user ? undefined : signIn} />}
                 />
+                <Route path="/account" element={user ? <pages.account.Page /> : <SignInFirst onSignIn={signIn} />} />
                 <Route path="/login" element={<SignInAt />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
@@ -933,6 +978,9 @@ function UserMenu({ user, theme, toggleTheme }: { user: User; theme: Theme; togg
             <b>{user.name}</b>
             <span>{user.is_admin ? t('user.loginAdmin', { login: user.login }) : user.login}</span>
           </div>
+          <Link to="/account" role="menuitem" onClick={close}>
+            {t('account.title')}
+          </Link>
           {user.is_admin && (
             <Link to="/admin" role="menuitem" onClick={close}>
               {t('user.admin')}

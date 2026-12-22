@@ -30,7 +30,8 @@ the entry says so.
 | Search | Keyword, vector and reranked search with the permission filter inside every query, suggestions, the search answer | `search-narrowing.test.ts`, the end-to-end test; figures in the [README](../README.md#status-and-limitations) (see [Tied to one domain](#tied-to-one-domain)) |
 | Connected AI | MCP (`POST /mcp`), `/api/agent/*`, `/a/<id>.md` and `.json`, `llms.txt`, all from one page record | `page-record.test.ts`, `seo.test.ts`; [API.md](API.md) |
 | Read rights | Every source's readers everywhere; variants of a page per set of readers; pages rewritten when rights change; removing a source removes what was made from it | `acl.test.ts`, `variants.test.ts`, the end-to-end test (search and removal with a restricted source). Administrator rights: see [Defects](#defects-that-affect-correctness-permissions-or-data) |
-| Sign-in | Passwords; OpenID Connect with groups read at sign-in | `oidc.test.ts`, `oidc-off.test.ts` |
+| A new installation | Starts without settings; the first page makes the administrator; the console connects models (each tried before it is used), offers a finished sample wiki and leads through the rest | `first-start-db.test.ts`, `connect.test.ts`, `model-window.test.ts`, and walks through it in a browser |
+| Sign-in | Passwords, changed by their owner; OpenID Connect with groups read at sign-in; tokens for a person's own assistants | `oidc.test.ts`, `oidc-off.test.ts`, `account-db.test.ts` |
 | Languages | Interface in English and Korean; pages in either language (`CONTENT_LANG`) | `i18n.test.ts`, `content.test.ts`; what stands behind each language is in the README |
 | Usage and popularity | Views, downloads and clicks counted per day; popularity decays; search words kept 90 days, reader cleared after 30 | `popularity.test.ts` |
 | Export | Everything one person may read as a ZIP, the same Markdown as `/a/<id>.md`, streamed, capped | `export.test.ts`, `zip-writer.test.ts`; [BACKUP.md](BACKUP.md#export-what-one-person-may-read) |
@@ -73,9 +74,6 @@ There is a setting, a field or a route for these, and nothing, or less than the 
 
 No code exists for these.
 
-- **Onboarding.** A first start creates the administrator, a default collection and its readers
-  (`server/src/seed.ts`); nothing guides a new installation further. The
-  [README quick start](../README.md#quick-start) is the guide for now.
 - **Measuring several perspectives**: whether pages written under different profiles differ.
 - **Notification** when a disagreement between sources is decided.
 - **Single sign-on other than OpenID Connect** (no SAML, no LDAP), high availability, load tests.
@@ -110,7 +108,6 @@ a review's fix to a proposal left its links and metadata as they were (`server/s
 
 | Task | What is in the way |
 | --- | --- |
-| Starting a new installation | No guidance after the first sign-in ([Not there yet](#not-there-yet)) |
 | Correcting sources | Splitting, merging, fields other than the title and the planner view need the API |
 | Re-reading a whole collection as an administrator | API only; a member can re-read one version in the app |
 | Checking an agent review | The evidence and counter-evidence passages are not shown |

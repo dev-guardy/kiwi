@@ -148,7 +148,7 @@ describe('a search as the text a model reads', () => {
     );
     expect(text).toContain('No passage has the quoted words as written. Searched for: app store for AI');
     expect(text).toContain(
-      'A model server was late, so some passages come in an order nobody judged, and the question was searched as it stands. Asking again in a moment gets the whole search.',
+      'A server was late, so some passages come in an order nobody judged, and the question was searched as it stands. Asking again in a moment gets the whole search.',
     );
   });
 

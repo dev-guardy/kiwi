@@ -15,6 +15,7 @@ import { crossFade, Sliding } from '../motion';
 import { read, useRead } from '../reads';
 import { threadsRead } from '../routes';
 import { BoardRail, CommunitySide, OriginLine, ThreadTags } from './community/parts';
+import { NotFoundPage } from './NotFound';
 
 type Sort = 'hot' | 'new' | 'top';
 type View = 'card' | 'compact';
@@ -124,6 +125,7 @@ export function CommunityPage() {
   }, [first.data, extra.threads]);
 
   const loading = !first.data && !first.error;
+  if (slug && all && !boards.stale && !board) return <NotFoundPage />;
   return (
     <div className="community-page">
       <BoardRail boards={all} current={slug} keep={params} />

@@ -22,4 +22,11 @@ export const login = {
   'login.submitting': 'Signing in…',
   'login.local': 'Sign in with an administrator account',
   'login.continue': 'Continue without signing in',
+
+  // The first person to open a new installation makes its administrator (pages/FirstAdmin.tsx).
+  'setup.lead': 'A new wiki. Make its administrator to begin.',
+  'setup.login': 'Username',
+  'setup.password.hint': '{min} characters or more',
+  'setup.submit': 'Create administrator',
+  'setup.submitting': 'Creating…',
 } as const;

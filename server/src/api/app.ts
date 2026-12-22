@@ -6,9 +6,11 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { canSee, ensureAudience, guestViewer, type Viewer } from '../auth/acl.ts';
 import { readsWith, recordAccessChange } from '../auth/audit.ts';
+import { FIRST_ADMIN_PASSWORD_MIN, makeFirstAdmin, wantsFirstAdmin } from '../auth/first-admin.ts';
 import { oidcEnabled } from '../auth/oidc.ts';
 import { readableVersions } from '../auth/readable.ts';
 import { login, logout, SESSION_COOKIE, viewerFromLogin, viewerFromToken } from '../auth/session.ts';
+import { isAccessToken, viewerFromAccessToken } from '../auth/tokens.ts';
 import { config } from '../config.ts';
 import { prompts } from '../content/index.ts';
 import { DATABASE_RETRY_AFTER_S, databaseUnavailable, sql } from '../db.ts';
@@ -20,12 +22,13 @@ import { removeUpload } from '../ingest/remove.ts';
 import { retryExtraction } from '../ingest/retry.ts';
 import { registerUpload } from '../ingest/upload.ts';
 import { statusOf } from '../knowledge/status.ts';
-import { chatStream, recordingHealth, rerankEnabled, rerankHealth } from '../llm/client.ts';
+import { chatStream, recordingHealth, rerankEnabled, rerankHealth, writerSet } from '../llm/client.ts';
 import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import { acceptedExtensions, formatList } from '../parse/registry.ts';
 import { UnsupportedFormat } from '../parse/types.ts';
 import { searchChoices } from '../search/choices.ts';
 import { plainText } from '../search/indexer.ts';
+import { SearchError } from '../search/os.ts';
 import { filtersOf } from '../search/queries.ts';
 import { search } from '../search/query.ts';
 import { requestPage } from '../search/query-log.ts';
@@ -44,6 +47,7 @@ import { SORT_DIRECTIONS } from '../util/paging.ts';
 import { forgetKept } from '../util/scoped.ts';
 import { normName, openingWords } from '../util/text.ts';
 import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pagesOf } from '../view/pages.ts';
+import { account } from './account.ts';
 import { admin, audienceName } from './admin.ts';
 import { adminOps } from './admin-ops.ts';
 import { agentOpen, agentSearch, agentSearchText, passagesFor, textGiven } from './agent.ts';
@@ -56,8 +60,10 @@ import { edit } from './edit.ts';
 import { editorialAdmin } from './editorial.ts';
 import { editorsAdmin } from './editors.ts';
 import { exporter } from './export.ts';
+import { loginOf, password, readBody, text } from './input.ts';
 import { knowledge } from './knowledge.ts';
 import { mcpPost } from './mcp.ts';
+import { modelsAdmin } from './models.ts';
 import { office } from './office.ts';
 import { signIn } from './oidc.ts';
 import { formatWanted, pageData } from './page-formats.ts';
@@ -65,6 +71,7 @@ import { popular } from './popular.ts';
 import { readRightsChanged } from './read-rights.ts';
 import { reader } from './reader.ts';
 import { aiAdmin, review } from './review.ts';
+import { sampleAdmin } from './sample.ts';
 import { baseUrl, pages } from './seo.ts';
 import { social } from './social.ts';
 import { sourcesAdmin } from './sources-admin.ts';
@@ -105,6 +112,11 @@ app.onError((e, c) => {
   // the pool connects again on the next query.
   if (databaseUnavailable(e)) {
     log.warn('request failed: database unavailable', { path: c.req.path, error: errorMessage(e) });
+    c.header('Retry-After', String(DATABASE_RETRY_AFTER_S));
+    return refuse(c, 503, 'error.unavailable');
+  }
+  if (e instanceof SearchError && e.passing) {
+    log.warn('request failed: search unavailable', { path: c.req.path, error: errorMessage(e) });
     c.header('Retry-After', String(DATABASE_RETRY_AFTER_S));
     return refuse(c, 503, 'error.unavailable');
   }
@@ -152,6 +164,10 @@ export function platformMay(method: string, path: string): boolean {
   if (method === 'GET' || method === 'HEAD') return PLATFORM_READS.some((r) => r.test(path));
   return method === 'POST' && PLATFORM_WRITES.some((r) => r.test(path));
 }
+
+/** What a person's own token opens (auth/tokens.ts): what they read, and nothing that changes anything. */
+export const tokenMay = (method: string, path: string): boolean =>
+  path === '/mcp' || ((method === 'GET' || method === 'HEAD') && PLATFORM_READS.some((r) => r.test(path)));
 
 function isServiceToken(candidate: string): boolean {
   const expected = config.serviceToken;
@@ -212,13 +228,33 @@ const LOGIN_ATTEMPTS = 8;
 /** Clients and logins remembered at once; the oldest windows are forgotten first (util/attempts.ts). */
 const LOGIN_KEYS_MAX = 20_000;
 const failedLogins = new Attempts(LOGIN_WINDOW_MS, LOGIN_KEYS_MAX);
-app.post('/api/auth/login', async (c) => {
-  // Signed in only by this site's own pages, with JSON: a page elsewhere cannot sign a visitor in as someone else
-  // (a form posting text/plain shaped like JSON would otherwise be read as a sign-in).
+
+/**
+ * A request that signs someone in comes from this site's own pages, with JSON: a page elsewhere cannot sign a visitor
+ * in as someone else (a form posting text/plain shaped like JSON would otherwise be read as a sign-in).
+ */
+function refuseForeign(c: Context): Response | undefined {
   const origin = c.req.header('origin');
   const host = requestHost(c);
   if (origin && host && safeHost(origin) !== host) return refuse(c, 403, 'auth.forbidden');
   if (!/^application\/json\b/i.test(c.req.header('content-type') ?? '')) return refuse(c, 400, 'error.badRequest');
+  return undefined;
+}
+
+function signedIn(c: Context, session: { token: string; viewer: Viewer }): Response {
+  setCookie(c, COOKIE, session.token, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: config.sessionDays * 86400,
+    secure: requestProto(c) === 'https',
+  });
+  return c.json({ user: publicUser(session.viewer) });
+}
+
+app.post('/api/auth/login', async (c) => {
+  const foreign = refuseForeign(c);
+  if (foreign) return foreign;
   const body = (await c.req.json().catch(() => ({}))) as { login?: string; password?: string };
   const who = `${clientAddress(c)}|${(body.login ?? '').trim().toLowerCase()}`;
   // Counted before the password is checked, so that many tries sent at once are counted as many: counted after,
@@ -231,21 +267,38 @@ app.post('/api/auth/login', async (c) => {
       : undefined;
   if (!res) return refuse(c, 401, 'auth.wrong');
   failedLogins.forget(who);
-  setCookie(c, COOKIE, res.token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: config.sessionDays * 86400,
-    secure: requestProto(c) === 'https',
-  });
-  return c.json({ user: publicUser(res.viewer) });
+  return signedIn(c, res);
+});
+
+/** Told to someone not signed in while nobody administers this installation: the first to open it makes themselves the administrator. */
+const firstAdminWanted = async (): Promise<{ setup?: { password_min: number } }> =>
+  (await wantsFirstAdmin()) ? { setup: { password_min: FIRST_ADMIN_PASSWORD_MIN } } : {};
+
+// The first administrator, made by whoever opens a new installation (auth/first-admin.ts).
+app.post('/api/auth/setup', async (c) => {
+  const foreign = refuseForeign(c);
+  if (foreign) return foreign;
+  if (!(await wantsFirstAdmin())) return refuse(c, 409, 'setup.done');
+  try {
+    const b = await readBody(c);
+    const loginName = loginOf(b.login);
+    const session = await makeFirstAdmin({
+      login: loginName,
+      name: b.name === undefined || b.name === '' ? loginName : text(b.name, 'field.name', 1, 80),
+      password: password(b.password, FIRST_ADMIN_PASSWORD_MIN),
+    });
+    return session ? signedIn(c, session) : refuse(c, 409, 'setup.done');
+  } catch (e) {
+    if (e instanceof Refuse) return refused(c, e);
+    throw e;
+  }
 });
 
 const publicUser = (v: Viewer) =>
   v.guest ? null : { id: v.userId, login: v.login, name: v.name, is_admin: v.isAdmin, clearance: v.clearance };
 
 /** What only a signed-in person may ask for, whatever the method. */
-const MEMBERS_ONLY = /^\/api\/(?:pipeline|collections|admin|auth\/logout)(?:\/|$)/;
+const MEMBERS_ONLY = /^\/api\/(?:pipeline|collections|admin|account|auth\/logout)(?:\/|$)/;
 
 /**
  * Whether this request may be served to someone who has not signed in: reading, and
@@ -259,10 +312,11 @@ function openToGuests(c: Context): boolean {
 }
 
 /**
- * Who is asking. Four ways in:
+ * Who is asking. Five ways in:
  *  - nothing at all, when guest access is on: a guest, who reads what is open to all,
  *  - a session cookie (the web app),
- *  - a session token as a bearer (scripts, a person's own tools),
+ *  - a session token as a bearer (scripts),
+ *  - a token a person made for their own tools, which reads as they would and does nothing else,
  *  - the service token plus `X-KiWi-User: <login>`: a trusted platform (the chat
  *    server) acting for one of its signed-in users. The platform vouches for who
  *    the user is; what that user may read is still decided here.
@@ -270,6 +324,7 @@ function openToGuests(c: Context): boolean {
 const authenticate: MiddlewareHandler<Env> = async (c, next) => {
   if (
     c.req.path === '/api/auth/login' ||
+    c.req.path === '/api/auth/setup' ||
     c.req.path === '/api/health' ||
     c.req.path === '/api/auth/providers' ||
     c.req.path.startsWith('/api/auth/oidc/') ||
@@ -295,10 +350,17 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
     // the exports or anyone's account, as no person it names, administrators included.
     if (!platformMay(c.req.method, c.req.path)) return refuse(c, 403, 'auth.forbidden');
     token = '';
+  } else if (bearer && isAccessToken(bearer)) {
+    if (foreign || !config.personalTokens || !tokenMay(c.req.method, c.req.path))
+      return refuse(c, 403, 'auth.forbidden');
+    viewer = await viewerFromAccessToken(bearer);
+    if (!viewer) return refuse(c, 401, 'auth.tokenEnded');
+    token = '';
   } else {
     viewer = await viewerFromToken(token);
     if (!viewer || !token) {
-      if (!openToGuests(c)) return refuse(c, 401, 'auth.signIn');
+      if (!openToGuests(c))
+        return refuse(c, 401, 'auth.signIn', undefined, c.req.path === '/api/me' ? await firstAdminWanted() : {});
       viewer = await guestViewer();
       token = '';
     }
@@ -323,6 +385,9 @@ app.post('/api/auth/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+// A person's own password and tokens: see account.ts.
+app.route('/api/account', account);
+
 app.get('/api/me', async (c) =>
   c.json({
     user: publicUser(c.get('viewer')),
@@ -331,7 +396,10 @@ app.get('/api/me', async (c) =>
     // Hand files in to what is not filed yet (settings.ts): everyone who may upload, and members when it is opened to them.
     can_hand_in: await mayHandIn(c.get('viewer')),
     can_edit: await mayEdit(c.get('viewer')),
+    // Whether there is a model to write the short answer beside the results with.
+    answers: writerSet(),
     locale: defaultLocale(),
+    ...(c.get('viewer').guest ? await firstAdminWanted() : {}),
   }),
 );
 
@@ -380,7 +448,7 @@ app.get('/api/search', async (c) => {
       [...Object.entries(timings), ['total', res.took_ms]].map(([k, ms]) => `${k};dur=${ms}`).join(', '),
     );
   const brief = (hits: typeof res.hits) =>
-    hits.map((h) => ({ ...h, passages: h.passages.map(({ text: _t, cites: _c, ...p }) => p) }));
+    hits.map((h) => ({ ...h, passages: h.passages.map(({ text: _t, cites: _c, marked: _m, ...p }) => p) }));
   // Passage text is for agents and answers; the result page needs only the snippets. The page
   // also gets what it can offer to narrow the search to, so its controls arrive with the results.
   return c.json({
@@ -1304,6 +1372,9 @@ app.route('/api', webIntake);
 app.route('/api/admin/editors', editorsAdmin);
 // How the installation is doing, the tasks and what they are about, settings history (admin-ops.ts).
 app.route('/api/admin/ops', adminOps);
+// The models the wiki writes and searches with: see models.ts.
+app.route('/api/admin/models', modelsAdmin);
+app.route('/api/admin/sample', sampleAdmin);
 app.route('/api/admin', admin);
 
 // Everything a person may read, as one archive to take away: see export.ts.

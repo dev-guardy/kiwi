@@ -28,7 +28,7 @@
   <a href="#화면으로-보기">화면</a> ·
   <a href="#결과">벤치마크</a> ·
   <a href="#동작-방식">동작 방식</a> ·
-  <a href="docs/DEMO.md">데모</a> ·
+  <a href="#ai-어시스턴트에서-쓰기">MCP</a> ·
   <a href="docs/ARCHITECTURE.md">설계</a>
 </p>
 
@@ -39,9 +39,9 @@
 KiWi는 검색 증강 생성(RAG)을 위한 오픈소스 AI 위키이자 검색 엔진이다. 규정, 표준, 보고서, 발표 자료, 표 파일, 스캔한
 문서, 웹 페이지 등 어떤 자료든 넣으면 에이전트가 읽고, 줄마다 출처를 붙여 위키 글을 쓰고, 각 줄을 따로 자료와 대조해
 확인하고, 글을 계속 최신으로 유지한다. 자료의 새 판이 들어오면 바뀐 구간을 찾아 그 구간에 기댄 줄만 고친다. 사람과 LLM
-어시스턴트는 같은 엔진으로, MCP나 REST로, 같은 권한 아래에서 글과 자료를 검색한다. 설정한 모델 서버 말고는 어디에도
-연결하지 않는다. 써 볼 때는 OpenRouter를, 인터넷이 끊긴 폐쇄망에서는 직접 운영하는 GPU의 vLLM과 Text Embeddings
-Inference를 쓴다.
+어시스턴트는 같은 엔진으로, MCP나 REST로, 같은 권한 아래에서 글과 자료를 검색한다. 고른 모델 서버 말고는 어디에도
+연결하지 않는다. 써 볼 때는 호스팅 모델을, 내 컴퓨터에서는 Ollama를, 인터넷이 끊긴 폐쇄망에서는 직접 운영하는 GPU의
+vLLM을 쓴다.
 
 Andrej Karpathy의 [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)(지식을 한 번 정리해 두고
 최신으로 유지하며, 질문할 때마다 새로 끌어내지 않는다)를 읽었다면, KiWi는 그 생각을 조직에서 쓰도록 만든 것이다. 여러
@@ -60,6 +60,33 @@ Andrej Karpathy의 [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e
 - **측정했다.** 공개 벤치마크 네 가지 중 세 가지에서 RAG 기법 열두 가지 중 최고와 같거나 앞선다([결과](#결과)).
 
 자세한 문서(`docs/`)는 영어로 되어 있다.
+
+## 빠른 시작
+
+Docker와 Compose 2.24 이상, 남는 메모리 약 4GB면 된다. 계정도 키도 설정 파일도 필요 없다.
+
+```bash
+git clone https://github.com/dev-guardy/kiwi.git && cd kiwi
+docker compose up -d
+```
+
+컨테이너가 뜨면 <http://localhost:8080>을 연다. 처음에는 이미지를 받거나 만드느라 몇 분 걸린다.
+
+1. **관리자를 만든다.** 첫 화면에서 이름과 비밀번호를 정한다.
+2. **완성된 위키를 둘러본다.** **관리** 화면의 *샘플 넣기*를 누르면 에이전트가 쓴 위키가 자료, 블로그, 커뮤니티와 함께
+   들어온다. 모델 없이 읽고 검색하며, 한 번 눌러 지울 수 있다.
+3. **관리 → 모델에서 모델을 연결하고** 자료를 올린다. 서비스가 가진 모델을 보여 주고, 고른 모델을 쓰기 전에 시험하며,
+   답하지 않으면 무엇이 문제인지 알려 준다.
+
+| 모델이 있는 곳 | 필요한 것 |
+| --- | --- |
+| [OpenRouter](https://openrouter.ai) | 키 하나로 전부. 글쓰기(벤치마크에 쓴 `deepseek/deepseek-v4-flash`), 의미 검색, 그림 읽기, 재순위 |
+| OpenAI | 키 하나로 글쓰기, 의미 검색, 그림 읽기 |
+| 내 컴퓨터의 [Ollama](https://ollama.com) | 채팅 모델, 의미 검색용 `ollama pull bge-m3`, 문맥 길이 32,000토큰(`OLLAMA_CONTEXT_LENGTH=32768`). 아무것도 밖으로 나가지 않는다. 작은 모델이 얼마나 잘 쓰는지는 아직 재지 않았다 |
+| OpenAI 호환 서버 | 주소. vLLM, llama.cpp, LM Studio, 직접 두는 게이트웨이. [`compose.models.yaml`](#직접-운영하는-서버에서)은 필요한 모델을 GPU 서버 한 대에서 모두 돌린다 |
+
+다른 사람에게 열기 전에 `compose.yaml` 옆의 `.env`에 `POSTGRES_PASSWORD`를 넣고 앞에 HTTPS를 둔다
+([docs/DEPLOY.md](docs/DEPLOY.md)). 리눅스에서는 OpenSearch 때문에 `sudo sysctl -w vm.max_map_count=262144`가 필요하다.
 
 ## 화면으로 보기
 
@@ -103,37 +130,9 @@ KiWi 에이전트가 사람 손 없이 만든 데모 위키의 화면이다. 자
   <img alt="일하는 키위 아홉이 한 줄로, 각자 하는 일의 도구를 들고 있다" src="docs/brand/agents.gif" width="720">
 </p>
 
-## 빠른 시작
+## 직접 운영하는 서버에서
 
-### 호스팅 모델로 써 보기 (OpenRouter)
-
-필요한 것: Docker와 Compose. PostgreSQL, OpenSearch, API, 작업자, 웹 앱이 한 번에 뜬다.
-
-```bash
-git clone https://github.com/dev-guardy/kiwi.git && cd kiwi
-cp .env.example .env
-```
-
-`.env`에 다음을 넣는다.
-
-```bash
-POSTGRES_PASSWORD=<길고 무작위한 문자열>
-KIWI_ADMIN_PASSWORD=<첫 관리자의 비밀번호>
-LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_API_KEY=<OpenRouter 키>
-LLM_MODEL=deepseek/deepseek-v4-flash      # 벤치마크에 쓴 모델. 어떤 채팅 모델이든 된다
-```
-
-```bash
-docker compose up -d --build
-docker compose exec api kiwi cli check   # 무엇이 설정되어 응답하는지. 비밀은 찍지 않는다
-```
-
-<http://localhost:8080>을 열고 `admin`으로 로그인한 뒤 **파일** 쪽에서 자료를 올린다. 임베딩 모델(`EMBEDDING_BASE_URL`,
-OpenAI 호환 `/embeddings`)을 설정하기 전까지는 낱말로만 찾고, 리랭커(`RERANK_BASE_URL`)를 설정하기 전까지는 결과의 순위를
-다시 매기지 않는다.
-
-### 직접 운영하는 GPU에서 돌리기 (vLLM, 폐쇄망)
+### GPU 서버나 폐쇄망에서 (vLLM)
 
 `compose.models.yaml`은 위키가 모델을 쓰는 일을 밖으로 나가는 연결 없이 GPU 서버 한 대에서 돌린다. 비전(vLLM의
 Qwen3-VL-8B), 임베딩(BGE-M3)과 리랭킹(bge-reranker-v2-m3)은 Text Embeddings Inference로, 레이아웃 서비스는 Docling
@@ -185,8 +184,7 @@ pnpm dev:web                # http://127.0.0.1:3001
 ```
 
 처음 시작하면 `KIWI_ADMIN_PASSWORD`의 비밀번호로 관리자 `admin`을 만든다(개발 환경에서는 비어 있으면 `kiwi-admin`).
-`pnpm demo`는 지어낸 작은 자료 모음을 비용 상한 안에서 따로 위키로 만들어 127.0.0.1:3200에 띄우고, `pnpm demo:sample`은
-모델 없이 미리 만든 사본을 불러온다([docs/DEMO.md](docs/DEMO.md)).
+`pnpm demo`는 지어낸 작은 자료 모음을 비용 상한 안에서 따로 위키로 만들어 127.0.0.1:3200에 띄운다([docs/DEMO.md](docs/DEMO.md)).
 
 <!-- results:begin -->
 ## 결과
@@ -361,22 +359,26 @@ RAG는 질문과 가장 비슷해 보이는 글 조각 몇 개로 답한다. 조
 
 - 읽는 사람 목록이 있는 자료 묶음, 그룹, 등급, OpenID Connect 통합 로그인, 로그인 없이 읽는 손님 모드(서버가 그린 쪽,
   사이트맵, `llms.txt`).
-- AI 어시스턴트를 위한 MCP 서버와 REST API. 어시스턴트가 대신 일하는 사람의 권한으로 답한다.
+- AI 어시스턴트를 위한 MCP 서버와 REST API. 어시스턴트가 대신 일하는 사람의 권한으로 답한다. 채팅 플랫폼은 서비스
+  토큰으로, 자기 어시스턴트는 각자 만드는 토큰으로 연결한다.
 - 사용자, 자료 묶음, 에이전트, 작업, 자료별 사용 현황, 누가 무엇을 읽을 수 있는지의 기록을 다루는 관리자 화면. 화면은 영어와
   한국어로 되어 있고, 글은 둘 중 어느 말로든 쓴다.
 
 ## AI 어시스턴트에서 쓰기
 
 KiWi는 `/mcp`의 MCP 서버(Streamable HTTP, 상태 없음)이고 도구가 둘이다. `search`는 질문에 닿는 근거 구간을 좋은
-것부터 모델이 읽기 좋은 글(또는 JSON)로 돌려주고, `open`은 결과의 `ref`가 가리키는 것을 연다. 믿을 수 있는 서버가 서비스
-토큰과 대신 묻는 사람의 로그인을 보내면, 결과는 그 사람이 읽을 수 있는 것으로 제한된다.
+것부터 모델이 읽기 좋은 글(또는 JSON)로 돌려주고, `open`은 결과의 `ref`가 가리키는 것을 연다.
 
-```
-Authorization: Bearer <KIWI_SERVICE_TOKEN>
-X-KiWi-User: <KiWi에 등록된 사용자의 로그인>
+**내 어시스턴트.** 오른쪽 위 이름에서 **내 계정 → 어시스턴트 연결**을 누르면 토큰을 만들고, Claude Code, Codex, Cursor,
+VS Code, Gemini CLI, 그 밖의 클라이언트에 붙여 넣을 내용을 준다. 어시스턴트는 내 권한으로 내가 읽을 수 있는 것만 찾고
+아무것도 바꾸지 않는다. 같은 곳에서 언제든 연결을 끊는다. Claude Code라면 이 한 줄이다.
+
+```bash
+claude mcp add --transport http --scope user kiwi http://localhost:8080/mcp --header "Authorization: Bearer <토큰>"
 ```
 
-예를 들어 LibreChat에서는(`librechat.yaml`. KiWi의 로그인은 LibreChat의 사용자 이름과 같아야 한다):
+**모두가 쓰는 채팅 플랫폼.** 믿을 수 있는 서버가 서비스 토큰과 대신 묻는 사람의 로그인을 보내면, 결과는 그 사람이 읽을 수
+있는 것으로 제한된다. 예를 들어 LibreChat에서는(`librechat.yaml`. KiWi의 로그인은 LibreChat의 사용자 이름과 같아야 한다):
 
 ```yaml
 mcpServers:
@@ -388,17 +390,17 @@ mcpServers:
       X-KiWi-User: "{{LIBRECHAT_USER_USERNAME}}"
 ```
 
-MCP를 쓰지 않는 클라이언트는 같은 헤더로 `GET /api/agent/search?q=…`와 `GET /api/agent/open?ref=…`를 부른다. 서비스
+MCP를 쓰지 않는 프로그램은 같은 헤더로 `GET /api/agent/search?q=…`와 `GET /api/agent/open?ref=…`를 부른다. 서비스
 토큰은 서버 쪽에만 둔다. 토큰을 가진 쪽은 누구로든 물을 수 있다. 두 인터페이스는 [docs/API.md](docs/API.md)에 있다.
 
 ## 설정
 
-모든 설정은 환경 변수다. [.env.example](.env.example)에 설명과 함께 있고, 기준이 되는 목록은 `server/src/config.ts`이다.
-자주 바꾸는 것:
+모델은 화면(**관리 → 모델**)에서 고르거나, 다른 설정처럼 환경 변수로 준다. 환경 변수로 준 것이 우선한다.
+[.env.example](.env.example)에 설명과 함께 있고, 기준이 되는 목록은 `server/src/config.ts`이다. 자주 바꾸는 것:
 
 | 변수 | 뜻 |
 | --- | --- |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | 계획하고, 쓰고, 확인하고, 답하는 채팅 모델. OpenAI 호환 `/chat/completions`라면 무엇이든 된다. 기본값이 없어서 주소와 모델을 모두 정하기 전에는 아무것도 쓰지 않는다 |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | 계획하고, 쓰고, 확인하고, 답하는 채팅 모델. OpenAI 호환 `/chat/completions`라면 무엇이든 된다. 여기서든 화면에서든 모델을 고르기 전에는 아무것도 쓰지 않는다 |
 | `LLM_PROVIDER`, `LLM_REASONING` | 어떤 서버인지(`openrouter`, `vllm`, `openai`. 비우면 주소로 판단)와 모델이 얼마나 생각할지(기본 `off`) |
 | `LLM_MODEL_WRITE`, `LLM_MODEL_VERIFY`, `LLM_MODEL_PLAN`, `LLM_MODEL_ANSWER` | 같은 엔드포인트에서 단계마다 쓸 모델 |
 | `LLM_CONTEXT_TOKENS`, `LLM_MAX_OUTPUT_TOKENS` | 호출마다 넣는 입력의 한도와 가장 긴 답. 실제로 돌리는 모델에 맞춘다 |
@@ -406,7 +408,8 @@ MCP를 쓰지 않는 클라이언트는 같은 헤더로 `GET /api/agent/search?
 | `RERANK_BASE_URL`, `RERANK_MODEL`, `RERANK_MIN_SCORE` | `/rerank` 엔드포인트와, 그보다 낮으면 결과로 치지 않는 점수(`bge-reranker-v2-m3`는 `0.01`) |
 | `VISION_MODEL`, `VISION_BASE_URL`, `VISION_PROVIDER` | 그림과 스캔한 쪽을 읽는 모델. 비우면 그림은 남기되 읽지 않는다 |
 | `LAYOUT_BASE_URL` | 괘선 없이 인쇄한 PDF 표를 위한 Docling Serve |
-| `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | 첫 관리자의 비밀번호, 믿을 수 있는 서버가 사용자 대신 쓰는 토큰 |
+| `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | 처음 연 사람이 관리자를 만들지 못하게 할 때의 첫 관리자 비밀번호, 믿을 수 있는 서버가 사용자 대신 쓰는 토큰 |
+| `PERSONAL_TOKENS` | 사람이 자기 어시스턴트를 연결할 수 있는지(기본 `on`) |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | 로그인 없이 읽기, OpenID Connect 공급자로 통합 로그인 |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | 사이트 전체 화면 언어(`en` 또는 `ko`)와 글을 쓰는 언어 |
 | `WATCH_DIR`, `PATROL_MINUTES` | 새 파일을 지켜보는 폴더, 순찰 회차 사이의 분 |
@@ -463,7 +466,7 @@ MCP를 쓰지 않는 클라이언트는 같은 헤더로 `GET /api/agent/search?
 | `docker/` | 이미지: `server`(API, 작업자, CLI), `web`(nginx), `opensearch`(nori 포함), `postgres` |
 | `compose.yaml`, `compose.dev.yaml`, `compose.models.yaml` | 운영 스택, 개발용 기반 서비스, 직접 운영하는 GPU 서버의 모델 |
 | `scripts/` | 오프라인 묶음, 백업, GPU 서버 점검과 SSH 터널, 시연, 릴리스 점검 |
-| `examples/demo/` | 지어낸 시연 자료, 그 정답, 미리 만든 시연 위키 |
+| `examples/sample/`, `examples/demo/` | 새로 설치한 곳에서 불러오는 완성된 위키. 지어낸 시연 자료와 그 정답 |
 | `docs/` | 문서 |
 
 ## 현황과 한계

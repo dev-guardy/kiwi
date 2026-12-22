@@ -27,7 +27,7 @@ import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
 import { verifierMessage } from './calls.ts';
 import { numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
-import { CITE, exempt, isTableRow, setCites } from './lines.ts';
+import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
 import type { DocInfo, Ev } from './types.ts';
 
 /**
@@ -317,5 +317,7 @@ export async function verify(
   // finds anything kept: on the pages long enough to need chunks, the evidence is most of the bill.
   await run(chunks[0]!, 0);
   await Promise.all(chunks.slice(1).map((chunk, c) => run(chunk, c + 1)));
+  for (const i of goneWithTheirList(lines, new Set(lines.flatMap((_, i) => (out[i] === null ? [i] : [])))))
+    out[i] = null;
   return { lines: out, summary: outSummary, stats, notes, support, held };
 }

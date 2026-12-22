@@ -4,7 +4,7 @@
 
 KiWi uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`. One number covers the
 whole project: the root, `server/` and `web/` `package.json` files carry the same version, and the four
-images are tagged with it (`kiwi/server:0.2.0`, …). `KIWI_VERSION` in `.env` picks the images a
+images are tagged with it (`ghcr.io/dev-guardy/kiwi-server:0.2.0`, …). `KIWI_VERSION` in `.env` picks the images a
 deployment runs.
 
 **Breaking changes.** For people who run KiWi, these are breaking:
@@ -42,8 +42,10 @@ and in the clone command of the two READMEs' quick start.
 
 ## Making a release
 
-There is no release workflow yet: images are built and published by hand, and where they are
-published (a registry, release attachments) is for the maintainers to decide. The steps:
+Pushing a tag `vX.Y.Z` does the building: `.github/workflows/release.yml` checks that the tag, the
+three `package.json` files and the changelog name the same version, builds the four images for x86-64
+and arm64, publishes them to `ghcr.io/dev-guardy/kiwi-<image>`, and drafts the GitHub release. What
+comes before the tag and after the draft is done by a person:
 
 1. **Start from a green `main`.** CI passes on the commit to be released, including the image builds.
 2. **Run what CI cannot.**
@@ -59,19 +61,22 @@ published (a registry, release attachments) is for the maintainers to decide. Th
    - Read [docs/THIRD_PARTY.md](THIRD_PARTY.md) for anything new.
 4. **Write the version.**
    - Set `"version"` in `package.json`, `server/package.json` and `web/package.json`.
-   - In the changelog, rename **Unreleased** to the version and date, then open a new empty
-     **Unreleased** above it.
+   - In the changelog, rename **Unreleased** to `## [X.Y.Z] - YYYY-MM-DD` (the workflow looks for that
+     heading), then open a new empty **Unreleased** above it.
    - Bring [docs/STATUS.md](STATUS.md) up to date: the date of the check, and what moved between
      working, partial and defective.
    - Check that `README.md` and `README.ko.md` say the same.
    - Commit that as `Release X.Y.Z`.
-5. **Tag it.** `git tag -a vX.Y.Z -m "KiWi X.Y.Z"`, then push the commit and the tag.
-6. **Build.** `scripts/offline-bundle.sh` builds the four images tagged `X.Y.Z` and `latest`, and
-   writes the bundle for closed networks with its SHA-256 checksum. Build once per target platform
-   (`PLATFORM=linux/amd64`, `linux/arm64`).
-7. **Publish.** Create the GitHub release from the tag with the changelog section as its notes, and
-   attach the bundles and their checksums. Push the images wherever the maintainers have chosen.
-8. **After.** Check that the release notes' upgrade steps work as written on a deployment of the
+5. **Tag it.** `git tag -a vX.Y.Z -m "KiWi X.Y.Z"`, then push the commit and the tag. The workflow
+   gives the images the version's tag, and `latest` unless the version is a pre-release (`X.Y.Z-rc.1`).
+   **The first time only:** a package a workflow makes is private. Open each of the four under the
+   owner's *Packages*, and under *Package settings* change its visibility to public.
+6. **Check what was published** on a machine that has none of it:
+   `KIWI_VERSION=X.Y.Z docker compose up -d` in an empty folder that holds only `compose.yaml`.
+7. **Build the bundles for closed networks.** `scripts/offline-bundle.sh`, once per target platform
+   (`PLATFORM=linux/amd64`, `linux/arm64`), writes each with its SHA-256 checksum.
+8. **Publish.** Read the drafted release, attach the bundles and their checksums, and publish it.
+9. **After.** Check that the release notes' upgrade steps work as written on a deployment of the
    previous release.
 
 A security fix follows the same steps, from the private advisory's branch. The advisory is

@@ -4,6 +4,7 @@ import { ensureAgents } from './agents/store.ts';
 import { app } from './api/app.ts';
 import { config } from './config.ts';
 import { guardProcess, limitStatements, migrate, sql, untilDatabase } from './db.ts';
+import { followModels } from './llm/chosen.ts';
 import { flushVisits, startUpkeep } from './popularity.ts';
 import { seed } from './seed.ts';
 import { flushUsage } from './usage.ts';
@@ -14,6 +15,7 @@ limitStatements(config.databaseStatementMs);
 await untilDatabase('start', async () => {
   await migrate();
   await seed();
+  await followModels();
   await ensureSeats();
   // The agent work is done as when no other is named: made once, from the general example (agents/store.ts).
   await ensureAgents();

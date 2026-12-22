@@ -3,7 +3,8 @@
  *
  * An administrator decides who reads what: accounts, their clearance and groups, the groups and
  * their members, the readers of each collection, the security groups of each source, and passwords. Each such change is recorded here
- * with who made it, in the transaction that makes it, so a change is never without its record.
+ * with who made it, in the transaction that makes it, so a change is never without its record. So is what people do with
+ * the way into their own account: a new password, and the tokens they make for their tools.
  *
  * An administrator may change their own rights: add themselves to a group or to a collection's
  * readers, raise their own clearance. Forbidding it would not stop it (the same administrator can
@@ -17,6 +18,8 @@ export type AccessAction =
   | 'user.created'
   | 'user.changed'
   | 'user.password_reset'
+  | 'user.token_made'
+  | 'user.token_revoked'
   | 'group.created'
   | 'group.renamed'
   | 'group.deleted'
@@ -39,7 +42,11 @@ export interface AccessChange {
 }
 
 /** Record one change, inside the transaction that makes it. */
-export async function recordAccessChange(tx: Tx | typeof sql, actor: Viewer, change: AccessChange): Promise<void> {
+export async function recordAccessChange(
+  tx: Tx | typeof sql,
+  actor: Pick<Viewer, 'userId' | 'login'>,
+  change: AccessChange,
+): Promise<void> {
   await tx`
     insert into access_changes (actor_id, actor_login, action, subject_type, subject_id, subject_name, own, before, after)
     values (${actor.userId || null}, ${actor.login}, ${change.action}, ${change.subject.type}, ${change.subject.id}, ${change.subject.name}, ${change.own},

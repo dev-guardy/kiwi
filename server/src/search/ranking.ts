@@ -5,7 +5,7 @@
 
 import { canSee, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
-import { figureDescription, withoutFigureMark } from '../segment/segmenter.ts';
+import { figureDescription, figureSnippet } from '../segment/segmenter.ts';
 import { matchAt } from './excerpt.ts';
 import { sourceLine, withoutTableSyntax } from './indexer.ts';
 import { alsoGiven, twoParts } from './parts.ts';
@@ -77,7 +77,8 @@ export const matchedFully = (h: OsHit<unknown>) => (h.matched_queries ?? []).som
 
 export function passageOf(h: OsHit<PassageSrc>, rank: number): Ranked {
   const s = h._source;
-  const snippet = joinMarks(h.highlight?.text?.[0]) ?? openingOf(s.text, 200);
+  const cut = joinMarks(h.highlight?.text?.[0]) ?? openingOf(s.text, 200);
+  const snippet = s.kind === 'figure' ? figureSnippet(cut) : cut;
   const at = matchAt(s.text, h.highlight?.text?.[0]);
   const source = sourceLine(s.issuers ?? [], s.as_of);
   return {
@@ -233,7 +234,7 @@ export async function figureHits(
     const lines = figureDescription(h._source.text).split('\n');
     const plain = lines.filter(reads).join(' ') || lines.join(' ');
     const highlighted = joinMarks(h.highlight?.text?.[0]);
-    const whole = highlighted === undefined ? undefined : withoutFigureMark(highlighted);
+    const whole = highlighted === undefined ? undefined : figureSnippet(highlighted);
     const marked = whole !== undefined && reads(whole) ? whole : undefined;
     out.push({
       segment_id: id,

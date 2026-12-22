@@ -77,17 +77,25 @@ export async function login(
 /** The viewer for a login name, for a trusted platform acting on a user's behalf. Cached as briefly as sessions are. */
 export async function viewerFromLogin(loginName: string | undefined): Promise<Viewer | undefined> {
   if (!loginName) return undefined;
-  const key = `login:${loginName}`;
+  return keptViewer(`login:${loginName}`, async () => {
+    const [u] = await sql<{ id: string }[]>`select id from users where login = ${loginName} and not disabled`;
+    return u && loadViewer(u.id);
+  });
+}
+
+/** Who the open sessions, the tokens in use and the users a platform acts for are, for fifteen seconds at a time. */
+const viewerCache = new TtlCache<Viewer>(15_000, 10_000);
+
+/** Who `key` stands for, asked again when what was kept is older than that. Nobody is not kept. */
+export async function keptViewer(key: string, find: () => Promise<Viewer | undefined>): Promise<Viewer | undefined> {
   const kept = viewerCache.get(key);
   if (kept) return kept;
-  const [u] = await sql<{ id: string }[]>`select id from users where login = ${loginName} and not disabled`;
-  const viewer = u ? await loadViewer(u.id) : undefined;
+  const viewer = await find();
   if (viewer) viewerCache.set(key, viewer);
   return viewer;
 }
-
-/** Who the open sessions and the users a platform acts for are, for fifteen seconds at a time. */
-const viewerCache = new TtlCache<Viewer>(15_000, 10_000);
+/** Drop one of them in this process: the session or token it stands for has ended. */
+export const forgetViewer = (key: string): void => viewerCache.delete(key);
 
 /** Drop cached permissions in this process, after an administrator changed users, groups or readers. Other processes catch up within the TTL. */
 export const forgetViewers = (): void => viewerCache.clear();
@@ -96,17 +104,14 @@ export const forgetViewers = (): void => viewerCache.clear();
 export async function viewerFromToken(token: string | undefined): Promise<Viewer | undefined> {
   if (!token) return undefined;
   const id = sha256(token);
-  const kept = viewerCache.get(id);
-  if (kept) return kept;
-  const [s] = await sql<{ user_id: string }[]>`select user_id from sessions where id = ${id} and expires_at > now()`;
-  if (!s) return undefined;
-  const viewer = await loadViewer(s.user_id);
-  if (viewer) viewerCache.set(id, viewer);
-  return viewer;
+  return keptViewer(id, async () => {
+    const [s] = await sql<{ user_id: string }[]>`select user_id from sessions where id = ${id} and expires_at > now()`;
+    return s && loadViewer(s.user_id);
+  });
 }
 
 export async function logout(token: string): Promise<void> {
   const id = sha256(token);
-  viewerCache.delete(id);
+  forgetViewer(id);
   await sql`delete from sessions where id = ${id}`;
 }

@@ -1,5 +1,6 @@
 /** English: the source of truth for which keys exist. Add an area file, then spread it here and in every other locale. */
 
+import { account } from './en/account';
 import { admin } from './en/admin';
 import { agents } from './en/agents';
 import { article } from './en/article';
@@ -34,6 +35,7 @@ export const en = {
   ...files,
   ...document,
   ...drive,
+  ...account,
   ...admin,
   ...office,
   ...mock,

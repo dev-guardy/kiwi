@@ -7,6 +7,7 @@ import { EDITORIAL_KINDS } from '../agents/profiles.ts';
 import { fairShare, keepSeats, leaveSeats, SEAT_STALE_SECONDS, takeSeats, workerGone } from '../agents/roster.ts';
 import { config } from '../config.ts';
 import { sql, type Tx } from '../db.ts';
+import { writerSet } from '../llm/client.ts';
 import { currentPause, Paused, runnableKinds } from '../pause.ts';
 import { sleep } from '../util/concurrency.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -161,6 +162,11 @@ export class Worker {
   /** How many running tasks the last stop handed back to the queue. */
   handedBack = 0;
 
+  /** The kinds of work this process may start now (pause.ts). */
+  private async runnable(): Promise<string[]> {
+    return runnableKinds([...this.handlers.keys()], { paused: !!(await currentPause()), writer: writerSet() });
+  }
+
   /**
    * Take the next task. `seats` are the free seats of this process.
    *
@@ -170,7 +176,7 @@ export class Worker {
    */
   private async claim(seats: string[] = []): Promise<TaskRow | undefined> {
     // While the agents are paused, work that calls a model waits where it is, orders included (pause.ts).
-    const kinds = runnableKinds([...this.handlers.keys()], !!(await currentPause()));
+    const kinds = await this.runnable();
     if (kinds.length === 0) return undefined;
     if (seats.length) {
       const mine = await this.take(sql`q.agent_id = any(${seats})`, kinds, seats);
@@ -622,7 +628,7 @@ export class Worker {
       await sleep(250);
       // Only kinds this worker handles count: other kinds are someone else's work. What a pause
       // holds back is not waited for either: it would be waited for until someone resumes.
-      const kinds = runnableKinds([...this.handlers.keys()], !!(await currentPause()));
+      const kinds = await this.runnable();
       // What the day's budget holds back is not waited for: it would be waited for until tomorrow.
       const cap = openUpTo((await budgetState()).open);
       const [row] = await sql<{ n: number }[]>`

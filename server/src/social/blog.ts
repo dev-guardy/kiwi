@@ -29,7 +29,7 @@ import { readState, writeState } from '../tasks/state.ts';
 import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normForHash, normName, truncate } from '../util/text.ts';
-import { ground, plainOf } from './ground.ts';
+import { dekOf, ground, plainOf } from './ground.ts';
 import { lensFor, lensForTurn, permissionOf } from './lens.ts';
 import {
   citedBy,
@@ -443,16 +443,16 @@ async function writePost(
   const perm = permissionOf([...m.shown.docs.values()], m.pages);
   const topicId = randomId('top');
   const shownIds = m.shown.ev.map((e) => e.id);
+  const dek = dekOf(choice.title, reply.dek, choice.dek);
   await sql.begin(async (tx) => {
     await tx`
       insert into topics (id, kind, name, name_norm, descriptor, page_kind, dirty, dirty_reasons)
-      values (${topicId}, 'post', ${choice.title}, ${normName(choice.title)}, ${reply.dek || choice.dek}, ${choice.form}, false, '[]')`;
+      values (${topicId}, 'post', ${choice.title}, ${normName(choice.title)}, ${dek}, ${choice.form}, false, '[]')`;
     if (shownIds.length)
       await tx`insert into topic_evidence ${tx(
         m.shown.ev.map((e) => ({ topic_id: topicId, segment_id: e.id, document_id: e.document_id, origin: 'post' })),
       )} on conflict do nothing`;
   });
-  const dek = (reply.dek || choice.dek).replace(/\[S?\d+\]/g, '').trim();
   const stored = await storeRevision({
     topic: { id: topicId, kind: 'post', name: choice.title },
     variant: perm,

@@ -1299,29 +1299,29 @@
 
 /* An empty page made on purpose: one of the Office's kiwis at the matching task, on a round plate of its own so that
    its dark outline reads on either paper. */
-.blog-empty {
+:is(.blog-empty, .feed-empty) {
   padding: var(--sp-24) var(--sp-8);
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-3);
   text-align: center;
 }
-.blog-empty .empty-state {
+:is(.blog-empty, .feed-empty) .empty-state {
   display: grid;
   justify-items: center;
   gap: var(--sp-3);
   padding: 0;
 }
-.blog-empty .empty-state > :is(b, h1) {
+:is(.blog-empty, .feed-empty) .empty-state > :is(b, h1) {
   margin: 0;
   font-size: var(--fs-h4);
 }
-.blog-empty .empty-state p {
+:is(.blog-empty, .feed-empty) .empty-state p {
   margin: 0 auto;
 }
-.blog-empty .empty-state .btn {
+:is(.blog-empty, .feed-empty) .empty-state .btn {
   margin-top: var(--sp-6);
 }
-.blog-empty .kiwi-plate {
+:is(.blog-empty, .feed-empty) .kiwi-plate {
   margin-bottom: var(--sp-4);
 }
 
@@ -1756,7 +1756,7 @@
   padding: var(--sp-16) var(--edge) var(--sp-40);
 }
 /* With no cards across the top, the list keeps the distance the cards would have kept from the head. */
-.wiki-home > .place-head + .wiki-body {
+:is(.wiki-home, .blog-front) > .place-head + :is(.wiki-body, .blog-body) {
   margin-top: var(--sp-12);
 }
 /* A page across sources: what kind of page it is, its name, what it says, and from how many sources, when. */
@@ -2882,14 +2882,6 @@
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-ui);
-}
-.feed-empty {
-  padding: var(--sp-8) var(--sp-10);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-3);
-}
-.feed-empty .kiwi-plate {
-  margin-bottom: var(--sp-6);
 }
 /* A kiwi of the Office in an empty place (social.tsx, KiwiPlate), on a round plate, so that its dark outline reads on
    the dark paper too. */

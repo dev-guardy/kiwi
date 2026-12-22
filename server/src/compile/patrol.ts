@@ -17,6 +17,7 @@ import { knowledgeRound } from '../knowledge/upkeep.ts';
 import { writerModel } from '../llm/client.ts';
 import { currentPause } from '../pause.ts';
 import { agentsRound } from '../review/sweep.ts';
+import { loadedSample } from '../sample/loaded.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
 import { getSetting } from '../settings.ts';
@@ -327,6 +328,8 @@ interface Looked {
  * written now as well, they would be written twice.
  */
 async function lookAhead(walk: RefreshWalk, replanning: boolean): Promise<Looked[]> {
+  // A sample is there to be looked at: whoever connects a model to try it does not pay for writing it all again.
+  const sample = await loadedSample();
   // Whether a page is of an older recipe and not held by a person.
   const stale = sql`
     coalesce(a.status <> 'retired' and t.status = 'active' and not t.dirty
@@ -334,6 +337,7 @@ async function lookAhead(walk: RefreshWalk, replanning: boolean): Promise<Looked
       and not (r.meta ? 'human')
       -- A page locked against the agents is left as it is (compile/proposals.ts).
       and a.ai_mode is distinct from 'locked'
+      ${sample ? sql`and r.created_at > ${sample.loaded_at}` : sql``}
       ${
         replanning
           ? sql`and not (t.kind in ('doc', 'section') and exists (select 1 from document_coverage c where c.document_id = t.document_id and (c.held_tokens > ${overviewHold()} or c.oversized_pages > 0)))`

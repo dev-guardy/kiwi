@@ -82,7 +82,9 @@ function toStored(text: string, idOf: (n: number) => string | undefined): { text
           .join('') || whole.replace(/^\[/, '\\[')
       );
     })
-    .replace(/\{\{원문\s*[:：]\s*(\d+)\s*\}\}/g, (_, n: string) => {
+    // Named in the language the pages are written in (server: content words `embed`, `calc`).
+    .replace(/\{\{calc\s*[:：]\s*([^{}]*?)\s*\}\}/gi, '{{계산:$1}}')
+    .replace(/\{\{(?:원문|source)\s*[:：]\s*(\d+)\s*\}\}/gi, (_, n: string) => {
       const id = idOf(Number(n));
       if (!id) unknown.add(n);
       return id ? `{{원문:${id}}}` : '';

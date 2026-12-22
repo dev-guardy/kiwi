@@ -48,6 +48,7 @@ export const common: Record<keyof typeof en, string> = {
 
   'task.parse': '분석',
   'task.link': '연결',
+  'task.reindex': '검색 색인 채우기',
   'task.index_document': '색인',
   'task.plan': '기획',
   'task.write': '집필',

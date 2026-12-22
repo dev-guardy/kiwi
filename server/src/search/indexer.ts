@@ -3,6 +3,7 @@ import { citedIds, stripMarks } from '../compile/markup.ts';
 import { isDetailLine } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
+import { figureForReader } from '../segment/segmenter.ts';
 import { chosungKey, jamoKey, syllableKey } from '../util/hangul.ts';
 import { normName } from '../util/text.ts';
 import { type BulkOp, bulk, os } from './os.ts';
@@ -417,7 +418,7 @@ export function withQuotesShown(body: string, texts: ReadonlyMap<string, string>
     QUOTE_MARK,
     (mark, id: string) => {
       const text = texts.get(id)?.trim();
-      return text ? `${text}\n[@${id}]` : mark;
+      return text ? `${figureForReader(text)}\n[@${id}]` : mark;
     },
   );
 }

@@ -11,8 +11,15 @@ export const api = {
   'auth.unknownUser': 'This user is not registered in KiWi.',
   'auth.nameUser': 'Name the user the request is made for.',
   'auth.signIn': 'Sign in to continue.',
+  'auth.tokenEnded': 'This token is not valid. It was taken back, or its time is over.',
+  'account.tokens.off': 'Personal tokens are turned off on this server.',
+  'account.tokens.max': 'There can be at most {max} tokens. Take one back first.',
+  'account.tokens.missing': 'This token is no longer there.',
+  'account.password.wrong': 'The present password is incorrect.',
+  'account.password.elsewhere': 'This account signs in through single sign-on. Its password is changed there.',
   'auth.adminsOnly': 'Only an administrator can do this.',
   'auth.guest': 'Guest',
+  'setup.done': 'This KiWi has an administrator already. Sign in instead.',
 
   'answer.limited': 'Too many questions in a short time. Try again in a minute, or sign in to ask without a limit.',
   'answer.failed': 'The answer could not be written.',
@@ -89,6 +96,9 @@ export const api = {
   'seed.admin': 'Administrator',
 
   // What a refused value is called: "{label}: …".
+  'field.language': 'Language',
+  'field.address': 'Address',
+  'field.model': 'Model',
   'field.login': 'ID',
   'field.name': 'Name',
   'field.clearance': 'Level',
@@ -115,6 +125,6 @@ export const api = {
   'validate.bool': '{label}: must be true or false.',
   'validate.list': '{label}: the list is not valid.',
   'validate.listMax': '{label}: at most {max} at a time.',
-  'validate.password.min': 'The password must be at least 8 characters.',
+  'validate.password.min': 'The password must be at least {min} characters.',
   'validate.password.max': 'The password cannot be longer than 200 characters.',
 } as const;

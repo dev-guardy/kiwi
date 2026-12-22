@@ -18,7 +18,7 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   took 120. A page asks the database for what it shows in three rounds rather than thirty. Migration 052 adds the
   indexes.
 - A search asks for its key words, its other names and its vector side by side, and says where its time went
-  (`Server-Timing`). What people type is no longer kept in the database as vectors.
+  (`Server-Timing`). What people type is no longer kept in the database as vectors. Its answer is half the size.
 - Files and pictures are sent as they are read from the disk, in parts where a viewer asks for a part, and not again
   to a browser that has them.
 - The pages listed as leading to a page are the ones most linked to, and sixty of those the reader may read; sixty of
@@ -174,8 +174,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   from what search gave of them, most of them the pictures their numbers are read from. `cli reindex` brings an index
   up to date.
 - The project is named KiWi, and was called AIWiki before. Everything that carried the old name
-  carries the new one: the packages (`kiwi`, `@kiwi/server`, `@kiwi/web`), the images (`kiwi/server`,
-  `kiwi/web`, `kiwi/postgres`, `kiwi/opensearch`) and the command in them (`kiwi`), the settings
+  carries the new one: the packages (`kiwi`, `@kiwi/server`, `@kiwi/web`), the images (`kiwi-server`,
+  `kiwi-web`, `kiwi-postgres`, `kiwi-opensearch`) and the command in them (`kiwi`), the settings
   (`KIWI_SERVICE_TOKEN`, `KIWI_ADMIN_PASSWORD`, `KIWI_VERSION`), the defaults of `DATABASE_URL` and
   `INDEX_PREFIX`, the session cookie, the header an assistant names its user by (`X-KiWi-User`), the crawler's
   name (`KiWiBot`), the formats of an export and of an agent's profile, and the browser's saved settings. An
@@ -183,6 +183,24 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   `INDEX_PREFIX` to them.
 
 ### Added
+
+- A new installation starts with `docker compose up -d` and nothing else. No `.env` is needed: the first page makes the
+  administrator (where `KIWI_ADMIN_PASSWORD` is empty), and **Admin → Overview** leads through what comes next.
+- Models are chosen in the console (**Admin → Models**): OpenRouter, OpenAI, Ollama or any OpenAI-compatible server. The
+  page lists what the service offers, tries each model before it is used (that it answers in JSON, that its vectors have
+  the index's length, that it sees a picture, that its context window is long enough), and says in words what is wrong.
+  A model named in `.env` stays the operator's and is shown as such. The keys are kept in the database and never sent
+  to a browser.
+- The context window of a model is read from its server (OpenRouter, vLLM, Ollama, LM Studio, llama.cpp) and what is
+  sent is fitted to it. Ollama's default window of 4,096 tokens cut pages off without a word; it is now refused with
+  the setting that widens it.
+- Finished wikis to look round before any model is connected: one in English from five NIST publications, one in Korean
+  from the demo corpus. **Admin → Overview → Load the sample**, or `kiwi cli sample load <en|ko>`; cleared as easily.
+- People connect their own assistants (Claude Code, Codex, Cursor, VS Code, Gemini CLI, any MCP client) under **My
+  account**: a token of their own, with the lines to paste. It reads what its owner may read, changes nothing, and is
+  taken back in one click. `PERSONAL_TOKENS=off` turns this off. Migration 053.
+- People change their own password, under **My account**. Their other sessions end.
+- A release builds the images for x86-64 and arm64 and publishes them to `ghcr.io/dev-guardy` (`release.yml`).
 
 - Search reads what is asked about apart from how it is asked. The morphological analyzer's parts of speech say which
   words of a query those are (nouns, numbers, words in other scripts); pronouns, adverbs, verbs, endings and particles
@@ -535,6 +553,29 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   side by side are parted by a rule, and the list of its contents names each heading once, where it starts.
 
 ### Fixed
+
+- A search while the search engine is down or its index is being made again says so (503, or `degraded: index`) where it
+  answered "no results"; an empty answer is no longer kept for the next person who asks.
+- An index that is lost is made again from the database by itself.
+- On a disk that is nearly full by percentage but has tens of gigabytes left, OpenSearch no longer refuses to write: its
+  limits are in gigabytes (`OPENSEARCH_DISK_LOW`, `_HIGH`, `_FLOOD`).
+- A model going round in circles is stopped once it does, not at its token limit, whatever it was asked: a loop of line
+  breaks and one of any words are both told, in every reply that is JSON. It is asked once more, less predictably; a
+  picture's reading made before the loop is kept. On a development wiki some hundred replies a week had been paid for to
+  the last token and thrown away, a minute or two each. A streamed reply that breaks off is asked for again; it was
+  taken as whole.
+- The first page, the wiki's front and the blog's figures follow a change at once on a small wiki: how long an answer is
+  kept goes by what it cost to work out. A new installation showed "No sources yet" for minutes after its first source.
+- The posts and threads beside a search's results are those about what was asked. "What is a …?" found, and marked,
+  every post with an "is" and an "a" in it.
+- An English wiki shows its own words where a picture or a quotation is searched, quoted, edited or read by an assistant:
+  the marks these are stored with are Korean, and showed. Quotations found by search follow with `cli reindex`.
+- The line under a post's title is no longer the title said again.
+- A list a page lost the cited items of is not left with only its shortest one: an item let stand without a citation goes
+  with the others of its list.
+- A sentence cited before its full stop and again after it is cited once.
+- The words read in a picture keep their lines, where a model wrote its line breaks out as `\n`.
+- An address that names no board says the page is not there, not that the board is empty.
 
 - A picture asked for at a width the server makes (now 320, 480 and 760 pixels) is sent re-encoded when it is heavy,
   however near that width it is: a screenshot kept as a large PNG was sent whole. Cards and the citation popup asked

@@ -1774,29 +1774,6 @@ button.chip:hover {
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
-/* No source yet: the fact, and the way to give the wiki its first. */
-.home-first {
-  margin-top: var(--sp-24);
-  text-align: center;
-}
-.home-first h2 {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-h4);
-  letter-spacing: var(--ls-1);
-}
-.home-first p {
-  margin: 0 auto var(--sp-10);
-  max-width: 30rem;
-  color: var(--text-2);
-}
-.home-first .home-first-ask {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-ui);
-}
-.home-failed {
-  margin-top: var(--sp-24);
-}
 /* A phone: the logo smaller and the box lower, so the list starts in the first screen. */
 @media (max-width: 680px) {
   .home-logo {
@@ -1821,7 +1798,6 @@ button.chip:hover {
 /* No source yet: what the wiki does with one, and the way to give it the first. */
 .home-first {
   width: 100%;
-  max-width: 42.5rem;
   margin-top: var(--sp-16);
   padding: var(--sp-12);
   border: 1px solid var(--line);
@@ -1833,7 +1809,9 @@ button.chip:hover {
   font-size: var(--fs-h4);
 }
 .home-first p {
-  margin: 0 0 var(--sp-10);
+  max-width: 32rem;
+  margin: 0 auto var(--sp-10);
+  text-wrap: balance;
   color: var(--text-2);
   line-height: var(--lh-prose);
 }
@@ -6523,6 +6501,12 @@ ins.d {
   margin: 0 0 var(--sp-12);
   color: var(--text-2);
   font-size: var(--fs-ui);
+}
+.login-card > p.login-hint {
+  margin-top: calc(var(--sp-4) * -1);
+  text-align: start;
+  font-size: var(--fs-small);
+  color: var(--text-3);
 }
 /* Single sign-on: the one button that leaves for the organisation's own login page. */
 .login-sso {

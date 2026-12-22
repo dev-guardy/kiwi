@@ -28,7 +28,7 @@
   <a href="#see-it-work">Screenshots</a> ·
   <a href="#results">Benchmarks</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="docs/DEMO.md">Demo</a> ·
+  <a href="#using-it-from-an-ai-assistant">MCP</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
@@ -41,8 +41,8 @@ kind: regulations, standards, reports, slide decks, spreadsheets, scanned pages,
 write wiki pages from them with a citation on every line, verify each line against its source in a separate call, and
 keep the pages current: when a new edition of a source arrives, they find the passages that changed and amend only
 the lines that relied on them. People and LLM assistants then search the pages and the sources through one engine,
-over MCP or REST, under the same permissions. Nothing in it calls out except to the model servers you configure:
-OpenRouter while you try it, vLLM and Text Embeddings Inference on your own GPUs inside an air-gapped network.
+over MCP or REST, under the same permissions. Nothing in it calls out except to the model servers you choose: a
+hosted one while you try it, Ollama on your own machine, or vLLM on your own GPUs inside an air-gapped network.
 
 If you have read Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f), in
 which knowledge is "compiled once and then kept current, not re-derived on every query", KiWi is that idea built for
@@ -61,6 +61,35 @@ and a citation on every line.
   more; tables recovered, figures and scans read by a vision model; the interface and the pages in English or Korean.
 - **Measured.** Ahead of or level with the best of twelve RAG techniques on three of four public benchmarks
   ([results](#results)).
+
+## Quick start
+
+You need Docker with Compose 2.24 or newer and about 4 GB of free memory. No account, no key and no settings file.
+
+```bash
+git clone https://github.com/dev-guardy/kiwi.git && cd kiwi
+docker compose up -d
+```
+
+Open <http://localhost:8080> when the containers are up; the first start fetches or builds the images, which takes a
+few minutes.
+
+1. **Make the administrator.** The first page asks for a name and a password.
+2. **Look round a finished wiki.** On **Admin**, *Load the sample* puts in a wiki the agents wrote from five NIST
+   publications, with its sources, blog and community. It is read and searched without any model, and cleared away
+   with one click.
+3. **Connect a model** under **Admin → Models** and upload files of your own. The page lists what the service offers,
+   tries the model you choose before it is used, and says what is wrong when it does not answer.
+
+| Where the model is | What it takes |
+| --- | --- |
+| [OpenRouter](https://openrouter.ai) | One key for all of it: writing (`deepseek/deepseek-v4-flash`, which the benchmarks were run with), search by meaning, reading pictures and reranking |
+| OpenAI | One key for writing, search by meaning and reading pictures |
+| [Ollama](https://ollama.com), on your own machine | A chat model, `ollama pull bge-m3` for search by meaning, and a context window of 32,000 tokens (`OLLAMA_CONTEXT_LENGTH=32768`). Nothing leaves the machine. How well a small model writes has not been measured |
+| Any OpenAI-compatible server | Its address: vLLM, llama.cpp, LM Studio, a gateway of your own. [`compose.models.yaml`](#on-your-own-servers) runs all of the models on one GPU server |
+
+Before you open it to others, set `POSTGRES_PASSWORD` in a `.env` beside `compose.yaml` and put HTTPS in front
+([docs/DEPLOY.md](docs/DEPLOY.md)). On a Linux host OpenSearch needs `sudo sysctl -w vm.max_map_count=262144`.
 
 ## See it work
 
@@ -106,37 +135,9 @@ own with roles, scope, working hours, a daily budget and a memory.
   <img alt="The nine kiwis at work in a row, each with the tool of its work" src="docs/brand/agents.gif" width="720">
 </p>
 
-## Quick start
+## On your own servers
 
-### Try it with a hosted model (OpenRouter)
-
-Requirements: Docker with Compose. The stack is PostgreSQL, OpenSearch, the API, a worker and the web app.
-
-```bash
-git clone https://github.com/dev-guardy/kiwi.git && cd kiwi
-cp .env.example .env
-```
-
-In `.env`, set:
-
-```bash
-POSTGRES_PASSWORD=<a long random string>
-KIWI_ADMIN_PASSWORD=<the first administrator's password>
-LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_API_KEY=<your OpenRouter key>
-LLM_MODEL=deepseek/deepseek-v4-flash      # the model the benchmarks were run with; any chat model works
-```
-
-```bash
-docker compose up -d --build
-docker compose exec api kiwi cli check   # what is configured and answers; prints no secret
-```
-
-Open <http://localhost:8080>, sign in as `admin` and upload files on the **Files** page. Search finds words until
-an embedding model is set (`EMBEDDING_BASE_URL`, any OpenAI-compatible `/embeddings` endpoint), and results are
-not reranked until a reranker is (`RERANK_BASE_URL`).
-
-### Run it on your own GPUs (vLLM, closed network)
+### On your own GPUs, or a closed network (vLLM)
 
 `compose.models.yaml` runs what the wiki needs a model for on one GPU server, with nothing calling out: vision
 (Qwen3-VL-8B on vLLM), embeddings (BGE-M3) and reranking (bge-reranker-v2-m3) on Text Embeddings Inference, the
@@ -189,8 +190,7 @@ pnpm dev:web                # http://127.0.0.1:3001
 
 The first start creates the administrator `admin` with the password in `KIWI_ADMIN_PASSWORD` (in development,
 `kiwi-admin` when it is empty). `pnpm demo` builds a small fictional corpus into a wiki of its own within a cost
-cap and serves it on 127.0.0.1:3200; `pnpm demo:sample` loads a prepared copy without any model
-([docs/DEMO.md](docs/DEMO.md)).
+cap and serves it on 127.0.0.1:3200 ([docs/DEMO.md](docs/DEMO.md)).
 
 <!-- results:begin -->
 ## Results
@@ -394,7 +394,8 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 
 - Collections with reader lists, groups, clearance levels, single sign-on over OpenID Connect, optional guest
   access with server-rendered pages, sitemaps and `llms.txt`.
-- An MCP server and a REST API for AI assistants, answering with the permissions of the person they work for.
+- An MCP server and a REST API for AI assistants, answering with the permissions of the person they work for: a
+  chat platform for all its users, or anyone's own assistant with a token they make themselves.
 - An administrator console for users, collections, agents, tasks, usage by source and the record of who may read
   what. The interface is in English and Korean, and pages are written in either.
 
@@ -402,15 +403,19 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 
 KiWi is an MCP server (Streamable HTTP, stateless) at `/mcp` with two tools: `search`, which returns the
 passages that bear on a question, best first, as text written for a model (or as JSON), and `open`, which opens
-what a result's `ref` points to. A trusted server sends the service token and the login of the person it asks
-for, and results are limited to what that person may read:
+what a result's `ref` points to.
 
-```
-Authorization: Bearer <KIWI_SERVICE_TOKEN>
-X-KiWi-User: <login of a user registered in KiWi>
+**Your own assistant.** Under your name, **My account → Connect an assistant** makes a token and gives the lines to
+paste for Claude Code, Codex, Cursor, VS Code, Gemini CLI or any other client. The assistant finds what you may read,
+as you, and changes nothing; it can be disconnected there at any time. For Claude Code the line is:
+
+```bash
+claude mcp add --transport http --scope user kiwi http://localhost:8080/mcp --header "Authorization: Bearer <token>"
 ```
 
-In LibreChat, for example (`librechat.yaml`; the login in KiWi must equal the user name in LibreChat):
+**A chat platform for everyone.** A trusted server sends the service token and the login of the person it asks for,
+and results are limited to what that person may read. In LibreChat, for example (`librechat.yaml`; the login in KiWi
+must equal the user name in LibreChat):
 
 ```yaml
 mcpServers:
@@ -422,18 +427,19 @@ mcpServers:
       X-KiWi-User: "{{LIBRECHAT_USER_USERNAME}}"
 ```
 
-Clients that do not speak MCP call `GET /api/agent/search?q=…` and `GET /api/agent/open?ref=…` with the same
+Programs that do not speak MCP call `GET /api/agent/search?q=…` and `GET /api/agent/open?ref=…` with the same
 headers. Keep the service token on the server side: whoever holds it can ask as any user. [docs/API.md](docs/API.md)
 describes both interfaces.
 
 ## Configuration
 
-All settings are environment variables. [.env.example](.env.example) lists them with comments, and
-`server/src/config.ts` is the authoritative list. The ones changed most often:
+The models are chosen in the console (**Admin → Models**) or, like every other setting, given as environment
+variables, which then hold. [.env.example](.env.example) lists them with comments, and `server/src/config.ts` is the
+authoritative list. The ones changed most often:
 
 | Variable | Meaning |
 | --- | --- |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | The chat model that plans, writes, verifies and answers: any OpenAI-compatible `/chat/completions` endpoint. No default: nothing is written until both the address and the model are set |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | The chat model that plans, writes, verifies and answers: any OpenAI-compatible `/chat/completions` endpoint. Nothing is written until a model is chosen, here or in the console |
 | `LLM_PROVIDER`, `LLM_REASONING` | What kind of server it is (`openrouter`, `vllm` or `openai`; empty: from the address) and how much its model thinks (`off` by default) |
 | `LLM_MODEL_WRITE`, `LLM_MODEL_VERIFY`, `LLM_MODEL_PLAN`, `LLM_MODEL_ANSWER` | A model per stage of the work, on the same endpoint |
 | `LLM_CONTEXT_TOKENS`, `LLM_MAX_OUTPUT_TOKENS` | Input budget and longest answer per call; size them to the model you run |
@@ -441,7 +447,8 @@ All settings are environment variables. [.env.example](.env.example) lists them 
 | `RERANK_BASE_URL`, `RERANK_MODEL`, `RERANK_MIN_SCORE` | A `/rerank` endpoint and the score under which a result is not one (`0.01` for `bge-reranker-v2-m3`) |
 | `VISION_MODEL`, `VISION_BASE_URL`, `VISION_PROVIDER` | The model that reads figures and scanned pages. Empty model: pictures are kept but not read |
 | `LAYOUT_BASE_URL` | Docling Serve, for PDF tables printed without ruling lines |
-| `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | The first administrator's password; the token a trusted server uses for its users |
+| `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | The first administrator's password, where the first visitor should not make the account; the token a trusted server uses for its users |
+| `PERSONAL_TOKENS` | Whether people may connect assistants of their own (`on` by default) |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | Reading without signing in; single sign-on with an OpenID Connect provider |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | The site-wide interface language (`en` or `ko`) and the language pages are written in |
 | `WATCH_DIR`, `PATROL_MINUTES` | A folder watched for new files; minutes between rounds of upkeep |
@@ -497,7 +504,7 @@ Every package, image, model and font, with its licence and the conditions it car
 | `docker/` | Images: `server` (API, worker, CLI), `web` (nginx), `opensearch` (with nori), `postgres` |
 | `compose.yaml`, `compose.dev.yaml`, `compose.models.yaml` | The production stack; development infrastructure; the models on a GPU server of your own |
 | `scripts/` | The offline bundle, backups, the GPU host check and SSH tunnel, the demo, release checks |
-| `examples/demo/` | The fictional demo corpus, its ground truth and a prepared demo wiki |
+| `examples/sample/`, `examples/demo/` | The finished wikis a new installation can load; the fictional demo corpus and its ground truth |
 | `docs/` | The documentation |
 
 ## Status and limitations

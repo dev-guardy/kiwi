@@ -11,7 +11,7 @@ import { checkPostPlan, cleanTags, type Offer, pick, readerNote, titleOverlap } 
 import { boardNamed, boardSlug, cleanBoards } from '../src/social/boards.ts';
 import { nextTurn } from '../src/social/clock.ts';
 import { lineAbout } from '../src/social/comments.ts';
-import { plainOf, tidy } from '../src/social/ground.ts';
+import { dekOf, plainOf, tidy } from '../src/social/ground.ts';
 import { classForTurn, commonLens, permissionOf, widestFirst } from '../src/social/lens.ts';
 import { hotness } from '../src/social/votes.ts';
 import { normName } from '../src/util/text.ts';
@@ -412,5 +412,15 @@ describe('a post’s update line', () => {
   });
   it('is not said when nothing a reader sees changed', () => {
     expect(readerNote('근거 번호를 정리했어요')).toBe('');
+  });
+});
+
+describe('the line under a title', () => {
+  it('is the first that says something the title does not, without its citations', () => {
+    expect(dekOf('Zero trust, step by step', 'Zero Trust: step by step.', 'Where to begin [S2]')).toBe(
+      'Where to begin',
+    );
+    expect(dekOf('Zero trust, step by step', 'What to do first')).toBe('What to do first');
+    expect(dekOf('견인 구역', '견인 구역', '')).toBe('');
   });
 });

@@ -42,9 +42,14 @@ export interface PauseState {
 /** The lanes whose tasks call a model, and do not start while paused. */
 export const PAUSED_LANES: ReadonlySet<Lane> = new Set<Lane>(['intake', 'model']);
 
-/** Of the kinds a worker handles, those it may start: all of them, or while paused only those calling no model. */
-export function runnableKinds(kinds: string[], paused: boolean): string[] {
-  return paused ? kinds.filter((k) => !PAUSED_LANES.has(laneOf(k))) : kinds;
+/**
+ * Of the kinds a worker handles, those it may start: all of them, or while paused only those calling no model. With no
+ * model to write with, files are read and searched all the same, and the work that needs one waits for it instead of
+ * failing: connecting a model (llm/chosen.ts) is then all it takes for the pages to be written.
+ */
+export function runnableKinds(kinds: string[], now: { paused: boolean; writer: boolean }): string[] {
+  if (now.paused) return kinds.filter((k) => !PAUSED_LANES.has(laneOf(k)));
+  return now.writer ? kinds : kinds.filter((k) => laneOf(k) !== 'model');
 }
 
 const clean = (raw: unknown): PauseState | null => {

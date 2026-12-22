@@ -130,73 +130,6 @@ function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSav
   );
 }
 
-type EditBy = 'members' | 'admins';
-const EDITORS: Array<[EditBy, Key]> = [
-  ['members', 'edit.setting_members'],
-  ['admins', 'edit.setting_admins'],
-];
-
-/** Who may edit pages by hand. */
-function EditRule({ value, onSaved, onOpen }: { value: EditBy; onSaved: () => Promise<void>; onOpen: OpenTab }) {
-  const t = useT();
-  const notify = useNotify();
-  const ids = useSettingIds();
-  const [shown, setShown] = useState(value);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (!saving) setShown(value);
-  }, [value, saving]);
-
-  const choose = async (next: EditBy) => {
-    if (next === shown || saving) return;
-    const before = shown;
-    setShown(next);
-    setSaving(true);
-    try {
-      const r = await patch<{ edit_by: EditBy }>('/api/admin/settings', { edit_by: next });
-      setShown(r.edit_by);
-      notify(t('edit.setting_saved'));
-      void onSaved();
-    } catch (e) {
-      setShown(before);
-      notify(errorText(e, t('error.request')), 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <SettingRow
-      title={t('edit.setting_title')}
-      hint={
-        <>
-          {t('edit.setting_note')}{' '}
-          <Rich
-            text={t('admin.settings.edited')}
-            parts={{
-              a: (label) => (
-                <button type="button" className="adm-link" onClick={() => onOpen('edited')}>
-                  {label}
-                </button>
-              ),
-            }}
-          />
-        </>
-      }
-      ids={ids}
-    >
-      <Choices
-        value={shown}
-        disabled={saving}
-        labelledBy={ids.title}
-        describedBy={ids.hint}
-        onChoose={(v) => void choose(v)}
-        options={EDITORS.map(([v, label]) => ({ value: v, label: t(label) }))}
-      />
-    </SettingRow>
-  );
-}
-
 /** Set in the server environment (GET /api/admin/overview): shown, not changed, here. */
 interface ServerSettings {
   guest_access: boolean;
@@ -280,6 +213,10 @@ function valueText(t: Translate, key: string, v: unknown): string {
     const b = v as { tokensPerDay?: number; reservePercent?: number };
     return `${t('admin.budget.tokens')} ${fmtNum(b.tokensPerDay ?? 0)} · ${t('admin.budget.reserve')} ${fmtNum(b.reservePercent ?? 0)}`;
   }
+  // A model chosen in the console, and the sample wiki.
+  if (typeof v === 'object' && v && 'model' in v && 'base_url' in v)
+    return `${(v as { model: string }).model} (${(v as { base_url: string }).base_url})`;
+  if (key === 'sample' && typeof v === 'object') return t(`admin.sample.${(v as { lang: string }).lang}` as Key);
   if (typeof v === 'object' && v && 'names' in v && 'hidden' in v) {
     const c = v as { names: string[]; hidden: number };
     return [...c.names, ...(c.hidden ? [t.n('admin.settings.history.hidden', c.hidden)] : [])].join(', ') || '–';
@@ -426,7 +363,7 @@ function History() {
 /** What an administrator changes while the service runs, what the server was started with, and every change made. */
 export function SettingsTab({ onOpen }: { onOpen: OpenTab }) {
   const t = useT();
-  const { data, error, reload } = useLoad<OpsSettings & { edit_by?: EditBy }>('/api/admin/settings');
+  const { data, error, reload } = useLoad<OpsSettings>('/api/admin/settings');
   // The runners at their seats change by themselves; the line about them follows, slowly.
   useEvery(RELOAD_MS, reload);
 
@@ -441,7 +378,6 @@ export function SettingsTab({ onOpen }: { onOpen: OpenTab }) {
         <>
           <ul className="adm-settings">
             <UploadRule value={data.upload_by} onSaved={reload} />
-            <EditRule value={data.edit_by ?? 'members'} onSaved={reload} onOpen={onOpen} />
             <AgentsLink agents={data.agents} onOpen={onOpen} />
             <AiLink onOpen={onOpen} />
           </ul>

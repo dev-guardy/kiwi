@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { get, post, type User } from '../api';
 import { KiwiLogo } from '../components/brand';
-import { Eye } from '../components/icons';
 import { greet } from '../components/logoMotion';
+import { PasswordField } from '../components/PasswordField';
 import { useT } from '../i18n';
 import type { Key } from '../i18n/locales/en';
 
@@ -36,8 +36,6 @@ export function LoginPage({
   onCancel?: (() => void) | undefined;
 }) {
   const [login, setLogin] = useState('');
-  const passwordId = useId();
-  const [reveal, setReveal] = useState(false);
   const [password, setPassword] = useState('');
   const t = useT();
   // What the server said about a password sign-in, in its words; a failed single sign-on is explained in ours.
@@ -60,7 +58,6 @@ export function LoginPage({
     e.preventDefault();
     if (busy || !login || !password) return;
     setBusy(true);
-    setReveal(false);
     setError('');
     setSsoError(null);
     try {
@@ -102,34 +99,7 @@ export function LoginPage({
                 autoComplete="username"
               />
             </label>
-            <div className="field">
-              <label htmlFor={passwordId}>
-                <span>{t('login.password')}</span>
-              </label>
-              <div className="password-field">
-                <input
-                  id={passwordId}
-                  type={reveal ? 'text' : 'password'}
-                  readOnly={busy}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={busy}
-                  aria-controls={passwordId}
-                  aria-label={t(reveal ? 'login.hidePassword' : 'login.showPassword')}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setReveal((old) => !old)}
-                >
-                  <Eye size={18} closed={reveal} />
-                </button>
-              </div>
-            </div>
+            <PasswordField value={password} onChange={setPassword} busy={busy} autoComplete="current-password" />
           </>
         )}
         {(error || ssoError) && (

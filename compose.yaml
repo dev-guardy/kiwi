@@ -1,12 +1,19 @@
-# KiWi, production stack. Operator's guide: docs/DEPLOY.md
+# KiWi. Operator's guide: docs/DEPLOY.md
 #
-#   cp .env.example .env      # set POSTGRES_PASSWORD, KIWI_ADMIN_PASSWORD, LLM_BASE_URL, LLM_MODEL
-#   docker compose up -d
+#   docker compose up -d      # then open http://localhost:8080
 #
-# Every setting and secret comes from .env, read when containers are created; nothing
-# is baked into an image. .env is used twice: for the ${...} references in this file,
-# and (env_file) as the environment of the API and the workers, so any setting the
-# server understands can be put there without touching this file.
+# Nothing has to be set first: whoever opens the page first makes the administrator's
+# account, looks at a finished sample wiki, and connects a model (Admin → Models). On a
+# server that others can reach, name that administrator beforehand: KIWI_ADMIN_PASSWORD in
+# a file named .env beside this one (.env.example has every setting).
+#
+# .env is read when containers are created; nothing is baked into an image. It is used
+# twice: for the ${...} references in this file, and (env_file) as the environment of the
+# API and the workers, so any setting the server understands can be put there without
+# touching this file.
+#
+# The images are pulled from the registry, or built from this folder where they are not
+# there: `docker compose up -d --build` always builds them.
 #
 # Only `web` publishes a port. PostgreSQL and OpenSearch are reachable from inside the
 # stack only. OpenSearch runs without its security plugin, so do not publish its port.
@@ -20,14 +27,15 @@ x-logging: &logging
 
 # API and worker are the same image with a different command.
 x-server: &server
-  image: kiwi/server:${KIWI_VERSION:-latest}
+  image: ghcr.io/dev-guardy/kiwi-server:${KIWI_VERSION:-latest}
   build:
     context: .
     dockerfile: docker/server/Dockerfile
   restart: unless-stopped
   init: true
   env_file:
-    - .env
+    - path: .env
+      required: false
   volumes:
     - data:/data
   # Model servers on this same machine are reachable as host.docker.internal.
@@ -41,29 +49,24 @@ x-server: &server
 
 # These win over the same names in .env.
 x-server-environment: &server-environment
-  DATABASE_URL: postgres://kiwi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/kiwi
+  DATABASE_URL: postgres://kiwi:${POSTGRES_PASSWORD:-kiwi}@postgres:5432/kiwi
   OPENSEARCH_URL: http://opensearch:9200
   DATA_DIR: /data
   HOST: 0.0.0.0
   PORT: "4100"
-  # Required, so that a forgotten value cannot fall back to a default: the seeded
-  # administrator would get a known (or empty) password, and an unset model address
-  # would fall back to an endpoint on the public internet.
-  KIWI_ADMIN_PASSWORD: ${KIWI_ADMIN_PASSWORD:?set KIWI_ADMIN_PASSWORD in .env}
-  LLM_BASE_URL: ${LLM_BASE_URL:?set LLM_BASE_URL in .env}
-  LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
 
 services:
   postgres:
-    image: kiwi/postgres:${KIWI_VERSION:-latest}
+    image: ghcr.io/dev-guardy/kiwi-postgres:${KIWI_VERSION:-latest}
     build:
       context: ./docker/postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: kiwi
       POSTGRES_USER: kiwi
-      # Applied when the volume is first initialised; changing it later does not change the database's password.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Only this stack's own containers reach the database: its port is not published. Applied when the volume is
+      # first initialised; changing it later does not change the database's password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kiwi}
     # Each API or worker process keeps up to 20 connections.
     command:
       - postgres
@@ -97,7 +100,7 @@ services:
 
   # OpenSearch with the Korean analyzer (nori). The index can always be rebuilt from PostgreSQL.
   opensearch:
-    image: kiwi/opensearch:${KIWI_VERSION:-latest}
+    image: ghcr.io/dev-guardy/kiwi-opensearch:${KIWI_VERSION:-latest}
     build:
       context: ./docker/opensearch
     restart: unless-stopped
@@ -106,8 +109,13 @@ services:
       DISABLE_SECURITY_PLUGIN: "true"
       DISABLE_INSTALL_DEMO_CONFIG: "true"
       bootstrap.memory_lock: "true"
+      # How much disk must stay free, in gigabytes: the defaults are shares of the disk, and refuse to make an index on
+      # a large disk that is nine tenths full although a hundred gigabytes are free.
+      cluster.routing.allocation.disk.watermark.low: ${OPENSEARCH_DISK_LOW:-4gb}
+      cluster.routing.allocation.disk.watermark.high: ${OPENSEARCH_DISK_HIGH:-3gb}
+      cluster.routing.allocation.disk.watermark.flood_stage: ${OPENSEARCH_DISK_FLOOD:-2gb}
       # Heap: about half of the memory meant for OpenSearch, and no more than 31g.
-      OPENSEARCH_JAVA_OPTS: "-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"
+      OPENSEARCH_JAVA_OPTS: "-Xms${OPENSEARCH_HEAP:-1g} -Xmx${OPENSEARCH_HEAP:-1g}"
     ulimits:
       memlock:
         soft: -1
@@ -186,7 +194,7 @@ services:
 
   # nginx: the app's static files, and /api and /mcp forwarded to the API.
   web:
-    image: kiwi/web:${KIWI_VERSION:-latest}
+    image: ghcr.io/dev-guardy/kiwi-web:${KIWI_VERSION:-latest}
     build:
       context: .
       dockerfile: docker/web/Dockerfile

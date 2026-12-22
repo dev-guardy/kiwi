@@ -151,6 +151,7 @@ export const files = page(() => import('./pages/Files').then((m) => m.FilesPage)
 export const recent = page(() => import('./pages/Recent').then((m) => m.RecentPage));
 export const office = page(() => import('./pages/Office').then((m) => m.OfficePage));
 export const admin = page(() => import('./pages/Admin').then((m) => m.AdminPage));
+export const account = page(() => import('./pages/Account').then((m) => m.AccountPage));
 export const wiki = page(() => import('./pages/Wiki').then((m) => m.WikiRedirect));
 export const wikiHome = page(() => import('./pages/WikiHome').then((m) => m.WikiHomePage));
 export const blog = page(() => import('./pages/Blog').then((m) => m.BlogPage));
@@ -271,6 +272,7 @@ const AHEAD: Array<[RegExp, Loader, ((m: RegExpExecArray, url: URL) => string[])
   // The office draws its room at once from this, then its live stream takes over (office/useOffice.ts).
   [/^\/office$/, office.load, () => ['/api/agents']],
   [/^\/admin$/, admin.load],
+  [/^\/account$/, account.load, () => ['/api/account']],
 ];
 
 /** A path as the patterns have it: the router takes "/docs/" for "/docs", and so does the server. */

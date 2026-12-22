@@ -26,6 +26,7 @@ export const page = {
   'page.recent.title': 'Recent changes',
   'page.login.title': 'Sign in',
   'page.office.title': 'Office',
+  'page.account.title': 'My account',
   'page.history.title': 'History',
   'page.review.title': 'Edit proposal',
   'page.notFound.title': 'There is no page at this address',

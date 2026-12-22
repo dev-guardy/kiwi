@@ -1,17 +1,15 @@
 # The demo and the evaluation suite
 
 KiWi comes with a small fictional corpus ([examples/demo](../examples/demo/README.md)), a
-command that turns it into a wiki, a prepared copy of that wiki for installations with no model
-yet, and an evaluation suite that checks the result against a written ground truth.
+command that turns it into a wiki, finished wikis to load where there is no model yet, and an
+evaluation suite that checks the result against a written ground truth.
 
 | Command | What it does |
 |---|---|
 | `pnpm demo` | Builds the demo wiki with the model in `.env`, within a cost cap, then serves it on http://127.0.0.1:3200 |
 | `pnpm demo:eval` | Runs the evaluation suite over the demo wiki; writes a Markdown and an HTML report |
 | `pnpm demo:down` | Removes the demo's database, search indices and data directory |
-| `pnpm demo:sample` | Loads the prepared demo wiki into this installation: readable and searchable with no model |
 | `pnpm demo:corpus` | Rebuilds `examples/demo/files` from `examples/demo/src` (`--check` only compares) |
-| `pnpm demo:snapshot` | Packs the finished demo wiki into `examples/demo/sample` |
 | `pnpm demo:agents` | Runs the demo twice under the same cap, with the default agent alone and with two reviewers beside it, each in its own database, and compares cost and results (`data/demo-agents/compare.md`); `--keep` keeps both databases |
 
 Words follow the [glossary](GLOSSARY.md): a *source* is an uploaded original, a *page* is what
@@ -88,14 +86,14 @@ evaluation suite after it. `pnpm demo:down` removes everything the demo made.
 
 | Model | Without it |
 |---|---|
-| Writer (`LLM_*`) | Nothing is written. `pnpm demo` refuses to start; load the sample instead. |
+| Writer (`LLM_*`) | Nothing is written. `pnpm demo` refuses to start; load [the sample](#without-a-model-the-sample) instead. |
 | Vision (`VISION_*`) | The scanned notice is reported as needing OCR and has no text; the picture slide of the deck has none either. The suite expects exactly that and says so. |
 | Embeddings (`EMBEDDING_*`) | Search is by keywords only (Korean through nori, English stemmed). |
 | Reranker (`RERANK_*`) | Results are ordered without it; recall at the top drops a little. |
 
 ## Try it yourself
 
-With the demo served (or the sample loaded, for the first three steps):
+With the demo served (or the Korean sample loaded, for the first two steps):
 
 1. **Read a page and check its evidence.** Open http://127.0.0.1:3200 and search for
    `견인 유예시간` (towing grace period). Open the page on the city regulation. Every sentence
@@ -148,46 +146,31 @@ repository's social preview (`docs/brand/social-preview.png`) are drawn from a r
 
 ## Without a model: the sample
 
-`examples/demo/sample` holds the demo wiki as a real run left it. It needs no model to read and
-search.
+`examples/sample` holds finished wikis that a real run left, one in English (five publications of NIST on
+cybersecurity and AI risk) and one in Korean (this demo corpus). A sample needs no model to read and search, so a new
+installation can show what KiWi makes before anything is configured.
 
-- `kiwi-demo.sql`: the database as plain SQL, one row per line. It has the definition of every
-  table, and the rows of only those a reader of the wiki needs: the sources and their passages,
-  the pages with their revisions, citations and links, what the agents decided and proposed, the
-  change feed, and the demo's two accounts (`admin`, `demo-member`) without password hashes.
-- `data.tar.gz`: the data directory, with the original files, page pictures and the run record.
-- `manifest.json`: the rows carried per table, the tables carried as definitions only, and
-  checksums.
+- **In the console:** a wiki with nothing in it offers the sample on **Admin → Overview**. One click loads it in a
+  second or two; the same place clears it away again, and the wiki is empty for your own files. It is not offered once
+  the wiki holds anything else.
+- **On the command line:** `docker compose exec api kiwi cli sample load en` (or `ko`), and `… sample clear`.
 
-The tables carried as definitions only are sign-ins and sessions, the task queue, model calls and
-spend, search and click logs, page views, settings and deletion records.
-`pnpm demo:snapshot` makes the sample from a finished demo and names the tables to carry rather
-than those to leave out. It refuses to write a dump holding a password hash, a path or name of
-the machine, a host address, a URL, a key or an e-mail address. It uses `PG_DUMP` (a pg_dump of
-the server's major version) when set, and otherwise the one in the development PostgreSQL
-container. The sample in the repository was made from the reference run below, before the Dongbu
-amendment joined the amendment phase.
+A sample is rows and files, checked against its manifest before anything is written:
 
-```bash
-pnpm infra:up && pnpm migrate     # an installation with an empty database, as in the README
-pnpm demo:sample                  # into the database, index and data directory .env names
-pnpm dev:api & pnpm dev:web       # then open http://127.0.0.1:3001
-```
+| File | What it holds |
+|---|---|
+| `manifest.json` | The language, what the sample is of, the model that wrote it, the rows of each table and a checksum of every file |
+| `rows.jsonl.gz` | The rows of the tables a reader of the wiki needs, one to a line: the sources and their passages, the pages with their revisions, citations and links, what the agents decided, posted and answered |
+| `files/`, `media/` | The original files and the pictures taken from them |
 
-`pnpm demo:sample` (`cli sample load examples/demo/sample`) checks the files against the
-manifest, refuses a database that holds any source, and asks for `--yes` before replacing the
-empty tables of an installation that has started once. It loads the dump in one transaction,
-applies newer migrations, sets the passwords of `admin` (from `KIWI_ADMIN_PASSWORD`, or the
-development default) and `demo-member` (`DEMO_MEMBER_PASSWORD`, or `kiwi-demo`), lifts a
-pause left by the demo's cost cap, unpacks the files and builds the search index from the
-database. Passages get vectors only if an embedding model is configured.
+Who made it does not go with it: accounts, sessions, settings, logs, spend and search history are never in a sample
+(`server/src/sample/tables.ts` names every table and which it is), and what an administrator did is the
+administrator's who loads it. `scripts/check-publish.mjs` reads the rows again on every change.
 
-In a Docker deployment (docs/DEPLOY.md), copy the directory into the API container and load it
-there:
+To save the wiki of an installation as a sample:
 
 ```bash
-docker compose cp examples/demo/sample api:/tmp/sample
-docker compose exec api kiwi cli sample load /tmp/sample --yes
+pnpm --filter @kiwi/server cli sample save ../examples/sample/en --lang en --about "What the sources are"
 ```
 
 ## The evaluation suite

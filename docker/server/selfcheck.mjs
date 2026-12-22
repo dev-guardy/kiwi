@@ -47,5 +47,9 @@ const { parseFile } = await import(`${src}/parse/index.ts`);
 const parsed = await parseFile(new TextEncoder().encode('제1조(목적) 이 규정은 점검을 위한 것이다.\n'), 'txt');
 if (parsed.lines.length === 0) throw new Error('text parser returned nothing');
 
+// The sample wikis a new installation offers.
+const { samples } = await import(`${src}/sample/place.ts`);
+if ((await samples()).length === 0) throw new Error('no sample wiki in the image');
+
 console.log(`selfcheck ok: ${files.length} modules (node ${process.version}, ${process.platform}/${process.arch})`);
 process.exit(0);

@@ -22,6 +22,20 @@ describe('citations', () => {
 });
 
 describe('citations of passages read again', () => {
+  it('cites a sentence once when a model cites it before the full stop and again after it', () => {
+    const ids = ['seg_a', 'seg_b', 'seg_c'];
+    const cited = (text: string) => resolveCitations(text, (n) => ids[n - 1]);
+    expect(cited('Docks need two approvals [S1]. [S1][S2]').text).toBe('Docks need two approvals [@seg_a][@seg_b].');
+    expect(cited('도크는 80개다[S1][S2].[S3][S1] 다음 문장이다[S3].').text).toBe(
+      '도크는 80개다[@seg_a][@seg_b][@seg_c]. 다음 문장이다[@seg_c].',
+    );
+    expect(cited('One thing.[S1] Another.[S2]').text).toBe('One thing.[@seg_a] Another.[@seg_b]');
+    // What a person wrote stands as they wrote it.
+    expect(resolveCitations('Two approvals[S1].[S2]', (n) => ids[n - 1], 'person').text).toBe(
+      'Two approvals[@seg_a].[@seg_b]',
+    );
+  });
+
   it('name the passage that holds them now, and two that come to name one are one', () => {
     const moved = new Map([
       ['seg_old1', 'seg_new1'],

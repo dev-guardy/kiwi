@@ -4,7 +4,7 @@
  * most every few seconds per process, so a change reaches every process quickly
  * without a query on each request.
  */
-import { sql } from './db.ts';
+import { sql, type Tx } from './db.ts';
 
 const TTL_MS = 3000;
 const cache = new Map<string, { value: unknown; at: number }>();
@@ -20,26 +20,47 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 /** A key whose value could be a secret is recorded as changed, never with its values (migrations/038_settings_changes.sql). */
 export const secretSetting = (key: string): boolean => /secret|token|password|(?:^|[._-])(?:api[._-]?)?key$/i.test(key);
 
-/**
- * Change a setting, and record the change with who made it and the value before, in one
- * transaction (settings_changes). Saving the value it already has records nothing.
- */
-export async function setSetting(key: string, value: unknown, by: string | null): Promise<void> {
-  await sql.begin(async (tx) => {
-    const [old] = await tx<{ value: unknown; same: boolean }[]>`
-      select value, value = ${tx.json(value as never)}::jsonb as same from settings where key = ${key} for update`;
+/** What a setting is changed to; `undefined` takes it away. */
+type Change = readonly [key: string, value: unknown];
+
+/** One change inside a transaction of the caller's, recorded with it. Once that is committed, `forgetSetting` has this process read it anew. */
+export async function changeSetting(tx: Tx, [key, value]: Change, by: string | null): Promise<void> {
+  const gone = value === undefined;
+  const json = gone ? null : tx.json(value as never);
+  const [old] = await tx<{ value: unknown; same: boolean }[]>`
+    select value, value = ${json}::jsonb as same from settings where key = ${key} for update`;
+  if (gone) {
+    if (!old) return;
+    await tx`delete from settings where key = ${key}`;
+  } else
     await tx`
-      insert into settings (key, value, updated_by) values (${key}, ${tx.json(value as never)}, ${by})
+      insert into settings (key, value, updated_by) values (${key}, ${json}, ${by})
       on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`;
-    if (old?.same) return;
-    const hide = secretSetting(key);
-    await tx`
-      insert into settings_changes (key, actor_id, actor_login, actor_name, before, after, redacted)
-      select ${key}, ${by}, u.login, u.name, ${hide || !old ? null : tx.json(old.value as never)}, ${hide ? null : tx.json(value as never)}, ${hide}
-      from (select 1) one left join users u on u.id = ${by}`;
-  });
-  cache.set(key, { value, at: Date.now() });
+  if (old?.same) return;
+  const hide = secretSetting(key);
+  await tx`
+    insert into settings_changes (key, actor_id, actor_login, actor_name, before, after, redacted)
+    select ${key}, ${by}, u.login, u.name, ${hide || !old ? null : tx.json(old.value as never)}, ${hide ? null : json}, ${hide}
+    from (select 1) one left join users u on u.id = ${by}`;
 }
+
+/**
+ * Change settings that belong together, and record each change with who made it and the value before, in one
+ * transaction (settings_changes): nobody reads one of them new and another old. Saving the value a setting already has
+ * records nothing.
+ */
+export async function setSettings(changes: readonly Change[], by: string | null): Promise<void> {
+  await sql.begin(async (tx) => {
+    for (const change of changes) await changeSetting(tx, change, by);
+  });
+  const at = Date.now();
+  for (const [key, value] of changes) cache.set(key, { value: value ?? null, at });
+}
+
+export const forgetSetting = (key: string): void => void cache.delete(key);
+
+export const setSetting = (key: string, value: unknown, by: string | null): Promise<void> =>
+  setSettings([[key, value]], by);
 
 /**
  * Who may add files. Administrators always. An administrator opens it to members in one of two ways:

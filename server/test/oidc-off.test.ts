@@ -1,5 +1,8 @@
 /** Without OIDC_ISSUER single sign-on does not exist: the routes answer nothing and the login form is told so. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The whole API is loaded inside the test, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 describe('single sign-on switched off', () => {
   it('offers no provider and has no routes', async () => {

@@ -8,8 +8,10 @@ import { canSee } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { aclFilters } from '../search/acl-filter.ts';
 import { os } from '../search/os.ts';
+import { markedWords } from '../search/queries.ts';
 import { judge } from '../search/query.ts';
 import { INDEX } from '../search/schema.ts';
+import { keyWords } from '../search/understand.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { plainSnippet } from '../util/text.ts';
 
@@ -64,6 +66,13 @@ export const SOCIAL_FLOOR = 0.3;
 
 /** The words of a query, each once, at most a dozen. Pure. */
 export const wordsOf = (text: string): string[] => [...new Set(text.split(/\s+/).filter(Boolean))].slice(0, 12);
+
+/** The words of a query that say what it is about: "What is a …" would find, and mark, every post with an "is" in it. */
+async function askedOf(text: string): Promise<string> {
+  const key = await keyWords(text);
+  return markedWords(key) ?? key;
+}
+
 /** How many words of a query a post or a thread must have: all of one or two, most of a longer one. Pure. */
 export const wordsNeeded = (n: number): number => (n <= 2 ? n : Math.ceil(n * 0.6));
 
@@ -137,7 +146,7 @@ export async function searchThreads(
   o: { size?: number; from?: number; judged?: boolean } = {},
 ): Promise<{ total: number; hits: ThreadHit[] }> {
   const text = q.replace(/\s+/g, ' ').trim();
-  const words = wordsOf(text);
+  const words = wordsOf(await askedOf(text));
   if (words.length === 0) return { total: 0, hits: [] };
   const size = Math.max(1, Math.min(50, o.size ?? 10));
   const need = wordsNeeded(words.length);
@@ -283,7 +292,7 @@ export interface PostHit {
  */
 export async function searchPosts(viewer: Viewer, q: string, size = 3): Promise<PostHit[]> {
   const text = q.replace(/\s+/g, ' ').trim();
-  const words = wordsOf(text);
+  const words = wordsOf(await askedOf(text));
   if (words.length === 0) return [];
   const need = wordsNeeded(words.length);
   try {

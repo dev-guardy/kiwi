@@ -367,6 +367,12 @@ export const Accepted = (p: P) => (
     <path d="m8 12.5 3 3 5-6" />
   </I>
 );
+export const Copy = (p: P) => (
+  <I {...p}>
+    <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" />
+    <path d="M15.5 5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5" />
+  </I>
+);
 export const Share = (p: P) => (
   <I {...p}>
     <path d="M12 15V4M8 8l4-4 4 4" />

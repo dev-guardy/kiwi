@@ -10,7 +10,7 @@ It has four parts:
    `node scripts/third-party.mjs` and checked in CI (`node scripts/third-party.mjs --check`).
 2. **Container images** that the four images in `docker/` are built on, and what is installed into them.
 3. **Models**: the default weights in `compose.models.yaml` and the servers that run them.
-4. **Assets**: the pictures, icons and fonts KiWi shows, the data some packages carry, and the demo corpus.
+4. **Assets**: the pictures, icons and fonts KiWi shows, the data some packages carry, the demo corpus and the sample wikis.
 
 Parts 2 to 4 are written by hand. Whoever changes a Dockerfile's base image, what it installs, or a default
 model in `compose.models.yaml` updates them in the same pull request.
@@ -270,11 +270,17 @@ redistribute these images; `compose.models.yaml` pulls them from their publisher
   activity icons (`web/src/office/icons.ts`), all drawn in code, nothing loaded from a file;
 - the interface icons (`web/src/components/icons.tsx`, repeated in `server/src/api/app-markup.ts`).
 
-No icon library is used. There is no social-preview image.
+No icon library is used. The social preview (`docs/brand/social-preview.png`) is drawn from a running KiWi
+(`scripts/demo/brand.mts`).
 
 **The demo corpus** (`examples/demo/files`, built from `examples/demo/src`) and the test fixtures
 (`server/test/fixtures`) were written for this project. Every organisation, person, rule and figure in them is
 invented ([examples/demo/README.md](../examples/demo/README.md)). They are under the project's licence.
+
+**The sample wikis** (`examples/sample`). The Korean one was written from the demo corpus. The English one holds five
+publications of the National Institute of Standards and Technology as NIST published them, and pages a language model
+wrote from them. The publications are works of the U.S. Government, not subject to copyright in the United States;
+NIST does not endorse KiWi ([examples/sample/README.md](../examples/sample/README.md) lists them).
 
 **Fonts the web app ships.** Pretendard (npm `pretendard`, OFL-1.1, Reserved Font Name "Pretendard") is the
 app's own face. Nanum Myeongjo (npm `@fontsource/nanum-myeongjo`, OFL-1.1, © NHN Corporation) stands in for a

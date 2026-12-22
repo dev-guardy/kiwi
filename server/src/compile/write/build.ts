@@ -70,6 +70,7 @@ import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
 import {
   CITE,
   exempt,
+  goneWithTheirList,
   hardNumbers,
   inheritCites,
   inText,
@@ -553,6 +554,7 @@ export async function build(
       if (droppedLines.length < 30) droppedLines.push({ why: 'picture', line: u.text.replace(CITE, '').slice(0, 200) });
     }
   }
+  for (const i of goneWithTheirList(lines, drop)) if (!carriedLines.has(i)) drop.add(i);
   body = tidy(lines.filter((_, i) => !drop.has(i)).join('\n'));
   // A list item that says again what a row of a table beside it says (compile/shape.ts).
   const saidAgain = rowsSaidAgain(body, isHuman);

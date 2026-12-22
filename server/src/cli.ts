@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { migrate, sql } from './db.ts';
 import { registerUpload } from './ingest/upload.ts';
+import { readModels } from './llm/chosen.ts';
 import { seed } from './seed.ts';
 import { buildWorker } from './tasks/handlers.ts';
 
@@ -82,27 +83,13 @@ async function main() {
     }
     case 'reindex': {
       // Rebuild the search index from the database (after a mapping or analyzer change).
-      const { indexArticle, indexDocument, refreshIndices } = await import('./search/indexer.ts');
+      const { reindexAll } = await import('./search/rebuild.ts');
       const { dropIndices } = await import('./search/schema.ts');
-      const { mapLimit } = await import('./util/concurrency.ts');
       if (args.includes('--drop')) await dropIndices();
-      // Several at once, each reading its unit from the database and writing it to the index;
-      // well inside the connection pool, and the index is refreshed once when all are in.
-      const AT_ONCE = 8;
-      const docs = await sql<{ id: string }[]>`select id from documents`;
-      let n = 0;
-      await mapLimit(docs, AT_ONCE, async (d) => {
-        await indexDocument(d.id, { refresh: false });
-        if (++n % 500 === 0) console.log(`documents ${n}/${docs.length}`);
+      const n = await reindexAll((what, done, total) => {
+        if (done % 1000 === 0) console.log(`${what} ${done}/${total}`);
       });
-      const arts = await sql<{ id: string }[]>`select id from articles`;
-      n = 0;
-      await mapLimit(arts, AT_ONCE, async (a) => {
-        await indexArticle(a.id, { refresh: false });
-        if (++n % 2000 === 0) console.log(`articles ${n}/${arts.length}`);
-      });
-      await refreshIndices();
-      console.log(`reindexed ${docs.length} documents, ${arts.length} articles`);
+      console.log(`reindexed ${n.documents} documents, ${n.articles} articles`);
       break;
     }
     case 'reparse': {
@@ -364,8 +351,9 @@ async function main() {
       break;
     }
     case 'sample': {
-      // sample load <dir> [--yes]: the prepared demo wiki into an empty installation, readable without a model (pnpm demo:sample).
-      const { sampleCommand } = await import('./demo/sample.ts');
+      // sample load <en|ko|dir> | clear | save <dir> --lang <en|ko> --about "…": a finished wiki put into an empty installation,
+      // readable without a model; taken out again; and one made of this wiki (sample/).
+      const { sampleCommand } = await import('./sample/command.ts');
       process.exitCode = await sampleCommand(args);
       break;
     }
@@ -483,12 +471,14 @@ async function main() {
     }
     default:
       console.log(
-        'usage: cli <migrate|reset --yes|seed|ingest [--collection name [--readers all|members|login,…]] <files…>|user add <login>|work [--only kinds]|reindex [--drop]|reparse <--all|--retry [status…] [--collection id]|ver_…>|successors|quality backfill [--collection id] [--dry-run] [--limit n] [--again] [ver_…]|rewrite <art_…|top_…>|understand <--all|doc_…>|sections [--propose] [--out file] <--all|doc_…>|edition-names [doc_…]|twins [--merge]|discover [--dry|--write] [--candidates n] [--seed s] [--starts a,b]|status|eval [--as login|guest] [--baseline file] [--out file]|eval suite [--out dir]|eval rag <questions|import <table.csv>|run> [--as login|guest] [--n n] [--seed s] [--arms a,b] [--budget n] [--out path]|demo <run|summary>|sample load <dir> [--yes]|audit [--out file] [--baseline file]|check [--json]|export --as login [--collection id]… [--originals] [--out file]|remove <doc_…>… --yes|web <list|add|run [--dry-run]|retry|check>>',
+        'usage: cli <migrate|reset --yes|seed|ingest [--collection name [--readers all|members|login,…]] <files…>|user add <login>|work [--only kinds]|reindex [--drop]|reparse <--all|--retry [status…] [--collection id]|ver_…>|successors|quality backfill [--collection id] [--dry-run] [--limit n] [--again] [ver_…]|rewrite <art_…|top_…>|understand <--all|doc_…>|sections [--propose] [--out file] <--all|doc_…>|edition-names [doc_…]|twins [--merge]|discover [--dry|--write] [--candidates n] [--seed s] [--starts a,b]|status|eval [--as login|guest] [--baseline file] [--out file]|eval suite [--out dir]|eval rag <questions|import <table.csv>|run> [--as login|guest] [--n n] [--seed s] [--arms a,b] [--budget n] [--out path]|demo <run|summary>|sample <load <en|ko|dir>|clear|save <dir> --lang <en|ko> --about text>|audit [--out file] [--baseline file]|check [--json]|export --as login [--collection id]… [--originals] [--out file]|remove <doc_…>… --yes|web <list|add|run [--dry-run]|retry|check>>',
       );
   }
 }
 
 try {
+  // The models chosen in the console, where there is a database to read them from (`cli check` says so when there is not).
+  await readModels().catch(() => {});
   await main();
 } finally {
   await sql.end();

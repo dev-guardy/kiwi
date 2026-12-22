@@ -1,4 +1,5 @@
 import { config } from '../config.ts';
+import { errorMessage } from '../util/log.ts';
 
 /** Minimal OpenSearch client over fetch. */
 
@@ -8,6 +9,11 @@ export class SearchError extends Error {
     message: string,
   ) {
     super(message);
+  }
+
+  /** The search engine is away or its index is being made: a matter of moments, not a fault of the request. */
+  get passing(): boolean {
+    return this.status >= 500 || this.status === 429 || this.message.includes('index_not_found_exception');
   }
 }
 
@@ -20,6 +26,9 @@ export async function os<T = unknown>(method: string, path: string, body?: unkno
     headers: body === undefined ? {} : { 'content-type': ndjson ? 'application/x-ndjson' : 'application/json' },
     body: body === undefined ? undefined : ndjson ? (body as string) : JSON.stringify(body),
     signal: /\/_m?search(?:\?|$)/.test(path) ? AbortSignal.timeout(SEARCH_WAIT_MS) : undefined,
+  }).catch((e: unknown) => {
+    // Not reached, or not answered in time.
+    throw new SearchError(503, `${method} ${path} → ${errorMessage(e)}`);
   });
   const text = await res.text();
   if (!res.ok) throw new SearchError(res.status, `${method} ${path} → ${res.status} ${text.slice(0, 600)}`);

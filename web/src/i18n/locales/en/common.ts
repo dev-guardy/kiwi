@@ -56,6 +56,7 @@ export const common = {
 
   'task.parse': 'Parsing',
   'task.link': 'Linking',
+  'task.reindex': 'Filling the search index',
   'task.index_document': 'Indexing',
   'task.plan': 'Planning',
   'task.write': 'Writing',

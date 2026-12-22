@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The server image: API, worker and CLI in one. Build from the repository root:
-#   docker build -f docker/server/Dockerfile -t kiwi/server .
+#   docker build -f docker/server/Dockerfile -t ghcr.io/dev-guardy/kiwi-server .
 #
 # There is no compile step. The TypeScript sources are run by Node itself (see
 # docker/server/kiwi), so the image holds the sources, the migrations and the
@@ -55,6 +55,8 @@ COPY --from=deps /app/server/node_modules ./server/node_modules
 COPY server/package.json ./server/
 COPY server/migrations ./server/migrations
 COPY server/src ./server/src
+# The sample wikis an empty installation can be filled with (server/src/sample/).
+COPY examples/sample ./examples/sample
 COPY --chmod=755 docker/server/kiwi /usr/local/bin/kiwi
 COPY docker/server/selfcheck.mjs ./selfcheck.mjs
 # The licence and its notices travel with every copy of the image.

@@ -29,10 +29,20 @@ export const FIGURE_KINDS = [
   'decoration',
 ] as const;
 
+/**
+ * Line breaks a model wrote as JSON writes them, once too often: the words then hold a backslash and an n where a line
+ * ends. Told from words that have them (a path, a formula's "\nabla") by there being several, no line break and no
+ * other backslash. Pure.
+ */
+export function withLineBreaks(text: string): string {
+  if (text.includes('\n') || (text.match(/\\n/g)?.length ?? 0) < 2) return text;
+  return /\\(?!n)|\\n(?:abla|u|e|eq)\b/.test(text) ? text : text.replaceAll('\\n', '\n');
+}
+
 const Reading = z.object({
   kind: z.enum(FIGURE_KINDS).catch('photo'),
   description: z.string().max(1600).catch(''),
-  text: z.string().max(6000).catch(''),
+  text: z.string().max(6000).catch('').transform(withLineBreaks),
 });
 /**
  * `v`: the instructions it was read with, as kept (ingest/figures.ts, FIGURE_READING). `checked`: a picture read as a
@@ -61,6 +71,8 @@ export async function readFigure(
       images: [shown],
       maxTokens: 2500,
       temperature: 0.1,
+      // The words in the picture come last, and are all a loop can cost.
+      keepBeforeLoop: true,
       taskId,
     },
     Reading,

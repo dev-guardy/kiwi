@@ -38,9 +38,9 @@ pnpm --filter @kiwi/server cli check   # what works, what is missing (prints no 
 `.env` holds your keys and is ignored by git. Never commit it. Never put real documents, accounts, logs or
 exports in the repository either: material to try things with goes into a running installation.
 `scripts/check-publish.mjs` fails CI when such a file, a secret or a personal e-mail address is in the
-repository. The one exception is data published on purpose, the demo sample: each such file is listed
-in `PUBLISHED_DATA` in that script with why, and must pass its checks on every run (no password or
-hash, no machine path or name, no address, key or e-mail, no rows of activity tables).
+repository. The one exception is data published on purpose, the sample wikis in `examples/sample`: their
+rows are listed in `PUBLISHED_DATA` in that script with why, and must pass its checks on every run (no
+account, password hash, key or e-mail address, no machine path or name, no rows of activity tables).
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing the compile pipeline, permissions or search: most of what looks arbitrary there is a rule with a reason. [docs/GLOSSARY.md](docs/GLOSSARY.md) gives the one word for each thing, in the interface, the documentation and the comments. [docs/STATUS.md](docs/STATUS.md) says what works today and what does not yet.
 
@@ -147,7 +147,7 @@ groups of queries move by several points for one query; read the misses the comm
 If you touched anything the containers depend on (dependencies, entry points, `docker/`, `compose.yaml`), also build the server image. The build runs a self-check that loads every server module and the native parsers the way production does:
 
 ```bash
-docker build -f docker/server/Dockerfile -t kiwi/server .
+docker build -f docker/server/Dockerfile -t ghcr.io/dev-guardy/kiwi-server .
 ```
 
 ## What the code expects

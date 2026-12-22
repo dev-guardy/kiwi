@@ -119,15 +119,10 @@ export const edit: Record<keyof typeof en, string> = {
   'diff.tag.removed': '없어짐',
   'diff.quote': '원문: {name}',
 
-  'edit.setting_title': '글 편집 권한',
-  'edit.setting_note': '편집은 모두 편집자와 함께 판으로 남고, 역사에서 되돌릴 수 있음. 손님은 편집할 수 없음',
-  'edit.setting_members': '모든 구성원 (읽을 수 있는 글만)',
-  'edit.setting_admins': '관리자만',
   'edit.unknown_cites': '출처 목록에 없는 번호: {numbers}. 숫자를 글자 그대로 쓰려면 \\[{numbers}]처럼 입력',
   'edit.restored': '이 판을 편집하다 저장하지 않은 내용을 되살림',
   'edit.discard': '버리기',
   'edit.checked': '바뀐 원문을 확인함 (‘확인 필요’ 표시를 지움)',
   'edit.review_note': '사람이 쓴 줄이 있는 글. AI는 그 줄을 두고 주변만 개정하며, 지시 없이 이런 글을 다시 쓰지 않음',
   'edit.review_none': '아직 사람이 편집한 글 없음',
-  'edit.setting_saved': '저장됨',
 };

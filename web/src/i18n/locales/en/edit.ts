@@ -131,11 +131,6 @@ export const edit = {
   'diff.quote': 'Source text: {name}',
 
   // Administration
-  'edit.setting_title': 'Who may edit pages',
-  'edit.setting_note':
-    'Every edit is saved as a revision with its author, and can be reverted from the history. Guests never edit.',
-  'edit.setting_members': 'Every member, on pages they can read',
-  'edit.setting_admins': 'Administrators only',
   'edit.unknown_cites': 'Not in the source list: {numbers}. Write \\[{numbers}] to keep a number as plain text.',
   'edit.restored': 'Your unsaved edit of this revision was restored.',
   'edit.discard': 'Discard it',
@@ -143,5 +138,4 @@ export const edit = {
   'edit.review_note':
     'Pages that hold lines written by people. The writer amends around those lines and never rewrites such a page unasked.',
   'edit.review_none': 'No page has been edited by a person yet.',
-  'edit.setting_saved': 'Saved.',
 } as const;

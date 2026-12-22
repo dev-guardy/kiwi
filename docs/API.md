@@ -16,12 +16,13 @@ into another is redirected to that one; `/w/<name>` finds a page by any of its n
 
 ## Signing in, and what a reader may read
 
-A request is answered for one reader, in one of three ways:
+A request is answered for one reader, in one of these ways:
 
 | How | For |
 | --- | --- |
 | The session cookie set by `POST /api/auth/login` (or single sign-on) | the browser app |
-| The same session token as `Authorization: Bearer <token>` | scripts and a person's own tools |
+| A personal token (`kiwi_pat_…`) as `Authorization: Bearer <token>`, made under **My account** | a person's own assistant or script: `/mcp` and reading, as that person, and nothing that changes anything |
+| The session token as a bearer | scripts that do what the app does |
 | The service token (`KIWI_SERVICE_TOKEN`) as a bearer plus `X-KiWi-User: <login>` | a trusted platform (a chat platform) acting for one of its users |
 
 With `GUEST_ACCESS=on`, a request with none of these is answered as a guest; otherwise it is
@@ -33,6 +34,20 @@ Every answer is filtered by what that reader may read: the collections whose rea
 among, and their clearance. A page may be read only by readers of every source it was written
 from. **Something a reader may not read is answered exactly like something that does not exist**:
 the same status, the same body, no count, no title. A list never says that more exists elsewhere.
+
+### A person's own account
+
+For someone signed in; none of it is open to a token (`server/src/api/account.ts`, `server/src/auth/tokens.ts`).
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/account` | `{ has_password, password_min, tokens_on, tokens[] }`, each token with `id`, `name`, `tail` (its last four characters), `created_at`, `expires_at`, `last_used_at` |
+| `POST /api/account/tokens` `{ "name", "days" }` | `{ token, made, tokens }`: the only time the token is given. `days: null`: until it is taken back. 403 where `PERSONAL_TOKENS=off`, 409 past 50 |
+| `DELETE /api/account/tokens/:id` | `{ tokens }`: it stops working at once |
+| `PUT /api/account/password` `{ "current", "password" }` | `{ ok, sessions_ended }`: the person's other sessions end |
+
+A token ends with its `expires_at`, when its owner's account is disabled, and when an administrator resets the owner's
+password. What is kept of it is a hash.
 
 ## Errors
 
@@ -49,7 +64,7 @@ meant for a person; a program decides by the status. Some refusals add fields be
 | --- | --- |
 | 400 | The request is not in the expected format. |
 | 401 | Signing in is needed (or the session ended). |
-| 403 | Not allowed: a write from another origin, the service token from a browser, an action the reader's role does not have. |
+| 403 | Not allowed: a write from another origin, the service token from a browser, a personal token on anything but reading, an action the reader's role does not have. |
 | 404 | Not there, or not readable by this reader (the two are not told apart). |
 | 409 | Conflicts with the current state (for example an edit of a page that changed meanwhile). |
 | 429 | Too many attempts (see below). |
@@ -217,7 +232,7 @@ each passage with the `ref` that opens it; or a passage with where it stands and
 | `passages[]` | The passages that bear on the query, best first, whichever page or source each is from: `ref` (`segment:…` a passage of a source, `article:…#…` a section of a page, `article:…` the page's own lead, `document:…` a source's table of contents), `from` (the `ref` of its entry in `results`), `title`, `part_of`, `source` (who issued what it is from, and as of when, in one line), `as_of`, `heading`, `about` (for a passage of a source: the names of the wiki's sections written from it, which say what it is about where its own words do not), `text` (for a section of a page drawn from several sources, with each citation where it stands as `[n]`, the `n` of its document in `citations`, so that every line says which source and which date it rests on; a section of one source as it reads), `partial` (true when `text` is one or two parts of a long passage: see below), `relevance` (what the cross-encoder made of it, 0 to 1, where one is configured), `amended` (for a passage the last amendment changed: `since` and `before`, the dates of the two editions, and the sentences it had (`was`) and has (`now`), and, where a sentence was reworded, `words`: the words taken `out` and the words put `in` their place, compared word for word; `added` when the amendment put it in), `citations` (the passages of sources it rests on, as `PassageRef` above with `n`, the number of their document, counted from 1 in the order documents are first cited and shared by passages of one document, in the order their marks first stand in `text`; a passage of a source cites itself, a part of a long section cites what that part does, and a passage the reader may not open is left out with its marks), and `image` for a picture. At most three for every result asked for (`k`, default 6, at most 10) |
 | `results[]` | The pages and sources those passages are from, in the order of their passages: `ref`, `url`, `title` (its own name), `part_of`, `kind`, `as_of`, `modified`, `sources`, `disagreements` |
 | `searches[]` | Only for a question that asks several things: the searches it was read as, one for each (`SEARCH_PLAN`) |
-| `degraded` | Only when a model server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) and `reading` (the model that reads the question first was late: the question was searched as it stood). Such an answer is not kept, so asking again a moment later gets the whole search |
+| `degraded` | Only when a server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `index` (a part of the search index did not answer), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) and `reading` (the model that reads the question first was late: the question was searched as it stood). Such an answer is not kept, so asking again a moment later gets the whole search |
 
 Most passages come whole. For a question whose answer is short (a name, a figure, a date, yes or no, as the model
 that reads the question says), a long passage of a source that one of its lines answers is given by the lines that

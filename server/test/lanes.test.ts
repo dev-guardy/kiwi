@@ -18,7 +18,9 @@ Object.assign(process.env, {
   DATABASE_URL: db?.url ?? NO_DATABASE_URL,
   LLM_CONCURRENCY: '2',
   VISION_CONCURRENCY: '1',
+  // Written work waits while there is no model to do it; here handlers of the test's own do it.
   LLM_BASE_URL: 'http://127.0.0.1:1',
+  LLM_MODEL: 'none-asked',
 });
 
 const { ANY_CLASS, HOUSEKEEPING_MS, LANES, agedPerRound, laneCaps, laneOf, laneOrder } = await import(

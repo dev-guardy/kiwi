@@ -15,6 +15,7 @@ import { Rich, useT } from '../i18n';
 import type { Key } from '../i18n/locales/en';
 import { fmtNum } from '../util';
 import type { LaneId, OpsStatus } from './api';
+import { FirstSteps, starting } from './FirstSteps';
 import { Cost, Tokens, tokens } from './figures';
 import {
   type AdminTab,
@@ -89,6 +90,16 @@ function attention(t: ReturnType<typeof useT>, s: OpsStatus): Item[] {
       note: (
         <Rich text={t('admin.att.model.note', { when: '<w></w>' })} parts={{ w: () => <Time iso={m.last_failed} /> }} />
       ),
+    });
+  // While the wiki is being started, the steps above say it (FirstSteps.tsx).
+  if (!s.writer && !starting(s))
+    out.push({
+      key: 'writer',
+      tone: 'warn',
+      text: t('admin.att.noWriter'),
+      note: t('admin.att.noWriter.note'),
+      go: { tab: 'models' },
+      label: t('admin.att.go.models'),
     });
   if (s.pause)
     out.push({
@@ -669,82 +680,6 @@ function Coverage({ status }: { status: OpsStatus }) {
   );
 }
 
-/** A new installation: what to do first, each step marked once it is done. */
-function FirstSteps({ status }: { status: OpsStatus }) {
-  const t = useT();
-  const { open } = useAdminPlace();
-  const c = status.counts;
-  const steps: Array<{ key: string; done: boolean; title: string; body: string; action: ReactNode }> = [
-    {
-      key: 'collection',
-      done: false,
-      title: t('admin.first.collection'),
-      body: t('admin.first.collection.body'),
-      action: (
-        <button type="button" className="btn small" onClick={() => open('collections')}>
-          {t('admin.first.collection.go')}
-        </button>
-      ),
-    },
-    {
-      key: 'upload',
-      done: c.sources > 0,
-      title: t('admin.first.upload'),
-      body: t('admin.first.upload.body'),
-      action: (
-        <Link className="btn small primary" to="/files">
-          {t('admin.first.upload.go')}
-        </Link>
-      ),
-    },
-    {
-      key: 'people',
-      done: c.users > 1,
-      title: t('admin.first.people'),
-      body: t('admin.first.people.body'),
-      action: (
-        <button type="button" className="btn small" onClick={() => open('users')}>
-          {t('admin.first.people.go')}
-        </button>
-      ),
-    },
-    {
-      key: 'agents',
-      done: false,
-      title: t('admin.first.agents'),
-      body: t('admin.first.agents.body'),
-      action: (
-        <button type="button" className="btn small" onClick={() => open('editors')}>
-          {t('admin.first.agents.go')}
-        </button>
-      ),
-    },
-  ];
-  return (
-    <section className="adm-first" aria-labelledby="adm-first-title">
-      <h2 id="adm-first-title">{t('admin.first.title')}</h2>
-      <p className="adm-hint">{t('admin.first.lead')}</p>
-      <ol>
-        {steps.map((s, i) => (
-          <li key={s.key} className={s.done ? 'done' : undefined}>
-            <span className="adm-first-mark" aria-hidden="true">
-              {s.done ? <Check size={13} /> : i + 1}
-            </span>
-            <span className="adm-first-text">
-              <b>
-                {s.title}
-                {s.done && <span className="sr-only"> ({t('admin.first.done')})</span>}
-              </b>
-              <small>{s.body}</small>
-            </span>
-            {!s.done && s.action}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 /** The overview on its way: its parts' headings at once, rows and figures where theirs will be. */
 function OverviewWait({ onRetry }: { onRetry: () => void }) {
   const t = useT();
@@ -770,6 +705,8 @@ export function OverviewTab() {
   const t = useT();
   const { data, error, stale, reload } = useLoad<OpsStatus>('/api/admin/ops/status');
   useEvery(RELOAD_MS, reload);
+  // Nothing is in yet: how to start, and whether everything runs. What there is of pages, changes and cost is nothing.
+  const empty = data?.counts.sources === 0;
   // One line on the whole: what needs a person, what runs, what waits.
   const line = data
     ? [
@@ -793,8 +730,8 @@ export function OverviewTab() {
         <OverviewWait onRetry={() => void reload()} />
       ) : (
         <>
-          {data.counts.sources === 0 && <FirstSteps status={data} />}
-          <Attention status={data} />
+          {starting(data) && <FirstSteps status={data} onChanged={() => void reload()} />}
+          {(!empty || attention(t, data).length > 0) && <Attention status={data} />}
           <section className="adm-section" aria-labelledby="adm-health-title">
             <div className="adm-section-head">
               <h2 id="adm-health-title">{t('admin.health.title')}</h2>
@@ -804,12 +741,16 @@ export function OverviewTab() {
               <Services status={data} />
             </div>
           </section>
-          <Coverage status={data} />
-          <div className="adm-cols">
-            <Recent status={data} />
-            <Spending status={data} />
-          </div>
-          <Inventory status={data} />
+          {!empty && (
+            <>
+              <Coverage status={data} />
+              <div className="adm-cols">
+                <Recent status={data} />
+                <Spending status={data} />
+              </div>
+              <Inventory status={data} />
+            </>
+          )}
         </>
       )}
     </section>

@@ -1,4 +1,5 @@
 import type { Complete } from '../index';
+import { account } from './ko/account';
 import { admin } from './ko/admin';
 import { agents } from './ko/agents';
 import { article } from './ko/article';
@@ -33,6 +34,7 @@ export const ko: Complete = {
   ...files,
   ...document,
   ...drive,
+  ...account,
   ...admin,
   ...office,
   ...mock,

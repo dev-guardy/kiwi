@@ -68,4 +68,23 @@ export const admin = {
   'admin.task.missing': 'The task was not found.',
   'admin.task.notFailed': 'Only a failed task can be run again.',
   'admin.task.changed': 'The task has already been run again, or its state has changed.',
+
+  'sample.trouble.none': 'There is no such sample in this copy of KiWi.',
+  'sample.trouble.broken': 'The files of the sample are incomplete or altered.',
+  'sample.trouble.notEmpty': 'This wiki holds something already. A sample goes only into an empty one.',
+  'sample.trouble.mixed':
+    'Files were added beside the sample, so it can no longer be cleared away as a whole. Its sources can be deleted in the drive.',
+  'sample.trouble.notLoaded': 'No sample is loaded.',
+  'models.trouble.address': 'This is not an address of a server. It starts with http:// or https://.',
+  'models.trouble.unreachable': 'Nothing answers at this address from the KiWi server.',
+  'models.trouble.key': 'The service does not accept this key.',
+  'models.trouble.credit': 'The account at this service has no credit left.',
+  'models.trouble.model': 'The service does not know this model.',
+  'models.trouble.dimensions':
+    'This model gives vectors of {got} numbers, and the search index holds {want}. Choose a model that gives {want}, such as bge-m3.',
+  'models.trouble.window':
+    'Its server lets this model take in {got} tokens at once, and the agents need {want} or more. With Ollama, set OLLAMA_CONTEXT_LENGTH=32768 and start it again; elsewhere, load the model with a longer context.',
+  'models.trouble.refused': 'The service refused the request.',
+  'models.trouble.wrong': 'The model answered, but not as a model for this work does.',
+  'models.onServer': "This model is set in the server's settings (.env) and is changed there.",
 } as const;

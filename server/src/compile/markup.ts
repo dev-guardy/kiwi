@@ -208,19 +208,25 @@ export function resolveCitations(
     dropped++;
     return '';
   });
+  if (by === 'model') out = citedOnce(out);
   return { text: out, used: [...new Set(used)], dropped };
 }
 
+const CITED_TWICE = /((?:\[@[a-z0-9_]+\])+)([.!?。？！])((?:[ \t]*\[@[a-z0-9_]+\])+)(?=\s|$)/g;
+
 /**
- * Back to local numbers, for showing an existing article to the writer. `embed` is how the
- * verbatim-source token is spelled for whoever reads the result: a model reads it in the
- * content language.
+ * A sentence cited before its full stop and again after it ("…[@a].[@a][@b]"), as a model writes when it adds a line's
+ * citations to a line that has them, is cited once, before the stop, by every passage it named.
  */
-export function localizeCitations(
-  text: string,
-  numberOf: (id: string) => number | undefined,
-  embed: string = words.embed,
-): string {
+const citedOnce = (text: string): string =>
+  text.replace(
+    CITED_TWICE,
+    (_, before: string, stop: string, after: string) =>
+      `${[...new Set(`${before}${after}`.match(/\[@[a-z0-9_]+\]/g))].join('')}${stop}`,
+  );
+
+/** Back to local numbers and to marks named in the content language, for whoever writes on from it: a model or a person. */
+export function localizeCitations(text: string, numberOf: (id: string) => number | undefined): string {
   return text
     .replace(/\[@([a-z0-9_]+)\]/g, (_, id: string) => {
       const n = numberOf(id);
@@ -228,7 +234,7 @@ export function localizeCitations(
     })
     .replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (_, id: string) => {
       const n = numberOf(id);
-      return n ? `{{${embed}:S${n}}}` : '';
+      return n ? `{{${words.embed}:S${n}}}` : '';
     })
     .replace(/\{\{계산:([^{}]*)\}\}/g, (_, formula: string) => `{{${words.calc}:${formula}}}`);
 }

@@ -38,7 +38,7 @@ import { resultFacts } from './facts.ts';
 import { foldBySource } from './grouping.ts';
 import { plainText, topHeadings } from './indexer.ts';
 import { otherNamesIn, sayOtherwise } from './names.ts';
-import { os } from './os.ts';
+import { os, SearchError } from './os.ts';
 import {
   codeLike,
   namedFilters,
@@ -65,6 +65,7 @@ import {
   relevanceOf,
   sat,
 } from './ranking.ts';
+import { rebuilding } from './rebuild.ts';
 import type {
   Degraded,
   OsHit,
@@ -226,7 +227,8 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
       }
     }
     // How long it took is this search's, not that of whoever is answered from what is kept.
-    if (!ranked.stages.degraded) resultCache.set(cacheKey, { ...ranked, timings: undefined });
+    // Nothing found is not kept either: whoever looks for what they have just added asks again until it is there.
+    if (ranked.total && !ranked.stages.degraded) resultCache.set(cacheKey, { ...ranked, timings: undefined });
   }
   // What each result on this page says about itself (search/facts.ts); read for these only, after ranking.
   // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
@@ -548,10 +550,14 @@ async function retrieveRanked(
   // The question an assistant made the query of is searched too.
   const asked = shape.question ? phrasesOf(shape.question).text : '';
   const wantsVector = useVectors && embeddingsEnabled();
+  // While the index is being filled again (another model was chosen to search by meaning with), it holds no vectors yet
+  // or another model's: what stands near is not what is nearest, so the words alone are searched until it is done.
+  const refilling = await rebuilding();
+  const nearKnown = wantsVector && !refilling;
   const parts = !phrases.length && vertical !== 'wiki' && vertical !== 'blog' && vertical !== 'community';
   // The analyzer, the names and the vector are asked for side by side: none of them needs another's answer. The query's
   // vector is cached by text, so a repeated query costs nothing here.
-  const ownVectors = wantsVector
+  const ownVectors = nearKnown
     ? embedder.ask(() => queryVectors([text, ...(asked ? [asked] : [])]), QUERY_VECTOR_MS)
     : undefined;
   const [key, also, alsoAsked, partsTyped] = await Promise.all([
@@ -575,7 +581,7 @@ async function retrieveRanked(
   const [vectors, saidVector, partsAsked, saidKeys] = await Promise.all([
     ownVectors,
     // A second vector for the question, where there is one, or for the query under another name.
-    wantsVector && !asked && otherwise.length
+    nearKnown && !asked && otherwise.length
       ? embedder.ask(() => queryVectors(otherwise.slice(0, 1)), QUERY_VECTOR_MS)
       : undefined,
     // A part's source and heading are matched as typed, particles and all; failing that, by the key words.
@@ -624,6 +630,16 @@ async function retrieveRanked(
   const ndjson = `${searches.map(([index, body]) => `${JSON.stringify({ index })}\n${JSON.stringify(body)}`).join('\n')}\n`;
   const res = await os<{ responses: Array<OsSearch<unknown>> }>('POST', '/_msearch', ndjson, true);
   laps.lap('retrieve');
+  // An index that did not answer is not an index with nothing in it: said so, not shown as "no results" (and not kept).
+  const failed = res.responses.filter((r) => r.error);
+  for (const r of failed) log.warn('search stage failed', { error: JSON.stringify(r.error).slice(0, 300) });
+  if (failed.length === searches.length)
+    throw new SearchError(503, `no stage of the search answered: ${JSON.stringify(failed[0]!.error).slice(0, 300)}`);
+  // What the search went without so far: a vector for the query, a part of the index (or what is not in it yet).
+  const degradedSoFar: Degraded[] = [
+    ...(wantsVector && !vector ? ['meaning' as const] : []),
+    ...(failed.length || refilling ? ['index' as const] : []),
+  ];
   let i = 0;
   const pages = usePages ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PageSrc>>) : [];
   const lexical = (res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>;
@@ -647,8 +663,6 @@ async function retrieveRanked(
     if (!ofNamed && found.lexical.length + found.semantic.length > 0) ofNamed = found;
   }
   const partHits = partsAsked.length ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>) : [];
-  for (const r of res.responses)
-    if (r.error) log.warn('search stage failed', { error: JSON.stringify(r.error).slice(0, 300) });
 
   const figures = await figureHits(
     text,
@@ -669,7 +683,7 @@ async function retrieveRanked(
         passages: lexical.length,
         vectors: semantic.length,
         reranked: false,
-        ...(wantsVector && !vector ? { degraded: ['meaning' as const] } : {}),
+        ...(degradedSoFar.length ? { degraded: degradedSoFar } : {}),
       },
     };
   }
@@ -739,7 +753,7 @@ async function retrieveRanked(
       else {
         if (named) prev.named = true;
         if (h.highlight?.text?.[0]) {
-          prev.snippet = joinMarks(h.highlight.text[0])!;
+          prev.snippet = passageOf(h, rank).snippet;
           prev.match_at ??= matchAt(h._source.text, h.highlight.text[0]);
         }
       }
@@ -1170,11 +1184,8 @@ async function retrieveRanked(
     );
   const top = byName ? await topPage(aById.get(byName.id)!) : undefined;
 
-  // What the search went without: a vector for the query, the cross-encoder's order.
-  const degraded: Degraded[] = [
-    ...(wantsVector && !vector ? ['meaning' as const] : []),
-    ...(unjudged ? ['order' as const] : []),
-  ];
+  // And the cross-encoder's order.
+  const degraded: Degraded[] = [...degradedSoFar, ...(unjudged ? ['order' as const] : [])];
   // A file's passages say which page of it they are on: a reader is taken there (web: the original's viewer).
   await withPages(hits);
   const out: Omit<SearchResponse, 'search_id' | 'took_ms'> = {

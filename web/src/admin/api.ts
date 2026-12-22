@@ -159,9 +159,56 @@ export interface Spend {
 export type LaneId = 'control' | 'light' | 'intake' | 'web' | 'model';
 
 /** GET /api/admin/ops/status: everything the overview shows, counted at `at`. */
+/** A finished wiki that came with KiWi, as loaded into this one (server/src/sample/). */
+export interface LoadedSample {
+  lang: string;
+  documents: number;
+  pages: number;
+  loaded_at: string;
+}
+/** GET /api/admin/sample */
+export interface SampleState {
+  samples: Array<{ lang: string; about: string; documents: number; pages: number; bytes: number }>;
+  loaded: LoadedSample | null;
+  can_load: boolean;
+  can_clear: boolean;
+}
+
+export const MODEL_KINDS = ['chat', 'embedding', 'vision', 'rerank'] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+/** A model in use, and who chose it: the server's settings, or an administrator in the console. */
+export interface ModelInUse {
+  from: 'server' | 'console';
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  /** What it takes in at once, in tokens, where its server says. */
+  window?: number | null;
+}
+/** GET /api/admin/models */
+export interface ModelsState {
+  kinds: Record<ModelKind, ModelInUse | null>;
+  dimensions: number;
+  waiting: number;
+}
+/** Why a model was not taken: the console's sentence, and what the service itself said. */
+export interface ModelTrouble {
+  error: string;
+  why: string;
+  said?: string;
+}
+/** PUT /api/admin/models */
+export interface ModelsAnswer extends ModelsState {
+  results: Partial<Record<ModelKind, { ok: true } | ModelTrouble>>;
+}
+
 export interface OpsStatus {
   at: string;
   pause: { at: string; by_name: string | null; reason: string } | null;
+  /** Whether there is a model to write with. */
+  writer: boolean;
+  /** The sample wiki in this one; `alone` while nothing was added beside it, so that it can be cleared away whole. */
+  sample: (LoadedSample & { alone: boolean }) | null;
   attention: {
     failed: { day: number; total: number };
     proposals: { readable: number; restricted: number; held: number };
@@ -367,6 +414,8 @@ export interface AccessChange {
     | 'user.created'
     | 'user.changed'
     | 'user.password_reset'
+    | 'user.token_made'
+    | 'user.token_revoked'
     | 'group.created'
     | 'group.renamed'
     | 'group.deleted'

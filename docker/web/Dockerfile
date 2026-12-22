@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The web image: the built reading and search app, served by nginx, which also forwards
 # /api and /mcp to the API service. Build from the repository root:
-#   docker build -f docker/web/Dockerfile -t kiwi/web .
+#   docker build -f docker/web/Dockerfile -t ghcr.io/dev-guardy/kiwi-web .
 ARG NODE_VERSION=24
 ARG NGINX_TAG=stable-alpine
 

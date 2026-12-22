@@ -8,6 +8,7 @@ import { DisagreementsTab } from '../admin/Disagreements';
 import { EditedTab } from '../admin/Edited';
 import { EditorsTab } from '../admin/editors/EditorsTab';
 import { GroupsTab } from '../admin/Groups';
+import { ModelsTab } from '../admin/Models';
 import { OverviewTab } from '../admin/Overview';
 import { RelationsTab } from '../admin/Relations';
 import { SettingsTab } from '../admin/Settings';
@@ -28,6 +29,7 @@ import {
   Link2,
   Pencil,
   Play,
+  Sparkle,
   User,
   Users,
 } from '../components/icons';
@@ -72,6 +74,7 @@ const GROUPS: Array<{ label: Key | null; tabs: Array<[AdminTab, Key]> }> = [
       ['editors', 'admin.tab.editors'],
       ['tasks', 'admin.tab.tasks'],
       ['agents', 'admin.tab.agents'],
+      ['models', 'admin.tab.models'],
     ],
   },
   { label: null, tabs: [['settings', 'admin.tab.settings']] },
@@ -90,6 +93,7 @@ const NAV_ICONS: Record<AdminTab, typeof User> = {
   editors: () => <KiwiMark size={17} />,
   tasks: Clock,
   agents: Play,
+  models: Sparkle,
   settings: Filter,
 };
 const TABS = GROUPS.flatMap((g) => g.tabs.map(([id, label]) => ({ id, label, group: g.label })));
@@ -198,6 +202,7 @@ export function AdminPage() {
             {tab.id === 'usage' && <UsageTab />}
             {tab.id === 'editors' && <EditorsTab onOpen={open} />}
             {tab.id === 'agents' && <AgentsTab />}
+            {tab.id === 'models' && <ModelsTab />}
             {tab.id === 'ai' && <AiWorkTab onOpen={open} />}
             {tab.id === 'edited' && <EditedTab />}
             {tab.id === 'relations' && <RelationsTab />}

@@ -18,6 +18,9 @@
  * A reply can also settle on one mark: the verifier, quoting a line of a table of contents, wrote its leader dots
  * ("···") until the limit, thousands of them. Five hundred characters of one mark, spaces aside, are that and nothing
  * else; a table's rule ("|---|---|") is two marks and is let be.
+ *
+ * Or on nothing at all: a form filled in and its last string never closed, line break after line break ("\n\n\n…", as
+ * characters or as JSON writes them) until the limit. No reply has six hundred characters of blank in it.
  */
 
 /** Length of the stretch at the end of the reply that is looked for again, spacing evened out. */
@@ -27,8 +30,14 @@ export const REPEAT_TIMES = 3;
 /** How far back the stretch is looked for, in characters, spacing evened out. */
 export const REPEAT_WINDOW = 4000;
 
+/** How long a run of blanks at the end of the reply is a loop of them: longer than any indentation or padding. */
+const BLANK_RUN = 600;
+/** Blanks at the end of a text, as they are or as JSON writes them; the last of these may be only half there. */
+const BLANKS = /(?:\\+[nrt]|\s)+\\*$/;
+
 /** Whether `text` currently ends in a loop. */
 export function repeating(text: string, probe = REPEAT_PROBE, times = REPEAT_TIMES, window = REPEAT_WINDOW): boolean {
+  if ((BLANKS.exec(text.slice(-BLANK_RUN * 2))?.[0].length ?? 0) >= BLANK_RUN) return true;
   const recent = text
     .slice(-window * 3)
     .replace(/\s+/g, ' ')
@@ -41,4 +50,18 @@ export function repeating(text: string, probe = REPEAT_PROBE, times = REPEAT_TIM
   let n = 0;
   for (let at = recent.indexOf(tail); at !== -1; at = recent.indexOf(tail, at + 1)) if (++n >= times) return true;
   return false;
+}
+
+/** The longest stretch looked for as what a loop repeats, and the shortest run of it that is one. */
+const LOOP_UNIT = 1200;
+const LOOP_RUN = 400;
+
+/** What a reply said before the loop it ends in: the text up to the first time round, without the blanks before it. Pure. */
+export function beforeLoop(text: string): string {
+  for (let unit = 1; unit <= Math.min(LOOP_UNIT, text.length / 2); unit++) {
+    let from = text.length - unit;
+    while (from > 0 && text[from - 1] === text[from - 1 + unit]) from--;
+    if (text.length - unit - from >= Math.max(LOOP_RUN, unit)) return text.slice(0, from + unit).replace(BLANKS, '');
+  }
+  return text.replace(BLANKS, '');
 }

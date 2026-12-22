@@ -6,6 +6,7 @@ import { patrolMinutes, schedulePatrol } from './compile/patrol.ts';
 import { config } from './config.ts';
 import { guardProcess, migrate, sql, untilDatabase } from './db.ts';
 import { Inbox } from './ingest/watch.ts';
+import { followModels } from './llm/chosen.ts';
 import { seed } from './seed.ts';
 import { buildWorker } from './tasks/handlers.ts';
 import { TRIM_EVERY_MS, trimTasks } from './tasks/retention.ts';
@@ -16,6 +17,7 @@ guardProcess('worker');
 const { collectionId, seats } = await untilDatabase('start', async () => {
   await migrate();
   const { collectionId } = await seed();
+  await followModels();
   const seats = await ensureSeats();
   // The agent work is done as when no other is named: made once, from the general example (agents/store.ts).
   await ensureAgents();

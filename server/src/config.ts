@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { resolve } from 'node:path';
+import type { Window } from './llm/window.ts';
 
 function str(name: string, fallback?: string): string {
   const v = process.env[name];
@@ -41,6 +42,32 @@ function networks(name: string, fallback = ''): string[] {
     });
 }
 
+/**
+ * The least cosine similarity that is a match, by embedding model: between what a model gives a question and the
+ * passages that answer it, and what it gives a question and passages about something else. Measured over the English
+ * sample wiki with twelve questions of each kind (highest unrelated / lowest tenth-best related): bge-m3 0.47 / 0.52,
+ * text-embedding-3 0.21 / 0.36, multilingual-e5-large 0.78 / 0.78. Another model: scripts/score-probe.ts.
+ */
+const MIN_COSINE: Array<[model: RegExp, floor: number]> = [
+  [/bge-m3/i, 0.48],
+  [/text-embedding-3-/i, 0.27],
+  [/multilingual-e5-large/i, 0.79],
+];
+export const minCosineOf = (model: string): number => MIN_COSINE.find(([m]) => m.test(model))?.[1] ?? 0.3;
+
+/**
+ * The least score of a reranker that is a match, by model, so that a query about nothing in the wiki finds nothing.
+ * Measured the same way with eight questions of each kind (best passage for an unrelated one / tenth best for a related
+ * one): cohere/rerank-5-fast 0.005 / 0.012, mongodb/rerank-3-lite 0.289 / 0.294; bge-reranker-v2-m3 in docs/DEPLOY.md.
+ * Nothing is dropped by a model that is not here.
+ */
+const MIN_SCORE: Array<[model: RegExp, floor: number]> = [
+  [/bge-reranker/i, 0.01],
+  [/cohere\/rerank-/i, 0.01],
+  [/mongodb\/rerank-3-lite/i, 0.29],
+];
+export const minScoreOf = (model: string): number => MIN_SCORE.find(([m]) => m.test(model))?.[1] ?? 0;
+
 export const config = {
   databaseUrl: str('DATABASE_URL', 'postgres://kiwi:kiwi@127.0.0.1:54329/kiwi'),
   /** How long one statement of the API may run (db.ts, limitStatements); 0 for no limit. The worker has none. */
@@ -56,6 +83,8 @@ export const config = {
   // Reading without signing in. When on, the principal "all" means anyone who can reach
   // the server, and "members" means anyone signed in. Off: every request needs a login.
   guestAccess: str('GUEST_ACCESS', 'off') === 'on',
+  // Whether people may make tokens for their own tools (auth/tokens.ts). Off, those there are do not work either.
+  personalTokens: str('PERSONAL_TOKENS', 'on') !== 'off',
   // The address people reach this server at, e.g. https://wiki.example.com. Used for addresses
   // handed to other systems (the sign-in redirect).
   publicUrl: opt('PUBLIC_URL'),
@@ -125,6 +154,8 @@ export const config = {
     // Input budget per call. Size this to the smallest model you will run, not the largest.
     contextTokens: num('LLM_CONTEXT_TOKENS', 96_000),
     maxOutputTokens: num('LLM_MAX_OUTPUT_TOKENS', 16_000),
+    // What the model takes in at once, where it was chosen in the console and its server says (llm/window.ts).
+    window: undefined as Window | undefined,
     concurrency: num('LLM_CONCURRENCY', 8),
     timeoutMs: num('LLM_TIMEOUT_MS', 300_000),
     // off | low | medium | high: how much a model that can think does so before it answers. The pipeline asks for
@@ -205,9 +236,8 @@ export const config = {
     dims: num('EMBEDDING_DIMS', 1024),
     batch: num('EMBEDDING_BATCH', 32),
     maxChars: num('EMBEDDING_MAX_CHARS', 6000),
-    // Passages less similar to the query than this are not results. Depends on the model:
-    // measure with scripts/score-probe.ts when changing it.
-    minCosine: num('EMBEDDING_MIN_COSINE', 0.48),
+    // Passages less similar to the query than this are not results. Each model has its own (minCosineOf).
+    minCosine: num('EMBEDDING_MIN_COSINE', minCosineOf(str('EMBEDDING_MODEL', 'baai/bge-m3'))),
   },
   // An assistant's question is read by the answering model before it is searched (search/plan.ts): whether it asks
   // several things, about one source as a whole, or what several sources say. Off: every question is one search.
@@ -233,9 +263,8 @@ export const config = {
     // How long an assistant's search waits for it: an assistant takes seconds to answer anyway, and passages nobody
     // judged cost it more than the wait does.
     assistantTimeoutMs: num('RERANK_ASSISTANT_TIMEOUT_MS', 6000),
-    // Results the reranker scores below this are dropped (0 keeps everything). Model-specific:
-    // measure with `cli eval` before changing it.
-    minScore: num('RERANK_MIN_SCORE', 0),
+    // Results the reranker scores below this are dropped (0 keeps everything). Each model has its own (minScoreOf).
+    minScore: num('RERANK_MIN_SCORE', minScoreOf(str('RERANK_MODEL', 'baai/bge-reranker-v2-m3'))),
   },
   // The deployment-wide interface language ('en' or 'ko'), and the
   // language pages are written in. English is what the project ships with.
@@ -309,3 +338,25 @@ export const config = {
 } as const;
 
 export type Config = typeof config;
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+/**
+ * The part of `config` that changes while the service runs: the models chosen in the console (llm/chosen.ts, which alone
+ * writes here). Everything else reads `config`, when it needs a value and not once at start.
+ */
+export const live: {
+  llm: Pick<
+    Writable<typeof config.llm>,
+    'baseUrl' | 'model' | 'apiKey' | 'contextTokens' | 'maxOutputTokens' | 'window'
+  >;
+  compile: Pick<Writable<typeof config.compile>, 'articleEvidenceTokens' | 'conceptEvidenceTokens' | 'pageCarryTokens'>;
+  embedding: Pick<Writable<typeof config.embedding>, 'baseUrl' | 'model' | 'apiKey' | 'minCosine'>;
+  vision: Pick<Writable<typeof config.vision>, 'baseUrl' | 'model' | 'apiKey'>;
+  rerank: Pick<Writable<typeof config.rerank>, 'baseUrl' | 'model' | 'apiKey' | 'minScore'>;
+} = {
+  llm: config.llm,
+  compile: config.compile,
+  embedding: config.embedding,
+  vision: config.vision,
+  rerank: config.rerank,
+};

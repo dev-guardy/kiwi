@@ -23,4 +23,11 @@ export const login: Record<keyof typeof en, string> = {
   'login.submitting': '확인 중…',
   'login.local': '관리자 계정으로 로그인',
   'login.continue': '로그인 없이 계속 보기',
+
+  // The first person to open a new installation makes its administrator (pages/FirstAdmin.tsx).
+  'setup.lead': '새로 설치한 위키. 관리자 계정을 만들면 시작',
+  'setup.login': '아이디',
+  'setup.password.hint': '{min}자 이상',
+  'setup.submit': '관리자 만들기',
+  'setup.submitting': '만드는 중…',
 };

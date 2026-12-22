@@ -332,3 +332,9 @@ export function plainOf(text: string): string {
 
 /** Lines a model could read as stating a fact: used where a person's words are held to the same eye. */
 export const statesFact = (line: string): boolean => hardNumbers(line).length > 0 || REFERENCE.test(line);
+
+/** The line under a title: the writer's, else the plan's; one that says the title over again is none. Pure. */
+export function dekOf(title: string, ...lines: string[]): string {
+  const bare = (x: string) => x.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  return lines.map((l) => l.replace(/\[S?\d+\]/g, '').trim()).find((l) => l && bare(l) !== bare(title)) ?? '';
+}

@@ -22,6 +22,10 @@ vi.mock('../src/llm/client.ts', async (original) => {
     [...user.matchAll(/^N(\d+) "([^"]*)"/gm)].map((m) => ({ n: Number(m[1]), title: m[2]! }));
   return {
     ...real,
+    // Profiles are not what is tested: refused at once, as a model that is down is refused after its retries.
+    chat: vi.fn(async () => {
+      throw new Error('no model answers here');
+    }),
     chatJson: vi.fn(async (o: { purpose: string; user: string }, schema: { parse: (x: unknown) => unknown }) => {
       const sources = numbered(o.user);
       if (o.purpose === 'drive.weed') {

@@ -26,11 +26,11 @@
  *   5. Personal addresses. An e-mail address outside the reserved example domains
  *      (example.com, *.example, *.invalid, *.test, localhost) is reported, unless PUBLIC_ADDRESSES
  *      below lists it: the maintainers' contact, published on purpose.
- *   6. Data published on purpose. A dump or an archive is published only when PUBLISHED_DATA
- *      below lists it, with why, and then it must pass that entry's checks every time: no
- *      password or hash, no path or name of a machine, no address, key or e-mail, no rows of
- *      tables that hold people's activity. An archive's entries are checked by name and owner,
- *      and its text entries by the same rules.
+ *   6. Data published on purpose. The rows of a sample wiki (examples/sample, `kiwi cli sample save`)
+ *      are published only when PUBLISHED_DATA below lists them, with why, and then they must pass
+ *      its checks every time: only tables a sample carries, no account of the installation they were
+ *      made on, no password hash, no path or name of a machine, no key, and no e-mail address but
+ *      those the entry allows, which stand in the published sources themselves.
  *
  * Findings name the file, the line and the rule, never the value found.
  */
@@ -40,6 +40,7 @@ import { hostname, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { CARRIED } from '../server/src/sample/tables.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -50,10 +51,11 @@ const FORBIDDEN = [
   { test: /(^|\/)data\//, why: 'stored data (data/: uploaded originals, pictures)' },
   { test: /(^|\/)\.env(\.[^/]*)?$/, unless: /\.example$/, why: 'settings with secrets (.env)' },
   { test: /\.(dump|pgdump|sql\.gz|bak|orig|swp|tmp)$/i, why: 'a database dump, backup or scratch file' },
+  { test: /\.(tar|tgz|tar\.gz|tar\.xz|zip|7z|rar)$/i, why: 'an archive' },
   {
-    test: /\.(tar|tgz|tar\.gz|tar\.xz|zip|7z|rar)$/i,
+    test: /\.gz$/i,
     unless: (f) => PUBLISHED_DATA.some((d) => d.path === f),
-    why: 'an archive (published data must be listed in PUBLISHED_DATA)',
+    why: 'compressed data (what is published on purpose is listed in PUBLISHED_DATA)',
   },
   { test: /(^|\/)kiwi-backup-[^/]*\//, why: 'a backup (scripts/backup.sh)' },
   { test: /(^|\/)kiwi-export-[^/]*\.zip$/, why: 'an export (GET /api/export, cli export)' },
@@ -70,16 +72,14 @@ const FORBIDDEN = [
 /** The comment line pg_dump starts its plain-format output with. */
 const DUMP_MARK = /^-- PostgreSQL database dump\s*$/m;
 
-/** What no published data may hold, whatever it is for. */
+/** What the rows of a sample may not hold, whatever it is of. */
 const NEVER_IN_DATA = [
-  { test: /password(?!_hash\b)/i, why: 'the word password (other than the column password_hash)' },
   { test: /scrypt\$|\$argon2|\$2[aby]\$\d\d\$/, why: 'a password hash' },
-  { test: /\/(Users|home|private|tmp|var|opt|root|mnt|Volumes)\/|\b[A-Za-z]:\\/, why: 'a path of a machine' },
-  { test: /\b(localhost|127\.0\.0\.1|0\.0\.0\.0)\b|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/, why: 'a host address' },
-  { test: /[a-z][a-z0-9+.-]*:\/\//i, why: 'an address (URL)' },
+  { test: /\busr_[a-z0-9]{8,}/, why: 'an account of the installation it was made on' },
+  { test: /(?<![\w./-])\/(Users|home|root|Volumes|private|mnt)\/[\w-]+/, why: 'a path of a machine' },
+  { test: /\b(localhost|127\.0\.0\.1|0\.0\.0\.0)\b/, why: 'the address of a machine' },
   { test: /\bsk-[A-Za-z0-9_-]{8,}|\bBearer\s+[A-Za-z0-9._-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY/, why: 'a key or token' },
-  { test: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, why: 'an e-mail address' },
-  // The name of whoever runs this, and of their machine: what a dump or archive made here would carry.
+  // The name of whoever runs this, and of their machine: what rows saved here would carry.
   ...[userInfo().username, hostname().split('.')[0]]
     .filter((name) => name && name.length >= 4 && !/^(root|runner|admin|user|localhost)$/i.test(name))
     .map((name) => ({
@@ -89,25 +89,18 @@ const NEVER_IN_DATA = [
 ];
 
 /**
- * Data published on purpose. Each file is listed with why, and with the checks it must pass on
- * every run, besides NEVER_IN_DATA. A listed file that does not exist is skipped.
+ * Data published on purpose. Each file is listed with why and with the e-mail domains it may hold, and is checked
+ * on every run. A listed file that does not exist is skipped.
  */
 const PUBLISHED_DATA = [
   {
-    path: 'examples/demo/sample/kiwi-demo.sql',
-    why: 'the demo wiki for `pnpm demo:sample` (docs/DEMO.md), made by scripts/demo/snapshot.mts from the fictional demo corpus',
-    mustNot: [
-      {
-        test: /^INSERT INTO public\.(sessions|oidc_logins|llm_calls|tasks|agent_events|settings|search_log|click_log|embedding_cache|usage_daily|visits_seen|removed_files) /m,
-        why: 'rows of a table the sample must not carry',
-      },
-    ],
+    path: 'examples/sample/en/rows.jsonl.gz',
+    why: 'the English sample wiki, written from five publications of NIST',
+    mail: /@nist\.gov$/i,
   },
   {
-    path: 'examples/demo/sample/data.tar.gz',
-    why: 'the stored files of that demo wiki (originals and the pictures taken from them), made by scripts/demo/snapshot.mts',
-    archive: true,
-    mustNot: [],
+    path: 'examples/sample/ko/rows.jsonl.gz',
+    why: 'the Korean sample wiki, written from the fictional demo corpus (examples/demo)',
   },
 ];
 
@@ -218,7 +211,7 @@ for (const f of files) {
   const listed = PUBLISHED_DATA.find((d) => d.path === f);
   if (listed) checkPublishedData(f, data, listed);
   else if (DUMP_MARK.test(data.subarray(0, 4096).toString('latin1')))
-    report(f, 0, 'must not be published: a database dump (list it in PUBLISHED_DATA if it is meant to be)');
+    report(f, 0, 'must not be published: a database dump');
   // Text only from here: a NUL in the first 8 kB means a binary file.
   if (data.subarray(0, 8192).includes(0)) continue;
   const lines = data.toString('utf8').split('\n');
@@ -232,58 +225,26 @@ for (const f of files) {
   });
 }
 
-/** Data published on purpose: every line of it against NEVER_IN_DATA and the entry's own rules. */
+/** The rows of a sample: a line that names a table, then its rows, one to a line (server/src/sample/pack.ts). */
 function checkPublishedData(f, data, entry) {
-  const rules = [...NEVER_IN_DATA, ...entry.mustNot];
-  const checkText = (where, text) => {
-    const found = new Map();
-    text.split('\n').forEach((line, i) => {
-      for (const r of rules) if (r.test.test(line)) (found.get(r) ?? found.set(r, []).get(r)).push(i + 1);
-    });
-    // Where, never what: the rule and the first lines it matched.
-    for (const [r, at] of found)
-      report(
-        where,
-        at[0],
-        `published data must not hold ${r.why}${at.length > 1 ? ` (${at.length} lines; also ${at.slice(1, 4).join(', ')}${at.length > 4 ? ', …' : ''})` : ''}`,
-      );
-  };
-  if (!entry.archive) return checkText(f, data.toString('utf8'));
-  let tar;
+  let text;
   try {
-    tar = gunzipSync(data);
+    text = gunzipSync(data).toString('utf8');
   } catch {
-    return report(f, 0, 'is listed as a gzip-compressed tar archive and is not one');
+    return report(f, 0, 'is listed as gzip-compressed rows and is not');
   }
-  // A tar file is 512-byte headers, each followed by its entry's content in 512-byte blocks.
-  const field = (h, at, len) =>
-    h
-      .subarray(at, at + len)
-      .toString('utf8')
-      .replace(/\0.*$/s, '');
-  for (let at = 0; at + 512 <= tar.length; ) {
-    const h = tar.subarray(at, at + 512);
-    if (h.every((b) => b === 0)) break;
-    const name = [field(h, 345, 155), field(h, 0, 100)].filter(Boolean).join('/');
-    const size = parseInt(field(h, 124, 12).trim() || '0', 8);
-    const type = String.fromCharCode(h[156] || 48);
-    const where = `${f}:${name}`;
-    if (field(h, 265, 32) || field(h, 297, 32))
-      report(where, 0, 'published data must not hold the name of the account that made it (archive owner)');
-    if (/^\//.test(name) || /(^|\/)\.\.(\/|$)/.test(name))
-      report(where, 0, 'published data must not hold an absolute path or a path out of the archive');
-    if (/(^|\/)\._[^/]/.test(name))
-      report(
-        where,
-        0,
-        'published data must not hold macOS resource files (._*); make the archive with COPYFILE_DISABLE=1',
-      );
-    const content = tar.subarray(at + 512, at + 512 + size);
-    // Extended headers and long names are text that travels with an entry; check them as text too.
-    if (/[xgLK]/.test(type) || (type === '0' && /\.(json|md|txt|csv|ya?ml|html?|xml|sql)$/i.test(name)))
-      checkText(where, content.toString('utf8'));
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
+  const found = new Map();
+  const note = (why, at) => (found.get(why) ?? found.set(why, []).get(why)).push(at);
+  text.split('\n').forEach((line, i) => {
+    const table = /^\{"table":"([a-z_]+)"/.exec(line)?.[1];
+    if (table && !CARRIED.includes(table)) note(`rows of ${table}, which a sample does not carry`, i + 1);
+    for (const r of NEVER_IN_DATA) if (r.test.test(line)) note(r.why, i + 1);
+    for (const m of line.matchAll(EMAIL))
+      if (!RESERVED_DOMAIN.test(m[1]) && !entry.mail?.test(m[0])) note('an e-mail address', i + 1);
+  });
+  // Where, never what: the rule and the first lines it matched.
+  for (const [why, at] of found)
+    report(f, at[0], `published data must not hold ${why}${at.length > 1 ? ` (${at.length} lines)` : ''}`);
 }
 
 if (problems.length) {

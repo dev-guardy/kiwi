@@ -233,7 +233,9 @@ export interface SearchResponse {
   situation?: Situation;
   /**
    * Which stages contributed, for the debug view and for tuning. `degraded` names what the search went without
-   * because a model server did not answer in time: 'meaning' (no vector for the query: it went by words alone) and
+   * because a server did not answer in time: 'meaning' (no vector for the query: it went by words alone), 'index' (a
+   * part of the search index did not answer, or it is being filled again: where no part answers, the search is refused,
+   * not answered with nothing) and
    * 'order' (the cross-encoder was asked for its order, of the results or of the passages read further into, and
    * did not give it). Such a list is not kept for the next asker (resultCache). An assistant's search may also have
    * gone without the 'reading' of its question (search/plan.ts): it was then searched as it stood.
@@ -243,8 +245,8 @@ export interface SearchResponse {
   timings?: Record<string, number>;
 }
 
-/** What a search went without when a model server was late. */
-export type Degraded = 'meaning' | 'order' | 'reading';
+/** What a search went without when a server was late. */
+export type Degraded = 'meaning' | 'index' | 'order' | 'reading';
 
 export interface OsHit<T> {
   _id: string;

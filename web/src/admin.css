@@ -2167,6 +2167,135 @@ fieldset.adm-checklist {
   font-size: var(--fs-caption);
   color: var(--text-3);
 }
+/* A model of a service, its name first and where it is under it. */
+.adm-model-now {
+  display: grid;
+  min-width: 0;
+}
+.adm-model-now b {
+  overflow-wrap: anywhere;
+}
+.adm-model-now small {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-model-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+.adm-setting-now > .adm-model-now + *,
+.adm-setting-now > span + .btn {
+  margin-inline-start: auto;
+}
+.adm-models-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-8);
+  font-size: var(--fs-ui);
+  color: var(--warn);
+}
+.adm-model-services {
+  margin: 0 0 var(--sp-8);
+  padding: 0;
+  border: 0;
+}
+.adm-model-services legend {
+  margin-bottom: var(--sp-2);
+  padding: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.adm-model-at {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.adm-model-kinds {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-model-kinds > li {
+  display: grid;
+  gap: var(--sp-5);
+  padding: var(--sp-8) 0;
+  border-top: 1px solid var(--line);
+}
+.adm-model-kinds > li:last-child {
+  padding-bottom: 0;
+}
+.adm-model-kind {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-5);
+  font-size: var(--fs-ui);
+}
+div.adm-model-kind,
+.adm-model-kind > span {
+  display: grid;
+  gap: var(--sp-1);
+}
+.adm-model-kind b {
+  font-weight: 600;
+}
+.adm-model-kind small {
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.adm-model-kind input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: var(--sp-1) 0 0;
+  accent-color: var(--accent);
+}
+.adm-field.adm-model-field {
+  margin: 0;
+}
+.adm-model-field .adm-field-error small {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.adm-model-ok {
+  color: var(--ok);
+}
+/* A finished wiki to look round in, above the steps of a new one. */
+.adm-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6) var(--sp-12);
+  margin-top: var(--sp-8);
+  padding: var(--sp-8) var(--sp-10);
+  border-radius: var(--r-3);
+  background: var(--bg-soft);
+}
+.adm-sample-text {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.adm-sample h3 {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.adm-sample p {
+  max-width: 68ch;
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  color: var(--text-2);
+}
+.adm-sample-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
+}
 /* A new wiki: what to do first, each step ticked once it is done. */
 .adm-first {
   padding: var(--sp-10) var(--sp-12);

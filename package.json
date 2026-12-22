@@ -29,8 +29,6 @@
     "demo:down": "server/node_modules/.bin/tsx scripts/demo/down.mts",
     "demo:eval": "server/node_modules/.bin/tsx scripts/demo/eval.mts",
     "demo:corpus": "server/node_modules/.bin/tsx scripts/demo/build-corpus.mts",
-    "demo:snapshot": "server/node_modules/.bin/tsx scripts/demo/snapshot.mts",
-    "demo:sample": "server/node_modules/.bin/tsx scripts/demo/sample.mts",
     "demo:agents": "server/node_modules/.bin/tsx scripts/demo/agents.mts"
   },
   "devDependencies": {

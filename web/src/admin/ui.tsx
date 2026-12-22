@@ -90,6 +90,7 @@ export type AdminTab =
   | 'editors'
   | 'tasks'
   | 'agents'
+  | 'models'
   | 'settings';
 
 /** Where in the console a section is, and the way to another place, with what to show there (?status=failed). */

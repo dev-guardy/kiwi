@@ -1332,6 +1332,7 @@ function stepThroughResults(e: KeyboardEvent<HTMLDivElement>) {
 
 export function SearchPage() {
   const t = useT();
+  const { answers } = useSession();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   // A tab of an earlier version ('changes', 'research') opens the wiki.
@@ -1367,8 +1368,9 @@ export function SearchPage() {
     res && res.total > 0
       ? t.n(res.total <= res.hits.length ? 'search.total.exact' : 'search.total', res.total)
       : t('search.total.none');
-  // A lookup of a known title needs no summary; a question does.
+  // A lookup of a known title needs no summary; a question does, where a model is connected to write it.
   const wantAnswer =
+    answers &&
     !loading &&
     v === 'all' &&
     page === 1 &&

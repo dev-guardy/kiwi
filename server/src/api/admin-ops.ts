@@ -22,7 +22,10 @@ import { basisRest, COVER_TRIES, coverageTarget } from '../compile/coverage.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import type { Locale } from '../i18n/index.ts';
+import { writerSet } from '../llm/client.ts';
 import { currentPause, PAUSED_LANES } from '../pause.ts';
+import { loadedSample } from '../sample/loaded.ts';
+import { onlySample } from '../sample/place.ts';
 import { INDEX } from '../search/schema.ts';
 import { LANES, type Lane, laneOf } from '../tasks/lanes.ts';
 import { backlog, budgetState, classOf, openUpTo, type WorkClass } from '../tasks/schedule.ts';
@@ -97,7 +100,7 @@ const spendColumns = (since: Date) => sql`
 // ───────────────────────── search index ─────────────────────────
 
 /** How often the search engine is asked how it is: once in this long per process, however many consoles are open. */
-const SEARCH_TTL_MS = 30_000;
+const SEARCH_TTL_MS = 10_000;
 const SEARCH_TIMEOUT_MS = 3000;
 interface SearchHealth {
   /** answering: it answered; unreachable: no answer in time. */
@@ -172,6 +175,7 @@ adminOps.get('/status', async (c) => {
     search,
     disagreements,
     [coverage],
+    loaded,
   ] = await Promise.all([
     currentPause(),
     backlog(),
@@ -314,6 +318,7 @@ adminOps.get('/status', async (c) => {
              count(*) filter (where not c.stale and ${underTarget()} and ${stuck()})::int as stuck,
              count(*) filter (where not c.stale and ${underTarget()} and ${stuck()} and ${documentVisible(viewer)})::int as stuck_readable
       from document_coverage c join documents d on d.id = c.document_id`,
+    loadedSample(),
   ]);
   const [{ n: recentDay } = { n: 0 }] = await sql<{ n: number }[]>`
     select count(*)::int as n from revisions r join articles a on a.id = r.article_id
@@ -322,6 +327,9 @@ adminOps.get('/status', async (c) => {
   return c.json({
     at: new Date().toISOString(),
     pause: pause ? { at: pause.at, by_name: pause.by_name, reason: pause.reason } : null,
+    // Whether there is a model to write with, and whether what there is to read is a sample (sample/place.ts).
+    writer: writerSet(),
+    sample: loaded && { ...loaded, alone: await onlySample(loaded) },
     attention: {
       failed: { day: failed?.day ?? 0, total: failed?.total ?? 0 },
       proposals: {

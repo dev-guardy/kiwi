@@ -81,7 +81,7 @@ export async function runDemo(): Promise<DemoRun> {
   assertDemoTarget();
   if (!config.llm.baseUrl || !config.llm.model)
     throw new Error(
-      'no writer model: set LLM_BASE_URL and LLM_MODEL in .env (docs/DEMO.md), or load the prepared sample with pnpm demo:sample',
+      'no writer model: set LLM_BASE_URL and LLM_MODEL in .env (docs/DEMO.md), or load a finished wiki with `cli sample load en`',
     );
   await migrate();
   await seed();
