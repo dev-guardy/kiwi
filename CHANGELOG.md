@@ -20,7 +20,7 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   set, where it was 73% of them. Suggestions stay while the next letter is typed instead of going and coming back.
 - A review by another agent takes out what is wrong and leaves the rest. A sentence the reviewer finds no support for
   goes to the verifier, and stays where its words are found, or is put right instead of taken out. In whole reviews
-  of real proposals with faults planted in them, 94% of the faults were found and put right (82% before) and 1.1% of
+  of real proposals with faults planted in them, 92% of the faults were found and put right (82% before) and 1.2% of
   the sound sentences were taken out (6.7% before). A reviewer that says a sentence contradicts the passage it cites
   is listened to: a duty turned into its opposite, or a changed number, went through unseen.
 - Pages turn in one piece. The search field and the logo travel between the first page and the bar, and a title pressed
