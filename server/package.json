@@ -19,7 +19,7 @@
   "dependencies": {
     "@hono/node-server": "^2.0.0",
     "@napi-rs/canvas": "1.2.1",
-    "@rhwp/core": "0.9.2",
+    "@rhwp/core": "0.9.3",
     "hono": "^4.13.23",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
