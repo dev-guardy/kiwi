@@ -93,8 +93,21 @@ describe('lanes', () => {
     // A correction is first among everything, but waits for room like the rest.
     expect(order(state('model', 8, 8, BAND.correct), state('intake', 0, 4, BAND.parse))).toEqual(['intake']);
     expect(
-      order(state('model', 7, 8, BAND.correct), state('light', 0, 4, BAND.index), state('control', 0, 1, BAND.patrol)),
+      order(state('model', 0, 8, BAND.correct), state('light', 0, 4, BAND.index), state('control', 0, 1, BAND.patrol)),
     ).toEqual(['model', 'control', 'light']);
+  });
+
+  it('keeps one agent for each other lane while corrections are in hand, so a new source is read and found', () => {
+    // Fifty pages to correct, and the source they are corrected by still to be indexed.
+    expect(
+      order(state('model', 3, 8, BAND.correct), state('light', 0, 4, BAND.index), state('intake', 0, 4, BAND.parse)),
+    ).toEqual(['light', 'intake', 'model']);
+    // One is enough: the next agent goes to the corrections.
+    expect(
+      order(state('model', 3, 8, BAND.correct), state('light', 1, 4, BAND.index), state('intake', 1, 4, BAND.parse)),
+    ).toEqual(['model', 'light', 'intake']);
+    // An order is still before everything.
+    expect(order(state('model', 3, 8, BAND.order), state('light', 0, 4, BAND.index))).toEqual(['model', 'light']);
   });
 
   it('promotes a tenth of a lane’s throughput per round, and never nothing', () => {

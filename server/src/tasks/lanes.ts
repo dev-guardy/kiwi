@@ -98,26 +98,37 @@ export const ANY_CLASS = 2_147_483_647;
 /**
  * The lanes a free agent tries, in order.
  *
- *   1. What a person ordered, and pages that are wrong until rewritten, wherever they are:
- *      the most urgent first. An order starts even in a full lane; it is one task, and the
- *      person is waiting.
- *   2. The patrol and light work: seconds each, and they are what lets other work start.
- *   3. The lanes that take minutes, the one using least of its limit first. Neither the
+ *   1. What a person ordered, wherever it is: it starts even in a full lane; it is one task, and
+ *      the person is waiting.
+ *   2. Pages that are wrong until rewritten, but one agent for each other lane with work and none
+ *      of it running, while a rewrite is in hand. A source read again can leave fifty pages to
+ *      correct at forty seconds each: with every agent at them, the source itself was not indexed
+ *      for ten minutes, a few seconds' work, and a file uploaded meanwhile was not read.
+ *   3. The patrol and light work: seconds each, and they are what lets other work start.
+ *   4. The lanes that take minutes, the one using least of its limit first. Neither the
  *      vision model nor the writing model is left idle while the other is full, and when
  *      there are fewer agents than the limits add up to, each lane gets agents in proportion
  *      to what it could use.
  *
- * `orderClass` and `correctClass` are the classes of the first rule (BAND.order, BAND.correct).
+ * `orderClass` and `correctClass` are the classes of the first two rules (BAND.order, BAND.correct).
  */
 export function laneOrder(states: LaneState[], orderClass: number, correctClass: number): LaneTry[] {
   const rank = (lane: Lane) => LANES.indexOf(lane);
   const waiting = states.filter((s) => s.head !== null);
   const room = (s: LaneState) => s.running < s.cap;
+  const ordered = (s: LaneState) => s.head! <= orderClass;
+  const wrong = (s: LaneState) => !ordered(s) && s.head! <= correctClass && room(s);
   const urgent = waiting
-    .filter((s) => s.head! <= orderClass || (s.head! <= correctClass && room(s)))
+    .filter((s) => ordered(s) || wrong(s))
     .sort((a, b) => a.head! - b.head! || rank(a.lane) - rank(b.lane));
   const urgentLanes = new Set(urgent.map((s) => s.lane));
-  const rest = waiting.filter((s) => room(s) && !urgentLanes.has(s.lane));
+  // Lanes standing empty beside corrections already in hand.
+  const empty = waiting
+    .filter((s) => s.running === 0 && room(s) && !urgentLanes.has(s.lane))
+    .sort((a, b) => rank(a.lane) - rank(b.lane));
+  const before = empty.length && urgent.some((s) => wrong(s) && s.running > 0) ? empty : [];
+  const beforeLanes = new Set(before.map((s) => s.lane));
+  const rest = waiting.filter((s) => room(s) && !urgentLanes.has(s.lane) && !beforeLanes.has(s.lane));
   const quick = rest
     .filter((s) => s.lane === 'control' || s.lane === 'light')
     .sort((a, b) => rank(a.lane) - rank(b.lane));
@@ -125,7 +136,10 @@ export function laneOrder(states: LaneState[], orderClass: number, correctClass:
     .filter((s) => s.lane !== 'control' && s.lane !== 'light')
     .sort((a, b) => a.running / a.cap - b.running / b.cap || rank(a.lane) - rank(b.lane));
   return [
-    ...urgent.map((s) => ({ lane: s.lane, upTo: room(s) ? ANY_CLASS : orderClass })),
+    ...urgent.filter(ordered).map((s) => ({ lane: s.lane, upTo: room(s) ? ANY_CLASS : orderClass })),
+    ...urgent.filter((s) => wrong(s) && s.running === 0).map((s) => ({ lane: s.lane, upTo: ANY_CLASS })),
+    ...before.map((s) => ({ lane: s.lane, upTo: ANY_CLASS })),
+    ...urgent.filter((s) => wrong(s) && s.running > 0).map((s) => ({ lane: s.lane, upTo: ANY_CLASS })),
     ...quick.map((s) => ({ lane: s.lane, upTo: ANY_CLASS })),
     ...long.map((s) => ({ lane: s.lane, upTo: ANY_CLASS })),
   ];
