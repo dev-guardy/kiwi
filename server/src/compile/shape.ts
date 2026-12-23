@@ -12,7 +12,7 @@
  *
  * The same counts are what `cli audit` reports for the whole wiki.
  */
-import { isQuoteHeading } from '../content/index.ts';
+import { isQuoteHeading, words } from '../content/index.ts';
 import { support } from './amend.ts';
 import { citedIds, MARK, REPEAT_MIN_CHARS, sentencesOf, units } from './markup.ts';
 
@@ -207,6 +207,42 @@ export function withoutEmptyHeadings(body: string): string {
 }
 
 /**
+ * A line that says what comes next ("절차는 다음과 같다.") with nothing next: the list it led to went to the checks. The
+ * passages it cites say it, and are shown there whole; a line that cites none goes. Returns the body.
+ */
+export function withWhatFollows(body: string): string {
+  const lines = body.split('\n');
+  const out = lines.flatMap((line, i) => {
+    if (!line.trim() || HEADING.test(line) || EMBED.test(line) || /^\s*\|/.test(line)) return [line];
+    if (!words.leadIn.test(wordsOf(line))) return [line];
+    let next = i + 1;
+    while (next < lines.length && !lines[next]!.trim()) next++;
+    if (next < lines.length && !HEADING.test(lines[next]!)) return [line];
+    const cited = [...new Set(citedIds(line))];
+    return cited.length ? [line, ...cited.flatMap((id) => ['', `{{원문:${id}}}`])] : [];
+  });
+  return withoutEmptyHeadings(out.join('\n'));
+}
+
+/** The words of a sentence as they are compared: without what stands in brackets, and without punctuation. */
+const tokensOf = (sentence: string): string[] =>
+  wordsOf(sentence)
+    .replace(/[(（][^()（）]*[)）]/g, '')
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase())
+    .filter(Boolean);
+
+/** Letters from which a sentence says of itself what it is about, whatever heading it stands under. */
+const CLEAR_OF_HEADING = 30;
+
+/** Whether a sentence is another with words left out: all its words, in the order they stand there. */
+function holdsInOrder(whole: readonly string[], part: readonly string[]): boolean {
+  let at = 0;
+  for (const w of whole) if (w === part[at]) at++;
+  return part.length > 0 && at === part.length;
+}
+
+/**
  * A statement written twice in one page's body stands once. A gap of the page filled with a line it had said already
  * (the same words, a section apart: 10 of 527 pages of a wiki of Korean reports) is read twice by every reader and
  * spends an assistant's context twice. The first copy stays where it is and takes the citations the later one had
@@ -214,26 +250,133 @@ export function withoutEmptyHeadings(body: string): string {
  * over nothing with it. Only written prose is compared: no heading, table row or passage shown whole, and nothing
  * shorter than a sentence (a label set under two headings is no repeat). A page people wrote in is left as it is
  * by the caller. Returns the body and how many lines went.
+ *
+ * So does a line every sentence of which is one that stands before it, from a passage they share, with words left out:
+ * the list made of a paragraph above it ("보직(補職)은 … 갖춘 사람으로 한다." and then "- 보직은 … 갖춘 사람으로 한다.").
+ * Under another heading a short line from the same passage stays, repeated or not: "위원의 임기는 2년으로 한다" says it of
+ * whichever board its heading names.
  */
 export function withoutRepeatedLines(body: string): { body: string; removed: number } {
   const lines = body.split('\n');
-  const first = new Map<string, number>();
+  const first = new Map<string, { line: number; under: number }>();
   const drop = new Set<number>();
+  const before: Array<{ words: string[]; cites: string[]; line: number; under: number }> = [];
+  let under = -1;
   lines.forEach((line, i) => {
+    if (HEADING.test(line)) under = i;
     if (!line.trim() || HEADING.test(line) || EMBED.test(line) || /^\s*\|/.test(line)) return;
     const key = wordsOf(line);
     if (key.length < REPEAT_MIN_CHARS) return;
-    const k = first.get(key);
-    if (k === undefined) {
-      first.set(key, i);
+    const cites = citedIds(line);
+    const said = sentencesOf(line).map(tokensOf);
+    const from = said.map((s) =>
+      before.find(
+        (b) =>
+          (b.under === under || s.join('').length >= CLEAR_OF_HEADING) &&
+          b.cites.some((id) => cites.includes(id)) &&
+          holdsInOrder(b.words, s),
+      ),
+    );
+    const same = first.get(key);
+    const k =
+      same &&
+      (same.under === under ||
+        letters(line).length >= CLEAR_OF_HEADING ||
+        !cites.some((id) => citedIds(lines[same.line]!).includes(id)))
+        ? same.line
+        : from.every((b) => b !== undefined)
+          ? from[0]?.line
+          : undefined;
+    // A line that opens a list stays with what it opens: the same words may open two lists.
+    const opens = !LIST_MARKER.test(line) && LIST_MARKER.test(lines.slice(i + 1).find((l) => l.trim()) ?? '');
+    if (k === undefined || opens) {
+      if (k === undefined) first.set(key, { line: i, under });
+      before.push(...said.map((s) => ({ words: s, cites, line: i, under })));
       return;
     }
     const extra = citedIds(line).filter((id) => !citedIds(lines[k]!).includes(id));
     if (extra.length) lines[k] = `${lines[k]!.replace(/\s+$/, '')}${extra.map((id) => `[@${id}]`).join('')}`;
     drop.add(i);
   });
-  if (drop.size === 0) return { body, removed: 0 };
-  return { body: withoutEmptyHeadings(lines.filter((_, i) => !drop.has(i)).join('\n')), removed: drop.size };
+  const sentences = sentencesOnce(lines.filter((_, i) => !drop.has(i)));
+  const removed = drop.size + sentences.removed;
+  return removed ? { body: withoutEmptyHeadings(sentences.lines.join('\n')), removed } : { body, removed };
+}
+
+/** Letters from which a sentence said twice under one heading is a repeat and not a set phrase. */
+const SENTENCE_REPEAT = 20;
+
+/**
+ * A sentence said twice under one heading, from the same passage, stands once: a review that put one sentence right
+ * brought the one after it along, and the paragraph then held it twice. The first copy keeps its place and takes what
+ * the later one cited besides.
+ */
+function sentencesOnce(lines: readonly string[]): { lines: string[]; removed: number } {
+  const prose = (line: string) => !!line.trim() && !HEADING.test(line) && !EMBED.test(line) && !/^\s*\|/.test(line);
+  const held = lines.map((line) => {
+    const opens = LIST_MARKER.exec(line)?.[0] ?? /^\s*/.exec(line)![0];
+    return { line, opens, parts: prose(line) ? sentencesOf(line.slice(opens.length)) : [], changed: false };
+  });
+  let removed = 0;
+  let said = new Map<string, { of: (typeof held)[number]; at: number }>();
+  for (const h of held) {
+    if (HEADING.test(h.line)) said = new Map();
+    for (const [at, s] of h.parts.entries()) {
+      const key = tokensOf(s).join('');
+      const cites = citedIds(s);
+      if (key.length < SENTENCE_REPEAT || !cites.length) continue;
+      const first = said.get(key);
+      if (!first) {
+        said.set(key, { of: h, at });
+        continue;
+      }
+      const had = citedIds(first.of.parts[first.at]!);
+      if (!cites.some((id) => had.includes(id))) continue;
+      const extra = cites.filter((id) => !had.includes(id));
+      if (extra.length) {
+        first.of.parts[first.at] += extra.map((id) => `[@${id}]`).join('');
+        first.of.changed = true;
+      }
+      h.parts[at] = '';
+      h.changed = true;
+      removed++;
+    }
+  }
+  return {
+    lines: held.flatMap((h) => {
+      if (!h.changed) return [h.line];
+      const kept = h.parts.filter(Boolean);
+      return kept.length ? [`${h.opens}${kept.join(' ')}`] : [];
+    }),
+    removed,
+  };
+}
+
+/**
+ * A list of one item that is a paragraph (several sentences under a heading, with no other item beside it) is written
+ * as the paragraph it is. A single item under a line that opens it ("다음과 같다:") stays, and so does a short one.
+ */
+export function withoutLoneItems(body: string): string {
+  const lines = body.split('\n');
+  const written = (i: number, by: 1 | -1) => {
+    for (let k = i + by; k >= 0 && k < lines.length; k += by) if (lines[k]!.trim()) return lines[k]!;
+    return '';
+  };
+  return lines
+    .map((line, i) => {
+      const marker = /^[-*+]\s+/.exec(line)?.[0];
+      if (!marker || sentencesOf(line).length < 2) return line;
+      const [above, below] = [written(i, -1), written(i, 1)];
+      const item = (l: string) => LIST_MARKER.test(l);
+      if (
+        item(above) ||
+        item(below) ||
+        (above && !HEADING.test(above) && /[:：]\s*(?:\[@[a-z0-9_]+\])*\s*$/.test(above))
+      )
+        return line;
+      return line.slice(marker.length);
+    })
+    .join('\n');
 }
 
 /**

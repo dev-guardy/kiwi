@@ -118,8 +118,10 @@ Words in double quotes must appear as written, in that order. The answer:
 | `hits[]` | `type` (`article` or `document`), `id`, `kind`, `page_kind` (a page across sources: `comparison`, `briefing`…), `format` (a file: `pdf`, `hwp`…), `title` (full), `short_title` (its own name), `part_of` (for a topic page: the source's title), `breadcrumb`, `snippet` (HTML-escaped, `<mark>` around matches), `passages[]` (`heading`, `anchor`, `snippet`, `segment_id`, `text`, and `match_at`: the character offset in `text` where the query matched, absent when the passage was found by meaning alone) |
 | | `as_of`, `sources` (`count`, first `titles`, readable ones only), `disagreements` (unsettled, both sides readable), `revised` (`kind`, `at`, `note`), `named_as` (the query, when it is another name of the page) |
 | | `more[]` and `more_total`: other results of the same source, folded under its best result (`type`, `id`, `title`, `name`, `kind`; the first four). A source takes one place in the `all` and `wiki` tabs; `total` counts places |
+| | `original[]`: where a source's page stands first and its file was found too, the file's best passages (`segment_id`, `label`, `page`, `page_label`, `snippet`; two at most) |
 | | `relevance` (the reranker's judgement, 0 to 1, where one is configured) and `weak` (true when it judged the result to answer a tenth as well as the best or less, beside a result it judged to answer the query; never for a page asked for by name. The results page folds the weak results at its end) |
 | `top` | the page the query names outright, with its lead and sections |
+| `places[]` | the places the query asks for by number ("the Records Act 제28조", "별표 2", "제6장"), or the passage a pasted sentence is from, on the first page: see [A place asked for by its number](#a-place-asked-for-by-its-number) |
 | `did_you_mean`, `searched_for` | another spelling offered (for words in quotes, only when they found nothing); the spelling searched instead when the typed one found nothing |
 | `situation` | on a first page with no page in it: `no_match`, `no_page` (sources match, no page yet), or `unread` (a source of that name could not be read, or is still being read). Only from what this reader may read |
 | `figures` | pictures that match, in the `all` tab only beside other results (the `figures` tab lists them all) |
@@ -139,6 +141,29 @@ words, the reader's id (none for a guest), the tab and the count of results. The
 cleared after 30 days and the row deleted after 90. Words containing an e-mail address, a phone
 number, a resident registration number or a long run of digits are stored with those parts
 replaced, and are never used as page candidates or ranking signals.
+
+### A place asked for by its number
+
+| Field of `places[]` | |
+| --- | --- |
+| `place`, `source`, `document_id`, `as_of` | the place ("제28조", "별표 2", "제6장 제1절"), the title of its source, or the name as typed where the wiki does not hold it |
+| `passages[]` | its words, whole, in the source's order: `segment_id`, `label`, `path`, `text`, `page`, `page_label`; `pictures[]` (`segment_id`, `label`, `text`, `width`, `height`: tables and drawings the source prints as images in that article, each at `/api/media/<segment_id>`) and `pictures_at`, the character offset in `text` where its words break off and the picture belongs; `breaks_off`, that offset where the table or drawing there was not read |
+| `part` | when a paragraph or an item of it was asked for: `said` ("제2항") and its `text`, or `lacks` where the place has none such |
+| `divisions[]` | for a chapter or a section: `title` and `holds[]` (`segment_id`, `label`), every article in it; several where each chapter has a section of that number |
+| `missing` | why there is no text: `source` (the wiki does not hold the source, or this reader may not know that it does), `place` (the source has no such place), `text` (its file has only the title of the appendix) |
+| `before`, `after` | the articles beside it |
+| `links` | what it refers to and what refers to it: see `GET /api/segments/:id/links` |
+| `citing[]` | where there is no text, the passages that cite the place |
+| `quote`, `also[]` | when it was found by a sentence of it: the sentence, and the other passages that have it |
+
+`GET /api/segments/:id/links` answers for any passage the reader may read: `to[]` (the places it names, held here) and
+`from[]` (the passages that name it, `from_total` in all), each with `segment_id`, `document_id`, `title`, `label`,
+`said` (the words that name it) and `special: true` for a special rule, which holds in place of the passage for some
+cases or some years and comes first; `elsewhere[]`, the places it names in sources the wiki does not hold; and
+`misfits[]`, the places it names that their source, as it is in force, does not have (`said`, `of`, `lacks`, `why`:
+`gone`, `deleted`, or `part` where the article lacks that paragraph). `GET /api/admin/sources/wanted` lists the same
+for the whole wiki: `sources` (named and not held, most named first), `annexes` (appendices held by their titles only),
+`holes` (articles whose table was not read) and `misfits`.
 
 ## A page as data
 
@@ -230,6 +255,8 @@ each passage with the `ref` that opens it; or a passage with where it stands and
 | Field | |
 | --- | --- |
 | `passages[]` | The passages that bear on the query, best first, whichever page or source each is from: `ref` (`segment:…` a passage of a source, `article:…#…` a section of a page, `article:…` the page's own lead, `document:…` a source's table of contents), `from` (the `ref` of its entry in `results`), `title`, `part_of`, `source` (who issued what it is from, and as of when, in one line), `as_of`, `heading`, `about` (for a passage of a source: the names of the wiki's sections written from it, which say what it is about where its own words do not), `text` (for a section of a page drawn from several sources, with each citation where it stands as `[n]`, the `n` of its document in `citations`, so that every line says which source and which date it rests on; a section of one source as it reads), `partial` (true when `text` is one or two parts of a long passage: see below), `relevance` (what the cross-encoder made of it, 0 to 1, where one is configured), `amended` (for a passage the last amendment changed: `since` and `before`, the dates of the two editions, and the sentences it had (`was`) and has (`now`), and, where a sentence was reworded, `words`: the words taken `out` and the words put `in` their place, compared word for word; `added` when the amendment put it in), `citations` (the passages of sources it rests on, as `PassageRef` above with `n`, the number of their document, counted from 1 in the order documents are first cited and shared by passages of one document, in the order their marks first stand in `text`; a passage of a source cites itself, a part of a long section cites what that part does, and a passage the reader may not open is left out with its marks), and `image` for a picture. At most three for every result asked for (`k`, default 6, at most 10) |
+| | `breaks_off` (for an article whose table or drawing was not read: what to say of it), `asked` (true when it is the place the question asks for by number), `refers_to[]` and `referred_by[]` (the passages at the other end of its references, by the sources' own words: `ref`, `title`, `heading`, `said`, `special`), `cites_elsewhere[]` (places it names in sources the wiki does not hold) and `cites_missing[]` (places it names that their source no longer has: `said`, `source`, `lacks`, `why`) |
+| `places[]` | The places asked for by number: `place`, `source`, `document`, `refs` (its passages, which lead `passages`), and where they apply `part` (`said`, with `text` or `lacks`), `divisions` (`title` and `holds[]` of a chapter, each with `ref` and `heading`), `missing` (`source`, `place` or `text`, as above) and `cited_by`. An assistant told `missing` can say so instead of answering from an article that is near it |
 | `results[]` | The pages and sources those passages are from, in the order of their passages: `ref`, `url`, `title` (its own name), `part_of`, `kind`, `as_of`, `modified`, `sources`, `disagreements` |
 | `searches[]` | Only for a question that asks several things: the searches it was read as, one for each (`SEARCH_PLAN`) |
 | `degraded` | Only when a server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `index` (a part of the search index did not answer), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) and `reading` (the model that reads the question first was late: the question was searched as it stood). Such an answer is not kept, so asking again a moment later gets the whole search |

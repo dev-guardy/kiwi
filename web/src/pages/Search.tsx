@@ -40,6 +40,7 @@ import {
 } from '../components/icons';
 import { KiwiMotion, QueryMotion } from '../components/KiwiMotion';
 import { Pager } from '../components/Pager';
+import { PlaceCard } from '../components/PlaceCard';
 import { AgentAvatar } from '../components/social';
 import { Empty, Steady, Time } from '../components/ui';
 import { activeLocale, type Key, Rich, useT } from '../i18n';
@@ -83,6 +84,8 @@ export const cleanSnippet = (html: string): string => {
     .replace(/\s*\|\s*/g, ' · ')
     .replace(/\s*[·•∙](?:\s*[·•∙])+\s*/g, ' · ')
     .trim();
+  // Cut out of the middle of a line, a fragment may begin with what closes a bracket opened before it.
+  s = s.replace(/^(?:&gt;|[)\]」』》〉,;:])+\s*/, '');
   if (s.startsWith('·')) s = s.slice(1).trimStart();
   if (s.endsWith('·')) s = s.slice(0, -1).trimEnd();
   return s.replace(/(?:-{3,}|={3,})/g, '');
@@ -620,6 +623,7 @@ function Result({
         <span dangerouslySetInnerHTML={{ __html: cleanSnippet(h.snippet) }} />
       </p>
       <ResultMeta h={h} />
+      {h.original && <Original original={h.original} q={q} onOpen={click} />}
       {h.passages.some((p) => p.figure && p.segment_id) && (
         <div className="result-figures">
           {h.passages
@@ -677,6 +681,32 @@ function Result({
         )
       )}
     </article>
+  );
+}
+
+/**
+ * What the source itself says of the query, under the page written from it: the place in the file and its words, a line
+ * each. A row of an appendix or a name in a table often stands in the original alone, and is opened there.
+ */
+function Original({ original, q, onOpen }: { original: NonNullable<Hit['original']>; q: string; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <ul className="result-original" aria-label={t('search.original')}>
+      {original.passages.map((p) => {
+        const page = pageOf(p);
+        return (
+          <li key={p.segment_id}>
+            <Link to={`/d/${original.id}?q=${encodeURIComponent(q)}#${p.segment_id}`} onClick={onOpen}>
+              <span className="original-label">{t('search.original')}</span>
+              <span className="link-label">{p.heading}</span>
+              {page && <span className="link-page">{t('search.page', { page })}</span>}
+            </Link>
+            {/* biome-ignore lint/security/noDangerouslySetInnerHtml: as the result's own snippet: HTML the server builds from escaped text, with only <mark> added (server/src/search/queries.ts) */}
+            <span className="original-text" dangerouslySetInnerHTML={{ __html: cleanSnippet(p.snippet) }} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -1568,6 +1598,9 @@ export function SearchPage() {
             <div className="results results-main" inert={loading || undefined} onKeyDown={stepThroughResults}>
               {/* The results are h3s: without the panel's h2 beside them (a guest, a phone) the outline would skip a level. */}
               <h2 className="sr-only">{t('search.list')}</h2>
+              {(res.places ?? []).map((p) => (
+                <PlaceCard key={`${p.document_id ?? p.source} ${p.place}`} place={p} />
+              ))}
               {res.situation?.kind === 'no_page' && res.hits.length > 0 && (
                 <p className="results-note">
                   {t('search.noPage.note')} <RequestPage q={q} />

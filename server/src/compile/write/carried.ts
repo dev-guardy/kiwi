@@ -3,9 +3,9 @@
  * passages it still owes (findGaps), and the patch that writes in what was left out.
  */
 
-import { prompts, words } from '../../content/index.ts';
+import { isQuoteHeading, prompts, words } from '../../content/index.ts';
 import { chat } from '../../llm/client.ts';
-import { bigrams, normName, scriptOf } from '../../util/text.ts';
+import { bigrams, normName, scriptOf, withoutHistory } from '../../util/text.ts';
 import { citedIds, joinSections, localizeCitations, numberHaystack, resolveCitations, sections } from '../markup.ts';
 import type { Gap } from './calls.ts';
 import { CITE, hardNumbers, inText, isTableRow, isTableRule } from './lines.ts';
@@ -79,6 +79,33 @@ export function carriedBy(
   return { lines, carried };
 }
 
+/** A passage the lines citing it hold less of than this is shown word for word under the page (build). */
+export const SHOWN_BELOW = 0.5;
+
+/**
+ * A page without the passages shown under it that its own lines say: those put there when more was counted as left
+ * out than was (withoutHistory). The heading goes with the last of them. Pure.
+ */
+export function withoutSaidQuotes(body: string, summary: string, textOf: (id: string) => string | undefined): string {
+  const lines = body.split('\n');
+  const at = lines.findIndex(isQuoteHeading);
+  if (at < 0) return body;
+  const own = `${summary}\n${lines.slice(0, at).join('\n')}`.split('\n').filter((l) => !l.includes('{{원문:'));
+  const out = lines.filter((line, i) => {
+    const id = i > at ? /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(line)?.[1] : undefined;
+    const text = id && textOf(id);
+    if (!text) return true;
+    const c = linesCarried(text, own.filter((l) => l.includes(`[@${id}]`)).join('\n'));
+    return c.lines === 0 || 1 - c.lost / c.total < SHOWN_BELOW;
+  });
+  if (out.length === lines.length) return body;
+  const kept = out.slice(at + 1).some((l) => l.trim()) ? out : out.slice(0, at);
+  return kept
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
+}
+
 /**
  * How many times what a page leaves out is asked for. A second request is made only when the first brought
  * some of it in and left some out. What two requests do not bring in is not asked for a third time: a passage
@@ -114,7 +141,8 @@ export interface Carried {
 /**
  * How much of a passage the lines that cite it carry: a line of the passage (a paragraph, an item, a table
  * row) is carried when most of its pairs of characters occur in those lines and none of its figures is
- * absent from them. `citing` is the text of every line that cites the passage.
+ * absent from them. `citing` is the text of every line that cites the passage. When the passage was amended is
+ * no part of what it says (withoutHistory).
  *
  * A line written in another script than the page (a Korean rule on an English page, an English table on a
  * Korean one) shares no pairs of characters with it however faithfully it was carried over, so it is looked
@@ -138,7 +166,7 @@ export function linesCarried(source: string, citing: string): Carried {
     figuresCarried: 0,
   };
   const figures = new Set<string>();
-  for (const line of source.split('\n')) {
+  for (const line of withoutHistory(source).split('\n')) {
     if (isTableRule(line)) continue;
     const norm = normName(line.replace(/〃/g, ''));
     if (norm.length < CARRIED_LINE_MIN) continue;

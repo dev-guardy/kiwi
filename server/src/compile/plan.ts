@@ -4,6 +4,7 @@ import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { chatJson, TruncatedError } from '../llm/client.ts';
 import { indexArticle } from '../search/indexer.ts';
+import { onlyNamed } from '../segment/annex.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND, collectionOf, enqueueWrite } from '../tasks/schedule.ts';
@@ -203,6 +204,13 @@ function render(
   }
   return out.join('\n\n');
 }
+
+/** What no page is made of: what the memo found to be about the document itself, and the titles of appendices whose text the file does not have. */
+const asideOf = (memo: Memo | null | undefined, segs: readonly Seg[]): Set<string> =>
+  new Set([
+    ...(memo?.aside ?? []).flatMap((i) => i.segments),
+    ...segs.filter((s) => onlyNamed(s.text)).map((s) => s.id),
+  ]);
 
 function windows(segs: Seg[], budget: number): Seg[][] {
   const out: Seg[][] = [];
@@ -560,7 +568,7 @@ async function fullOutline(
   // Which blocks become pages (page-rule.ts). What is about the document itself is aside: never a page, held by
   // the overview, read by it last. The memo's marks were confirmed when it was read; the planner's are confirmed
   // here, passage by passage (aside.ts): a block it calls aside that holds a passage of the subject is not one.
-  const memoAside = new Set((memo?.aside ?? []).flatMap((i) => i.segments));
+  const memoAside = asideOf(memo, segs);
   const plans = [...merged.values()];
   const claimed = [...new Set(plans.filter((p) => p.aside).flatMap((p) => [...p.segs]))]
     .map((o) => byOrdinal.get(o)!)
@@ -1065,7 +1073,7 @@ export async function planTask(
     }
     // A new page proposed for the new edition is held to the same rule as a document's first plan
     // (page-rule.ts): aside, on poorly read numbers alone, or short, its passages go to the overview with the rest.
-    const memoAside = new Set((memo?.aside ?? []).flatMap((i) => i.segments));
+    const memoAside = asideOf(memo, segs);
     const blocks: Decision[] = [];
     const made = new Map<string, string>();
     for (const f of fresh.values()) {

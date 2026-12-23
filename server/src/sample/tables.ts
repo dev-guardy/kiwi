@@ -59,16 +59,23 @@ export const CARRIED = [
   'agent_events',
 ] as const;
 
-/** Rows made by using the wiki or working on it: not in a sample, and gone with it when it is cleared away. */
+/**
+ * Rows made by using the wiki or working on it, or read again from its sources when they are indexed: not in a sample,
+ * and gone with it when it is cleared away.
+ */
 export const OF_USE = [
   'agent_trials',
   'click_log',
   'coverage_history',
   'demand_terms',
+  'document_names',
+  'document_refs_read',
   'document_usage',
   'document_usage_counted',
   'job_state',
+  'names_given',
   'notifications',
+  'passage_refs',
   'pins',
   'popularity',
   'query_clicks',

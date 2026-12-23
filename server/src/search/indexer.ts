@@ -6,6 +6,7 @@ import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { chosungKey, jamoKey, syllableKey } from '../util/hangul.ts';
 import { normName } from '../util/text.ts';
+import { connectDocument } from './linked.ts';
 import { type BulkOp, bulk, os } from './os.ts';
 import { itemRuns, linesOf, type Part, partLimit, partsOf, runsOf, runText } from './parts.ts';
 import { ensureIndices, INDEX } from './schema.ts';
@@ -127,6 +128,8 @@ export async function indexDocument(
   { refresh = true }: IndexOptions = {},
 ): Promise<{ indexed: number; removed: number }> {
   await indices();
+  // What its passages refer to is read with it: both change with its edition and its title.
+  await connectDocument(documentId);
   const [doc] = await sql<
     {
       id: string;

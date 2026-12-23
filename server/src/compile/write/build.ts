@@ -61,10 +61,11 @@ import {
   shapeOf,
   withoutEmptyHeadings,
   withoutRepeatedLines,
+  withWhatFollows,
 } from '../shape.ts';
 import { type AmendContext, amendDraft } from './amend.ts';
 import { callWriter, forLaterCheck, type Gap } from './calls.ts';
-import { COVER_ROUNDS, carriedBy, findGaps, lostIn, patchCoverage } from './carried.ts';
+import { COVER_ROUNDS, carriedBy, findGaps, linesCarried, lostIn, patchCoverage, SHOWN_BELOW } from './carried.ts';
 import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut } from './evidence.ts';
 import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
 import {
@@ -83,6 +84,9 @@ import {
 import { rewriteLinks } from './linkables.ts';
 import { type Built, type DocInfo, type Ev, HumanHold, type Linkable, type Prior, type Topic } from './types.ts';
 import { type VerifyNote, verify } from './verify.ts';
+
+/** A line that shows a passage whole. */
+const EMBEDDED = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/;
 
 export async function build(
   topic: Topic,
@@ -223,6 +227,9 @@ export async function build(
     // Likewise passages from elsewhere in the same document.
     const elsewhere = ev.flatMap((e, i) => (e.context ? [`S${i + 1}`] : []));
     if (elsewhere.length) parts.push(prompts.evidence.context(elsewhere.join(', ')));
+    // And passages of other sources that the page's own lead to.
+    const linked = ev.flatMap((e, i) => (e.linked ? [`S${i + 1}`] : []));
+    if (linked.length) parts.push(prompts.evidence.linked(linked.join(', ')));
     // And passages of a document correcting one of the sources.
     const correcting = ev.flatMap((e, i) => (e.corrects ? [`S${i + 1}`] : []));
     if (correcting.length) parts.push(prompts.evidence.corrections(correcting.join(', ')));
@@ -307,12 +314,14 @@ export async function build(
   if (!amended && topic.kind !== 'changes') {
     const byIdEv = new Map(ev.map((e) => [e.id, e]));
     lines = lines.filter((l) => {
-      const shown = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(l);
+      const shown = EMBEDDED.exec(l);
       if (!shown || isHuman(l)) return true;
       const e = byIdEv.get(shown[1]!);
       return !(e && (standsFor.has(e.id) || (e.role !== 'old' && writtenOut(e))));
     });
   }
+  // The passages the writer chose to show; the others on the finished page were put there by a check.
+  const shownByWriter = new Set(lines.flatMap((l) => EMBEDDED.exec(l)?.[1] ?? []));
   let vstats: ClaimStats = emptyStats();
   let notes: VerifyNote[] = [];
   // What supports each line, by its wording, and the lines taken out for want of support (compile/claims.ts).
@@ -585,7 +594,7 @@ export async function build(
     // Nor is an index or a table of contents: it says where things are, not what they say, and read out of its columns
     // it is scraps of words and page numbers.
     const toQuote = gaps.filter(
-      (g) => g.covered < 0.5 && !g.ev.group?.startsWith(PAGE_GROUP) && !listingLike(g.ev.text),
+      (g) => g.covered < SHOWN_BELOW && !g.ev.group?.startsWith(PAGE_GROUP) && !listingLike(g.ev.text),
     );
     quoted = toQuote.length;
     if (toQuote.length) {
@@ -673,14 +682,30 @@ export async function build(
     repeatedLines = once.removed;
   }
 
+  // A line that leads to a list the checks took away (compile/shape.ts).
+  if (!human) body = withWhatFollows(body);
+
+  // One shown in place of a line that could not be proved goes when the page has come to say all of it since.
+  const saidWhole = (id: string) => {
+    const text = textOf.get(id);
+    if (!text || isFigureText(text)) return false;
+    const c = linesCarried(
+      text,
+      body
+        .split('\n')
+        .filter((l) => citedIds(l).includes(id))
+        .join('\n'),
+    );
+    return c.lines > 0 && c.missing.length === 0;
+  };
   // A passage shown whole is shown once, on a line of its own; and an overview's passage standing for one of its
   // document's pages is not shown at all, whichever step put it there (the writer, a patch, a line held back).
   const placed =
     amended || topic.kind === 'changes'
       ? body.split('\n')
       : placeEmbeds(body.split('\n'), (id) => labelOf.get(id)).filter((l) => {
-          const shown = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/.exec(l)?.[1];
-          return !shown || isHuman(l) || !standsFor.has(shown);
+          const shown = EMBEDDED.exec(l)?.[1];
+          return !shown || isHuman(l) || (!standsFor.has(shown) && (shownByWriter.has(shown) || !saidWhole(shown)));
         });
   body = tidy(showOnce(placed).join('\n'));
   // Whatever took lines out above, no heading is left standing over nothing.

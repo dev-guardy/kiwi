@@ -20,9 +20,11 @@
  * passages change or the rule does (the fingerprint). One proposal waits per page: a page planned
  * again while its proposal waits has that proposal brought up to date, not a second one.
  */
+import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { writerModel } from '../llm/client.ts';
 import { indexArticle } from '../search/indexer.ts';
+import { onlyNamed } from '../segment/annex.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -203,6 +205,45 @@ export async function proposeFold(
             'fold', ${own.name}, '', ${reason}, ${[own.id, overview.id]}, 'proposed', ${writerModel() || null})
     on conflict (fingerprint) do nothing returning id`;
   return rows.length > 0;
+}
+
+/**
+ * Section pages written from the titles of appendices whose text their file does not have (segment/annex.ts), each
+ * proposed to be folded: planned before such a title was told from an appendix, they say of a table only that there
+ * is one. No document is planned again for it. Returns how many were proposed.
+ */
+export async function proposeUntold(): Promise<number> {
+  const rows = await sql<
+    {
+      id: string;
+      name: string;
+      document_id: string;
+      version_id: string;
+      segments: string[];
+      texts: string[];
+      tokens: number;
+    }[]
+  >`
+    select t.id, t.name, t.document_id, d.current_version_id as version_id, array_agg(s.id) as segments, array_agg(s.text) as texts,
+           sum(s.tokens)::int as tokens
+    from topics t join documents d on d.id = t.document_id join topic_evidence te on te.topic_id = t.id and te.origin <> 'context'
+    join segments s on s.id = te.segment_id
+    where t.kind = 'section' and t.status = 'active' and d.current_version_id is not null
+    group by t.id, d.current_version_id having bool_and(s.kind = 'appendix')`;
+  let proposed = 0;
+  for (const r of rows.filter((x) => x.texts.every(onlyNamed)))
+    if (
+      await proposeFold(r.document_id, r.version_id, r, {
+        topic_id: r.id,
+        name: r.name,
+        tokens: r.tokens,
+        kept: false,
+        why: 'aside',
+        reason: words.note.titleOnly,
+      })
+    )
+      proposed++;
+  return proposed;
 }
 
 /**

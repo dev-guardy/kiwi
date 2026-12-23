@@ -50,7 +50,7 @@ import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pages
 import { account } from './account.ts';
 import { admin, audienceName } from './admin.ts';
 import { adminOps } from './admin-ops.ts';
-import { agentOpen, agentSearch, agentSearchText, passagesFor, textGiven } from './agent.ts';
+import { agentOpen, agentSearch, agentSearchText, HOLE_NOTE, passagesFor, placeNotes, textGiven } from './agent.ts';
 import { mayAsk } from './asks.ts';
 import { clientAddress, requestHost, requestProto } from './client.ts';
 import { type Env, Refuse, refuse, refused, speak, worded } from './context.ts';
@@ -487,6 +487,8 @@ app.route('/api', wiki);
 const ANSWER_CONTEXT_CHARS = 9000;
 /** How much of each source a reader is shown at its number in the answer, in characters: a glance, not the passage. */
 const ANSWER_EXCERPT_CHARS = 280;
+/** The day it is where this server stands, as an answer is told it: a rule may hold until a date. */
+const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 
 /** A short answer written from the passages that bear on the question, streamed, with numbered sources. */
 app.get('/api/answer', (c) => {
@@ -508,7 +510,7 @@ app.get('/api/answer', (c) => {
       // again (the search that drew the page was), so one search never counts twice as demand.
       // The passages an assistant would be given for the question (api/agent.ts, passagesFor): judged one by one,
       // best first, each whole or as the part that matched, under whose its source is. As many as the room holds.
-      const { passages } = await passagesFor(viewer, q, {
+      const { passages, places } = await passagesFor(viewer, q, {
         size: 6,
         locale: c.get('locale'),
         filters: filtersOf((name) => c.req.query(name)),
@@ -524,13 +526,17 @@ app.get('/api/answer', (c) => {
         segment_id?: string;
         excerpt: string;
       }> = [];
+      // An article asked for by number that the source does not have, or whose source is not held, is said first: the
+      // passages nearest to it would otherwise be answered from as if they were it.
+      const notes = placeNotes(places);
       const blocks: string[] = [];
       let budget = ANSWER_CONTEXT_CHARS;
       for (const x of passages) {
         const given = textGiven(x).text;
         // With what the last amendment changed in it, where one did: the answer to "what changed" stands there.
         const text = `${given}${x.amended ? `\n${amendedNote(x.amended)}` : ''}`;
-        if (budget - text.length < 0) break;
+        // One too long for the room left gives way to the shorter ones after it.
+        if (text.length > budget) continue;
         budget -= text.length;
         const n = sources.length + 1;
         sources.push({
@@ -543,6 +549,7 @@ app.get('/api/answer', (c) => {
           segment_id: x.p.segment_id,
           excerpt: openingWords(plainText(given), ANSWER_EXCERPT_CHARS),
         });
+        if (x.hole) notes.push(`${x.h.title} › ${x.p.heading}: ${HOLE_NOTE}`);
         blocks.push(
           `[${n}] ${[x.p.source, x.h.title].filter(Boolean).join(' · ')}${x.p.heading ? ` › ${x.p.heading}` : ''}\n${text}`,
         );
@@ -563,7 +570,7 @@ app.get('/api/answer', (c) => {
         {
           purpose: 'answer',
           system: prompts.answer.system,
-          user: prompts.answer.user(blocks.join('\n\n'), q),
+          user: prompts.answer.user({ passages: blocks.join('\n\n'), notes, question: q, today: today() }),
           maxTokens: 900,
           temperature: 0.1,
         },

@@ -70,4 +70,16 @@ describe('MCP search plan switch', () => {
       question: '공정위 위원장 누구야',
     });
   });
+
+  it('says why an article asked for is not here even when nothing at all was found', async () => {
+    const ask = async (query: string) => {
+      const res = await call('tools/call', { name: 'search', arguments: { query, format: 'json' } });
+      return ((await res.json()) as { result: { content: Array<{ text: string }> } }).result.content[0]!.text;
+    };
+    const places = [{ place: '제18조', source: '공공시설 이용법', refs: [], missing: 'source' }];
+    agent.agentSearch.mockResolvedValueOnce({ results: [], places } as never);
+    expect(JSON.parse(await ask('공공시설 이용법 18조'))).toMatchObject({ places });
+    agent.agentSearch.mockResolvedValueOnce({ results: [] });
+    expect(await ask('없는 말')).toContain('없는 말');
+  });
 });

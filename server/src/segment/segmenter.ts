@@ -2,7 +2,8 @@ import { isSlidePlace, words } from '../content/index.ts';
 import type { Figure, Line, ParsedFile } from '../parse/types.ts';
 import { shortHash } from '../util/ids.ts';
 import { headRows } from '../util/table.ts';
-import { cleanText, estimateTokens, normForHash } from '../util/text.ts';
+import { cleanText, estimateTokens, indexLike, normForHash } from '../util/text.ts';
+import { APPENDIX, speaksOfAnnex } from './annex.ts';
 
 /**
  * Turns the lines of a file into segments: the units that articles cite and that
@@ -69,15 +70,15 @@ export interface Segmented {
   statuteFrom: number | null;
 }
 
-const ARTICLE = /^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?:[(（]\s*([^)）]{1,80})\s*[)）]|(?=\s*삭\s*제))/;
+// An article is named by its title in brackets, or is a deleted one, which keeps its number and nothing else: "제14조 삭제
+// <2011. 5. 24.>", "제14조 <삭제>".
+const ARTICLE = /^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?:[(（]\s*([^)）]{1,80})\s*[)）]|(?=\s*[<〈［[]?\s*삭\s*제))/;
 const DIVISION = /^제\s*(\d+)\s*(편|장|절|관)(?:\s*의\s*\d+)?(?:\s+|$)(.{0,60})$/;
 const ADDENDUM = /^부\s*칙(?:\s*[<〈(（[].*)?$/;
 // The heading and its only sentence on one line, as short internal rules are often typed: "부칙 이 내규는 … 시행한다."
 const ADDENDUM_INLINE = /^부\s*칙\s+(?:[①1]\s*)?이\s+[가-힣]{2,6}[은는]\s.{4,}/;
-const APPENDIX =
-  /^[[［【<〈]?\s*(별표|별지|별첨|서식|붙임)\s*(?:제?\s*(\d+)\s*호?(?:\s*의\s*(\d+))?)?\s*(?:서식)?\s*[\]］】>〉]?/;
 // An item's number or letter is followed by a space, or set straight against the Hangul after it, as a PDF that
-// prints no space after its marks has it ("3.단기복무장교", "가.국방정보본부장").
+// prints no space after its marks has it ("3.단시간근무자", "가.자료보존본부장").
 const PARAGRAPH_START =
   /^(?:[①-⑳㉑-㉟]|\(\d{1,2}\)|\d{1,2}\.(?:\s|(?=[가-힣「『‘“]))|\d{1,2}\)\s|[가나다라마바사아자차카타파하]\.(?:\s|(?=[가-힣「『‘“]))|[가나다라마바사아자차카타파하]\)\s|[-•∙◦○●□■◆◇▶※*]\s?|<[^>]{2,40}>$)/;
 
@@ -316,14 +317,32 @@ const contentsEntry = (t: string) =>
 /** A wrapped entry's first line goes on in the next: the next line is its tail, opening without a number of its own. */
 const opensEntry = (t: string) => /^(?:제\s*\d+|\d{1,3}[.)]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|[가나다라마바사아자차카타파하][.)])/.test(t);
 
+/** Runs of entries this many lines apart or fewer are one table of contents: its chapters' names stand between them. */
+const CONTENTS_GAP = 12;
+/** The share of a table's entries that the text names again, under which it is no contents of this text. */
+const CONTENTS_AGAIN = 0.3;
+/** The title of an index stands within this many lines above its first entry. */
+const INDEX_TITLE_WITHIN = 6;
+/** What an entry names, without its number and its page: letters and figures, as far as its first line may have wrapped. */
+const entryName = (t: string) =>
+  t
+    .replace(/[·.․‥…•ㆍ･]{2,}.*$/u, '')
+    .replace(/^(?:제?\s*\d+\s*[편장절관조]?|[가-하])[.)\s]\s*/u, '')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .slice(0, 18);
+
 /**
  * A table of contents wherever it stands: three entries or more one after another, each a name, leader dots and a page
- * ("18. 세계군인체육대회에 참가하기 위한 현역병의 복무기간 연장가능성 ……… 44"), with the first lines of entries
+ * ("18. 시민체육대회에 참가하기 위한 계약직 사서의 근무기간 연장가능성 ……… 44"), with the first lines of entries
  * that wrapped onto a second. Taken out whole: its entries would otherwise be read as headings with nothing under them.
  * A single line with leaders in the text (a total and its figure) stays.
+ *
+ * What it lists has to be in the text. A book of rulings closes with an index of every ruling of the volumes before
+ * it, each with the volume and page it is in, set just as a table of contents is: nothing it names is in this book,
+ * and taken out, the book no longer said which volume holds what. Such a table stays, an entry to a line.
  */
 function withoutContentsRuns(lines: Line[]): Line[] {
-  const drop = new Set<number>();
+  const runs: number[][] = [];
   for (let i = 0; i < lines.length; ) {
     if (!contentsEntry(lines[i]!.text.trim())) {
       i++;
@@ -354,12 +373,130 @@ function withoutContentsRuns(lines: Line[]): Line[] {
         lines[i - 1]!.text.trim().length <= 80 &&
         opensEntry(lines[i - 1]!.text.trim())
       )
-        drop.add(i - 1);
-      for (const k of run) drop.add(k);
+        run.unshift(i - 1);
+      runs.push(run);
     }
     i = j;
   }
-  return drop.size ? lines.filter((_, k) => !drop.has(k)) : lines;
+  if (runs.length === 0) return lines;
+  const tables: number[][][] = [];
+  for (const run of runs) {
+    const last = tables.at(-1);
+    if (last && run[0]! - last.at(-1)!.at(-1)! <= CONTENTS_GAP) last.push(run);
+    else tables.push([run]);
+  }
+  const inRuns = new Set(runs.flat());
+  const text = lines
+    .filter((_, k) => !inRuns.has(k))
+    .map((l) => l.text)
+    .join('')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+  // Every line that is no entry: where the chapters of an index are named over what they list.
+  const named = squash(
+    lines
+      .filter((l) => !contentsEntry(l.text.trim()))
+      .map((l) => l.text)
+      .join(''),
+  ).replace(/[^\p{L}\p{N}]/gu, '');
+  const drop = new Set<number>();
+  const kept = new Map<number, Line>();
+  for (const table of tables) {
+    const names = table.flatMap((run) => run.map((k) => entryName(lines[k]!.text.trim()))).filter((n) => n.length >= 2);
+    const again = names.filter((n) => text.includes(n)).length;
+    for (const k of table.flat()) drop.add(k);
+    if (names.length === 0 || again >= names.length * CONTENTS_AGAIN) continue;
+    // An index of what is elsewhere: each entry on a line of its own, its wrapped lines together, its page after it and
+    // the dots left out. What a line of it is besides (the page's running head, a chapter's name) is no part of an entry.
+    const from = table[0]![0]!;
+    const to = table.at(-1)!.at(-1)!;
+    const seen = new Map<string, number>();
+    const drawn = (t: string) => t.replace(/\d+/g, '#').replace(/\s+/g, '');
+    for (let k = from; k <= to; k++)
+      if (!contentsEntry(lines[k]!.text.trim()))
+        seen.set(drawn(lines[k]!.text), (seen.get(drawn(lines[k]!.text)) ?? 0) + 1);
+    // Its title, printed over it, heads it: without one it was read as more of the chapter before it.
+    for (let k = from - 1; k >= 0 && k >= from - INDEX_TITLE_WITHIN; k--)
+      if (/\S\s*(?:목\s*차|색\s*인|차\s*례)$|\b(?:index|contents)$/i.test(lines[k]!.text.trim())) {
+        kept.set(k, { ...lines[k]!, heading: 1 });
+        break;
+      }
+    let name = '';
+    for (let k = from; k <= to; k++) {
+      const t = lines[k]!.text.trim();
+      if (!contentsEntry(t)) {
+        if (/\d\s*$/.test(t) && (seen.get(drawn(t)) ?? 0) >= CONTENTS_RUN) drop.add(k);
+        else if (opensEntry(t) || !drop.has(k)) {
+          drop.delete(k);
+          name = '';
+        } else name += `${t} `;
+        continue;
+      }
+      const m = /^(.*?)\s*[·.․‥…•ㆍ･][·.․‥…•ㆍ･\s]*(\d[\d\s,~–-]*)$/u.exec(t);
+      // The index's own chapters, with the pages of this book they begin on.
+      const own = !!m && /^\d+$/.test(m[2]!.trim()) && named.includes(entryName(t));
+      if (!own)
+        kept.set(k, { ...lines[k]!, text: m ? `${name}${m[1]} · ${m[2]!.trim()}` : `${name}${t}`, apart: true });
+      name = '';
+    }
+  }
+  return lines.flatMap((l, k) => (kept.has(k) ? [kept.get(k)!] : drop.has(k) ? [] : [l]));
+}
+
+/** Articles named one after another with nothing said under any, at the least, for them to be a list of the articles. */
+const LISTED_RUN = 3;
+/** The share of the articles listed that the text prints again further on, at the least, for the list to be its contents. */
+const LISTED_AGAIN = 0.8;
+
+/** A line that names a part of a regulation and says nothing of it, and the article it names where it names one. */
+function namesPart(line: string): { article?: string } | undefined {
+  // What a list writes after a name, aside: when it was amended ("제1장 총칙 <개정 2010. 3. 17.>").
+  const t = line.trim();
+  const m = ARTICLE.exec(t);
+  if (m) {
+    const rest = t.slice(m[0].length).replace(/^\s*[<〈［[]?\s*삭\s*제\s*[>〉］\]]?/, '');
+    return rest.replace(/[<〈［[][^>〉］\]]*[>〉］\]]/g, '').trim().length <= 2
+      ? { article: `${m[1]}-${m[2] ?? 0}` }
+      : undefined;
+  }
+  const name = t.replace(/\s*[<〈［[][^>〉］\]]*[>〉］\]]\s*$/, '');
+  return DIVISION.test(name) || ADDENDUM.test(name) || (APPENDIX.test(name) && name.length <= 40) ? {} : undefined;
+}
+
+/**
+ * Contents with no title over them and no page after their entries: the name of every article one under another, and
+ * then the body, which prints each again with what it says. The national law database puts such a page before every
+ * law it exports. Read as the body, each article was its name and nothing more, and what the articles say, coming
+ * after the last of them, was kept by the chapter, a dozen articles in one passage called a preamble: asked for one
+ * article by its number, the search had a name to give.
+ *
+ * It is told from a body by what a body cannot do: name article after article with nothing under any, and then print
+ * most of them again. A run of deleted articles is printed once.
+ */
+function withoutListedHeadings(lines: Line[]): Line[] {
+  const names = lines.map((l) => (l.table || l.figure ? undefined : namesPart(l.text)));
+  for (let i = 0; i < lines.length; ) {
+    if (!names[i]) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < lines.length && (names[end] || !lines[end]!.text.trim())) end++;
+    const listed = names.slice(i, end).flatMap((n) => (n?.article ? [n.article] : []));
+    if (listed.length >= LISTED_RUN) {
+      const after = new Set(
+        lines.slice(end).flatMap((l) => {
+          const m = ARTICLE.exec(l.text.trim());
+          return m ? [`${m[1]}-${m[2] ?? 0}`] : [];
+        }),
+      );
+      const again = listed.filter((a) => after.has(a)).length;
+      // An article named here and nowhere further on stays: its name is all the text has of it.
+      if (again >= LISTED_RUN && again >= listed.length * LISTED_AGAIN)
+        return lines.filter((_, k) => k < i || k >= end || (!!names[k]?.article && !after.has(names[k]!.article!)));
+    }
+    i = end;
+  }
+  return lines;
 }
 
 /**
@@ -386,7 +523,7 @@ function stripContents(given: Line[]): Line[] {
   // ("제 1 조 목적"). The contents end where prose begins: the first article heading
   // followed by text, or the first ordinary sentence.
   const toc = lines.findIndex((l, i) => i < 150 && /^목\s*차$/.test(l.text.trim()));
-  if (toc === -1) return lines;
+  if (toc === -1) return withoutListedHeadings(lines);
   // Contents set with leaders and pages are gone already, as a run (withoutContentsRuns). What is left of them under
   // the marker are the headings they named without a page ("제 2 장 위험관리 제도의 수립 및 운영"), each printed again
   // in the body: they go while what follows is printed again further on. The body's own headings are printed once.
@@ -685,7 +822,8 @@ function make(
   const pages = paras.map((p) => p.page).filter((p): p is number => typeof p === 'number');
   const figures = paras.flatMap((p) => (p.figure ? [{ figure: p.figure, page: p.page }] : []));
   const body = normForHash(text);
-  const material = !(body.length < 40 && /삭제/.test(body)) && body.length >= 8;
+  // An index says where things are and nothing of them: it is searched, and nothing is written from it.
+  const material = !(body.length < 40 && /삭제/.test(body)) && body.length >= 8 && !indexLike(text);
   return {
     ordinal,
     kind,
@@ -935,7 +1073,8 @@ function segmentRegulation(paras: Para[], maxTokens: number): SegmentDraft[] {
     // Appendices come after the articles. Before that, "별표 1" at a line start is a reference.
     if (i > lastHeading) {
       const ap = APPENDIX.exec(t);
-      if (ap && (/^[[［【<〈]/.test(t) || t.length <= 40)) {
+      // Nor is a sentence of an addendum that amends one.
+      if (ap && (/^[[［【<〈]/.test(t) || t.length <= 40) && !speaksOfAnnex(t)) {
         tail = true;
         const base = `${ap[1]}${ap[2] ? ` ${ap[2]}` : ''}${ap[3] ? `의${ap[3]}` : ''}`;
         const n = (appendixSeen.get(base) ?? 0) + 1;
@@ -1001,7 +1140,7 @@ function numberedHeading(text: string): boolean {
 /** A chapter or a part, as a text that is no regulation heads its parts ("제 2 장 인 사"): above the items numbered in it. */
 const DIVISION_HEADING = /^제\s*\d+\s*[편장]/;
 const DIVISION_LEVEL = 1;
-/** The number of an item numbered "N." ("14. 해당 진급연도의 …", "3.단기복무장교"): what tells its place among the others. */
+/** The number of an item numbered "N." ("14. 해당 대출연도의 …", "3.단시간근무자"): what tells its place among the others. */
 const itemNumber = (t: string): number | undefined => {
   const m = /^(\d{1,2})\.(?!\d)/.exec(t.trim());
   return m ? Number(m[1]) : undefined;
@@ -1343,6 +1482,7 @@ const PROSE_CHARS = 600;
  */
 function statuteStart(lines: Line[]): number {
   const starts = lines.flatMap((l, i) => (ARTICLE.test(l.text.trim()) ? [i] : []));
+  if (starts.length === 2 && shortRule(lines, starts)) return 0;
   if (starts.length < 3) return -1;
   // A regulation numbers its own articles in order: most steps from one to the next go up by one (제4조, 제5조) or to
   // an article put in between (제5조의2). Articles a text quotes as it reasons (제20조, then 제46조, then 제6조, as a
@@ -1374,6 +1514,21 @@ function statuteStart(lines: Line[]): number {
     at--;
   }
   return at;
+}
+
+/** A rule of two articles only: the first and the second, each with its heading, and no more above them than a title and its dates. */
+function shortRule(lines: Line[], starts: number[]): boolean {
+  const HEADED_NO = /^제\s*([12])\s*조\s*[(（][^)）\n]{1,60}[)）]/;
+  const above = lines.slice(0, starts[0]).filter((l) => l.text.trim());
+  return (
+    starts.every((at, i) => {
+      const t = lines[at]!.text.trim();
+      return HEADED_NO.exec(t)?.[1] === String(i + 1) && !REFERENCE.test(t);
+    }) &&
+    !above.some((l) => ADDENDUM.test(l.text.trim())) &&
+    above.length <= PROSE_LINES &&
+    above.every((l) => !l.table && !l.figure && l.text.trim().length <= 60 && !SENTENCE_END.test(l.text.trim()))
+  );
 }
 
 /** A note printed at the foot of a page opens with its mark: "16)", "(3)", "*", "※", "주1)", a raised figure. */

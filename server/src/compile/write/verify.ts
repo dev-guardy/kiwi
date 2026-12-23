@@ -6,7 +6,7 @@ import { report } from '../../agents/activity.ts';
 import { prompts, unlabel } from '../../content/index.ts';
 import { chat, readsOnce } from '../../llm/client.ts';
 import { errorMessage, log } from '../../util/log.ts';
-import { estimateTokens } from '../../util/text.ts';
+import { bigrams, estimateTokens, normName } from '../../util/text.ts';
 import {
   brokenAtQuote,
   type ClaimStats,
@@ -23,7 +23,16 @@ import {
   verdictsIn,
 } from '../claims.ts';
 import { lineKey } from '../human.ts';
-import { citationAsWord, citedIds, localizeCitations, marksOf, resolveCitations, setMark, units } from '../markup.ts';
+import {
+  citationAsWord,
+  citedIds,
+  localizeCitations,
+  marksOf,
+  resolveCitations,
+  sentencesOf,
+  setMark,
+  units,
+} from '../markup.ts';
 import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
 import { sharedOpening, verifierMessage } from './calls.ts';
@@ -46,6 +55,9 @@ export const VERIFY_REPLY_MAX = 6000;
  * the lead restated: 0.85; the same sentence with one fact more: 0.78.
  */
 export const LEFT_TO_LEAD = 0.8;
+/** A citation nothing was quoted from stays when it holds this much more of a sentence of its line than the others do. */
+const SENTENCE_MORE = 0.3;
+
 export function verifyReplyCap(shown: string[]): number {
   // A verdict is the line again at most (a fix), a quote of up to 150 characters, and its fields.
   // A quote of a table is mostly digits, which cost a token for every two or three characters:
@@ -132,6 +144,19 @@ export async function verify(
     return `${numbersNote(text, cited, [...new Set(cited.map((p) => p.document_id))].flatMap(docFacts))}${citationAsWord(text) ? ` ${prompts.verify.citationAsWord}` : ''}`;
   };
 
+  /** How much of a sentence stands in these passages, by its pairs of letters. */
+  const heldBy = (sentence: string, ids: string[]): number => {
+    const said = bigrams(normName(sentence.replace(CITE, '')));
+    const have = new Set(ids.flatMap((id) => [...bigrams(normName(byId.get(id)?.text ?? '')).keys()]));
+    let all = 0;
+    let hit = 0;
+    for (const [g, n] of said) {
+      all += n;
+      if (have.has(g)) hit += n;
+    }
+    return all ? hit / all : 0;
+  };
+
   /** The line with the citations words were quoted from, and those words; null when none was quoted from. */
   const quoted = (text: string, v: Verdict): { text: string; quotes: Quote[] } | null => {
     const cites = citedIds(text);
@@ -171,6 +196,12 @@ export async function verify(
         kept.push(id);
         left = after;
       }
+    }
+    // And for a sentence of the line whose words only it holds: words were quoted for the line as a whole, from the
+    // passage of another of its sentences (what an article requires, beside the grounds listed in the article it names).
+    for (const id of isTableRow(text) ? [] : cites) {
+      if (kept.includes(id) || !byId.has(id)) continue;
+      if (sentencesOf(text).some((s) => heldBy(s, [...kept, id]) - heldBy(s, kept) >= SENTENCE_MORE)) kept.push(id);
     }
     kept.sort((a, b) => cites.indexOf(a) - cites.indexOf(b));
     stats.cites_unquoted += cites.length - kept.length;

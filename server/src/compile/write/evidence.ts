@@ -425,11 +425,13 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
           ? ` ${e.change === 'added' ? afterAdded : after}`
           : e.context
             ? ` ${prompts.evidence.elsewhere}`
-            : e.corrects
-              ? ` ${prompts.evidence.correcting(e.corrects)}`
-              : e.restates && clause > 0
-                ? ` ${prompts.evidence.restating(e.restates.name, e.restates.date, `S${clause}`)}`
-                : '';
+            : e.linked
+              ? ` ${prompts.evidence.linking(e.linked.way, e.linked.said)}`
+              : e.corrects
+                ? ` ${prompts.evidence.correcting(e.corrects)}`
+                : e.restates && clause > 0
+                  ? ` ${prompts.evidence.restating(e.restates.name, e.restates.date, `S${clause}`)}`
+                  : '';
     const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);

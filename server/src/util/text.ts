@@ -100,6 +100,22 @@ export function estimateTokens(s: string): number {
   return Math.ceil(hangul * 0.75 + other / 3.6);
 }
 
+/** A year, as a date in a note of amendments begins ("2026. 2. 4.", "2026-02-04"). */
+const NOTE_DATE = String.raw`(?:19|20)\d{2}\s*[.\-/년]`;
+/** Dates in angle brackets, with a word before them saying what was done: "<개정 2014. 3. 11., 2026. 2. 3.>", "<신설 2021. 4. 13.>". */
+const DATED_NOTE = new RegExp(`[<〈]\\s*(?:\\p{L}+\\s*){0,3}${NOTE_DATE}[^<>〈〉\\p{L}]*[>〉]`, 'gu');
+/** A line that is nothing but a note in square brackets: "[전문개정 2011. 5. 24.]", "[종전 제17조의2는 제17조의3으로 이동 <2023. 10. 31.>]". */
+const NOTE_LINE = /^[ \t]*\[[^\]\n]*\][ \t]*$/gm;
+
+/**
+ * A provision without the notes a statute book sets after it: when a paragraph was amended or added, and what number
+ * the article had before. They are the history of the text and no part of what it says, so a page is not asked to
+ * carry them: counted as figures a page left out, they had every page of a statute send for lines it already had, and
+ * print the articles whole under itself besides. Pure.
+ */
+export const withoutHistory = (text: string): string =>
+  text.replace(NOTE_LINE, (line) => (new RegExp(NOTE_DATE).test(line) ? '' : line)).replace(DATED_NOTE, '');
+
 /** Character bigram set, for fuzzy similarity that works without a tokenizer. */
 export function bigrams(s: string): Map<string, number> {
   const t = normForHash(s);
@@ -231,16 +247,22 @@ const INDEX_REFERENCES = 8;
 const INDEX_LETTERS = 40;
 
 /**
+ * Whether a passage is an index: entries each followed by where they are, as a volume and a page ("… 대출 대상인지
+ * 23-41"), one reference to every forty letters or so. Prose cites a page now and then; an index does after every entry.
+ */
+export function indexLike(text: string): boolean {
+  const references = text.match(/(?<![\d.,])\d{1,2}-\d{1,4}(?![\d.,])/g)?.length ?? 0;
+  return references >= INDEX_REFERENCES && references * INDEX_LETTERS >= text.replace(/\s+/g, '').length;
+}
+
+/**
  * Whether a passage is a listing (an index, a table of contents) rather than text: runs of dot leaders between its
  * entries and the pages they are on make up much of it ("건축물에 ········ 33-197"), or an entry and its pages stand
  * among words scattered one or two to a line, an index read out of its columns. The web reader folds one it shows
  * (web: components/ArticleBody.tsx, listingLike).
  */
 export function listingLike(text: string): boolean {
-  // An index: entries each followed by where they are, as a volume and a page ("… 보수지급 대상인지 23-41"), one
-  // reference to every forty letters or so. Prose cites a page now and then; an index does after every entry.
-  const references = text.match(/(?<![\d.,])\d{1,2}-\d{1,4}(?![\d.,])/g)?.length ?? 0;
-  if (references >= INDEX_REFERENCES && references * INDEX_LETTERS >= text.replace(/\s+/g, '').length) return true;
+  if (indexLike(text)) return true;
   const leaders = text.match(/[·.…‥ㆍ]{6,}/g) ?? [];
   if (leaders.length === 0) return false;
   // Leaders make up much of it: a fifth with two or more entries, a third with one.

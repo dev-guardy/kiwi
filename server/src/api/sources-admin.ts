@@ -1,6 +1,7 @@
 /**
  * An administrator correcting what the machine read about sources, under /api/admin/sources.
  *
+ *   GET    /wanted                         what the sources cite and the wiki does not hold, the appendices it has only the titles of (search/linked.ts), and the citations that do not fit the text they name (search/misfits.ts)
  *   GET    /relations?status=uncertain     relations waiting for a person (or of another status)
  *   POST   /relations/:id                  {status, kind?, from?, note?}: confirm, reject, change kind or direction
  *   PUT    /:id/fields/:field              {value, note?}: a person's value for a field (title, issuer, …)
@@ -31,6 +32,9 @@ import {
 import { mergeSources, Refused, splitEdition } from '../ingest/placement.ts';
 import { RELATION_KINDS, type RelationKind, type RelationStatus } from '../ingest/relation-decide.ts';
 import { decideRelation, relationById, uncertainRelations } from '../ingest/relations.ts';
+import { holes } from '../search/beside.ts';
+import { untoldAnnexes, wantedSources } from '../search/linked.ts';
+import { misfits } from '../search/misfits.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { type Ctx, type Env, Refuse, refuse, refused } from './context.ts';
 import { documentVisible } from './views.ts';
@@ -80,6 +84,17 @@ sourcesAdmin.get('/:id/plan', async (c) => {
     from plan_decisions p left join topics t on t.id = p.topic_id
     where p.document_id = ${c.req.param('id')} order by p.created_at desc, p.id limit 500`;
   return c.json({ decisions });
+});
+
+sourcesAdmin.get('/wanted', async (c) => {
+  const viewer = c.get('viewer');
+  const [sources, annexes, unfit, broken] = await Promise.all([
+    wantedSources(viewer),
+    untoldAnnexes(viewer),
+    misfits(viewer),
+    holes(viewer),
+  ]);
+  return c.json({ sources, annexes, misfits: unfit, holes: broken });
 });
 
 sourcesAdmin.get('/relations', async (c) => {

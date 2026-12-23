@@ -303,6 +303,21 @@ describe('a citation nothing was quoted from', () => {
     expect(v.stats.cites_unquoted).toBe(0);
   });
 
+  it('stays when it alone holds a sentence of the line', async () => {
+    model.answer = quotingFirst;
+    const said = two[1]!.text.split('\n')[0]!.slice(0, 80);
+    const v = await verify(
+      [`도크는 베이 여섯 개로 이루어진다. ${said}[@seg_a][@seg_b]`],
+      '',
+      two,
+      manual,
+      new Set(),
+      'task_test',
+      false,
+    );
+    expect(v.lines[0]).toContain('[@seg_a][@seg_b]');
+  });
+
   it('is taken off when it holds nothing of the line', async () => {
     model.answer = quotingFirst;
     const v = await verify(

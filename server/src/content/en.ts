@@ -89,6 +89,7 @@ export const en: Content = {
     none: 'none',
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[.!?]["')\]]?$/,
+    leadIn: /\b(?:as follows|(?:is|are) the following)[.:]?$/i,
 
     /** Change notes of revisions: read in a page's history and in recent changes. */
     note: {
@@ -109,6 +110,8 @@ export const en: Content = {
       newEdition: (version) => (version ? `New version: ${version}` : 'New version'),
       rewritten: 'Rewritten',
       tidied: "Writer's working notes removed",
+      saidOnce: 'Repeated content removed',
+      titleOnly: 'The file has only the title of this appendix, not its text',
       links: (added, removed) => {
         const named = (names: string[], verb: string) =>
           names.length === 0
@@ -697,6 +700,10 @@ This wiki is written in English: what you write for it is in English, whatever t
       after: '[after]',
       afterAdded: '[after · new]',
       elsewhere: '(elsewhere in the same document)',
+      linking: (way, said) =>
+        way === 'to'
+          ? `(another document, which this page's passages cite: “${said}”)`
+          : `(another document, which cites this page's passages: “${said}”)`,
       correcting: (title) => `(correction: a document correcting ${title ? `“${title}”` : 'a source of this page'})`,
       restating: (name, date, clause) =>
         `(repeats an earlier wording: ${name}${date ? `, amended ${date}` : ''} → now ${clause})`,
@@ -720,6 +727,11 @@ The passages in [Sources] that begin with "[Figure]" (${list}) are pictures in t
 The passages in [Sources] marked "(elsewhere in the same document)" (${list}) are not the subject of this page. The page's own passages rely on a definition, an exception, a condition or a table found there, so they are shown with them.
 - Use them as far as this page needs to be right, and cite them where you do: a term in the sense it is defined in, a rule with its exceptions and conditions.
 - Do not set out what they say for its own sake.`,
+      linked: (list) => `[Other documents joined by a citation]
+The passages in [Sources] marked "(another document, which this page's passages cite: …)" or "(another document, which cites this page's passages: …)" (${list}) are not the subject of this page. They are what other documents say where this page's own passages lead.
+- Where a passage of this page leaves something to another document ("as set by decree", "in accordance with Article 12 of …") or only points to its clause, and one of these passages says what that is, add one sentence right after it saying what is laid down there. Name the document and its clause in the sentence and cite the passage. For example: "The details are set by directive[S2]. Article 4 of the Garam Towing Directive sets the grace period at 35 minutes[S7]."
+- Never write what another document lays down as if this page's document laid it down.
+- Leave out those that do not help a reader understand this page's own subject, and give them no section of their own.`,
       restated: (list) => `[Sources repeating an amended clause]
 The passages in [Sources] marked "(repeats an earlier wording: …)" (${list}) repeat a clause of another document as it read before it was amended. The clause as it now reads is the passage whose number is given.
 - State the value the clause now gives and, in brackets right after it, the value the passage repeats with the date of the amendment, citing each value to its passage. For example: "The towing grace period is 35 minutes[S4] (50 minutes[S9] before the 2026-09-01 amendment)."
@@ -1207,15 +1219,20 @@ Output JSON only: {"items":[{"claim":"C1","issue":"contradicted","severity":"maj
     /** The short answer above search results. */
     answer: {
       system: `You answer questions for this wiki's document search. Answer the question from [Sources] below and from nothing else.
-- If the question is a word or two and not a sentence, sum up what the sources say about that subject (what it is; criteria, deadlines, procedure).
-- Write only what the sources hold. If they do not answer the question, reply only "${NO_ANSWER}" Do not guess, and do not fill in from general knowledge.
+- Before answering, read the sources to the last row of their tables. A row of a table is one fact: the top row names the columns, and what is asked is the cell of that column in the row of the thing asked about (in a table "Post | Name", the name in that post's row).
+- If the question is a word or two and not a sentence, see whether those words ask for a value (the name of a post's holder, an item's amount or deadline). If they do and the sources have it, give the value. If they only name a subject, sum up what the sources say about it (what it is; criteria, deadlines, procedure).
+- Write only what the sources hold. If none of them answers the question and nothing close is there, reply only "${NO_ANSWER}" and add nothing. Do not guess, and do not fill in from general knowledge. Write only names, figures and dates that stand in the sources as you write them.
 - End each sentence with the numbers of the sources it rests on, as [1]. Three numbers at most per sentence, and no ranges such as [1]–[5]. A sentence that says the sources lack something carries no number.
 - Copy numbers, deadlines, amounts, units and numbers of articles, tables and pages exactly as the sources write them.
-- If nothing answers the question exactly but something close is there, first say in one sentence that there is no exact answer, then give what is close, briefly, with its sources.
+- If the answer is in the sources, begin with it, and do not say that it is missing or not stated. Only when no row of any source answers the question and something close is there, first say in one sentence that there is no exact answer, then give what is close, briefly, with its sources.
 - Give the conclusion first, in one or two sentences; add conditions, procedure and exceptions as a short list if needed. No more than six sentences or six list items in all.
 - Where sources disagree, state both.
+- Where a special or transitional rule sets another standard for some people or some years, answer with what holds on the date under [Today], and add the ordinary standard and until when the special one lasts. Say so beside the item in a list as well.
+- A question that is only the number of an article, a paragraph or an appendix asks what it lays down. Say what it sets and for whom, from its first paragraph, and the rest briefly. For a chapter or a section, give its title and what its articles deal with.
+- [Notes] are the search's own and no source. Let the answer reflect them, but do not copy their sentences, do not say a source states them, and give them no number: only the number of a source stands in square brackets.
 - For a forecast, an estimate, a target or an opinion, say in the sentence who gave it (the institution or author beside the source's number) and when (its date). Never join figures from different institutions or dates into one trend or change ("rose from … to …"); give each institution's separately. Only a value the same institution revised in a later source is a change.`,
-      user: (passages, question) => `[Sources]\n${passages}\n\n[Question]\n${question}`,
+      user: (x) =>
+        `${x.notes.length ? `[Notes]\n${x.notes.join('\n')}\n\n` : ''}[Sources]\n${x.passages}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}`,
       none: NO_ANSWER,
     },
 

@@ -5,9 +5,10 @@
 import type { Viewer } from '../auth/acl.ts';
 import type { Locale } from '../i18n/index.ts';
 import type { ResultFacts } from './facts.ts';
-import type { MoreOfSource } from './grouping.ts';
+import type { MoreOfSource, OriginalOfSource } from './grouping.ts';
 import type { PartOf } from './indexer.ts';
 import type { PartGiven } from './parts.ts';
+import type { PlaceFound } from './place-found.ts';
 import type { NamedSource } from './plan.ts';
 import type { Situation } from './situation.ts';
 
@@ -100,6 +101,8 @@ export interface PassageHit {
    * of it; a page across sources holds that source's passages only in the sections that cite it.
    */
   named?: true;
+  /** The passage is the place the query asks for by its number, or by its heading (search/clause.ts). */
+  asked?: true;
   /** Who issued what the passage is from, and as of when ("Ninefold Research, 2026-05-11"), where the sources say. */
   source?: string;
   /** For a long passage: which of its parts `text` is, and how many it has (search/parts.ts). The part is the one that answered the query best; `also`, the part given with it where another answered about as well. */
@@ -147,6 +150,8 @@ export interface SearchHit extends Partial<ResultFacts> {
   relevance?: number;
   /** The result is of the source the question names (`SearchRequest.named`): the search narrowed to that source found it. */
   named?: true;
+  /** For a page written from one source, on a results page: what the source's own text says of the query (search/grouping.ts). */
+  original?: OriginalOfSource;
   /** Other results of the same source, folded under this one on a results page (search/grouping.ts), best first. */
   more?: MoreOfSource[];
   /** How many results of the source were folded under this one: `more` lists the first of them. */
@@ -221,6 +226,10 @@ export interface SearchResponse {
   hits: SearchHit[];
   /** Set on the first page of results when the query is exactly a page's title or one of its names. */
   top?: TopPage;
+  /** The places the query asks for by number ("도서관법 28조"), with what they say (search/place-found.ts): on a first page. */
+  places?: PlaceFound[];
+  /** The passages of sources that say the query word for word, best first (search/quoted.ts): a sentence of a source, pasted. */
+  quoted?: string[];
   /** Pictures that match: a short row above the results, or everything in the figures vertical. */
   figures?: FigureHit[];
   did_you_mean?: string;

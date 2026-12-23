@@ -1,16 +1,20 @@
 /**
- * Pages published before the writer's notes on its own work were caught (markup.ts,
- * dropProcessTalk) still show them to readers: a passage's caution copied out, passages named by
- * their labels, "(위키 정리: …의 내용을 종합함)". This pass reads the current pages that may carry
- * one and, where the same rule changes the text, stores the page again in the system's name: a
- * revision in its history like any other ('repair'), with the same sources and standing.
+ * What the rules a page is finished by now would take out of the pages published before them. The writer's notes on
+ * its own work (markup.ts, dropProcessTalk): a passage's caution copied out, passages named by their labels, "(위키
+ * 정리: …의 내용을 종합함)". And what a page says twice: a list made of the paragraph above it (shape.ts,
+ * withoutRepeatedLines), and a passage shown whole under lines that say all of it (write/carried.ts,
+ * withoutSaidQuotes). This pass reads the current pages and, where the same rules change the text, stores the page
+ * again in the system's name: a revision in its history like any other ('repair'), with the same sources and
+ * standing. No model is called.
  *
  * A person's words are theirs. A page a person saved last is left alone, and on the others every
  * line a person wrote (human.ts) and every locked section (section-locks.ts) is kept as it is; a
  * page locked against the agents is not touched.
  *
- * The patrol runs the pass once for each version of the rule (TIDY_VERSION): a rule that catches
- * more is a new number.
+ * The patrol runs the pass over every page once for each version of the rule (TIDY_VERSION; a rule
+ * that catches more is a new number), and each round over the pages published since the last: a
+ * review by another agent changes sentences one at a time after the page was finished, and one it put
+ * right could bring along the sentence that already stood after it.
  */
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
@@ -22,15 +26,15 @@ import { lineKey, standing } from './human.ts';
 import { recountInlinks } from './links.ts';
 import { dropProcessTalk, extractLinks } from './markup.ts';
 import { keepLocked } from './section-locks.ts';
-import { withoutEmptyHeadings } from './shape.ts';
+import { withoutEmptyHeadings, withoutLoneItems, withoutRepeatedLines } from './shape.ts';
+import { withoutSaidQuotes } from './write/carried.ts';
 import { storeRevision } from './write/publish.ts';
 import type { Topic } from './write/types.ts';
 
-export const TIDY_VERSION = 1;
+export const TIDY_VERSION = 3;
 const TIDY_STATE = 'tidy';
-
-/** What may be a note, for the database to narrow the pages down; dropProcessTalk decides. */
-const MAYBE = String.raw`주의\s*[:：]\s*(이\s*)?조각|caution\s*[:：]\s*(this|the)\s+passage|S[0-9]{1,3}\s*(번\s*)?(조각|passage)|(조각|passages?)\s+S[0-9]|\([^()\n]*(정리|종합|summar|synthes|combin)[^()\n]*\)`;
+/** Pages read at a time. */
+const BATCH = 100;
 
 /**
  * The text without the writer's notes. A line in `theirs` (keys of the lines a person wrote) is
@@ -66,11 +70,23 @@ interface Row {
   level: number;
 }
 
+/** The text without what it says twice. */
+async function saidOnce(body: string, summary: string): Promise<string> {
+  const text = withoutLoneItems(withoutRepeatedLines(body).body);
+  const shown = [...text.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => m[1]!);
+  if (!shown.length) return text;
+  const passages = await sql<{ id: string; text: string }[]>`select id, text from segments where id = any(${shown})`;
+  const byId = new Map(passages.map((p) => [p.id, p.text]));
+  return withoutSaidQuotes(text, summary, (id) => byId.get(id));
+}
+
 /** Store one page again without the notes. False when nothing changed or the page moved on meanwhile. */
 async function tidyPage(r: Row): Promise<boolean> {
   const human = standing(r.meta as never, r.body);
   const summary = human?.summary ? r.summary : tidied(r.summary);
-  const cleaned = tidied(r.body, new Set((human?.lines ?? []).map((l) => l.h)));
+  const noted = tidied(r.body, new Set((human?.lines ?? []).map((l) => l.h)));
+  // What is said twice is left on a page people wrote in: which copy to keep is theirs to say.
+  const cleaned = human || r.kind === 'changes' ? noted : await saidOnce(noted, summary);
   const body = cleaned === r.body ? r.body : await keepLocked(r.id, r.body, cleaned);
   if (body === r.body && summary === r.summary) return false;
 
@@ -95,7 +111,7 @@ async function tidyPage(r: Row): Promise<boolean> {
     documentIds: r.evidence_document_ids,
     inputHash: r.input_hash,
     changeKind: 'repair',
-    note: words.note.tidied,
+    note: noted === r.body && summary === r.summary ? words.note.saidOnce : words.note.tidied,
     author: { type: 'system', id: null, name: null },
     model: r.model,
     stats: r.stats ?? {},
@@ -115,34 +131,47 @@ async function tidyPage(r: Row): Promise<boolean> {
   return true;
 }
 
-/** Every current page that carries a writer's note, stored again without it. Returns how many were. */
-export async function tidyPages(): Promise<number> {
-  const rows = await sql<Row[]>`
-    select a.id, a.topic_id, t.kind, t.name as topic_name, a.variant_key, r.id as revision_id, r.title, r.summary,
-           r.body, r.meta, r.stats, r.evidence_segment_ids, r.evidence_document_ids, r.input_hash, r.model,
-           a.required_audiences, a.level
-    from articles a
-    join topics t on t.id = a.topic_id
-    join revisions r on r.id = a.current_revision_id
-    where a.status <> 'retired' and r.author_type <> 'user' and a.ai_mode is distinct from 'locked'
-      and (r.body ~* ${MAYBE} or r.summary ~* ${MAYBE})
-    order by a.id`;
+/** Every current page the rules change, or those published after `since`, stored again as they leave it. Returns how many were. */
+export async function tidyPages(since?: Date): Promise<number> {
   let stored = 0;
-  for (const r of rows) {
-    try {
-      if (await tidyPage(r)) stored++;
-    } catch (e) {
-      log.warn('tidying a page failed', { article: r.id, error: errorMessage(e) });
+  let after = '';
+  for (;;) {
+    const rows = await sql<Row[]>`
+      select a.id, a.topic_id, t.kind, t.name as topic_name, a.variant_key, r.id as revision_id, r.title, r.summary,
+             r.body, r.meta, r.stats, r.evidence_segment_ids, r.evidence_document_ids, r.input_hash, r.model,
+             a.required_audiences, a.level
+      from articles a
+      join topics t on t.id = a.topic_id
+      join revisions r on r.id = a.current_revision_id
+      where a.status <> 'retired' and r.author_type <> 'user' and a.ai_mode is distinct from 'locked' and a.id > ${after}
+        and (${since ?? null}::timestamptz is null or r.created_at > ${since ?? null}::timestamptz)
+      order by a.id
+      limit ${BATCH}`;
+    for (const r of rows) {
+      try {
+        if (await tidyPage(r)) stored++;
+      } catch (e) {
+        log.warn('tidying a page failed', { article: r.id, error: errorMessage(e) });
+      }
     }
+    if (rows.length < BATCH) return stored;
+    after = rows[rows.length - 1]!.id;
   }
-  return stored;
 }
 
-/** The patrol's duty: the whole pass, once for each version of the rule. Undefined when it has already run. */
-export async function tidyRound(): Promise<number | undefined> {
-  if ((await readState<number>(TIDY_STATE)) === TIDY_VERSION) return undefined;
-  const stored = await tidyPages();
-  await writeState(TIDY_STATE, TIDY_VERSION);
-  if (stored) log.info('pages tidied of writer notes', { pages: stored });
+/** By which version of the rules the pages were put in order last, and when that round began. */
+interface TidyState {
+  version: number;
+  at: string;
+}
+
+/** The patrol's duty: every page once for each version of the rule, then the pages published since the last round. */
+export async function tidyRound(): Promise<number> {
+  const last = await readState<TidyState | number>(TIDY_STATE);
+  const done = typeof last === 'object' && last?.version === TIDY_VERSION ? last : undefined;
+  const at = new Date().toISOString();
+  const stored = await tidyPages(done && new Date(done.at));
+  await writeState(TIDY_STATE, { version: TIDY_VERSION, at } satisfies TidyState);
+  if (stored) log.info('pages tidied', { pages: stored });
   return stored;
 }

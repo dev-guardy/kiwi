@@ -1,7 +1,7 @@
 /** One source, one place on a results page (search/grouping.ts). */
 import { describe, expect, it } from 'vitest';
-import { foldBySource, MORE_KEPT } from '../src/search/grouping.ts';
-import type { SearchHit } from '../src/search/results.ts';
+import { foldBySource, heldShare, MORE_KEPT, ORIGINAL_KEPT, rowSaid } from '../src/search/grouping.ts';
+import type { PassageHit, SearchHit } from '../src/search/results.ts';
 
 const hit = (id: string, o: Partial<SearchHit> = {}): SearchHit => ({
   type: 'article',
@@ -81,5 +81,70 @@ describe('a fragment that reads as words', () => {
     );
     // Too short to judge: left as it is.
     expect(reads('표 3 2026E 12.5')).toBe(true);
+  });
+});
+
+describe("the source's own text under a page written from it", () => {
+  const ROSTER = [
+    '근무 편성표',
+    '| 직책 | 이름 | 비고 |',
+    '| --- | --- | --- |',
+    '| 야간 순찰조장 | 한가람 | 1조 |',
+    '| 야간 당직조장 | 윤새벽 <임시> | 2조 |',
+  ].join('\n');
+  const passage = (id: string, o: Partial<PassageHit> = {}): PassageHit => ({
+    anchor: id,
+    segment_id: id,
+    heading: id,
+    snippet: `${id} …`,
+    text: '',
+    ...o,
+  });
+  const folded = (q: string, passages: PassageHit[]) =>
+    foldBySource(
+      [
+        hit('page', { document_id: 'doc' }),
+        hit('doc', { type: 'document', kind: 'source', format: 'pdf', title: 'Report', passages }),
+      ],
+      q,
+    )[0]!;
+
+  it('is shown by the passage that holds most of the query, not by the one judged best, and is no link of the rest', () => {
+    const h = folded('야간 당직조장 이름', [
+      passage('seg_rules', { text: '당직조장은 야간에 둔다.', relevance: 0.97 }),
+      passage('seg_roster', { text: ROSTER, relevance: 0.6, page: 3 }),
+      passage('seg_other', { text: '식단표', relevance: 0.01 }),
+    ]);
+    expect(h.original).toMatchObject({ id: 'doc', format: 'pdf' });
+    expect(h.original!.passages.map((p) => [p.segment_id, p.page])).toEqual([['seg_roster', 3]]);
+    expect(h.more).toBeUndefined();
+    expect(h.more_total).toBeUndefined();
+  });
+
+  it('stays a link where nothing in it answers', () => {
+    const h = folded('야간 당직조장', [passage('seg_other', { text: '식단표', relevance: 0.01 })]);
+    expect(h.original).toBeUndefined();
+    expect(h.more?.map((m) => m.id)).toEqual(['doc']);
+  });
+
+  it('shows no more than a few, the others only where they hold as much', () => {
+    const same = ['a', 'b', 'c'].map((id) => passage(id, { text: '당직조장 교대', relevance: 0.9 }));
+    expect(folded('당직조장', same).original!.passages).toHaveLength(ORIGINAL_KEPT);
+  });
+
+  it('is the row asked for, its words marked and the rest escaped', () => {
+    expect(rowSaid(ROSTER, '야간 당직조장 이름')).toBe(
+      '<mark>야간</mark> <mark>당직조장</mark> · 윤새벽 &lt;임시&gt; · 2조',
+    );
+    // The row of the post, not the one that heads the names.
+    expect(rowSaid(ROSTER, '당직조장 이름')).toContain('<mark>당직조장</mark> · ');
+    // Where a sentence says more of it than any row does, the search's own fragment stands.
+    expect(rowSaid(`${ROSTER}\n야간 당직조장의 이름은 게시한다.`, '야간 당직조장 이름 게시')).toBeUndefined();
+    expect(rowSaid('표가 없는 글', '당직조장')).toBeUndefined();
+  });
+
+  it('counts a word with its particle or without', () => {
+    expect(heldShare('당직조장의 이름은', '당직조장 이름')).toBe(1);
+    expect(heldShare('당직조장 전화번호', '당직조장 이름')).toBe(0.5);
   });
 });

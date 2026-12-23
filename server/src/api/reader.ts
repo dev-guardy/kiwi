@@ -1,5 +1,5 @@
 /**
- * Two small reads for someone in the middle of an article.
+ * Small reads for someone in the middle of an article or a source.
  *
  *   GET /api/segments/:id/context?before=1&after=1[&version=<version id>]
  *       A cited passage with the passages around it, for the source panel: the reader opens a
@@ -9,6 +9,10 @@
  *       rule (documentVisible): a passage the reader may not read is answered exactly like one
  *       that does not exist, and its neighbours are never sent.
  *
+ *   GET /api/segments/:id/links
+ *       What a passage refers to, and what refers to it, by the sources' own words
+ *       (search/linked.ts): shown over a source opened at that passage.
+ *
  *   GET /api/articles/:id/head
  *       Which revision of a page is current, and nothing else: asked every so often by a page
  *       that is open, so that a revision published while someone reads is announced rather than
@@ -17,6 +21,7 @@
 import { Hono } from 'hono';
 import { canSee } from '../auth/acl.ts';
 import { sql } from '../db.ts';
+import { linksOf } from '../search/linked.ts';
 import { type Neighbour, passageContext } from '../segment/context.ts';
 import { type Env, refuse } from './context.ts';
 import { documentVisible } from './views.ts';
@@ -87,6 +92,16 @@ reader.get('/segments/:id/context', async (c) => {
     before: ctx.before.map(shape),
     after: ctx.after.map(shape),
   });
+});
+
+reader.get('/segments/:id/links', async (c) => {
+  const viewer = c.get('viewer');
+  const id = c.req.param('id');
+  const [d] = await sql<{ id: string }[]>`
+    select d.id from segments s join documents d on d.id = s.document_id where s.id = ${id} and ${documentVisible(viewer)}`;
+  if (!d) return refuse(c, 404, 'error.notFound');
+  const links = (await linksOf(viewer, [id])).get(id);
+  return c.json(links ?? { to: [], from: [], from_total: 0, elsewhere: [] });
 });
 
 reader.get('/articles/:id/head', async (c) => {

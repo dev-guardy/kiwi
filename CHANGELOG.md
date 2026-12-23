@@ -11,6 +11,19 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- What stands in a source is found by its place. An article, paragraph, appendix or chapter asked for by number is shown
+  whole above the results and given first to a connected assistant, however the source's name is typed. Of 185 real
+  articles, those asked for by the source's name and the number come first 98.9% of the time where 92.4% did; asked as
+  a question, 98.4% where 16.2% did. A sentence pasted out of a source finds the passage it is from (97.9% of 243,
+  6.2% before), and a source and a row of one of its tables the table (95.0% of 160, 64.4% before).
+- Sources are connected by what they say of one another: what an article refers to, what refers to it, the special rule
+  that holds in its place, the sources named and not held, and citations of articles that are not there now
+  (Admin → Relations).
+- Tables that acts from the national law database print as pictures are read and shown where they stand in their
+  article. They were left out before without a word: read such files again (`cli reparse`) to bring them in.
+  An article whose table is still missing says so, and is listed in Admin → Relations.
+- A regulation of two articles is cut at its articles like any other, and a list of a law's articles printed before the
+  law is no longer taken for the law itself.
 - Searches answer sooner: the middle one in 143 ms where it took 205, one in twenty in more than 229 where it was 360,
   and an assistant's deep search in 513 where it took 656 (on the same machine, one wiki, nothing remembered). The words
   of a page are marked only for the pages shown, and while the reranker reads; the reranker reads a fifth less and
@@ -676,7 +689,7 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A book of rulings or any text that quotes articles as it reasons is no longer cut as a regulation from the first
   article it quotes: a document is cut by the statute grammar only from articles that run in order. One such book had
   dozens of pages under a single quoted article; each of its rulings is now a passage named by its question, a number
-  set against the word after it ("3.단기복무장교") read as a heading.
+  set against the word after it ("3.단시간근무자") read as a heading.
 - Tables of contents are taken out wherever they stand, as a run of entries with leader dots and pages (an ellipsis
   counted as three dots), entries that wrapped onto a second line and, under a contents marker, the chapter and article
   names listed without a page. Their entries had become passage names ("18. … ……… 44").

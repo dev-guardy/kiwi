@@ -59,6 +59,8 @@ export interface Ev {
   change?: 'modified' | 'added' | 'removed';
   /** From elsewhere in the same document: a passage the page's own passages rely on (compile/context.ts). Owed no coverage. */
   context?: boolean;
+  /** From another source: a passage the page's own passages name (`to`), or that names one of them (`from`), with the words that do (compile/write/linked.ts). Owed no coverage. */
+  linked?: { way: 'to' | 'from'; said: string };
   /** From a document that corrects one of the page's sources, named here (compile/corrections.ts). Owed no coverage. */
   corrects?: string;
   /** It repeats what a clause of another document said before an amendment (compile/restated.ts): that clause as it now reads, by id, its name and the date of the amendment. */

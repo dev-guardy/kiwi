@@ -2690,6 +2690,30 @@ div.adm-model-kind,
   margin: var(--sp-4) var(--sp-8) var(--sp-6);
 }
 
+/* ───────── what is cited and not held ───────── */
+.adm-wanted-by {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.adm-wanted-by > span + span::before {
+  content: " · ";
+  white-space: pre;
+}
+.adm-wanted-by a {
+  color: var(--text-2);
+}
+.adm-wanted-by a:hover {
+  color: var(--link);
+}
+.adm-untold > a {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.adm-untold > a:hover {
+  color: var(--link);
+}
+
 /* ───────── relations to confirm ───────── */
 .adm-rel-list {
   margin: 0;

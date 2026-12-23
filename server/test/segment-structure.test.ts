@@ -673,3 +673,158 @@ describe('text that runs over a page', () => {
     expect(text).toContain('| 감사관실 | 감사 진행 중인 사안 | 공정한 업무 수행 |');
   });
 });
+
+describe('a list of a regulation’s articles before its text', () => {
+  const says = (n: number) =>
+    `제${n}조(${['목적', '정의', '적용 범위', '책무', '운영'][(n - 1) % 5]}) 이 조는 가람시 도서관의 자리 배정과 대출 기한 가운데 ${n}번째로 정한 사항을 정한다.`;
+  const names = (n: number) => /^제\d+조\([^)]*\)/.exec(says(n))![0];
+  const text = (lines: string[]): Line[] => lines.map((t) => ({ text: t }));
+
+  it('is taken out though nothing marks it as contents, and every article keeps what it says', () => {
+    const lines = text([
+      '가람시 도서관 운영 규칙',
+      '제1장 총칙 <개정 2010. 3. 17.>',
+      ...[1, 2, 3].map(names),
+      '제2장 운영',
+      ...[4, 5].map(names),
+      '부칙',
+      '제1장 총칙 <개정 2010. 3. 17.>',
+      ...[1, 2, 3].map(says),
+      '제2장 운영',
+      ...[4, 5].map(says),
+      '부칙',
+      '이 규칙은 공포한 날부터 시행한다.',
+    ]);
+    const articles = segmentFile(file(lines, 'hwp')).segments.filter((s) => s.kind === 'article');
+    expect(articles.map((s) => s.key)).toEqual(['제1조', '제2조', '제3조', '제4조', '제5조']);
+    for (const [i, s] of articles.entries()) expect(s.text).toBe(says(i + 1));
+  });
+
+  it('leaves the name of an article that is printed nowhere else', () => {
+    const lines = text([
+      '가람시 도서관 운영 규칙',
+      ...[1, 2, 3, 4].map(names),
+      '제9조(준용)',
+      ...[1, 2, 3, 4].map(says),
+    ]);
+    const { segments } = segmentFile(file(lines, 'hwp'));
+    expect(segments.map((s) => s.text).join('\n')).toContain('제9조(준용)');
+    expect(segments.find((s) => s.key === '제2조')!.text).toBe(says(2));
+  });
+
+  it('is not seen in a run of deleted articles, each with a number of its own', () => {
+    const lines = text([
+      '가람시 도서관 운영 규칙',
+      ...[1, 2].map(says),
+      '제3조 <삭제>',
+      '제4조 삭제 <2011. 5. 24.>',
+      '제5조 <삭제>',
+      ...[6, 7].map(says),
+    ]);
+    const { segments } = segmentFile(file(lines, 'hwp'));
+    expect(segments.filter((s) => s.kind === 'article').map((s) => s.key)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((n) => `제${n}조`),
+    );
+    expect(segments.find((s) => s.key === '제2조')!.text).toBe(says(2));
+    expect(segments.find((s) => s.key === '제3조')!.material).toBe(false);
+  });
+});
+
+describe('an index of what other volumes hold', () => {
+  const dots = '·'.repeat(40);
+  const subjects = ['열람실', '서가', '사물함', '자전거 거치대', '강당', '회의실', '매점', '주차장', '게시판', '옥상'];
+  const entries = subjects.flatMap((s, i) => [
+    `${s}의 이용 시간을 바꿀 수 있는지 여부 ${dots} ${i + 1}-${10 + i}`,
+    `${s}의 관리를 다른 부서에 맡길 때 거쳐야 하는 절차와 그 절차를 거치지`,
+    `않은 때의 효력 ${dots} ${i + 2}-${40 + i}`,
+  ]);
+  const lines = [
+    '차 례',
+    `제1장 이용 ${dots} 1`,
+    `1. 외부인의 열람실 출입 ${dots} 1`,
+    `2. 분실물의 보관 기간 ${dots} 2`,
+    '제1장 이용',
+    '1. 외부인의 열람실 출입',
+    '외부인도 신분증을 맡기면 정해진 시간에 열람실에 드나들 수 있으며, 그 시간은 관장이 정하여 알린다.',
+    '2. 분실물의 보관 기간',
+    '분실물은 석 달 동안 보관하고, 찾아가는 사람이 없으면 관할 관서에 넘긴다. 귀중품은 바로 넘긴다.',
+    ...prose(12).map((l) => l.text),
+    '도서관 해석집 총목차',
+    '1. 시설',
+    ...entries.slice(0, 15),
+    '2. 관리',
+    ...entries.slice(15),
+  ].map((text): Line => ({ text, page: 1 }));
+  const { segments } = segmentFile(file(lines));
+
+  it('stays, an entry to a line with where it is, under its own title', () => {
+    const index = segments.filter((s) => s.path[0] === '도서관 해석집 총목차');
+    const all = index.map((s) => s.text).join('\n');
+    for (const [i, s] of subjects.entries()) {
+      expect(all).toContain(`${s}의 이용 시간을 바꿀 수 있는지 여부 · ${i + 1}-${10 + i}`);
+      expect(all).toContain(`절차를 거치지 않은 때의 효력 · ${i + 2}-${40 + i}`);
+    }
+    expect(all).not.toContain('····');
+  });
+
+  it('is searched, and nothing is to be written from it', () => {
+    const [entry] = segments.filter((s) => s.text.includes('사물함의 이용 시간'));
+    expect(entry!.material).toBe(false);
+  });
+
+  it('is told from the book’s own contents, which go', () => {
+    expect(segments.filter((s) => s.text.includes('분실물의 보관 기간'))).toHaveLength(1);
+    expect(segments.map((s) => s.text).join('\n')).not.toMatch(/출입\s*·/);
+  });
+});
+
+describe('an addendum that amends appendices', () => {
+  const lines = [
+    '가람시 견인 훈령',
+    '제1조(목적) 이 훈령은 주차 위반 차량의 견인에 필요한 사항을 정한다.',
+    '제2조(견인료) 견인료는 별표 1과 같이 한다.',
+    '제3조(보관) 견인한 차량은 보관소에 두고, 찾아갈 때에 확인서를 받는다.',
+    '부칙 <제12호, 2001. 3. 5.>',
+    '제1조(시행일) 이 훈령은 공포한 날부터 시행한다.',
+    '[별표 1]의 견인료란을 다음과 같이 한다.',
+    '별표 2를 삭제한다.',
+    '[별표 1] 견인료(제2조 관련)',
+    '1. 승용차 4만 원',
+    '2. 화물차 6만 원',
+  ].map((text): Line => ({ text, page: 1 }));
+  const { segments } = segmentFile(file(lines));
+
+  it('keeps the amendment with the addendum and the number with the appendix in force', () => {
+    const annexes = segments.filter((s) => s.kind === 'appendix');
+    expect(annexes.map((s) => s.key)).toEqual(['별표 1']);
+    expect(annexes[0]!.text).toContain('화물차 6만 원');
+    const addendum = segments.find((s) => s.key.startsWith('부칙'))!;
+    expect(addendum.text).toContain('견인료란을 다음과 같이 한다');
+    expect(addendum.text).toContain('별표 2를 삭제한다');
+  });
+});
+
+describe('a rule of two articles only', () => {
+  const kinds = (texts: string[]) =>
+    segmentFile(file(texts.map((text) => ({ text, page: 1 })))).segments.map((s) => [s.kind, s.label]);
+  const first = '제1조(목적) 이 규칙은 자전거 보관소를 쓰는 데 필요한 사항을 정한다.';
+  const second = '제2조(보관 기간) 자전거는 한 달까지 보관하며, 그 뒤에는 주인에게 알린다.';
+
+  it('is cut at its articles like any other, under its title and its dates', () => {
+    const articles = [
+      ['article', '제1조(목적)'],
+      ['article', '제2조(보관 기간)'],
+    ];
+    expect(kinds(['자전거 보관소 규칙', '[시행 2031. 3. 5.]', first, second]).filter(([k]) => k === 'article')).toEqual(
+      articles,
+    );
+    expect(kinds([first, second]).filter(([k]) => k === 'article')).toEqual(articles);
+  });
+
+  it('is no text that quotes two articles, or opens with a paragraph of its own', () => {
+    const none = (texts: string[]) => expect(kinds(texts).filter(([k]) => k === 'article')).toEqual([]);
+    none([`보관소는 지난해부터 운영하고 있으며 이용이 늘어 다음 두 조문을 고치기로 하였다.`, first, second]);
+    none(['검토 의견', '제1조(목적)에 따라 보관소를 둔다.', '제2조(보관 기간)에 따라 한 달 뒤에 알린다.']);
+    none(['검토 의견', '제4조(보관료) 보관료는 받지 않는다.', '제7조(폐기) 주인이 없으면 폐기한다.']);
+  });
+});

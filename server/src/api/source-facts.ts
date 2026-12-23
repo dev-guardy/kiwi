@@ -1,26 +1,29 @@
 /**
  * What the page of a source shows about it beyond its editions and passages: who it is (title
  * as printed and as shown, the candidates a person may pick, each field as read and as a person
- * set it), what its profile says, its dates kept apart, and how it stands to other sources the
- * viewer may read. Part of GET /api/documents/:id (api/views.ts, loadDocument).
+ * set it), what its profile says, its dates kept apart, how it stands to other sources the viewer
+ * may read, and which of them it cites and is cited by. Part of GET /api/documents/:id (api/views.ts, loadDocument).
  */
 import { nameShown, type Viewer } from '../auth/acl.ts';
 import { type SourceIdentity, sourceIdentity, type Valued } from '../ingest/identity.ts';
 import { currentProfile } from '../ingest/profile.ts';
 import { documentRelations } from '../ingest/relations.ts';
 import { sourceTimes } from '../ingest/timeline.ts';
+import { citationsOf } from '../search/linked.ts';
 
 export async function sourceFacts(viewer: Viewer, documentId: string) {
-  const [identity, profile, times, relations] = await Promise.all([
+  const [identity, profile, times, relations, citations] = await Promise.all([
     sourceIdentity(documentId),
     currentProfile(documentId),
     sourceTimes(documentId),
     documentRelations(documentId, { viewer }),
+    citationsOf(viewer, documentId),
   ]);
   return {
     identity: identity ? shownTo(viewer, identity) : null,
     profile: profile ?? null,
     times: times ?? null,
+    citations,
     // Each relation as seen from this source: what the other source is to it ("corrected by", "next in the series").
     relations: relations.map((r) => {
       const outgoing = r.from.document_id === documentId;

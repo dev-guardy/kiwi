@@ -38,7 +38,7 @@ export function reads(fragment: string): boolean {
 /** The share of figure-like tokens from which a fragment is a row of figures, not a sentence with figures in it. */
 const FIGURES_SHARE = 0.6;
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export interface Candidate {
@@ -112,7 +112,10 @@ export function passageOf(h: OsHit<PassageSrc>, rank: number): Ranked {
 export function passagesGiven(list: Ranked[], most: number): PassageHit[] {
   const seen = new Set<string>();
   const out: PassageHit[] = [];
-  const inOrder = [...list].sort(bestFirst);
+  // The passage asked for by its number or heading stands first, whatever the words made of it.
+  const inOrder = [...list].sort(
+    (a, b) => Number(b.asked ?? false) - Number(a.asked ?? false) || (a.asked ? a.rank - b.rank : bestFirst(a, b)),
+  );
   for (const first of inOrder) {
     if (seen.has(first.of)) continue;
     seen.add(first.of);

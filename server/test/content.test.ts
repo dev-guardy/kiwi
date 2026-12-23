@@ -79,7 +79,9 @@ describe('the content packs', () => {
       expect(prompts.vision.figure.system).toContain(firstLine(prompts.vision.figure.user('x')));
       expect(prompts.vision.slide.system).toContain(firstLine(prompts.vision.slide.user('x')));
       expect(prompts.vision.page.system).toContain(`[${prompts.vision.page.figure}:`);
-      expect(prompts.answer.system).toContain(firstLine(prompts.answer.user('', '')));
+      expect(prompts.answer.system).toContain(
+        firstLine(prompts.answer.user({ passages: '', notes: [], question: '', today: '' })),
+      );
     }
   });
 

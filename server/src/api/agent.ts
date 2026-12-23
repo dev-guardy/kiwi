@@ -16,22 +16,27 @@ import { withoutPlace, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import type { Locale } from '../i18n/index.ts';
 import { rerankEnabled } from '../llm/client.ts';
+import { brokenOff, holeIn, type Picture, picturesIn } from '../search/beside.ts';
 import { given, namedFirst, wholeBorneOut } from '../search/given.ts';
 import { ABOUT_MOST, plainText, sourceLine } from '../search/indexer.ts';
 import { answeredByALine, bestLines, LINES_MOST, unitsOf } from '../search/lines.ts';
+import { type Linked, type Links, linksOf } from '../search/linked.ts';
 import { alsoGiven, partShown, partsOf, twoParts } from '../search/parts.ts';
+import { type PlaceFound, placesFound } from '../search/place-found.ts';
 import { planQuestion } from '../search/plan.ts';
-import { judge, passageForJudge, search } from '../search/query.ts';
+import { HOLDS_ALL_BONUS, holdsAll, isQuestion, judge, passageForJudge, search } from '../search/query.ts';
 import { logSearch } from '../search/query-log.ts';
 import { byRelevance } from '../search/ranking.ts';
 import type { Degraded, FigureHit, PassageHit, SearchFilters, SearchHit } from '../search/results.ts';
 import { firstsThenBy, inTurn, inTurnByStrength, sourcesInTurn, type TurnFloor } from '../search/turns.ts';
 import { type Amended, amendedNote, amendmentsOf } from '../segment/amended.ts';
+import { onlyNamed } from '../segment/annex.ts';
 import { outlineText } from '../segment/outline.ts';
 import { figureForReader } from '../segment/segmenter.ts';
+import { specialIn } from '../segment/special.ts';
 import { used } from '../usage.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { estimateTokens } from '../util/text.ts';
+import { estimateTokens, normName } from '../util/text.ts';
 import { decodeEntities } from '../view/svg.ts';
 import { type PageRecord, type PassageRef, pageFor, pageRecord, passageRefs, passageUrl } from './page-record.ts';
 import { articlePath } from './seo.ts';
@@ -52,6 +57,13 @@ export const PASSAGES_PER_RESULT = 12;
 const PASSAGES_GIVEN_PER_RESULT = 3;
 /** Sections of pages whose citations are followed to the passages they were written from, for each thing asked. */
 const SECTIONS_FOLLOWED = 4;
+/** Passages of sources whose references are followed, and passages followed from each of them, each way (search/linked.ts). */
+const PASSAGES_FOLLOWED = 4;
+const LINKS_FOLLOWED = 4;
+/** Passages followed by references for one search, at the most. */
+const LINKED_MOST = 12;
+/** References named beside a passage that is given, each way. */
+const LINKS_NAMED = 5;
 /** Under an overview, at most this many of its source's pages. */
 const TOPICS_UNDER = 40;
 /** For a question about a whole source: how many of the best passages are looked at for the source they are of. */
@@ -65,17 +77,23 @@ export interface Given {
   amended?: Amended;
   /** For a long passage of a source that one of its lines answers: the lines given of it (search/lines.ts, byTheirLines). */
   lined?: string;
+  /** For a passage of a source: what it refers to and what refers to it (search/linked.ts). */
+  links?: Links;
+  /** For an article that breaks off where its source has a table that was not read (search/beside.ts, holeIn). */
+  hole?: true;
   h: From;
   p: Pick<PassageHit, 'anchor' | 'heading' | 'text'> &
     Partial<
       Pick<
         PassageHit,
-        'segment_id' | 'relevance' | 'figure' | 'source' | 'part' | 'cites' | 'about' | 'marked' | 'named'
+        'segment_id' | 'relevance' | 'figure' | 'source' | 'part' | 'cites' | 'about' | 'marked' | 'named' | 'asked'
       >
     >;
   /** Where the search put it: its result's place, and its own among that result's passages. */
   place: number;
   n: number;
+  /** Whether it holds every word of a search for words (search/query.ts, holdsAll). */
+  holds?: boolean;
 }
 /** A passage's name: a passage of a source, a section of a page, or (with no anchor) the page's own lead. */
 const refOf = (x: Given) =>
@@ -87,10 +105,12 @@ const refOf = (x: Given) =>
 const keyOf = (h: From) => `${h.type}:${h.id}`;
 /** The passages of sources a passage rests on: itself, for a passage of a source; for a section of a page, or the part of it given, those it cites. */
 const citedBy = (x: Given): string[] => (x.p.segment_id ? [x.p.segment_id] : (x.p.cites ?? []));
-const bestFirst = byRelevance<Given>(
-  (x) => x.p.relevance,
-  (a, b) => a.place - b.place || a.n - b.n,
-);
+/** How well a passage answers its search: as the cross-encoder judged it, a little more where it holds every word of a search for words (search/query.ts, holdsAll). */
+const answers = (x: Given): number | undefined =>
+  x.p.relevance === undefined ? undefined : x.p.relevance + (x.holds ? HOLDS_ALL_BONUS : 0);
+/** How well a list holds a passage, for taking turns: the part a query points at is held as well as can be. */
+const strengthOf = (x: Given) => (x.p.asked && x.p.relevance !== undefined ? 1 : answers(x));
+const bestFirst = byRelevance<Given>(answers, (a, b) => a.place - b.place || a.n - b.n);
 
 /** Pictures a search found by their words, at the most, given when nothing judged which pictures answer. */
 const PICTURES_UNJUDGED = 4;
@@ -125,7 +145,8 @@ function picturesFound(figures: readonly FigureHit[], have: readonly Given[]): G
 }
 
 /**
- * The passages the best sections of pages were written from, judged against the query like any other.
+ * The passages the best sections of pages were written from, and those the best passages of sources refer to or are
+ * referred to by, judged against the query like any other.
  *
  * A page is also an index into its sources: a section that answers a question names, line by line, the
  * passages that say so, and those may stand anywhere (two chapters of one document, three documents) and
@@ -134,12 +155,21 @@ function picturesFound(figures: readonly FigureHit[], have: readonly Given[]): G
  * cross-encoder and takes the place that earns it; with no cross-encoder nothing is followed, because
  * nothing would say where a followed passage belongs. Undefined when the cross-encoder was asked and did
  * not answer.
+ *
+ * Sources lead to one another as well: an act's article names the decree that sets the detail, a directive names the
+ * article it applies, a ruling names both (search/linked.ts). What the best passages refer to, and what refers to
+ * them from other sources, is read too: it is about the same thing by their own word, whatever words it uses.
  */
 async function followCitations(viewer: Viewer, q: string, list: Given[]): Promise<Given[] | undefined> {
   if (!rerankEnabled()) return [];
   const have = new Set(list.flatMap((x) => (x.p.segment_id ? [x.p.segment_id] : [])));
   const sections = list.filter((x) => !x.p.segment_id && x.p.relevance !== undefined).slice(0, SECTIONS_FOLLOWED);
-  const wanted = [...new Set(sections.flatMap((x) => citedBy(x).slice(0, CITATIONS_PER_PASSAGE)))];
+  const wanted = [
+    ...new Set([
+      ...sections.flatMap((x) => citedBy(x).slice(0, CITATIONS_PER_PASSAGE)),
+      ...(await linkedFrom(viewer, list, have)),
+    ]),
+  ];
   if (wanted.length === 0) return [];
   // As each passage stands now (a file read again may have cut it anew), in its source's edition in force.
   const rows = await sql<
@@ -235,6 +265,25 @@ async function followCitations(viewer: Viewer, q: string, list: Given[]): Promis
   });
 }
 
+/** The passages the best passages of sources found refer to, and those of other sources that refer to them, in turn. */
+async function linkedFrom(viewer: Viewer, list: Given[], have: ReadonlySet<string>): Promise<string[]> {
+  const best = list
+    .filter((x) => x.p.segment_id && !x.p.figure && (x.p.asked || (x.p.relevance ?? 0) >= config.rerank.minScore))
+    .slice(0, PASSAGES_FOLLOWED);
+  const links = await linksOf(
+    viewer,
+    best.map((x) => x.p.segment_id!),
+  ).catch(() => new Map<string, Links>());
+  const turns = best.flatMap((x) => {
+    const l = links.get(x.p.segment_id!);
+    if (!l) return [];
+    return [l.to.slice(0, LINKS_FOLLOWED), l.from.filter((f) => f.document_id !== x.h.id).slice(0, LINKS_FOLLOWED)];
+  });
+  return inTurn(turns, (l) => l.segment_id, LINKED_MOST)
+    .map((l) => l.segment_id)
+    .filter((id) => !have.has(id));
+}
+
 /**
  * A question about a whole source is given the source part by part: its overview's lead, its table of
  * contents (the names of its passages, in order), then the lead of every page written from the same
@@ -250,7 +299,9 @@ async function followCitations(viewer: Viewer, q: string, list: Given[]): Promis
  * Whether a question is about a whole source is for the model that reads the question to say (`whole`,
  * search/plan.ts): when it says so, the source is the one the best passage is from, or is from a page of;
  * when it says not, nothing is put before the passages. Where nobody said (a few words, no model, a late
- * answer), an overview page standing first is taken to mean it.
+ * answer, an assistant that phrases its own searches), an overview page standing first is taken to mean it, unless
+ * what stands first is one section of it: an overview whose section on a decree's amendments names a librarian was
+ * taken for a question about the whole decree, and thirty leads of its pages were given in place of his row.
  *
  * The model's word is checked against the cross-encoder's (wholeStands): a question about a whole source
  * is one its overview answers about as well as any single passage does. Asked "what are this service's
@@ -284,7 +335,9 @@ async function sourceInParts(viewer: Viewer, q: string, list: Given[], whole: bo
   const lead =
     list.find((x) => x.h.type === 'article' && x.h.id === overview.id && !x.p.segment_id && !x.p.anchor) ??
     (overview.lead ? { h: overview, p: { anchor: '', heading: '', text: overview.lead }, place: 0, n: 0 } : undefined);
-  if (whole && lead && !(await wholeStands(q, lead, list))) return list;
+  // Found by a section of its own, with a lead that says nothing to the question: the section is the answer, not the source.
+  if (!lead && whole === undefined) return list;
+  if (lead && !(await wholeStands(q, lead, list, whole === undefined))) return list;
   const place = lead?.place ?? 0;
   const [outline, under] = await Promise.all([outlineOf(viewer, overview, place), topicLeads(viewer, overview, place)]);
   const head = [...(lead ? [lead] : []), ...(outline ? [outline] : []), ...under];
@@ -296,10 +349,13 @@ async function sourceInParts(viewer: Viewer, q: string, list: Given[], whole: bo
 /**
  * Whether the cross-encoder bears out that a question is about a whole source (search/given.ts, wholeBorneOut):
  * what it made of the overview's lead, beside the best passage of any source. A lead that was not among the
- * results is read now, as the search reads a page's lead.
+ * results is read now, as the search reads a page's lead. `unsaid`: nobody read the question, so a section of a page
+ * that answers better than the lead says as well that something in particular is asked.
  */
-async function wholeStands(q: string, lead: Given, list: Given[]): Promise<boolean> {
-  const judged = list.flatMap((x) => (x.p.segment_id && x.p.relevance !== undefined ? [x.p.relevance] : []));
+async function wholeStands(q: string, lead: Given, list: Given[], unsaid: boolean): Promise<boolean> {
+  const judged = list.flatMap((x) =>
+    (x.p.segment_id || (unsaid && x.p.anchor)) && x.p.relevance !== undefined ? [x.p.relevance] : [],
+  );
   if (judged.length === 0) return true;
   const own =
     lead.p.relevance ??
@@ -459,8 +515,179 @@ export async function passagesFor(
   q: string,
   o: { size: number; filters?: SearchFilters; record?: boolean; locale?: Locale; plan?: boolean; question?: string },
 ) {
-  const { lists, searches, whole, brief, ...found } = await listsFor(viewer, q, o);
-  return { searches, ...found, passages: await givenOf(lists, { searches, whole, brief, size: o.size, question: q }) };
+  const [{ lists, searches, whole, brief, ...found }, places] = await Promise.all([
+    listsFor(viewer, q, o),
+    o.filters ? [] : placesIn(viewer, [q, o.question]),
+  ]);
+  const passages = await givenOf(lists, { searches, whole, brief, size: o.size, question: q });
+  const all = await connected(viewer, withPlaces(places, passages));
+  return { searches, ...found, places, passages: await withBeside(viewer, all, o.question ?? q) };
+}
+
+/** Said with an article whose table is not in the wiki: a model otherwise answers from the article that is nearest to it. */
+export const HOLE_NOTE =
+  'It breaks off here: the table or drawing its source has after "as follows" was not read into the wiki. Say that it is not here and is in the original file, and do not tell what it would say.';
+
+/** Of the passages given, the first this many are looked at for what stands beside them; and how much is brought in, at most. */
+const BESIDE_OF = 8;
+const BESIDE_MOST = 3;
+
+/**
+ * What a passage given does not say by itself, set after it: the picture an article breaks off at ("as follows:", and a
+ * table the source prints as an image), and the special rule that holds in its place for some cases or some years
+ * (search/linked.ts, `special`), where the question is about what that rule is special in. A search for the question's
+ * words finds the general rule, says fifty, and is wrong until the years the decree names have passed.
+ */
+async function withBeside(viewer: Viewer, given: Given[], question: string): Promise<Given[]> {
+  let list = given;
+  let top = list.slice(0, BESIDE_OF);
+  const cited = [...new Set(top.flatMap((x) => (x.p.figure ? [] : citedBy(x))))];
+  if (cited.length === 0) return list;
+  const [pictures, links] = await Promise.all([
+    picturesIn(
+      top.flatMap((x) => (x.p.segment_id && !x.p.figure && brokenOff(x.p.text) !== undefined ? [x.p.segment_id] : [])),
+    ),
+    linksOf(viewer, cited, { to: 1, from: BESIDE_MOST }),
+  ]).catch((): [Map<string, Picture[]>, Map<string, Links>] => [new Map(), new Map()]);
+  // Where nothing the wiki holds goes there, that is said with it.
+  const told = (x: Given): Given =>
+    x.p.segment_id && !x.p.figure && holeIn(x.p.heading, x.p.text, pictures.has(x.p.segment_id)) !== undefined
+      ? { ...x, hole: true }
+      : x;
+  top = top.map(told);
+  list = [...top, ...list.slice(BESIDE_OF)];
+  const asked = normName(question);
+  const special = (id: string) =>
+    (links.get(id)?.from ?? []).filter((l) => l.special && specialIn(l.label)?.some((w) => asked.includes(w)));
+  const have = new Set(list.flatMap((x) => (x.p.segment_id ? [x.p.segment_id] : [])));
+  const wanted = new Map<string, { after: Given; figure: boolean }>();
+  for (const x of top) {
+    for (const p of x.p.segment_id ? (pictures.get(x.p.segment_id) ?? []) : [])
+      if (!have.has(p.segment_id)) wanted.set(p.segment_id, { after: x, figure: true });
+    // One that was found, further down, comes up to the rule it changes.
+    for (const l of x.p.figure ? [] : citedBy(x).flatMap(special))
+      if (!wanted.has(l.segment_id) && !top.some((y) => y.p.segment_id === l.segment_id))
+        wanted.set(l.segment_id, { after: x, figure: false });
+  }
+  if (wanted.size === 0) return list;
+  const brought = await passagesNamed(viewer, [...wanted.keys()].slice(0, BESIDE_MOST));
+  const set = new Set(brought.map((b) => b.p.segment_id));
+  const rest = list.filter((x) => !x.p.segment_id || !set.has(x.p.segment_id));
+  return rest.flatMap((x) => [
+    x,
+    ...brought
+      .filter((b) => wanted.get(b.p.segment_id!)?.after === x)
+      .map((b): Given => ({ ...b, place: x.place, n: x.n, p: { ...b.p, relevance: x.p.relevance } })),
+  ]);
+}
+
+/** Passages of sources by their ids, as this reader may read them, ready to be given. */
+async function passagesNamed(viewer: Viewer, ids: string[]): Promise<Given[]> {
+  const rows = await sql<
+    {
+      segment_id: string;
+      label: string;
+      text: string;
+      kind: string;
+      document_id: string;
+      title: string;
+      issuer: string | null;
+      audience_id: string;
+      level: number;
+    }[]
+  >`
+    select vs.segment_id, vs.label, s.text, s.kind, d.id as document_id, d.title, d.issuer, d.audience_id, d.level
+    from documents d join version_segments vs on vs.version_id = d.current_version_id join segments s on s.id = vs.segment_id
+    where vs.segment_id = any(${ids})`;
+  const may = rows.filter((r) => canSee(viewer, { required_audiences: [r.audience_id], level: r.level }));
+  const asOf = await asOfDocuments([...new Set(may.map((r) => r.document_id))]);
+  return may.map((r): Given => {
+    const at = asOf.get(r.document_id) ?? null;
+    const source = sourceLine(r.issuer ? [r.issuer] : [], at);
+    return {
+      h: {
+        type: 'document',
+        id: r.document_id,
+        title: r.title,
+        short_title: r.title,
+        kind: 'source',
+        updated_at: null,
+        as_of: at,
+      },
+      p: {
+        anchor: r.segment_id,
+        heading: r.label,
+        text: r.text,
+        segment_id: r.segment_id,
+        ...(r.kind === 'figure' ? { figure: true } : {}),
+        ...(source ? { source } : {}),
+      },
+      place: 0,
+      n: 0,
+    };
+  });
+}
+
+/** The places a question asks for by number (search/place-found.ts): of the query, or of the question it was made of. */
+async function placesIn(viewer: Viewer, asked: Array<string | undefined>): Promise<PlaceFound[]> {
+  for (const q of asked) {
+    const places = q ? await placesFound(viewer, q).catch(() => []) : [];
+    if (places.length) return places;
+  }
+  return [];
+}
+
+/**
+ * What was found, after the places asked for by number, each whole: whoever asks what article 28 says is given article
+ * 28, whatever its words share with the question. Where the wiki does not hold the place, the passages that cite it
+ * come first of what was found.
+ */
+function withPlaces(places: PlaceFound[], found: Given[]): Given[] {
+  const own = places.flatMap((f) =>
+    // With the pictures that stand in it, each a passage of its own.
+    f.passages
+      .flatMap((p) => [{ ...p, figure: false }, ...(p.pictures ?? []).map((x) => ({ ...x, figure: true }))])
+      .map((p, n): Given => {
+        const source = sourceLine(f.issuer ? [f.issuer] : [], f.as_of);
+        return {
+          h: {
+            type: 'document',
+            id: f.document_id!,
+            title: f.source,
+            short_title: f.source,
+            kind: 'source',
+            updated_at: null,
+            as_of: f.as_of ?? null,
+          },
+          p: {
+            anchor: p.segment_id,
+            heading: p.label,
+            text: p.text,
+            segment_id: p.segment_id,
+            relevance: 1,
+            asked: true,
+            ...(p.figure ? { figure: true } : {}),
+            ...(source ? { source } : {}),
+          },
+          place: -1,
+          n,
+        };
+      }),
+  );
+  const have = new Set(own.map((x) => x.p.segment_id));
+  const rest = found.filter((x) => !x.p.segment_id || !have.has(x.p.segment_id));
+  return [...own, ...rest.filter((x) => x.p.asked), ...rest.filter((x) => !x.p.asked)];
+}
+
+/** Each passage of a source with what it refers to and what refers to it, for whoever answers to read on by. */
+async function connected(viewer: Viewer, list: Given[]): Promise<Given[]> {
+  const ids = [...new Set(list.flatMap((x) => (x.p.segment_id && !x.p.figure ? [x.p.segment_id] : [])))];
+  const links = await linksOf(viewer, ids, { to: LINKS_NAMED, from: LINKS_NAMED }).catch(
+    () => new Map<string, Links>(),
+  );
+  return list.map((x) =>
+    x.p.segment_id && links.has(x.p.segment_id) ? { ...x, links: links.get(x.p.segment_id)! } : x,
+  );
 }
 
 /**
@@ -526,7 +753,11 @@ export async function listsFor(
   const lists = await Promise.all(
     found.map(async (res, i) => {
       // Best first by what the cross-encoder made of each; a passage it did not read keeps the search's order, after those it did.
-      const own = res.hits.flatMap((h, place) => h.passages.map((p, n): Given => ({ h, p, place, n }))).sort(bestFirst);
+      const words = isQuestion(searches[i]!) ? '' : searches[i]!;
+      const told = (x: Given): Given => ({ ...x, holds: holdsAll(words, x.p) });
+      const own = res.hits
+        .flatMap((h, place) => h.passages.map((p, n): Given => told({ h, p, place, n })))
+        .sort(bestFirst);
       // A source narrowed to (a collection, an issuer, a period) stays narrowed: citations lead out of it.
       const followed = o.filters ? [] : await followCitations(viewer, searches[i]!, own);
       if (!followed) degraded.add('order');
@@ -535,9 +766,11 @@ export async function listsFor(
       // the passages it found itself.
       const pictures = followed ? [] : picturesFound(res.figures ?? [], own);
       // A passage the cross-encoder found beside the point is left out (RERANK_MIN_SCORE), except a result's best: a result that stands is shown by something.
-      const kept = [...own, ...(followed ?? []), ...pictures]
+      const kept = [...own, ...(followed ?? []).map(told), ...pictures]
         .sort(bestFirst)
-        .filter((x) => x.n === 0 || x.p.relevance === undefined || x.p.relevance >= config.rerank.minScore);
+        .filter(
+          (x) => x.n === 0 || x.p.asked || x.p.relevance === undefined || x.p.relevance >= config.rerank.minScore,
+        );
       // The source the question names, where the search narrowed to it found one: its passages, and those of the pages
       // written from it alone, go before the others (search/given.ts, namedFirst). A page across sources is that source's
       // only in the sections the narrowed search found, which cite it: its section on what another paper reported is not.
@@ -545,7 +778,10 @@ export async function listsFor(
         res.hits.flatMap((h) => (h.named && (h.type === 'document' || h.document_id) ? [sourceOf({ h })] : [])),
       );
       const ofNamed = (x: Given) => namedSources.has(sourceOf(x)) || x.p.named === true;
-      const judged = res.hits.some((h) => h.named) ? namedFirst(kept, ofNamed, (x) => x.p.relevance) : kept;
+      const byName = res.hits.some((h) => h.named) ? namedFirst(kept, ofNamed, (x) => x.p.relevance) : kept;
+      // The part of the source that the query itself points at, by its heading or by words only it holds (search/clause.ts):
+      // first, whatever the cross-encoder makes of a long table with one row on the point.
+      const judged = [...byName.filter((x) => x.p.asked), ...byName.filter((x) => !x.p.asked)];
       // Sources in turn only where the question was searched as one: a search made for one of the things it asks is
       // about that thing's source, and the others' passages have their own searches.
       return across && !several
@@ -618,7 +854,7 @@ export async function givenOf(
   },
 ): Promise<Given[]> {
   // Twice as many as will be given, so that what is left out below has something to make room for.
-  const turns = inTurnByStrength(lists, refOf, o.size * PASSAGES_GIVEN_PER_RESULT * 2, (x) => x.p.relevance, o.floor);
+  const turns = inTurnByStrength(lists, refOf, o.size * PASSAGES_GIVEN_PER_RESULT * 2, strengthOf, o.floor);
   const inOrder = o.question && lists.length > 1 && !o.whole ? await forTheQuestion(lists, turns, o.question) : turns;
   // What is given of them (search/given.ts): not a section whose passages are all given above it, nor what only repeats
   // what stands above it; a passage an amendment changed always, for what it read before.
@@ -792,8 +1028,15 @@ export async function agentSearchText(
   filters?: SearchFilters,
   opts: { record?: boolean; plan?: boolean; question?: string } = {},
 ): Promise<string | undefined> {
-  const found = await agentFound(viewer, q, k, base, filters, opts);
-  return found.kept.length || found.listed.length ? searchText(found, base).text : undefined;
+  return textFound(await agentFound(viewer, q, k, base, filters, opts), base);
+}
+
+/** What was found as text; nothing at all when there is neither a passage nor a reason for its absence to tell. */
+export function textFound(found: AgentFound, base: string): string | undefined {
+  if (found.kept.length || found.listed.length) return searchText(found, base).text;
+  // Nothing to read, but why is known: the article asked for is of a source the wiki does not hold.
+  const notes = placeNotes(found.places);
+  return notes.length ? [`Search: ${found.query}`, ...notes, 'No passage was found.'].join('\n') : undefined;
 }
 
 /**
@@ -813,6 +1056,8 @@ export interface AgentFound {
   searches?: string[];
   searched_for?: string;
   degraded: Degraded[];
+  /** The places the question asks for by number, held or not (search/place-found.ts). */
+  places: PlaceFound[];
   kept: Given[];
   /** The passages of sources that each given passage cites and the reader may open, as they are named. */
   refs: Map<string, PassageRef & { text: string }>;
@@ -839,6 +1084,7 @@ async function agentFound(
     passages: kept,
     searched_for,
     degraded,
+    places,
   } = await passagesFor(viewer, q, {
     size,
     filters,
@@ -861,6 +1107,7 @@ async function agentFound(
     ...(several ? { searches } : {}),
     ...(searched_for ? { searched_for } : {}),
     degraded,
+    places,
     kept,
     refs,
     cites: (x) => shownCites(x).filter((id) => refs.has(id)),
@@ -871,6 +1118,80 @@ async function agentFound(
 /** The address of a page or source found. */
 const resultUrl = (h: From, base: string) =>
   h.type === 'article' ? `${base}${encodeURI(articlePath(h.id, h.title))}` : `${base}/d/${h.id}`;
+
+/** What there is to say of the places asked for that are not here, in the words of the text a model reads. */
+export const placeNotes = (places: PlaceFound[]): string[] =>
+  places.flatMap((p) => {
+    if (p.missing === 'place') return [`${p.source} has no ${p.place} in its edition in force.`];
+    if (p.missing === 'text')
+      return [
+        `The file of ${p.source} in the wiki has only the title of its ${p.place} (${p.passages[0]?.text.trim().replace(/\s+/g, ' ')}); what the ${p.place} says is not in the file. Say so, and do not tell what it would say.`,
+      ];
+    if (p.missing === 'source')
+      return [
+        `The wiki does not hold ${p.source} itself, so the text of its ${p.place} is not here${p.citing.length ? '; passages that cite it come first below' : ''}.`,
+      ];
+    if (p.part?.lacks)
+      return [
+        `${p.source} ${p.place} has no ${p.part.lacks} in the edition in force${p.part.of === undefined ? '' : p.part.of > 0 ? ` (it has ${p.part.of} paragraphs)` : ' (it is not divided into paragraphs)'}. Say so before telling what the ${p.place} does say, and give no other article's ${p.part.lacks} for it.`,
+      ];
+    // A chapter is told as one: its articles below say nothing of which chapter they are in.
+    if (p.divisions)
+      return p.divisions
+        .slice(0, DIVISIONS_TOLD)
+        .map(
+          (d) =>
+            `${p.source} ${p.place} is headed "${d.title}" and holds, in order: ${headsOf(d.holds.map((h) => h.label))}.`,
+        );
+    // The part asked for, set apart: in a long article the eye, and the model, goes to the paragraph before it.
+    if (p.part?.text) return [`${p.source} ${p.place} ${p.part.said}, asked for, says: ${clip(p.part.text)}`];
+    return [];
+  });
+
+/** Chapters told of where each has a section of the number asked for, and what each holds, as far as this many of its articles. */
+const DIVISIONS_TOLD = 6;
+const HOLDS_TOLD = 80;
+const headsOf = (labels: string[]): string =>
+  labels.slice(0, HOLDS_TOLD).join('; ') +
+  (labels.length > HOLDS_TOLD ? `; and ${labels.length - HOLDS_TOLD} more` : '');
+
+/** A part of an article as a note gives it: the passage has it whole. */
+const PART_CHARS = 700;
+const clip = (text: string): string => {
+  const line = text.trim().replace(/\s*\n\s*/g, ' / ');
+  return line.length > PART_CHARS ? `${line.slice(0, PART_CHARS)}…` : line;
+};
+
+/** A passage at the other end of a reference, as a line names it. */
+const linkedName = (l: Linked) =>
+  `${l.title} › ${l.label}${l.special ? ', a special rule that holds in its place where it applies' : ''} (ref segment:${l.segment_id})`;
+/** What a passage refers to and what refers to it, in the words of the text a model reads. */
+const linkLines = (links: Links | undefined): string[] =>
+  links
+    ? [
+        ...(links.to.length ? [`Refers to: ${links.to.map(linkedName).join('; ')}`] : []),
+        ...(links.from.length
+          ? [
+              `Referred to by${links.from_total > links.from.length ? ` (${links.from_total} in all)` : ''}: ${links.from.map(linkedName).join('; ')}`,
+            ]
+          : []),
+        ...(links.elsewhere.length
+          ? [`Cites what the wiki does not hold: ${links.elsewhere.slice(0, 8).join('; ')}`]
+          : []),
+        // Told as what is there now: the citation may have been right when it was written.
+        ...(links.misfits
+          ? [
+              `Cites what is not in the edition in force: ${links.misfits
+                .slice(0, 8)
+                .map(
+                  (m) =>
+                    `${m.said} (${m.of.title} ${m.why === 'deleted' ? `${m.lacks} was deleted` : `has no such ${m.lacks}`})`,
+                )
+                .join('; ')}`,
+            ]
+          : []),
+      ]
+    : [];
 
 /** What each kind of page is, in the words of the text a model reads. */
 const PAGE_KINDS: Record<string, string> = {
@@ -929,6 +1250,7 @@ export function searchText(
     out.push(
       `A server was late, so ${degraded.map((d) => WENT_WITHOUT[d]).join(', and ')}. Asking again in a moment gets the whole search.`,
     );
+  out.push(...placeNotes(found.places));
   out.push(`${kept.length} passages, best first. Open a ref for all of a page, a source or a passage.`);
   // Passages in full while they fit the budget (the first always), then one line each: what it is and its ref.
   let spent = 0;
@@ -968,6 +1290,7 @@ export function searchText(
       p.about?.length ? `about ${p.about.join(' · ')}` : '',
       p.relevance === undefined ? '' : `relevance ${p.relevance.toFixed(2)}`,
       inPart(x) ? 'part of it' : '',
+      x.p.segment_id && onlyNamed(x.p.text) ? 'its title only: the text is not in the file' : '',
       `ref ${refOf(x)}`,
       link ?? '',
     ].filter(Boolean);
@@ -985,7 +1308,9 @@ export function searchText(
       `[${first + i}] ${title}${heading}`,
       facts.join(' · '),
       text,
+      ...(x.hole ? [HOLE_NOTE] : []),
       ...(x.amended ? [amendedNote(x.amended)] : []),
+      ...linkLines(x.links),
       ...(p.figure && p.segment_id ? [`Picture: ${base}/api/media/${p.segment_id}`] : []),
     ].join('\n');
     const cost = estimateTokens(block);
@@ -1039,6 +1364,14 @@ export function searchText(
   return { text: out.join('\n'), shown };
 }
 
+const linkedJson = (l: Linked) => ({
+  ref: `segment:${l.segment_id}`,
+  title: l.title,
+  heading: l.label,
+  said: l.said,
+  ...(l.special ? { special: true } : {}),
+});
+
 function asJson(found: AgentFound, base: string) {
   const { query, searches, searched_for, degraded, kept, refs, listed } = found;
   return {
@@ -1047,6 +1380,41 @@ function asJson(found: AgentFound, base: string) {
     ...(searched_for ? { searched_for } : {}),
     // Said so that whoever depends on the whole search (a batch, a measurement) can ask again: a model server did not answer in time.
     ...(degraded.length ? { degraded } : {}),
+    // The places asked for by number: whether each is held, and why not.
+    ...(found.places.length
+      ? {
+          places: found.places.map((p) => ({
+            place: p.place,
+            source: p.source,
+            ...(p.document_id ? { document: `document:${p.document_id}` } : {}),
+            refs: p.passages.map((x) => `segment:${x.segment_id}`),
+            ...(p.missing ? { missing: p.missing } : {}),
+            // The part of it asked for ("제2항"): its words, or what the place lacks of it.
+            ...(p.part
+              ? {
+                  part: {
+                    said: p.part.said,
+                    ...(p.part.text ? { text: p.part.text } : {}),
+                    ...(p.part.lacks ? { lacks: p.part.lacks } : {}),
+                  },
+                }
+              : {}),
+            // A chapter or a section: its heading and all it holds, of which `refs` are the first.
+            ...(p.divisions
+              ? {
+                  divisions: p.divisions.slice(0, DIVISIONS_TOLD).map((d) => ({
+                    title: d.title,
+                    holds: d.holds
+                      .slice(0, HOLDS_TOLD)
+                      .map((h) => ({ ref: `segment:${h.segment_id}`, heading: h.label })),
+                  })),
+                }
+              : {}),
+            // Its words may still be told by what cites it.
+            ...(p.citing.length ? { cited_by: p.citing.map((c) => `segment:${c.segment_id}`) } : {}),
+          })),
+        }
+      : {}),
     passages: kept.map((x) => {
       const { h, p } = x;
       const shown = textGiven(x);
@@ -1072,7 +1440,21 @@ function asJson(found: AgentFound, base: string) {
           p.marked && !p.segment_id && severalSources ? partShown(numberedText(p.marked, numbers), p.part) : shown.text,
         ...(shown.cut ? { partial: true } : {}),
         ...(p.relevance === undefined ? {} : { relevance: p.relevance }),
+        ...(p.asked ? { asked: true } : {}),
+        ...(x.hole ? { breaks_off: HOLE_NOTE } : {}),
         ...(x.amended ? { amended: x.amended } : {}),
+        // What the passage refers to and what refers to it, by the sources' own words: each opens by its ref.
+        ...(x.links?.to.length ? { refers_to: x.links.to.map(linkedJson) } : {}),
+        ...(x.links?.from.length ? { referred_by: x.links.from.map(linkedJson) } : {}),
+        ...(x.links?.elsewhere.length ? { cites_elsewhere: x.links.elsewhere.slice(0, 8) } : {}),
+        // Places it cites that their source, as it is in force, does not have: an article deleted, a paragraph renumbered away.
+        ...(x.links?.misfits
+          ? {
+              cites_missing: x.links.misfits
+                .slice(0, 8)
+                .map((m) => ({ said: m.said, source: m.of.title, lacks: m.lacks, why: m.why })),
+            }
+          : {}),
         // A passage of source text is its own citation; a section of a page cites the passages it was written from.
         citations: listed.map((id) => ({ n: numbers.get(id)!, ...strip(refs.get(id)!) })),
         ...(p.figure && p.segment_id ? { image: `${base}/api/media/${p.segment_id}` } : {}),

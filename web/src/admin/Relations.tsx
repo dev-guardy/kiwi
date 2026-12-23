@@ -4,18 +4,25 @@
  * relations whose two sources this administrator may read are listed; the overview counts the
  * others without naming them. The controls are the source page's own (RelationDecide).
  *
+ * Under them, what the wiki's sources cite and the wiki does not hold, the most widely cited first
+ * (GET /api/admin/sources/wanted): the originals worth adding next. Then the citations of articles
+ * that are not there now, the articles whose table was not read, and the appendices the wiki has
+ * only the titles of, which come in files of their own.
+ *
  * A model's reasoning calls the two sources A and B, A being the one whose edition has the
  * smaller id (server ingest/relate.ts, shownAs): the row marks them so, and says the names of
  * relations it uses ("same_subject") in words.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { RelationKind, RelationStatus, SourceRelation } from '../api';
+import type { CitedSource, Misfit, RelationKind, RelationStatus, SourceRelation } from '../api';
+import { MisfitNow, nameOf, placeAt } from '../components/PlaceLinks';
 import { Time } from '../components/ui';
 import { inEveryLocale, type Key, Rich, useEveryLocale, useT } from '../i18n';
 import { RelationDecide } from '../pages/source/actions';
 import { relationKey, ruleName } from '../pages/source/words';
-import { Empty, LoadError, SectionHead, SkeletonRows, Updated, useLoad, useNotify } from './ui';
+import { fmtNum } from '../util';
+import { Empty, LoadError, SectionHead, SkeletonRows, TableFrame, Updated, useLoad, useNotify } from './ui';
 // The decision controls are styled with the source page's (rel-actions).
 import '../sources.css';
 
@@ -129,9 +136,213 @@ function RelationRow({ r, onDecided }: { r: QueuedRelation; onDecided: () => voi
 }
 
 export function RelationsTab() {
-  const t = useT();
   // A reasoning's relation names are put in the words of the reasoning's own language (plainKinds).
   useEveryLocale();
+  return (
+    <>
+      <Uncertain />
+      <Wanted />
+    </>
+  );
+}
+
+/** A source that is cited and not held (server/src/search/linked.ts, Wanted). */
+interface WantedSource {
+  name: string;
+  passages: number;
+  places: number;
+  by: CitedSource[];
+}
+/** A source whose file has only the titles of some appendices (server/src/search/linked.ts, Untold). */
+interface UntoldSource {
+  document_id: string;
+  title: string;
+  annexes: Array<{ segment_id: string; label: string }>;
+}
+/** Rows shown before the rest are asked for, and sources named in a row. */
+const WANTED_FIRST = 8;
+const WANTED_BY = 2;
+
+function Wanted() {
+  const t = useT();
+  const { data, error, reload } = useLoad<{
+    sources: WantedSource[];
+    annexes: UntoldSource[];
+    misfits: Misfit[];
+    holes: UntoldSource[];
+  }>('/api/admin/sources/wanted');
+  const [all, setAll] = useState(false);
+  const list = data?.sources ?? [];
+  const untold = data && (
+    <>
+      {data.misfits.length > 0 && <Misfits list={data.misfits} />}
+      {data.holes.length > 0 && <Untold list={data.holes} what="holes" />}
+      {data.annexes.length > 0 && <Untold list={data.annexes} what="untold" />}
+    </>
+  );
+  if (data && list.length === 0) return untold;
+  return (
+    <>
+      <section className="adm-section" aria-labelledby="adm-wanted-title">
+        <div className="adm-section-head">
+          <h2 id="adm-wanted-title">
+            {t('admin.wanted.title')}
+            {data && <span className="adm-head-n">{fmtNum(list.length)}</span>}
+          </h2>
+        </div>
+        <p className="adm-hint">{t('admin.wanted.sub')}</p>
+        {error && !data ? (
+          <LoadError text={error} onRetry={() => void reload()} />
+        ) : !data ? (
+          <SkeletonRows rows={WANTED_FIRST} lead={false} />
+        ) : (
+          <>
+            <TableFrame label={t('admin.wanted.title')}>
+              <table className="adm-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('admin.wanted.col.name')}</th>
+                    <th scope="col" className="num">
+                      {t('admin.wanted.col.sources')}
+                    </th>
+                    <th scope="col" className="num">
+                      {t('admin.wanted.col.passages')}
+                    </th>
+                    <th scope="col">{t('admin.wanted.col.by')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(all ? list : list.slice(0, WANTED_FIRST)).map((w) => (
+                    <tr key={w.name}>
+                      <th scope="row" className="name">
+                        {w.name}
+                      </th>
+                      <td className="num strong">{fmtNum(w.by.length)}</td>
+                      <td className="num">{fmtNum(w.passages)}</td>
+                      <td className="adm-wanted-by">
+                        {w.by.slice(0, WANTED_BY).map((s) => (
+                          <span key={s.document_id}>
+                            <Link to={`/d/${s.document_id}`}>{s.title}</Link>
+                          </span>
+                        ))}
+                        {w.by.length > WANTED_BY && (
+                          <span>{t('search.more.rest', { n: fmtNum(w.by.length - WANTED_BY) })}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableFrame>
+            {list.length > WANTED_FIRST && (
+              <button type="button" className="adm-toggle-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+                {all ? t('admin.ai.editorial.less') : t('admin.wanted.all', { n: fmtNum(list.length) })}
+              </button>
+            )}
+          </>
+        )}
+      </section>
+      {untold}
+    </>
+  );
+}
+
+function Misfits({ list }: { list: Misfit[] }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  return (
+    <section className="adm-section" aria-labelledby="adm-misfits-title">
+      <div className="adm-section-head">
+        <h2 id="adm-misfits-title">
+          {t('admin.misfits.title')}
+          <span className="adm-head-n">{fmtNum(list.length)}</span>
+        </h2>
+      </div>
+      <p className="adm-hint">{t('admin.misfits.sub')}</p>
+      <TableFrame label={t('admin.misfits.title')}>
+        <table className="adm-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('admin.misfits.col.at')}</th>
+              <th scope="col">{t('admin.misfits.col.said')}</th>
+              <th scope="col">{t('admin.misfits.col.now')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(all ? list : list.slice(0, WANTED_FIRST)).map((m) => (
+              <tr key={`${m.segment_id} ${m.said}`}>
+                <th scope="row" className="name">
+                  <Link to={placeAt(m.document_id, m.segment_id)}>
+                    {m.title} {nameOf(m.label)}
+                  </Link>
+                </th>
+                <td>{m.said}</td>
+                <td>
+                  <MisfitNow misfit={m} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableFrame>
+      {list.length > WANTED_FIRST && (
+        <button type="button" className="adm-toggle-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+          {all ? t('admin.ai.editorial.less') : t('admin.wanted.all', { n: fmtNum(list.length) })}
+        </button>
+      )}
+    </section>
+  );
+}
+
+const WORDS_OF = {
+  untold: { title: 'admin.untold.title', sub: 'admin.untold.sub', col: 'admin.untold.col.annexes' },
+  holes: { title: 'admin.holes.title', sub: 'admin.holes.sub', col: 'admin.holes.col.articles' },
+} as const;
+
+function Untold({ list, what }: { list: UntoldSource[]; what: keyof typeof WORDS_OF }) {
+  const t = useT();
+  const words = WORDS_OF[what];
+  return (
+    <section className="adm-section" aria-labelledby={`adm-${what}-title`}>
+      <div className="adm-section-head">
+        <h2 id={`adm-${what}-title`}>
+          {t(words.title)}
+          <span className="adm-head-n">{fmtNum(list.reduce((n, s) => n + s.annexes.length, 0))}</span>
+        </h2>
+      </div>
+      <p className="adm-hint">{t(words.sub)}</p>
+      <TableFrame label={t(words.title)}>
+        <table className="adm-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('admin.untold.col.source')}</th>
+              <th scope="col">{t(words.col)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((s) => (
+              <tr key={s.document_id}>
+                <th scope="row" className="name">
+                  <Link to={`/d/${s.document_id}`}>{s.title}</Link>
+                </th>
+                <td className="adm-untold">
+                  {s.annexes.map((a) => (
+                    <Link key={a.segment_id} to={`/d/${s.document_id}#${a.segment_id}`}>
+                      {a.label}
+                    </Link>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableFrame>
+    </section>
+  );
+}
+
+function Uncertain() {
+  const t = useT();
   const notify = useNotify();
   const { data, error, stale, reload } = useLoad<{ relations: QueuedRelation[] }>(
     `/api/admin/sources/relations?status=uncertain&limit=${LIMIT}`,
@@ -141,7 +352,6 @@ export function RelationsTab() {
     notify(t('doc.relations.saved'));
     void reload();
   };
-
   return (
     <section aria-labelledby="adm-rel-title">
       <SectionHead

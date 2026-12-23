@@ -2407,6 +2407,58 @@ p.home-scope {
 .result .snippet .date {
   color: var(--text-3);
 }
+/* What the original says of the query, under the page written from it: its place, then its words, behind a rule that
+   tells the source's own text from the page's. */
+.result-original {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0 0;
+  padding: 0 0 0 var(--sp-6);
+  border-left: 2px solid var(--line);
+  list-style: none;
+}
+.result-original li {
+  min-width: 0;
+}
+.result-original a {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+  text-decoration: none;
+}
+.result-original a:hover .link-label {
+  text-decoration: underline;
+}
+.result-original .link-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result-original .link-page {
+  flex: none;
+  margin-left: 0;
+}
+.result-original .original-label {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.result-original .original-text {
+  display: -webkit-box;
+  margin-top: var(--sp-1);
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
+  line-height: var(--lh-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 /* Links into a result's sections: one line, the names cut at its end rather than wrapped, how many more never. */
 .result .sub-links {
   display: flex;
@@ -9423,6 +9475,214 @@ dialog[open]:not([data-leaving])::backdrop {
   gap: var(--sp-4) var(--sp-12);
 }
 
+/* ───────── search: a place asked for by its number ───────── */
+/* Over the results, the article itself (components/PlaceCard.tsx): where it is from, its name, what it says as its
+   source prints it, what it cites and what cites it, and across the foot the ones before and after it. */
+.place-card {
+  margin: 0 0 var(--sp-12);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+}
+.place-source {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-8) var(--sp-10) 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  white-space: nowrap;
+}
+.place-source > * {
+  flex: none;
+}
+.place-source .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.place-card h2 {
+  margin: var(--sp-2) 0 0;
+  padding: 0 var(--sp-10);
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+.place-card.none h2 {
+  margin: 0;
+  padding-top: var(--sp-8);
+  padding-bottom: var(--sp-8);
+  font-size: var(--fs-h4);
+}
+.place-named {
+  margin: 0;
+  padding: 0 var(--sp-10) var(--sp-4);
+  color: var(--text-2);
+}
+.place-hole {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.place-note {
+  margin: 0;
+  padding: 0 var(--sp-10) var(--sp-8);
+  font-size: var(--fs-ui);
+}
+.place-text {
+  padding: var(--sp-4) var(--sp-10) var(--sp-6);
+}
+/* A paragraph with a mark of its own ("①") keeps its distance from the one before it, not from the title. */
+.place-text > :first-child > p:first-child {
+  margin-top: 0;
+}
+.place-text mark {
+  border-radius: var(--r-1);
+  background: var(--mark);
+  color: inherit;
+}
+/* A long article opens cut, fading out, so that the results under it stay on the first screen. */
+.place-text.cut {
+  max-height: 15rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--text) 78%, transparent);
+}
+.place-more {
+  margin: 0 var(--sp-10) var(--sp-8);
+}
+/* A chapter: what it holds, in two columns read down. */
+.place-division {
+  padding: var(--sp-4) var(--sp-10) var(--sp-6);
+}
+.place-division h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.place-division ul {
+  columns: 2;
+  column-gap: var(--sp-10);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.place-division li {
+  padding: var(--sp-1) 0;
+  break-inside: avoid;
+}
+@media (max-width: 640px) {
+  .place-division ul {
+    columns: 1;
+  }
+}
+.place-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-4) var(--sp-8);
+  margin: 0;
+  padding: var(--sp-6) var(--sp-10);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.place-facts > div {
+  display: contents;
+}
+.place-facts dt {
+  padding-top: var(--sp-2);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.place-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.place-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.place-links a.chip {
+  gap: var(--sp-2);
+  max-width: 100%;
+}
+.place-links .of {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+}
+.place-links .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place-links .rest {
+  color: var(--text-3);
+}
+.place-elsewhere {
+  display: block;
+  padding-top: var(--sp-2);
+  color: var(--text-2);
+}
+.place-misfits > span {
+  display: block;
+}
+.place-misfits > span > :last-child {
+  margin-left: var(--sp-3);
+  color: var(--text-3);
+}
+.place-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+.place-beside a {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--h-3);
+  padding: 0 var(--sp-10);
+  color: var(--text-2);
+}
+.place-beside a:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.place-beside a:focus-visible {
+  outline-offset: calc(-1 * var(--sp-1));
+}
+.place-beside a > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.place-beside a[rel="prev"] svg {
+  transform: rotate(180deg);
+}
+.place-beside a[rel="next"] {
+  justify-content: flex-end;
+  border-left: 1px solid var(--line);
+}
+
 /* ───────── search: the page the query names ───────── */
 /* Beside the results, what the wiki knows of the thing searched for (Search.tsx, KnowledgePanel), set out as a
    search engine's panel: the name large with its kind under it; what it is, in a few sentences; facts as a name and
@@ -11944,6 +12204,10 @@ dialog[open]:not([data-leaving])::backdrop {
   box-shadow: var(--shadow);
   animation: surface-in var(--dur-1) var(--ease-out);
 }
+.reader-used-list.wide {
+  width: min(34rem, 90vw);
+  max-height: 28rem;
+}
 .reader-used-list[data-leaving] {
   animation: drive-out var(--dur-1) var(--ease-in-out) forwards;
 }
@@ -11979,6 +12243,71 @@ dialog[open]:not([data-leaving])::backdrop {
   flex: none;
   color: var(--text-3);
   font-size: var(--fs-caption);
+}
+/* What the passage opened cites and what cites it: under its words, a line's room kept while it is read. */
+.passage-links {
+  min-height: calc(var(--h-1) + var(--sp-6));
+}
+.reader-found .passage-links {
+  flex: 1 0 100%;
+  padding: var(--sp-5) 0 0;
+  border-top: 1px solid var(--line);
+}
+/* The sources a source cites and those that cite it: a list each, with how many of its passages do. */
+.cites {
+  display: grid;
+  gap: var(--sp-6);
+}
+.cites h3 {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+.cites ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cites li > a,
+.cites-missing li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: var(--h-2);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-1);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-decoration: none;
+}
+.cites li > a:hover,
+.cites li > a:focus-visible {
+  outline: none;
+  background: var(--bg-soft);
+}
+.cites .cites-missing li {
+  min-height: var(--h-1);
+  color: var(--text-2);
+}
+.cites-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cites-n,
+.cites-rest {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.cites-rest {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
 }
 .reader-note {
   margin: 0;

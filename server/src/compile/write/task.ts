@@ -73,6 +73,7 @@ import { keepLockedSections } from '../section-locks.ts';
 import { acrossDocuments, datedAbout, readingWhatWasDecided, synthesisAbout } from '../synthesis.ts';
 import { untrustedNumbers } from '../trust.ts';
 import { loadAmendContext } from './amend.ts';
+import { anewFor } from './anew.ts';
 import { build } from './build.ts';
 import { carriedBy } from './carried.ts';
 import {
@@ -89,6 +90,7 @@ import {
 } from './evidence.ts';
 import { sameText, sameWords } from './lines.ts';
 import { conceptNames, linkables } from './linkables.ts';
+import { linkedEvidence } from './linked.ts';
 import { draftOf, retire, storeRevision, syncConceptNames } from './publish.ts';
 import {
   type Built,
@@ -521,10 +523,15 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     ];
     // Passages that repeat an earlier wording of another document's clause are read with that clause as it now reads.
     const restated = await restatedEvidence([...ev.filter((e) => from.includes(e.document_id)), ...fixEv], variant);
-    const vEv = restated.ev;
+    // A part of one source is read with what other sources say where its passages lead (compile/write/linked.ts).
+    const linked =
+      topic.kind === 'section'
+        ? await linkedEvidence(restated.ev, variant)
+        : { ev: [], docs: new Map<string, DocInfo>() };
+    const vEv = [...restated.ev, ...linked.ev];
     const vDocs = new Map(
-      [...docs, ...correctingDocs, ...restated.docs].filter(
-        ([id]) => from.includes(id) || fixes.some((c) => c.by === id) || restated.docs.has(id),
+      [...docs, ...correctingDocs, ...restated.docs, ...linked.docs].filter(
+        ([id]) => from.includes(id) || fixes.some((c) => c.by === id) || restated.docs.has(id) || linked.docs.has(id),
       ),
     );
     const mainDoc = topic.document_id ? docs.get(topic.document_id) : undefined;
@@ -573,6 +580,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       where a.topic_id = ${topicId} and a.variant_key = ${variant.variant_key}`;
     // Passages read again since the page was written are cited as the passages that hold them now, as the page is
     // shown and the evidence gives them: its lines keep their citations instead of being withheld as retired text.
+    // What it was written from, as it was read then (compile/write/anew.ts).
+    const readBefore = [...(prior?.evidence_segment_ids ?? [])];
     if (prior?.revision_id) {
       const moved = await passagesNow([
         ...new Set([...citedIds(`${prior.summary ?? ''}\n${prior.body ?? ''}`), ...(prior.evidence_segment_ids ?? [])]),
@@ -713,7 +722,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       (!!human ||
         (!newCorrection &&
           !vReasons.some((r) => ['instruction', 'figure_read', 'corrected'].includes(String(r.type)))));
-    const amendCtx = amendable ? await loadAmendContext(prior!, vEv, from) : undefined;
+    const anew = amendable && !human && topic.kind === 'section' ? await anewFor(prior!, readBefore, vEv) : undefined;
+    const amendCtx = amendable && !anew ? await loadAmendContext(prior!, vEv, from) : undefined;
     if (amendCtx && rejections.length) amendCtx.notes = rejections;
     let built: Built;
     try {
@@ -729,7 +739,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
         vDocs,
         offered,
         [...vPins, ...rejections],
-        base?.body && (human || payload.fresh !== true) ? base : undefined,
+        base?.body && (human || (payload.fresh !== true && !anew)) ? base : undefined,
         changedIds,
         fixedAliases,
         task.id,
@@ -739,6 +749,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
         style,
       );
       if (style) built.stats.style = style;
+      if (anew) built.stats.anew = anew;
     } catch (e) {
       if (!(e instanceof HumanHold) || !prior?.revision_id) throw e;
       // Left as it is. These inputs are remembered so that the same pass is not attempted again,

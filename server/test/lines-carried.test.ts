@@ -31,6 +31,19 @@ describe('the lines of a passage a page carries', () => {
     expect(noFigure).toMatchObject({ lines: 2, carried: 1, figures: 2, figuresCarried: 1 });
   });
 
+  it('does not ask a page for when a paragraph was amended, nor for what number the article had', () => {
+    const amended = [
+      '제12조(특별휴가) ① 특별휴가는 소속 부서장이 허가한다. <개정 2019. 3. 5., 2024. 10. 1.>',
+      '② 휴가를 마치면 사흘 안에 결과를 알린다. <신설 2024. 10. 1.>',
+      '[전문개정 2019. 3. 5.]',
+      '[종전 제12조의2는 제12조의3으로 이동 <2024. 10. 1.>]',
+    ].join('\n');
+    const page = '특별휴가는 소속 부서장이 허가한다.[@seg_a] 휴가를 마치면 사흘 안에 결과를 알린다.[@seg_a]';
+    expect(linesCarried(amended, page)).toMatchObject({ lines: 2, carried: 2, missing: [], figures: 0 });
+    // A date the paragraph itself sets is still owed.
+    expect(linesCarried('① 이 규정은 2024. 10. 1.부터 새로 임용한 사람에게 적용한다.', page).missing).toHaveLength(1);
+  });
+
   it('counts the rows of a table apart, and passes over the rule under its head', () => {
     const table = [
       '| 구분 | 최저자본금 | 비금융주력자 한도 |',

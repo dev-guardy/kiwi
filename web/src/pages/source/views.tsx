@@ -3,10 +3,11 @@
  * structure and tables, the pages that use it, its versions and relations, and how it was
  * processed. Each is drawn from the one read of the source the page already holds.
  */
-import { type CSSProperties, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { DocumentView, PassageFlag, Version } from '../../api';
 import { Contents, Download, External, Link2 } from '../../components/icons';
+import { PassageLinks } from '../../components/PlaceLinks';
 import { Figure, SegText } from '../../components/SegText';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Empty, SectionLabel, Time } from '../../components/ui';
@@ -15,6 +16,7 @@ import { type Key, Rich, useT } from '../../i18n';
 import { fmtBytes, fmtDate, fmtNum } from '../../util';
 import { useMedia, useReaderMode } from '../reading';
 import { RelationDecide, RemoveSource, Reread } from './actions';
+import { CitationLists, citationCount } from './citations';
 import { TextReader } from './reader';
 import {
   extractionSentence,
@@ -176,6 +178,7 @@ export function TextView({
     return FLAGS.filter((f) => n.has(f)).map((f) => [f, n.get(f)!] as const);
   }, [segs]);
   const listed = only ? flagged : segs;
+  const linked = useMemo(() => new Set(doc.citations?.linked), [doc.citations]);
   const groups = useMemo(() => {
     const out: Group[] = [];
     for (const s of listed) {
@@ -332,6 +335,8 @@ export function TextView({
                 <Passage
                   key={`${s.id}:${s.ordinal}`}
                   s={s}
+                  doc={doc.id}
+                  linked={linked.has(s.id)}
                   unit={unit}
                   target={target}
                   versions={doc.versions.length}
@@ -383,18 +388,28 @@ export function TextView({
 
 function Passage({
   s,
+  doc,
+  linked,
   unit,
   target,
   versions,
   isCurrent,
 }: {
   s: Seg;
+  /** The source it is of. */
+  doc: string;
+  /** Whether it cites a place, or is cited: shown at once where the page is opened at it, elsewhere when asked for. */
+  linked: boolean;
   unit: Unit;
   target: string;
   versions: number;
   isCurrent: boolean;
 }) {
   const t = useT();
+  const [links, setLinks] = useState(false);
+  useEffect(() => {
+    if (target === s.id) setLinks(true);
+  }, [target, s.id]);
   const heading = headingOf(s);
   const flags = FLAGS.filter((f) => s.quality?.includes(f));
   const bad = flags.filter(isProblem);
@@ -429,6 +444,14 @@ function Passage({
       ) : (
         <SegText text={s.text} label={heading ? s.label : undefined} id={s.id} />
       )}
+      {linked &&
+        (links ? (
+          <PassageLinks id={s.id} own={doc} />
+        ) : (
+          <button type="button" className="psg-links" onClick={() => setLinks(true)}>
+            {t('doc.cites.title')}
+          </button>
+        ))}
       {s.articles.length > 0 && (
         <div className="seg-used">
           {t('doc.text.citedBy')}
@@ -764,6 +787,12 @@ export function VersionsView({ doc, admin }: { doc: DocumentView; admin: boolean
         </ol>
         {versions.length <= 1 && <p className="doc-note">{t('doc.versions.none')}</p>}
       </section>
+      {doc.citations && citationCount(doc.citations) > 0 && (
+        <section>
+          <SectionLabel>{t('doc.cites.title')}</SectionLabel>
+          <CitationLists of={doc.citations} />
+        </section>
+      )}
       <section>
         <SectionLabel>{t('doc.relations.title')}</SectionLabel>
         <p className="doc-note">{t('doc.relations.hint')}</p>

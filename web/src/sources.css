@@ -329,6 +329,29 @@
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
+/* What a passage cites and what cites it: a quiet button until it is asked for, then the lists. */
+.psg-links {
+  margin-top: var(--sp-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out);
+}
+.psg-links:hover {
+  color: var(--accent);
+}
+.psg .passage-links {
+  max-width: var(--measure);
+  margin-top: var(--sp-5);
+  padding: var(--sp-5) 0 0;
+}
+.doc-versions .cites {
+  max-width: 48rem;
+  margin-inline: calc(-1 * var(--sp-4));
+}
 /* What each flag means, with how many passages carry it: once, above the passages. */
 .doc-legend {
   display: grid;

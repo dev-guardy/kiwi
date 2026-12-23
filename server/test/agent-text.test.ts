@@ -2,7 +2,7 @@
  * The search as the text a model reads (api/agent.ts, searchText): what the MCP tool `search` gives. No database.
  */
 import { describe, expect, it } from 'vitest';
-import { type AgentFound, type Given, searchText } from '../src/api/agent.ts';
+import { type AgentFound, type Given, searchText, textFound } from '../src/api/agent.ts';
 import type { PassageRef } from '../src/api/page-record.ts';
 
 const ref = (
@@ -93,6 +93,7 @@ const ofOne: Given = {
 const found = (kept: Given[], more: Partial<AgentFound> = {}): AgentFound => ({
   query: 'Who was accused of fraud?',
   degraded: [],
+  places: [],
   kept,
   refs,
   cites: (x) => (x.p.segment_id ? [x.p.segment_id] : (x.p.cites ?? [])).filter((id) => refs.has(id)),
@@ -157,5 +158,13 @@ describe('a search as the text a model reads', () => {
     expect(text).toContain(
       'Pages and sources found:\n- SBF trial: the latest updates (source, as of 2023-10-06) · ref document:doc_techcrunch · https://wiki.example/d/doc_techcrunch\n- FTX (page across sources, as of 2023-10-06) · ref article:art_ftx · https://wiki.example/a/art_ftx-FTX',
     );
+  });
+
+  it('says why the article asked for is not here, with nothing found besides', () => {
+    const place = { place: '제18조', source: '공공시설 이용법', missing: 'source' as const, passages: [], citing: [] };
+    expect(textFound(found([], { places: [place] }), '')).toBe(
+      'Search: Who was accused of fraud?\nThe wiki does not hold 공공시설 이용법 itself, so the text of its 제18조 is not here.\nNo passage was found.',
+    );
+    expect(textFound(found([]), '')).toBeUndefined();
   });
 });

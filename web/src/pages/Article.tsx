@@ -352,7 +352,7 @@ export function ArticlePage() {
   }, [id, seq]);
   const shortTitle = article?.short_title;
   // A part of a source is titled with the source's name after its own, as the server titles it (api/seo.ts): "당직근무자의
-  // 신고 · 국방부 당직 및 비상근무 예규", not a name that could be any source's part.
+  // 신고 · 가람시 당직 및 비상근무 예규", not a name that could be any source's part.
   const ofSource =
     article && (article.kind === 'section' || article.kind === 'changes') ? article.document?.title : null;
   useEffect(() => {

@@ -11,8 +11,9 @@
  * its flags, its structure, its versions and relations, its processing) is the administrators': they keep
  * the sources and see the full page (Document.tsx).
  *
- * Above the file: what it is (who issued it, when, its format and size), the way to download it, and the
- * pages written from it, each with what it is (a wiki page, a blog post, a research report).
+ * Above the file: what it is (who issued it, when, its format and size), the way to download it, the pages
+ * written from it, each with what it is (a wiki page, a blog post, a research report), and the sources it cites
+ * and is cited by. Under the passage it is opened at, what that passage cites and what cites it.
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -20,12 +21,14 @@ import { articlePath } from '../../address';
 import type { DocumentView, Version } from '../../api';
 import { Download, External, KindIcon, Lock } from '../../components/icons';
 import { termsOf } from '../../components/PageFrame';
+import { PassageLinks } from '../../components/PlaceLinks';
 import { Figure, SegText } from '../../components/SegText';
 import { HwpViewer, PdfViewer } from '../../components/viewers';
 import { useT } from '../../i18n';
 import { usePresence } from '../../motion';
 import { fmtBytes, fmtDate, kindLabel } from '../../util';
 import { FileGlyph } from '../drive/glyphs';
+import { CitationLists, citationCount } from './citations';
 
 export function ReaderSource({
   doc,
@@ -77,10 +80,15 @@ export function ReaderSource({
         <div className="reader-actions">
           {download}
           <UsedBy doc={doc} />
+          {doc.citations && citationCount(doc.citations) > 0 && (
+            <Under name={t('doc.cites.title')} wide>
+              {(close) => <CitationLists of={doc.citations!} onOpen={close} />}
+            </Under>
+          )}
         </div>
       </header>
       {asked && (
-        <p className="reader-found" role="status">
+        <div className="reader-found" role="status">
           {/* The page as the toolbar counts it, as citations give it; the number printed on it beside, where it differs. */}
           <span className="reader-found-where">
             {asked.page ? t('reader.foundAt', { page: String(asked.page) }) : t('reader.found')}
@@ -89,7 +97,8 @@ export function ReaderSource({
             )}
           </span>
           <span className="reader-found-text">{excerpt(asked.text)}</span>
-        </p>
+          {doc.citations?.linked.includes(asked.id) && <PassageLinks id={asked.id} own={doc.id} />}
+        </div>
       )}
       {!shown ? (
         <p className="reader-note">{t('doc.original.none')}</p>
@@ -154,18 +163,11 @@ function excerpt(text: string): string {
   return one.length > 140 ? `${one.slice(0, 140)}…` : one;
 }
 
-/** The pages written from this source, under a button that says how many: a wiki page, a blog post, a report. */
-function UsedBy({ doc }: { doc: DocumentView }) {
-  const t = useT();
+/** A button of the source's head and the list it opens under it, closed by a click elsewhere, Escape or going to one of them. */
+function Under({ name, wide, children }: { name: string; wide?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const shown = usePresence(open, 1);
   const box = useRef<HTMLDivElement>(null);
-  const pages = useMemo(() => {
-    const out = new Map<string, { id: string; title: string; kind: string }>();
-    for (const a of doc.articles) out.set(a.id, { id: a.id, title: a.short_title || a.title, kind: a.kind });
-    for (const s of doc.segments) for (const a of s.articles) if (!out.has(a.id)) out.set(a.id, a);
-    return [...out.values()];
-  }, [doc]);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
@@ -181,7 +183,6 @@ function UsedBy({ doc }: { doc: DocumentView }) {
       window.removeEventListener('keydown', esc);
     };
   }, [open]);
-  if (pages.length === 0) return null;
   return (
     <div className="reader-used" ref={box}>
       <button
@@ -191,24 +192,43 @@ function UsedBy({ doc }: { doc: DocumentView }) {
         aria-haspopup="true"
         onClick={() => setOpen((o) => !o)}
       >
-        {t.n('reader.used', pages.length)}
+        {name}
       </button>
       {shown.shown && (
-        <div className="reader-used-list" data-leaving={shown.leaving || undefined}>
-          <ul>
-            {pages.map((p) => (
-              <li key={p.id}>
-                <Link to={articlePath(p.id, p.title)} onClick={() => setOpen(false)}>
-                  <KindIcon kind={p.kind} />
-                  <span className="reader-used-title">{p.title}</span>
-                  <span className="reader-used-kind">{kindLabel(t, p.kind)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <div className={`reader-used-list${wide ? ' wide' : ''}`} data-leaving={shown.leaving || undefined}>
+          {children(() => setOpen(false))}
         </div>
       )}
     </div>
+  );
+}
+
+/** The pages written from this source, under a button that says how many: a wiki page, a blog post, a report. */
+function UsedBy({ doc }: { doc: DocumentView }) {
+  const t = useT();
+  const pages = useMemo(() => {
+    const out = new Map<string, { id: string; title: string; kind: string }>();
+    for (const a of doc.articles) out.set(a.id, { id: a.id, title: a.short_title || a.title, kind: a.kind });
+    for (const s of doc.segments) for (const a of s.articles) if (!out.has(a.id)) out.set(a.id, a);
+    return [...out.values()];
+  }, [doc]);
+  if (pages.length === 0) return null;
+  return (
+    <Under name={t.n('reader.used', pages.length)}>
+      {(close) => (
+        <ul>
+          {pages.map((p) => (
+            <li key={p.id}>
+              <Link to={articlePath(p.id, p.title)} onClick={close}>
+                <KindIcon kind={p.kind} />
+                <span className="reader-used-title">{p.title}</span>
+                <span className="reader-used-kind">{kindLabel(t, p.kind)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Under>
   );
 }
 

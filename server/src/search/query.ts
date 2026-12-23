@@ -31,14 +31,15 @@ import { listingLike, normName, plainSnippet, withinEdits } from '../util/text.t
 import { aclFilters, viewerScope } from './acl-filter.ts';
 import { Breaker } from './breaker.ts';
 import { resultCache } from './cache.ts';
-import { partsNamed } from './clause.ts';
+import { type AskedOfSource, askedOfSource, type NamedPart, placesAsked } from './clause.ts';
 import { lexicalFit } from './clauses.ts';
 import { excerptAround, matchAt } from './excerpt.ts';
 import { resultFacts } from './facts.ts';
-import { foldBySource } from './grouping.ts';
+import { foldBySource, heldShare } from './grouping.ts';
 import { plainText, topHeadings } from './indexer.ts';
 import { otherNamesIn, sayOtherwise } from './names.ts';
 import { os, SearchError } from './os.ts';
+import { placesFound, quoteFound } from './place-found.ts';
 import {
   codeLike,
   namedFilters,
@@ -53,6 +54,7 @@ import {
   vectorQuery,
 } from './queries.ts';
 import { logSearch } from './query-log.ts';
+import { copiedWords, says } from './quoted.ts';
 import {
   type Candidate,
   figureHits,
@@ -112,6 +114,12 @@ export const judge = (q: string, texts: string[], patient = false): Promise<numb
 const OTHERWISE = 2;
 /** Passages of one candidate shown to the reranker, beside the page's own summary. */
 const RERANK_PASSAGES = 2;
+/** Index entries read for the places a query asks for: a long article is several entries, and a query may ask for several. */
+const PARTS_ASKED = 60;
+/** Passages of the source a query names that are looked at for its other words. */
+const WITHIN_POOL = 12;
+/** What a source gains whose article the query asks for by number: more than a page's title does, which only shares its name. */
+const PLACE_BOOST = 1.8;
 /** Passages given with a result, and the most a caller may ask for. */
 const PASSAGES = 3;
 const MAX_PASSAGES = 12;
@@ -159,9 +167,18 @@ const PART_WITHIN = 0.05;
  * question of many words is held by no passage word for word.
  */
 const HOLDS_BONUS = 0.15;
+/** And one that holds every word asked about, wherever they stand in it (holdsAll). */
+export const HOLDS_ALL_BONUS = 0.08;
 const HOLDS_LEAST = 4;
 const HOLDS_MOST = 40;
 const HOLDS_RELEVANT = 0.5;
+/**
+ * Whether a passage judged relevant holds every word of a query of several, wherever they stand: the row of the post
+ * asked about under the heading asked for ("이름"), over a decree that names the post and not its holder. Not for a
+ * question (isQuestion), whose words any long text holds.
+ */
+export const holdsAll = (key: string, p: { text: string; relevance?: number }): boolean =>
+  key.trim().includes(' ') && (p.relevance ?? 0) >= HOLDS_RELEVANT && heldShare(key, p.text) === 1;
 /** What a page gains whose name is the query but for a slip of the finger: enough to go before pages that only speak of it, not before one that answers better by far. */
 const MISTYPED_LIFT = 0.3;
 export function isQuestion(q: string): boolean {
@@ -240,7 +257,7 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
   // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
   const fold = req.group === true && !shape.deep && (vertical === 'all' || vertical === 'wiki');
   // What the reranker judged to answer hardly at all, beside what it judged to answer, is marked: a page folds it away.
-  const listed = markWeak(fold ? foldBySource(ranked.hits) : ranked.hits);
+  const listed = markWeak(fold ? foldBySource(ranked.hits, ranked.searched_for ?? q) : ranked.hits);
   if (fold) ranked = { ...ranked, total: listed.length };
   const shown = listed.slice((page - 1) * size, page * size);
   const facts = await resultFacts(req.viewer, shown);
@@ -265,6 +282,17 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
       ? await situationOf(req.viewer, asked, vertical, ranked.hits, sourcesMatch, ranked.figures?.length)
       : undefined;
   if (situation) ranked = { ...ranked, situation };
+  // The places asked for by number, with their text: what a results page opens with. An assistant reads them itself (api/agent.ts).
+  const places =
+    page === 1 && !shape.deep && (vertical === 'all' || vertical === 'source')
+      ? await placesFound(req.viewer, asked)
+          .then((found) => (found.length ? found : quoteFound(req.viewer, asked, ranked?.quoted ?? [])))
+          .catch((e) => {
+            log.warn('reading the places asked for failed', { error: errorMessage(e) });
+            return [];
+          })
+      : [];
+  if (places.length) ranked = { ...ranked, places };
   const took = Date.now() - started;
   let searchId: string | null = null;
   if (req.record === false) return { ...ranked, hits, search_id: null, took_ms: took };
@@ -604,16 +632,23 @@ async function retrieveRanked(
   const ownVectors = nearKnown
     ? embedder.ask(() => queryVectors([text, ...(asked ? [asked] : [])]), QUERY_VECTOR_MS)
     : undefined;
-  const [key, also, alsoAsked, partsTyped] = await Promise.all([
+  const none: AskedOfSource = { parts: [] };
+  const [key, also, alsoAsked, placed, ofTyped] = await Promise.all([
     // What is asked about, not how it is asked (search/understand.ts): a page is called that, and a source named by it.
     keyWords(text),
     // What the query names, said otherwise: "기조실장 누구야" is also searched as "기획조정실장 누구야", the words of the
     // roster that answers it (search/names.ts). Words in quotes are asked for as written.
     phrases.length ? [] : otherNamesIn(text, viewer).catch(() => []),
     asked ? otherNamesIn(asked, viewer).catch(() => []) : [],
-    // A part of a source asked for by the source and its key or heading: "가람시 기록관리 규정 제23조" (search/clause.ts).
-    parts ? partsNamed(text, viewer).catch(() => []) : [],
+    // A place in a source asked for by its number, however it is typed: "도서관법 28조" (search/clause.ts).
+    parts ? placesAsked(text, viewer).catch(() => []) : [],
+    // A part of a source asked for by the source and its heading, or words of it: "가람시 기록관리 규정 보존 기간".
+    parts ? askedOfSource(text, viewer).catch(() => none) : none,
   ]);
+  // Where the wiki does not hold the place itself, the passages that cite it are what it has of it.
+  const places: NamedPart[] = placed.flatMap((p) =>
+    p.segments.length ? p.segments.map((id) => ({ document_id: p.document_id!, segment_id: id })) : p.citing,
+  );
   const otherwise = [
     ...new Set([...sayOtherwise(text, also), ...(asked ? [asked] : []), ...sayOtherwise(asked, alsoAsked)]),
   ]
@@ -622,16 +657,23 @@ async function retrieveRanked(
   // What the cross-encoder judges by: the question where there is one, the query, and the other names of what they name.
   const names = [...new Set([...also, ...alsoAsked].flatMap((a) => a.as))];
   const judgedBy = [asked, text, names.length ? `(${names.join(', ')})` : ''].filter(Boolean).join('\n');
-  const [vectors, saidVector, partsAsked, saidKeys] = await Promise.all([
+  const [vectors, saidVector, ofSource, saidKeys] = await Promise.all([
     ownVectors,
     // A second vector for the question, where there is one, or for the query under another name.
     nearKnown && !asked && otherwise.length
       ? embedder.ask(() => queryVectors(otherwise.slice(0, 1)), QUERY_VECTOR_MS)
       : undefined,
     // A part's source and heading are matched as typed, particles and all; failing that, by the key words.
-    parts && !partsTyped.length && key !== text ? partsNamed(key, viewer).catch(() => []) : partsTyped,
+    parts && !places.length && !ofTyped.parts.length && key !== text
+      ? askedOfSource(key, viewer)
+          .then((of) => (of.parts.length || of.within ? of : ofTyped))
+          .catch(() => ofTyped)
+      : ofTyped,
     Promise.all(otherwise.map(keyWords)),
   ]);
+  const partsAsked = places.length ? places : ofSource.parts;
+  // The source the query names by its title: what it says besides is searched for in that source alone too.
+  const within = places.length ? undefined : ofSource.within;
   const vector = vectors?.[0];
   const vectorOtherwise = asked ? vectors?.[1] : saidVector?.[0];
   laps.lap('prepare');
@@ -654,11 +696,16 @@ async function retrieveRanked(
     searches.push([INDEX.passages, passagesQuery(text, [...wordedPassages, ...only], undefined, key)]);
     if (vector) searches.push([INDEX.passages, vectorQuery(vector, [...passageFilters, ...only], key)]);
   }
+  if (within)
+    searches.push([
+      INDEX.passages,
+      passagesQuery(within.words, [...wordedPassages, { terms: { document_id: within.documents } }], WITHIN_POOL),
+    ]);
   if (partsAsked.length)
     searches.push([
       INDEX.passages,
       {
-        size: 20,
+        size: PARTS_ASKED,
         _source: { excludes: ['embedding'] },
         query: {
           bool: {
@@ -706,6 +753,7 @@ async function retrieveRanked(
     };
     if (!ofNamed && found.lexical.length + found.semantic.length > 0) ofNamed = found;
   }
+  const withinHits = within ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>) : [];
   const partHits = partsAsked.length ? ((res.responses[i++]?.hits?.hits ?? []) as Array<OsHit<PassageSrc>>) : [];
 
   const figures = await figureHits(
@@ -811,13 +859,42 @@ async function retrieveRanked(
     addPassages(ofNamed.lexical, 1, matchedFully, true, true);
     addPassages(ofNamed.semantic, 0.8, () => true, false, true);
   }
+  // Within the source the query names, the words besides its name say which passage is meant: those come before what the
+  // title's own words found, which every passage of the source has.
+  if (withinHits.length) {
+    addPassages(withinHits, 1, () => true, true, true);
+    const at = new Map(withinHits.map((h, k) => [h._id, k]));
+    for (const c of cands.values())
+      for (const [id, p] of c.passages) if (at.has(id)) p.rank = Math.min(p.rank, at.get(id)! - 0.5);
+  }
   // The part of a source the query names is that source's first passage, whatever else of it the words found.
   if (partHits.length) {
     addPassages(partHits, 1, () => true, true, true);
+    const order = new Map(partsAsked.map((p, i) => [p.segment_id, i - partsAsked.length]));
     const ids = new Set(partHits.map((h) => h._id));
-    for (const c of cands.values()) for (const [id, p] of c.passages) if (ids.has(id)) p.rank = -1;
+    for (const c of cands.values())
+      for (const [id, p] of c.passages)
+        if (ids.has(id)) {
+          p.rank = order.get(p.segment_id ?? '') ?? -1;
+          p.asked = true;
+        }
   }
   const sourcesAsked = new Set(partHits.map((h) => h._source.document_id ?? h._source.parent));
+  // A sentence copied out of a source is found where it stands, before the pages that say it in their own words.
+  const words = vertical === 'all' || vertical === 'source' ? copiedWords(text) : undefined;
+  const copies = words
+    ? [...cands.values()]
+        .filter((c) => c.type === 'document')
+        .flatMap((c) =>
+          [...c.passages.values()]
+            .filter((p) => p.segment_id && !p.figure && says(p.text, words))
+            .map((p) => ({ c, p })),
+        )
+        .sort((a, b) => a.p.rank - b.p.rank)
+    : [];
+  for (const { c } of copies) [c.grounded, c.worded] = [true, true];
+  // The source itself is named as surely as by its title; one that only cites the place is not, and comes after it.
+  const onlyCites = placed.length > 0 && placed.every((p) => !p.segments.length);
   // A page that shares only some of the query's words and is not close to it in meaning is noise:
   // "없는 말" would otherwise match every clause that says "없다". Without vectors there is no second
   // opinion, so partial matches stay. Nor is there one for an assistant's search where nothing at all came near
@@ -922,6 +999,15 @@ async function retrieveRanked(
   // source is found under a concept it covers (compile/write/publish.ts, syncConceptNames) as a way to the
   // concept for a reader with no page of it; beside that page it is one more page that speaks of the concept.
   const calledSo = [...aById.values()].some((a) => named(a.title_norm) || (a.other_names ?? []).some(named));
+  // Words that are the name of a page are its name, though its source prints them as a heading: no line of the source.
+  const isName = copies.length > 0 && [...aById.values()].some((a) => [a.title_norm, ...(a.names ?? [])].some(named));
+  const pasted = isName ? [] : copies;
+  pasted.forEach(({ c, p }, n) => {
+    p.rank = n - pasted.length;
+    p.asked = true;
+    sourcesAsked.add(c.id);
+  });
+  const quoted = [...new Set(pasted.map((x) => x.p.segment_id!))];
   const list: Candidate[] = [];
   for (const c of cands.values()) {
     if (c.type === 'article') {
@@ -983,7 +1069,7 @@ async function retrieveRanked(
       c.exact = named(d.title_norm);
       c.boost = c.exact ? 1 : 0;
       // The source of the part asked for (search/clause.ts): before the pages that only share its title's words.
-      if (sourcesAsked.has(d.id)) [c.exact, c.boost] = [true, Math.max(c.boost, 1.2)];
+      if (sourcesAsked.has(d.id)) [c.exact, c.boost] = [true, Math.max(c.boost, onlyCites ? 0.6 : PLACE_BOOST)];
       // In the combined view the article written from a document goes before the document itself.
       c.score =
         c.rrf *
@@ -1063,6 +1149,7 @@ async function retrieveRanked(
             (p) => (p.relevance ?? 0) >= HOLDS_RELEVANT && p.text.replace(/\s+/g, '').toLowerCase().includes(sought),
           );
           if (held) c.score += HOLDS_BONUS;
+          else if (!asking && [...c.passages.values()].some((p) => holdsAll(key, p))) c.score += HOLDS_ALL_BONUS;
         }
       partsFirst(head, (c) => (c.type === 'article' ? aById.get(c.id) : undefined));
       head.sort(byScore);
@@ -1241,6 +1328,7 @@ async function retrieveRanked(
     total: hits.length,
     hits,
     ...(top ? { top } : {}),
+    ...(quoted.length ? { quoted } : {}),
     // Beside a search that found nothing, pictures that only resemble the query are noise, and
     // "no results" next to them contradicts itself. The figures tab still shows them.
     ...(figures.length && hits.length && vertical === 'all' ? { figures } : {}),

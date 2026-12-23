@@ -780,6 +780,28 @@ export const admin = {
   'admin.readers.noMatch': 'No group or user matches “{q}”.',
   'admin.readers.none': 'No groups or users yet.',
 
+  'admin.wanted.title': 'Cited, not in the wiki',
+  'admin.wanted.sub': 'Originals the sources here rest on and the wiki does not hold, the most cited first',
+  'admin.wanted.col.name': 'Source',
+  'admin.wanted.col.sources': 'Cited by',
+  'admin.wanted.col.passages': 'Passages',
+  'admin.wanted.col.by': 'Where',
+  'admin.wanted.all': 'Show all {n}',
+  'admin.misfits.title': 'Citations no longer there',
+  'admin.misfits.sub':
+    'The article cited was deleted, or has no such paragraph now. Worth a look when a rule is next amended',
+  'admin.misfits.col.at': 'Where',
+  'admin.misfits.col.said': 'Citation',
+  'admin.misfits.col.now': 'Now',
+  'admin.untold.title': 'Appendices with a title only',
+  'admin.untold.sub':
+    'The file has their titles and not their text. Add the file of an appendix and it leaves this list',
+  'admin.untold.col.source': 'Source',
+  'admin.untold.col.annexes': 'Appendices',
+  'admin.holes.title': 'Articles missing a table',
+  'admin.holes.sub':
+    'The table or drawing promised by “as follows” was not read. Read the file again, or upload it in another format',
+  'admin.holes.col.articles': 'Articles',
   'admin.rel.title': 'Relations to confirm',
   'admin.rel.sub': 'Relations between two sources that need a person to confirm',
   'admin.rel.none': 'No relations to confirm',

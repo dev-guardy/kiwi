@@ -30,6 +30,7 @@ afterAll(async () => {
   await search.close();
 });
 
+const TWICE = '거치대를 하루 넘게 쓴 사람은 정해진 요금을 관리실에 낸다[@seg_a].';
 const NOTE = '(위키 정리: [@seg_a], [@seg_b]의 내용을 종합함)';
 
 describe("a page's text without the writer's notes", () => {
@@ -100,7 +101,8 @@ describe.skipIf(!db)('the pass over published pages', () => {
     for (const [n, id] of ['seg_a', 'seg_b', 'seg_c'].entries())
       await sql`insert into segments (id, document_id, norm_hash, kind, label, text, tokens, created_version_id)
                 values (${id}, 'd1', ${id}, 'article', ${`${n + 1}`}, ${`거치대 안내 ${n + 1}`}, 20, 'v1')`;
-    for (const t of ['t_agent', 't_person', 't_clean'])
+    await sql`update segments set text = '제3조(거치 요금) 거치대를 하루 넘게 쓰면 요금을 낸다. <개정 2024. 5. 7.>' where id = 'seg_c'`;
+    for (const t of ['t_agent', 't_person', 't_clean', 't_twice'])
       await sql`insert into topics (id, kind, name, name_norm) values (${t}, 'concept', ${t}, ${t})`;
   });
 
@@ -113,9 +115,11 @@ describe.skipIf(!db)('the pass over published pages', () => {
     const agent = await page('t_agent', `거치대는 40대가 설치되었다. ${NOTE}`, 'agent');
     const first = await page('t_person', '처음 글이다.[@seg_a]', 'agent');
     await page('t_person', `사람이 고친 글이다. ${NOTE}`, 'user', first!.revisionId);
-    await page('t_clean', '거치대는 40대가 설치되었다.[@seg_a]', 'agent');
+    await page('t_clean', '거치대는 40대가 설치되었다.[@seg_a]\n\n## 원문 그대로 보기\n\n{{원문:seg_b}}', 'agent');
+    const said = '거치대를 하루 넘게 쓴 사람은 정해진 요금을 거치대 관리실에 낸다[@seg_c].';
+    await page('t_twice', `## 요금\n\n${said}\n\n- ${said}\n\n## 원문 그대로 보기\n\n{{원문:seg_c}}`, 'agent');
 
-    expect(await tidyRound()).toBe(1);
+    expect(await tidyRound()).toBe(2);
     const rows = await sql<
       {
         id: string;
@@ -139,6 +143,8 @@ describe.skipIf(!db)('the pass over published pages', () => {
     });
     expect(by.t_person).toMatchObject({ seq: 2, author_type: 'user', body: `사람이 고친 글이다. ${NOTE}` });
     expect(by.t_clean).toMatchObject({ seq: 1 });
+    // A list made of the line above it, and an article shown whole under the line that says it.
+    expect(by.t_twice).toMatchObject({ seq: 2, body: `## 요금\n\n${said}`, change_kind: 'repair' });
     const [cites] = await sql<{ n: number }[]>`
       select count(*)::int as n from citations where revision_id = (select current_revision_id from articles where id = ${agent!.articleId})`;
     expect(cites!.n).toBe(2);
@@ -163,9 +169,15 @@ describe.skipIf(!db)('the pass over published pages', () => {
       [1, 'agent', '일반 편집'],
     ]);
 
-    // The same version of the rule does not run twice.
-    expect(await tidyRound()).toBeUndefined();
-    const [state] = await sql<{ state: number }[]>`select state from job_state where name = 'tidy'`;
-    expect(state!.state).toBe(TIDY_VERSION);
+    // The same version of the rule does not go over every page twice: only over those published since.
+    expect(await tidyRound()).toBe(0);
+    const [state] = await sql<{ state: { version: number } }[]>`select state from job_state where name = 'tidy'`;
+    expect(state!.state.version).toBe(TIDY_VERSION);
+    await sql`update revisions set body = ${`## 보관\n\n${TWICE} ${TWICE}`}, created_at = now()
+              where id = (select current_revision_id from articles where id = ${agent!.articleId})`;
+    expect(await tidyRound()).toBe(1);
+    const [now] = await sql<{ body: string }[]>`
+      select r.body from articles a join revisions r on r.id = a.current_revision_id where a.id = ${agent!.articleId}`;
+    expect(now!.body).toBe(`## 보관\n\n${TWICE}`);
   });
 });

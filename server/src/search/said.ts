@@ -17,7 +17,7 @@ const RUN = 12;
 /** A passage this much of which was said already says nothing new. */
 export const REPEATED = 0.8;
 
-const lettersOf = (text: string): string =>
+export const lettersOf = (text: string): string =>
   text
     .normalize('NFKC')
     .toLowerCase()

@@ -13,10 +13,18 @@
  * result the query names outright. Nothing is dropped: every folded result is reachable from its
  * source's place, and the pages tab narrowed to that source lists them in full.
  *
+ * What the source's own text says of the query is not folded into a link with the rest: its passage that holds most
+ * of the query's words stands under the place (`original`). A page is a write-up, and a row of an appendix, a figure
+ * or a name asked for may stand in the original alone: folded to a bare link, it was found and never shown.
+ *
  * Only what a person reads is folded. An assistant's search (`deep`) and the measurements take the
  * ranked list as it is.
  */
-import type { SearchHit } from './results.ts';
+import { normName } from '../util/text.ts';
+import { PARTICLE } from './places.ts';
+import { escapeHtml } from './ranking.ts';
+import type { PassageHit, SearchHit } from './results.ts';
+import { STRONG } from './results.ts';
 
 /** Links kept under a source's place. Further results of the source are counted, not listed. */
 export const MORE_KEPT = 4;
@@ -32,11 +40,116 @@ export interface MoreOfSource {
   kind: string;
 }
 
+/** What a source's own text says of the query, under that source's place. */
+export interface OriginalOfSource {
+  /** The source, and its file's format. */
+  id: string;
+  format?: string;
+  /** At most ORIGINAL_KEPT, the one that holds most of the query's words first. */
+  passages: Array<Pick<PassageHit, 'segment_id' | 'heading' | 'snippet' | 'page' | 'page_label'>>;
+}
+
+/** Passages of the original shown under a place. */
+export const ORIGINAL_KEPT = 2;
+/** A passage the reranker found to answer less than this is shown only when it holds every word of the query. */
+const ORIGINAL_RELEVANT = 0.2;
+
+/** The words of a query, each as it may stand in a text: with the particle at its end and without. */
+const formsOf = (q: string): string[][] =>
+  q.split(/\s+/).flatMap((w) => {
+    const forms = [normName(w), normName(w.replace(PARTICLE, ''))].filter((f) => f.length >= 2);
+    return forms.length ? [forms] : [];
+  });
+
+/** How much of a query a text holds: the share of its words that stand in it. */
+export function heldShare(q: string, text: string): number {
+  const words = formsOf(q);
+  if (!words.length) return 0;
+  const body = normName(text);
+  return words.filter((forms) => forms.some((f) => body.includes(f))).length / words.length;
+}
+
+/** How much of a query a line holds, a word by its letters: the post asked about tells one row from another, "name" heads them all. */
+function heldLetters(q: string, line: string): number {
+  const body = normName(line);
+  const words = formsOf(q);
+  const all = words.reduce((n, [whole]) => n + whole!.length, 0);
+  return words.reduce((n, forms) => n + (forms.some((f) => body.includes(f)) ? forms[0]!.length : 0), 0) / (all || 1);
+}
+
+/** A row is shown up to about this many characters; a cell without a word of the query gives way first. */
+const ROW_CHARS = 220;
+const CELL_CHARS = 60;
+
+/**
+ * The row of a passage's table that holds most of the query, its cells side by side and the query's words marked, as a
+ * snippet marks them; none where a line of prose holds more of it. The search engine cuts a fragment out of a table
+ * where it finds the most words, which is seldom at the row that was asked for.
+ */
+export function rowSaid(text: string, q: string): string | undefined {
+  const lines = text.split('\n');
+  const isRow = (l: string) => l.startsWith('|') && !/^\|[\s:|-]+$/.test(l);
+  const most = (list: string[]) =>
+    list.reduce<{ line: string; share: number }>(
+      (best, line) => {
+        const share = heldLetters(q, line);
+        return share > best.share ? { line, share } : best;
+      },
+      { line: '', share: 0 },
+    );
+  const row = most(lines.filter(isRow));
+  if (!row.share || most(lines.filter((l) => !isRow(l))).share > row.share) return undefined;
+  const cells = row.line
+    .split('|')
+    .map((c) => c.trim())
+    // A cell that spans several columns is written once for each.
+    .filter((c, i, all) => c && c !== all[i - 1]);
+  const marks = formsOf(q)
+    .flat()
+    .sort((a, b) => b.length - a.length)
+    .map((f) => [...f].map((ch) => ch.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s*'));
+  const marked = (cell: string) =>
+    escapeHtml(cell).replace(new RegExp(marks.join('|'), 'gi'), (m) => `<mark>${m}</mark>`);
+  const long = cells.join(' · ').length > ROW_CHARS;
+  return cells
+    .map((c) => {
+      const shown = marked(c);
+      return long && c.length > CELL_CHARS && !shown.includes('<mark>')
+        ? `${escapeHtml(c.slice(0, CELL_CHARS).trim())}…`
+        : shown;
+    })
+    .join(' · ');
+}
+
+/** The passages of an original worth showing beside a page written from it, best first; none when none of them answers. */
+export function originalOf(h: SearchHit, q: string): OriginalOfSource | undefined {
+  const held = h.passages
+    .filter((p) => p.segment_id && !p.figure)
+    .map((p) => ({ p, share: heldShare(q, `${p.heading} ${p.text}`) }))
+    .filter(({ p, share }) => share === 1 || (p.relevance ?? 0) >= ORIGINAL_RELEVANT)
+    .sort((a, b) => b.share - a.share || (b.p.relevance ?? 0) - (a.p.relevance ?? 0));
+  const best = held[0];
+  if (!best) return undefined;
+  // A second one, only where it says as much of what was asked.
+  const shown = held.filter((x, i) => i === 0 || (x.share >= best.share && (x.p.relevance ?? 0) >= STRONG));
+  return {
+    id: h.id,
+    ...(h.format ? { format: h.format } : {}),
+    passages: shown.slice(0, ORIGINAL_KEPT).map(({ p }) => ({
+      segment_id: p.segment_id,
+      heading: p.heading,
+      snippet: rowSaid(p.text, q) ?? p.snippet,
+      ...(p.page ? { page: p.page } : {}),
+      ...(p.page_label ? { page_label: p.page_label } : {}),
+    })),
+  };
+}
+
 /** The source a result is of: the document a page was written from, or the document itself. None for a page across sources. */
 const sourceOf = (h: SearchHit): string | null => (h.type === 'document' ? h.id : (h.document_id ?? null));
 
 /** The ranked list with each source's later results folded under its first. Pure; the order of what stays is kept. */
-export function foldBySource(hits: SearchHit[], kept = MORE_KEPT): SearchHit[] {
+export function foldBySource(hits: SearchHit[], q = '', kept = MORE_KEPT): SearchHit[] {
   const place = new Map<string, SearchHit>();
   const out: SearchHit[] = [];
   for (const h of hits) {
@@ -47,6 +160,11 @@ export function foldBySource(hits: SearchHit[], kept = MORE_KEPT): SearchHit[] {
       const own = { ...h };
       if (source && !first) place.set(source, own);
       out.push(own);
+      continue;
+    }
+    const original = h.type === 'document' ? originalOf(h, q) : undefined;
+    if (original) {
+      first.original = original;
       continue;
     }
     first.more_total = (first.more_total ?? 0) + 1;

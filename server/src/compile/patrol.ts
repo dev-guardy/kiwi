@@ -18,6 +18,7 @@ import { writerModel } from '../llm/client.ts';
 import { currentPause } from '../pause.ts';
 import { agentsRound } from '../review/sweep.ts';
 import { loadedSample } from '../sample/loaded.ts';
+import { connectStale } from '../search/linked.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
 import { getSetting } from '../settings.ts';
@@ -32,6 +33,7 @@ import { understandRound } from './context.ts';
 import { coverageRound, coverPerRound } from './coverage.ts';
 import { detailRound } from './detail.ts';
 import { queueDiscovery } from './editorial.ts';
+import { proposeUntold } from './fold.ts';
 import { articlesChangedSince, relink, relinkWhole } from './links.ts';
 import { countMentions, findMentionsOfConcept } from './mentions.ts';
 import { overviewHold } from './plan.ts';
@@ -483,11 +485,15 @@ export async function patrolTask(_payload: Record<string, unknown>, task: { id: 
     // Pages of a source written under its old title while it was renamed, renamed as the rename would have (ingest/identity.ts).
     ['renamed', async () => (await settleSourcePageNames()).length],
     ['detail', () => detailRound()],
-    // Pages published before the writer's notes on its own work were caught, stored again without them (tidy.ts).
+    // Pages published before the rules they are finished by now, stored again as those leave them (tidy.ts).
     ['tidied', tidyRound],
     ['understood', () => understandRound()],
     // What the pages carry of each document, measured again where it changed, and the documents carried least repaired (coverage.ts).
     ['coverage', () => coverageRound()],
+    // Sources whose references to one another were read by an earlier version, or never (search/linked.ts). No model is asked.
+    ['connected', () => connectStale()],
+    // Pages that rest on nothing but the titles of appendices, for a person to fold into the overview (fold.ts).
+    ['untold', proposeUntold],
     ['refresh', refresh],
     ['disagreements', () => conflicts(task.id)],
     // Pages across documents nobody planned: a round is queued in quiet time, in the writing model's lane (editorial.ts).

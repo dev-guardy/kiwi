@@ -165,6 +165,8 @@ export interface Hit {
   passages: Passage[];
   /** Sections under a source's overview page: the full title (for the address) and the section's own name (to show). */
   children?: Array<{ id: string; title: string; name: string }>;
+  /** What the source's own text says of the query, for a page written from it: its passages, the best first. */
+  original?: { id: string; format?: string; passages: Passage[] };
   /** Other results of the same source, folded under this one, best first; `more_total` counts all of them. */
   more?: Array<{ type: 'article' | 'document'; id: string; title: string; name: string; kind: Kind }>;
   more_total?: number;
@@ -192,6 +194,92 @@ export interface Hit {
 export type SearchSituation =
   { kind: 'no_match' } | { kind: 'no_page' } | { kind: 'unread'; state: 'failed' | 'reading'; sources: string[] };
 
+/** A passage at the other end of a reference: where it is, and the words that made the reference. */
+export interface LinkedPlace {
+  segment_id: string;
+  document_id: string;
+  title: string;
+  label: string;
+  said: string;
+  /** A special rule: it holds in place of what the passage says, for some cases or some years. */
+  special?: true;
+}
+
+/** Both ends of a passage's references, and the places it names in sources the wiki does not hold. */
+export interface PlaceLinks {
+  to: LinkedPlace[];
+  from: LinkedPlace[];
+  from_total: number;
+  elsewhere: string[];
+  /** Places it names that their source, as it is in force, does not have. */
+  misfits?: Misfit[];
+}
+
+/** A citation of an article that is not there now, was deleted, or lacks the paragraph cited (server: search/misfits.ts). */
+export interface Misfit {
+  segment_id: string;
+  document_id: string;
+  title: string;
+  label: string;
+  said: string;
+  of: { document_id: string; title: string; segment_id?: string };
+  why: 'gone' | 'deleted' | 'part';
+  lacks: string;
+}
+
+/** Another source at the other end of a source's references, and how many of the citing one's passages say so. */
+export interface CitedSource {
+  document_id: string;
+  title: string;
+  passages: number;
+}
+
+/** What a source cites and what cites it (server: search/linked.ts, citationsOf). */
+export interface SourceCitations {
+  cites: CitedSource[];
+  cited_by: CitedSource[];
+  elsewhere: Array<{ name: string; passages: number }>;
+  /** Its passages with something at the other end of a reference. */
+  linked: string[];
+}
+
+/** A place a query asks for by its number ("도서관법 28조"), with what it says (server: search/place-found.ts). */
+export interface PlaceAsked {
+  /** Its key: "제28조". */
+  place: string;
+  /** The title of its source, or the name as typed where the wiki does not hold it. */
+  source: string;
+  document_id?: string;
+  as_of?: string | null;
+  /** Why there is no text: the wiki does not hold the source, the source has no such place, or its file has only its title. */
+  missing?: 'source' | 'place' | 'text';
+  /** The part of it asked for ("제2항"): what it says, or what the place lacks of it. */
+  part?: { said: string; text?: string; lacks?: string; of?: number };
+  passages: Array<{
+    segment_id: string;
+    label: string;
+    path: string[];
+    text: string;
+    page: number | null;
+    page_label: string | null;
+    /** Tables and drawings its source prints as images, and where in the text they stand. */
+    pictures?: Array<{ segment_id: string; label: string; text: string; width: number; height: number }>;
+    pictures_at?: number;
+    /** Where in the text a table or a drawing of the file stands that was not read. */
+    breaks_off?: number;
+  }>;
+  /** For a chapter or a section: its heading and what it holds; several where each chapter has a section of that number. */
+  divisions?: Array<{ title: string; holds: Array<{ segment_id: string; label: string }> }>;
+  before?: { segment_id: string; label: string };
+  after?: { segment_id: string; label: string };
+  links?: PlaceLinks;
+  /** Where there is no text: the passages that cite the place. */
+  citing: LinkedPlace[];
+  /** Found by a sentence of it, pasted: that sentence, and the other passages that have it. */
+  quote?: string;
+  also?: LinkedPlace[];
+}
+
 export interface SearchResult {
   q: string;
   vertical: string;
@@ -200,6 +288,8 @@ export interface SearchResult {
   took_ms: number;
   hits: Hit[];
   figures?: FigureHit[];
+  /** The places the query asks for by number, whole, on the first page. */
+  places?: PlaceAsked[];
   did_you_mean?: string;
   searched_for?: string;
   /** The page whose own name the query is, when there is one. */
@@ -1028,6 +1118,7 @@ export interface DocumentView {
   profile?: { kinds: string[] } | null;
   times?: SourceTimes | null;
   relations?: SourceRelation[];
+  citations?: SourceCitations;
 }
 
 export interface Comparison {

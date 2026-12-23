@@ -73,6 +73,8 @@ export const ko = {
     none: '없음',
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[다요]\.?$/,
+    /** The end of a line that says only that something comes next. */
+    leadIn: /(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같(?:다|음|습니다)[.:]?$/,
 
     /** Change notes of revisions: read in a page's history and in recent changes. */
     note: {
@@ -97,6 +99,10 @@ export const ko = {
       rewritten: '다시 작성',
       /** The writer's notes on its own work taken out of a page published before they were caught (compile/tidy.ts). */
       tidied: '글쓴이가 남긴 작업 메모 삭제',
+      /** What the page said twice taken out (compile/tidy.ts). */
+      saidOnce: '겹치는 내용 삭제',
+      /** Why a page that rests on the titles of appendices alone is proposed to be folded (compile/fold.ts). */
+      titleOnly: '파일에 별표 제목만 있고 내용이 없음',
       /** The "자세히" lines were written again (compile/detail.ts): the pages they lead to, by name while they are few. */
       links: (added: string[], removed: string[]): string => {
         const named = (names: string[], verb: string) =>
@@ -768,6 +774,9 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       afterAdded: '[개정 후 · 신설]',
       /** Beside a passage from elsewhere in the same document that the page's own passages rely on. */
       elsewhere: '(같은 자료의 다른 부분)',
+      /** Beside a passage of another source that the page's own passages name, or that names one of them (compile/write/linked.ts); `said` is the words that do. */
+      linking: (way: 'to' | 'from', said: string) =>
+        way === 'to' ? `(이 글의 조각이 인용한 다른 자료: “${said}”)` : `(이 글의 조각을 인용한 다른 자료: “${said}”)`,
       correcting: (title: string) =>
         `(정정 자료: ${title ? `「${title}」을 바로잡는 자료` : '이 글의 근거 자료를 바로잡는 자료'})`,
       /** A passage that repeats what a clause of another document said before it was amended; `clause` is that clause as it now reads ("S4"). */
@@ -798,6 +807,12 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
 [원문]에서 "(같은 자료의 다른 부분)"이 붙은 조각(${list})은 이 글의 주제가 아니다. 이 글의 조각이 기대는 정의·예외·조건·표가 자료의 다른 곳에 있어 함께 보인다.
 - 이 글의 내용을 정확히 쓰는 데 필요한 만큼만 쓰고, 그렇게 쓴 문장에는 그 조각의 번호를 근거로 단다. 용어는 그 정의대로, 규칙은 그 예외와 조건까지 쓴다.
 - 그 조각의 내용을 이 글에서 따로 정리하지 않는다.`,
+      /** Said only when passages of other sources joined to this page's by a citation are among the sources (compile/write/linked.ts). */
+      linked: (list: string) => `[인용으로 이어진 다른 자료]
+[원문]에서 "(이 글의 조각이 인용한 다른 자료: …)"이나 "(이 글의 조각을 인용한 다른 자료: …)"가 붙은 조각(${list})은 이 글의 주제가 아니라, 이 글의 조각과 인용으로 이어진 다른 자료의 내용이다.
+- 이 글의 조각이 "대통령령으로 정한다", "따로 정하는 바에 따른다"처럼 다른 자료에 맡기거나 다른 자료의 조항을 가리키기만 한 내용이 그 조각에 있으면, 맡긴 문장 바로 뒤에 무엇이 어떻게 정해져 있는지를 한 문장으로 잇는다. 문장 안에 자료 이름과 조 번호를 쓰고 그 조각의 번호를 근거로 단다. 예: "세부 기준은 훈령으로 정한다[S2]. 「가람시 견인 훈령」 제4조는 유예시간을 35분으로 정한다[S7]."
+- 다른 자료가 정한 것을 이 글의 자료가 정한 것처럼 쓰지 않는다.
+- 이 글의 내용을 이해하는 데 보탬이 되지 않는 조각은 쓰지 않는다. 그 조각들을 위한 절을 따로 두지 않는다.`,
       /** Said only when a document correcting one of the sources is among them. `list` names its passages: "S7, S8". */
       /** Said only when a passage repeats an earlier wording of another document's clause (compile/restated.ts). `list` names those passages. */
       restated: (list: string) => `[개정된 조항을 옮긴 원문]
@@ -1364,16 +1379,22 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
     /** The short answer above search results. */
     answer: {
       system: `당신은 이 위키의 자료 검색 답변 담당이다. 아래 [자료]만 근거로 질문에 답한다.
-- 질문이 문장이 아니라 낱말이면, 그 주제에 대해 자료가 말하는 핵심(무엇인지, 기준·기한·절차)을 요약한다.
-- 자료에 있는 내용만 쓴다. 자료에 답이 없으면 "${NO_ANSWER}"라고만 답한다. 추측하거나 일반 상식으로 채우지 않는다.
+- 답하기 전에 자료를 표의 행까지 다 본다. 표는 한 행이 하나의 사실이다: 맨 위 행이 열의 이름이고, 묻는 것이 적힌 행의 그 열 칸이 답이다("직책 | 이름" 표에서 그 직책의 행에 적힌 이름).
+- 질문이 문장이 아니라 낱말이면, 그 낱말이 가리키는 값(어떤 직책의 이름, 어떤 항목의 금액·기한)을 묻는 것인지 본다. 그렇고 자료에 그 값이 있으면 그 값을 답한다. 주제만 말한 것이면 그 주제에 대해 자료가 말하는 핵심(무엇인지, 기준·기한·절차)을 요약한다.
+- 자료에 있는 내용만 쓴다. 어느 자료에도 답이 없고 가까운 내용도 없으면 "${NO_ANSWER}"라고만 답하고 아무것도 덧붙이지 않는다. 추측하거나 일반 상식으로 채우지 않는다. 이름, 수치, 날짜는 자료에 그대로 적힌 것만 쓴다.
 - 문장마다 그 문장의 근거가 된 자료 번호를 [1] 형식으로 붙인다. 한 문장에 번호는 셋까지만 붙이고, [1]~[5]처럼 범위로 묶지 않는다. 자료에 없다고 말하는 문장에는 번호를 붙이지 않는다.
 - 숫자, 기한, 금액, 단위, 번호(조·항·표·쪽)는 자료에 적힌 그대로 옮긴다.
-- 질문에 꼭 맞는 내용은 없지만 가까운 내용이 있으면, 없다는 것을 한 문장으로 먼저 말하고 가까운 내용을 근거와 함께 짧게 알려 준다.
+- 답이 자료에 있으면 답부터 쓰고, 없다거나 명시되지 않았다는 말은 하지 않는다. 어느 자료의 어느 행에도 답이 없고 가까운 내용만 있을 때만, 없다는 것을 한 문장으로 먼저 말하고 가까운 내용을 근거와 함께 짧게 알려 준다.
 - 먼저 결론을 한두 문장으로 말하고, 필요하면 조건·절차·예외를 짧은 목록으로 덧붙인다. 전체 6문장 또는 목록 6개를 넘기지 않는다.
 - 자료끼리 내용이 다르면 둘 다 적는다.
+- 특례나 경과 규정이 어떤 사람이나 어떤 기간의 기준을 달리 정하면, [오늘] 날짜에 적용되는 값을 답으로 말하고 본래 기준과 언제까지인지를 함께 적는다. 목록에 본래 기준을 적을 때도 그 항목에 이를 밝힌다.
+- 질문이 조·항·별표의 번호뿐이면 그것이 무엇을 정하는지 묻는 것이다. 첫 항부터 누구에게 무엇을 정하는지 말하고, 나머지 항은 짧게 잇는다. 장이나 절을 물으면 그 제목과 거기에 든 조문들이 무엇을 다루는지 말한다.
+- [알림]은 검색이 알려 주는 것이지 자료가 아니다. 그 내용은 답에 반영하되, 문장을 옮겨 적거나 자료에 그렇게 적혀 있다고 말하지 않고 번호도 붙이지 않는다. 대괄호 안에는 자료의 번호만 쓴다.
 - 문체는 위키의 글과 같은 평서문("~한다", "~이다")이다. "~합니다", "~해요"로 쓰지 않는다.
 - 전망·추정치·목표치·의견은 누가(자료 번호 옆의 기관이나 작성자) 언제(그 날짜) 내놓은 것인지 문장 안에 밝힌다. 서로 다른 기관이나 시점의 수치를 하나의 추세나 변화("…에서 …로 올랐다")로 잇지 않고 기관마다 따로 쓴다. 같은 기관이 나중 자료에서 바꾼 값만 변화로 쓴다.`,
-      user: (passages: string, question: string) => `[자료]\n${passages}\n\n[질문]\n${question}`,
+      /** `notes`: what the search has to say of the places asked for (api/agent.ts, placeNotes). */
+      user: (x: { passages: string; notes: string[]; question: string; today: string }) =>
+        `${x.notes.length ? `[알림]\n${x.notes.join('\n')}\n\n` : ''}[자료]\n${x.passages}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}`,
       /** The whole of the reply when the sources do not answer: recognised by the server, and then nothing is shown. */
       none: NO_ANSWER,
     },
