@@ -4,7 +4,7 @@
  * is (search/indexer.ts), and what an amendment did to a passage (segment/amended.ts). No model and no
  * database.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Breaker } from '../src/search/breaker.ts';
 import { sourceLine } from '../src/search/indexer.ts';
 import { planSearches } from '../src/search/plan.ts';
@@ -234,6 +234,16 @@ describe('what an amendment did to a passage', () => {
 });
 
 describe('a model server that does not answer', () => {
+  // By a clock of its own: a busy machine is late by more than these rests are long.
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  /** What a call comes to when this much time has passed. */
+  const passing = async <T>(ms: number, asked: Promise<T>): Promise<T> => {
+    await wait(ms);
+    return asked;
+  };
+
   it('is left alone after two failures in a row, and asked again when the rest is over', async () => {
     const b = new Breaker(2, 40);
     let calls = 0;
@@ -252,9 +262,9 @@ describe('a model server that does not answer', () => {
     // While it rests, nothing is asked and nothing is waited for.
     const started = Date.now();
     expect(await b.ask(up, 500)).toBeUndefined();
-    expect(Date.now() - started).toBeLessThan(20);
+    expect(Date.now()).toBe(started);
     expect(calls).toBe(2);
-    await new Promise((r) => setTimeout(r, 60));
+    await wait(60);
     expect(await b.ask(up, 500)).toEqual([1, 2]);
     expect(calls).toBe(3);
   });
@@ -262,17 +272,16 @@ describe('a model server that does not answer', () => {
   it('counts an answer that comes too late as no answer, and an answer in time as the end of its troubles', async () => {
     const b = new Breaker(2, 1000);
     const slow = () => new Promise<string>((r) => setTimeout(() => r('late'), 80));
-    expect(await b.ask(slow, 10)).toBeUndefined();
+    expect(await passing(10, b.ask(slow, 10))).toBeUndefined();
     expect(await b.ask(() => Promise.resolve('ok'), 50)).toBe('ok');
     // One failure after a success does not rest it: two in a row do.
-    expect(await b.ask(slow, 10)).toBeUndefined();
+    expect(await passing(10, b.ask(slow, 10))).toBeUndefined();
     expect(b.resting()).toBe(false);
   });
 
   it('is left alone briefly at first, and longer each time it is found still down', async () => {
     const b = new Breaker(2, 400, 30);
     const down = () => Promise.reject(new Error('refused'));
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     await b.ask(down, 500);
     await b.ask(down, 500);
     expect(b.resting()).toBe(true);
@@ -304,8 +313,7 @@ describe('a model server that does not answer', () => {
     await b.ask(down, 500);
     await b.ask(down, 500);
     expect(b.resting()).toBe(true);
-    await early;
-    await new Promise((r) => setTimeout(r, 5));
+    await passing(50, early);
     // Had it counted, the server would be resting again, for twice as long.
     expect(b.resting()).toBe(false);
   });
@@ -318,7 +326,7 @@ describe('a model server that does not answer', () => {
     await b.ask(down, 500);
     await b.ask(down, 500);
     expect(b.resting()).toBe(true);
-    expect(await early).toBe('ok');
+    expect(await passing(30, early)).toBe('ok');
     expect(b.resting()).toBe(false);
   });
 });
