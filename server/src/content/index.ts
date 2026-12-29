@@ -91,15 +91,15 @@ export const RAW_EMBED = new RegExp(`\\{\\{(?:${either((p) => p.words.embed)})\\
 const LEAD_LABEL = either((p) => p.prompts.verify.lead);
 /** What code tells the verifier after a line (verify.numbersNotFound and its like), which a reply may copy with the line. */
 const CHECK_NOTE = /\s*\((?:코드 대조|code check):(?:[^()]|\([^()]*\))*\)/g;
-const LABELLED = new RegExp(`^L\\d+\\s*(?:\\((?:${LEAD_LABEL})\\))?\\s*[:：]\\s*`, 'i');
+const LABELLED = new RegExp(`^([-*+]\\s+)?(?:L\\d+\\s*(?:\\((?:${LEAD_LABEL})\\))?\\s*[:：]\\s*)+`, 'i');
 const LEAD_ONLY = new RegExp(`^\\((?:${LEAD_LABEL})\\)\\s*[:：]?\\s*`, 'i');
 
 /**
  * A line as a model returned it, without the label it was shown under: lines are presented
- * as "L3: …" and the lead as "L0 (요약): …", and models echo that.
+ * as "L3: …" and the lead as "L0 (요약): …", and models echo that, some behind the mark of a list ("- L3: …").
  */
 export const unlabel = (text: string): string =>
-  text.replace(CHECK_NOTE, '').trim().replace(LABELLED, '').replace(LEAD_ONLY, '');
+  text.replace(CHECK_NOTE, '').trim().replace(LABELLED, '$1').replace(LEAD_ONLY, '');
 
 /** "없음", "none", "-": what a model writes for a list that has nothing. */
 const NOTHING = new RegExp(`^(?:${either((p) => p.words.none)}|-)$`, 'i');

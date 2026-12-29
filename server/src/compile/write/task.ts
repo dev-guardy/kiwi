@@ -486,6 +486,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       intro = `${prompts.writer.about.previous(c.prevLabel)}\n`;
     }
     docs = await docInfos([...new Set(ev.map((e) => e.document_id))]);
+    // The page bears the name of its one source and is about it: when that source spoke needs no saying line by line.
+    for (const d of docs.values()) delete d.said_in;
     const sources = [...docs.values()].map((d) => ({ document_id: d.id, audience_id: d.audience_id, level: d.level }));
     if (ev.length) variants = planVariants(sources, [], 1);
   }

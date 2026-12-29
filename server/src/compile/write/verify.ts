@@ -42,7 +42,7 @@ import {
 import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
 import { sharedOpening, verifierMessage } from './calls.ts';
-import { valuesOfDates } from './dated.ts';
+import { leadUndated, type Undated, valuesOfDates, yearsUnsaid } from './dated.ts';
 import { mostlyTable, numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
 import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
 import { type Place, placeOf, placeShown } from './place.ts';
@@ -169,6 +169,15 @@ export async function verify(
       citationAsWord(text) ? ` ${prompts.verify.citationAsWord}` : '',
     ].join('');
   };
+
+  /** The year of the passages a sentence rests on, where all of them are of sources that said it years ago (ingest/profile.ts, saidIn). */
+  const saidIn = (sentence: string): string | undefined => {
+    const years = citedIds(sentence).map((id) => docs.get(byId.get(id)?.document_id ?? '')?.said_in);
+    return years.length && years.every((y) => y !== undefined) ? years.sort().at(-1) : undefined;
+  };
+  // Lines that are not the whole of a page are not looked at: the section they stand in may have said it.
+  const undated = placed ? new Map<number, Undated>() : yearsUnsaid(lines, saidIn);
+  const whenNote = (u: Undated | undefined) => (u ? ` ${prompts.verify.saidWhen(u.year, u.words)}` : '');
 
   /** How much of a sentence stands in these passages, by its pairs of letters. */
   const heldBy = (sentence: string, ids: string[]): number => {
@@ -410,14 +419,15 @@ export async function verify(
   const check = async (chunk: typeof targets, withSummary: boolean, depth: number): Promise<void> => {
     // Line 0 is the summary.
     const shown: string[] = [];
-    if (withSummary) shown.push(`L0 (${prompts.verify.lead}): ${local(summary)}`);
+    if (withSummary)
+      shown.push(`L0 (${prompts.verify.lead}): ${local(summary)}${whenNote(leadUndated(summary, saidIn))}`);
     let stood = '';
     chunk.forEach((u, k) => {
       const at = placeShown(placed ? placed[u.line] : placeOf(lines, u.line));
       if (at && at !== stood) shown.push(at);
       stood = at;
       const remark = u.cites.length === 0 ? ` ${prompts.verify.uncited}` : numbersOf(u.text, u.cites);
-      shown.push(`L${k + 1}: ${local(u.text)}${remark}`);
+      shown.push(`L${k + 1}: ${local(u.text)}${remark}${whenNote(undated.get(u.line))}`);
     });
     let verdicts: Map<number, Verdict>;
     try {

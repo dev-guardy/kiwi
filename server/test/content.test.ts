@@ -124,6 +124,9 @@ describe('what was written in either language is read back', () => {
     );
     expect(unlabel('L2: 32명이다. (코드 대조: 계산이 맞지 않음 32 ≠ 30(합계)+1)')).toBe('32명이다.');
     expect(unlabel('L0 (요약): 처리과는 기록물을 관리한다.')).toBe('처리과는 기록물을 관리한다.');
+    expect(unlabel('- L2: 연구원은 별도의 법인이다.')).toBe('- 연구원은 별도의 법인이다.');
+    expect(unlabel('L3: L3: 연구원은 별도의 법인이다.')).toBe('연구원은 별도의 법인이다.');
+    expect(unlabel('- Leave: 15 days')).toBe('- Leave: 15 days');
     expect(unlabel('Leave: 15 days')).toBe('Leave: 15 days');
   });
 

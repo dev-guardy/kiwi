@@ -802,6 +802,13 @@ This wiki is written in English: what you write for it is in English, whatever t
     evidence: {
       document: (title, info, profile = '', unnamed = false) =>
         `## Document${unnamed ? ' [source withheld]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\nDocument details: ${profile}` : ''}`,
+      /** Above a passage of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
+      saidIn: (year) => `(Said in ${year}. The rules, figures and circumstances it gives may have changed since.)`,
+      /** Under the sources when some of them are such. */
+      past: (said) => `[Sources from years ago]
+${said.map((s) => `${s.mark} (${s.year})`).join(', ')}: a reply, a judgement, a finding or a record of that year. A rule it repeats may have changed since.
+- What rests on such passages alone is written with the year they are from and what that source is ("According to a reply of ${said[0]?.year}, …", "A report of ${said[0]?.year} says that …"). "In ${said[0]?.year} X was …" says that X no longer is, and is kept for what the passage itself calls over or changed. The same goes for the lead, except its first sentence: that one says what the subject is, does not open with a year, and is not a reply from years ago. Where a whole section rests on them, its first sentence says so once. "X may …" or "X is …" without the year reads as the rule today.
+- Where another passage says the same thing, that one comes first, as what holds now.`,
       /** What a source that is not shown is called where a prompt would name it. */
       unnamed: 'a source that is not to be named',
       /** Under the sources when some of them are worked from and not shown (auth/acl.ts, keptAudience). `list` names their passages: "S1, S2". */
@@ -1028,7 +1035,7 @@ Output format (output this and nothing else; one block per section)
 
 What to check on every line
 - Subject: is it about the same organisation, unit, company, product or person as the passage? Does the line itself say who or what? A line whose subject is a pronoun that could be read as someone else ("She was first changed into a vapour" after a sentence about her daughter) is "fix", with the subject named.
-- Time: the same date, period or as-of date? A past forecast or a former rule is not stated as present fact. A line the code marked "(code check: values of different dates given side by side …)" joins values each taken on a day of its own with "or" or as a range. It is "fix", with each value given its date ("53.0% in July 2026, 53.47% in February").
+- Time: the same date, period or as-of date? A past forecast or a former rule is not stated as present fact. A line the code marked "(code check: values of different dates given side by side …)" joins values each taken on a day of its own with "or" or as a range. It is "fix", with each value given its date ("53.0% in July 2026, 53.47% in February"). A line the code marked "(code check: the sentence "…" rests only on what was said in …)" gives, in that sentence, a reply or a record of that year as if it were the rule today. If what it says is right it is "fix": leave the words and say before that sentence alone when it was said ("According to a reply of 2018, …", "According to a report of 2018, …": whichever it is). "In 2018 X was …" is not written of a rule, as it says that X no longer is. Nothing is put before a sentence that rests on a passage of another source.
 - Conditions and units: the same conditions, exceptions, units and basis?
 - Actually stated: does the passage really say it, no stronger ("may" written as "must") and no wider?
 - Scope: a rule or figure a document sets for one scope (an organisation, unit, group of staff, company, product, region, period) is not stated of another scope or of all. Read the document details in [Sources].
@@ -1062,6 +1069,8 @@ Give "cites" and "text" only with the verdicts that need them.`,
       lead: 'lead',
       uncited: '(no citation)',
       ofDifferentDates: (values) => `(code check: values of different dates given side by side: ${values})`,
+      saidWhen: (year, words) =>
+        `(code check: the sentence "${words} …" rests only on what was said in ${year}, and does not say when)`,
       numbersNotFound: (numbers) => `(code check: not found in the passages cited: ${numbers})`,
       countsUnsaid: (numbers) =>
         `(code check: a count the passages do not give: ${numbers}. Count the items or the rows one by one; if it is wrong, give the right count or leave it out)`,

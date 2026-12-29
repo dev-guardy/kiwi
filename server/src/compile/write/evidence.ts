@@ -8,7 +8,7 @@ import { isKept } from '../../auth/acl.ts';
 import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
-import { profileLines } from '../../ingest/profile.ts';
+import { profileLine, profilesOf, saidIn } from '../../ingest/profile.ts';
 import { blankPictures } from '../../parse/cell-pictures.ts';
 import { looseSlideText } from '../../parse/office.ts';
 import { formatSpec } from '../../parse/registry.ts';
@@ -18,6 +18,7 @@ import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
 import { tableFacts } from '../../tables/facts.ts';
 import { columnsOfTally, isTallyText } from '../../tables/tally.ts';
 import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
+import { localDay } from '../../util/day.ts';
 import { normName } from '../../util/text.ts';
 import { overviewEvidence, pagePassage } from '../context.ts';
 import type { Memo } from '../memo.ts';
@@ -57,16 +58,24 @@ export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
     from documents d left join document_versions v on v.id = d.current_version_id
     where d.id = any(${ids})`;
   const kept = new Set(rows.flatMap((r) => (isKept(r.audience_id) ? [r.id] : [])));
-  const profiles = await profileLines(ids, kept);
+  const profiles = await profilesOf(ids);
+  const today = localDay();
   return new Map(
-    rows.map((r) => [
-      r.id,
-      {
-        ...r,
-        ...(kept.has(r.id) ? { title: '', rule_no: null, issuer: null, kept: r.title } : {}),
-        ...(profiles.has(r.id) ? { profile: profiles.get(r.id) } : {}),
-      },
-    ]),
+    rows.map((r) => {
+      const read = profiles.get(r.id);
+      const profile = read && profileLine(read, kept.has(r.id));
+      // Not of a source that is not shown: "according to a reply of 2018" would tell what it is.
+      const year = read && !kept.has(r.id) ? saidIn(read, today) : undefined;
+      return [
+        r.id,
+        {
+          ...r,
+          ...(kept.has(r.id) ? { title: '', rule_no: null, issuer: null, kept: r.title } : {}),
+          ...(profile ? { profile } : {}),
+          ...(year ? { said_in: year } : {}),
+        },
+      ];
+    }),
   );
 }
 
@@ -514,7 +523,9 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
     const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
+    const year = docs.get(e.document_id)?.said_in;
     const notes = [
+      year ? prompts.evidence.saidIn(year) : '',
       loose ? looseNote : '',
       e.untrusted ? prompts.evidence.untrusted : '',
       e.heard ? prompts.evidence.heard : '',
@@ -529,5 +540,10 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
   // How a source that is not shown is written from: said with the sources, so that whoever checks the page reads it too.
   const unnamed = ev.flatMap((e, i) => (docs.get(e.document_id)?.kept ? [`S${i + 1}`] : []));
   if (unnamed.length) out.push(prompts.evidence.kept(unnamed.join(', ')));
+  const past = ev.flatMap((e, i) => {
+    const year = docs.get(e.document_id)?.said_in;
+    return year ? [{ mark: `S${i + 1}`, year }] : [];
+  });
+  if (past.length) out.push(prompts.evidence.past(past));
   return out.join('\n\n');
 }

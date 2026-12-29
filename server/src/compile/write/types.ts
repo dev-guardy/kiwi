@@ -45,6 +45,8 @@ export interface DocInfo {
   unit?: string | null;
   /** What the document is, in one line (ingest/profile.ts): shown with its passages to whoever writes or checks from them. */
   profile?: string;
+  /** The year it spoke, of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
+  said_in?: string;
 }
 
 /** One source segment as given to the models. */

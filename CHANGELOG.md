@@ -37,6 +37,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   receipt") is on none, as what has only its month is told by the month: no day is guessed.
 - The sample wiki holds the papers of a made-up company as well: staff lists, phone books, charts, minutes, a rota and the
   dates of a year, so that People and the Calendar have something to show in a new installation.
+- A page across several sources says when a thing was said where only an old reply, report or set of minutes says it. The
+  rule such a source repeats may have changed since, and a page used to give it as the rule today. The passages of a source
+  that tells what was so at a time more than three years ago carry the year when a page is written, and the check that
+  follows points out a sentence that rests on them alone and gives none. A rule itself is written as it stands, however old.
 - The days of an installation turn over at its own midnight. Where the server does not say in which time zone it is, the
   one of the first administrator's browser is kept; `TZ` sets another.
 - Originals that are not to be shown. A box at every upload, **Show the original**, says whether the file may be opened by

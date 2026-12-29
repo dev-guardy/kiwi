@@ -254,6 +254,25 @@ export function profileLine(
   return parts.join(' · ');
 }
 
+/** A source that says what was so at its time is taken to speak of a time gone by once it is this many years old. */
+const PAST_YEARS = 3;
+
+/**
+ * The year a source spoke, for one that says what somebody held or found at the time (a reply, a report, minutes: what
+ * leads its profile is opinions or facts) and is from years ago. The rule such a source repeats may have changed since,
+ * and nothing in its passages says so. None for a source that is itself the rule: that one stands until it is amended.
+ */
+export function saidIn(
+  p: { stance: ReadonlyArray<{ kind: Stance }> } & Parameters<typeof contentDate>[0],
+  today: string,
+): string | undefined {
+  const leads = p.stance[0]?.kind;
+  const date = contentDate(p)?.date;
+  if (!leads || leads === 'rules' || !date) return undefined;
+  const past = `${Number(today.slice(0, 4)) - PAST_YEARS}${today.slice(4)}`;
+  return date < past.slice(0, date.length) ? date.slice(0, 4) : undefined;
+}
+
 /** One line for each of these documents that has a profile; `unnamed` are those that are not shown. */
 export async function profileLines(
   documentIds: string[],

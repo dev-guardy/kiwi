@@ -887,6 +887,13 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       /** `profile` is the document's profile in one line (ingest/profile.ts): what it is, whose, as of when, what it applies to. */
       document: (title: string, info: string, profile = '', unnamed = false) =>
         `## 자료${unnamed ? ' [출처 비공개]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\n자료 정보: ${profile}` : ''}`,
+      /** Above a passage of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
+      saidIn: (year: string) => `(${year}년에 한 말이다. 여기 적힌 규정·수치·실태는 그 뒤 바뀌었을 수 있다)`,
+      /** Under the sources when some of them are such. */
+      past: (said: ReadonlyArray<{ mark: string; year: string }>) => `[지난 자료]
+${said.map((s) => `${s.mark}(${s.year}년)`).join(', ')}: 그해에 답하거나 판단하거나 조사해 적은 것이다. 거기 옮겨 적힌 규정은 그 뒤 바뀌었을 수 있다.
+- 이런 조각만 근거인 내용은 어느 해의 말인지 밝혀 쓴다("${said[0]?.year}년 답변은 당시 지침을 들어 …라고 보았다"). 첫머리도 같다. 다만 첫머리의 첫 문장은 이 글의 대상이 무엇인지 말하는 문장이므로 해를 앞세우지 않고, 지난 자료의 답을 그 자리에 두지도 않는다. 한 절의 근거가 모두 그런 조각이면 그 절의 첫 문장에 한 번만 밝힌다. 해는 어느 해의 어떤 자료가 한 말인지로 밝히고, 그 자료가 무엇인지에 맞게 부른다("${said[0]?.year}년 답변에 따르면 …한다", "${said[0]?.year}년 보고서는 …라고 적었다"). "${said[0]?.year}년 당시 …였다"라고 쓰면 지금은 아니라는 뜻이 되므로, 원문이 끝난 일이나 바뀐 규정이라고 말할 때만 쓴다. 해를 밝히지 않고 "…한다", "…할 수 있다"로 쓰면 지금의 규정으로 읽힌다.
+- 같은 것을 말하는 다른 조각이 있으면 그것을 지금의 것으로 먼저 쓴다.`,
       /** What a source that is not shown is called where a prompt would name it. */
       unnamed: '출처를 밝히지 않는 자료',
       /** Under the sources when some of them are worked from and not shown (auth/acl.ts, keptAudience). `list` names their passages: "S1, S2". */
@@ -1149,7 +1156,7 @@ ${editorialRules}
 
 줄마다 확인할 것
 - 대상: 근거가 말하는 대상(기관, 지부, 회사, 제품, 사람)과 같은가. 그 대상이 줄 안에 드러나는가. 주어가 다른 대상으로도 읽힐 수 있는 대명사뿐인 줄(딸을 말한 문장 뒤의 "그녀는 처음에 증기로 변했다")은 "fix"이고, 주어를 이름으로 밝혀 고친다.
-- 시점: 근거의 날짜·기간·기준일과 같은가. 지난 전망이나 옛 규정을 지금의 사실처럼 쓰지 않았는가. 코드가 "(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 …)"이라고 적어 둔 줄은 저마다 다른 날에 잰 값을 "또는"이나 범위로 묶은 것이다. 판정은 "fix"이고, 값마다 언제의 값인지 밝혀 고친다("2026년 7월 53.0%, 2월 53.47%였다").
+- 시점: 근거의 날짜·기간·기준일과 같은가. 지난 전망이나 옛 규정을 지금의 사실처럼 쓰지 않았는가. 코드가 "(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 …)"이라고 적어 둔 줄은 저마다 다른 날에 잰 값을 "또는"이나 범위로 묶은 것이다. 판정은 "fix"이고, 값마다 언제의 값인지 밝혀 고친다("2026년 7월 53.0%, 2월 53.47%였다"). 코드가 "(코드 대조: "…" 문장은 …년에 한 말만 근거인데 …)"이라고 적어 둔 줄은 그 문장이 그해의 답이나 기록을 지금의 규정처럼 쓴 것이다. 내용이 맞으면 판정은 "fix"이고, 말은 그대로 두고 그 문장 앞에만 어느 해의 말인지 밝힌다("2018년 답변에 따르면 …", "2018년 보고서에 따르면 …": 그 자료가 답변인지 보고서인지 논문인지에 맞춘다). "2018년 당시"를 붙이지 않는다: 지금은 아니라는 뜻이 된다. 지난 자료가 아닌 조각이 근거인 다른 문장에는 붙이지 않는다.
 - 조건과 단위: 근거의 조건, 예외, 단위, 기준과 같은가.
 - 실제로 말하는가: 근거가 그 내용을 실제로 말하는가. "할 수 있다"를 "하여야 한다"로 쓰는 식으로 강하게 쓰거나 넓게 쓰지 않았는가.
 - 적용 범위: 한 문서가 특정 범위(기관, 지부, 직군, 회사, 제품, 지역, 기간)에 대해 정한 것을 다른 범위나 모두에 대한 것처럼 쓰지 않았는가. [원문]의 문서 정보를 본다.
@@ -1184,6 +1191,9 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
       uncited: '(근거 번호 없음)',
       /** After a line that gives values of different dates as alternatives or as a range (compile/write/dated.ts). */
       ofDifferentDates: (values: string) => `(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 ${values})`,
+      /** After a line that rests on what was said years ago, in a section that has not said when (compile/write/dated.ts). */
+      saidWhen: (year: string, words: string) =>
+        `(코드 대조: "${words} …" 문장은 ${year}년에 한 말만 근거인데 어느 해의 말인지 적지 않음)`,
       numbersNotFound: (numbers: string) => `(코드 대조: 달린 근거에서 찾지 못한 숫자 ${numbers})`,
       /** After a line that counts what the source does not, and otherwise than code counts it. */
       countsUnsaid: (numbers: string) =>
