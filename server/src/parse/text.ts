@@ -9,6 +9,7 @@
  */
 import { ARTICLE, opensItem } from '../segment/grammar.ts';
 import { joinWrapped } from '../util/wrapped.ts';
+import { chatLines, STAMPED } from './chat.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { rowLine } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
@@ -265,9 +266,9 @@ interface Broken {
   between: boolean;
 }
 
-/** Whether a row opens an item, or an article of a rule after the end of a sentence ("제2조(직무) …"; not "제2조(직무)에 따라" in the middle of one). */
+/** Whether a row opens an item, an entry with its time (a log), or an article of a rule after the end of a sentence ("제2조(직무) …"; not "제2조(직무)에 따라" in the middle of one). */
 const opensAfter = (above: Row, r: Row): boolean =>
-  opensItem(r.text) || (ARTICLE.test(r.text) && SENTENCE_DONE.test(above.text));
+  opensItem(r.text) || STAMPED.test(r.text) || (ARTICLE.test(r.text) && SENTENCE_DONE.test(above.text));
 
 /** Which rows go on in the next: the text is broken at a measure, and the next one's first word would not have fitted. */
 function brokenAt(rows: Row[], text: ReadonlySet<Row>): Broken {
@@ -486,5 +487,6 @@ export function letterLines(text: string, flowed: { delsp: boolean } | undefined
 }
 
 export function parsePlain(data: Uint8Array): ParsedFile {
-  return { format: 'txt', lines: plainLines(decodeText(data).replace(/^\uFEFF/, '')), warnings: [] };
+  const text = decodeText(data).replace(/^\uFEFF/, '');
+  return { format: 'txt', lines: chatLines(splitLines(text)) ?? plainLines(text), warnings: [] };
 }

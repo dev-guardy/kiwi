@@ -45,6 +45,8 @@ export const files: Record<keyof typeof en, string> = {
   'files.fmt.drawing': '도표·도면(Visio)',
   'files.fmt.web': '웹 페이지',
   'files.fmt.mail': '메일',
+  'files.fmt.calendar': '일정(ICS)',
+  'files.fmt.contacts': '연락처(VCF)',
   'files.fmt.captions': '자막',
   'files.fmt.audio': '녹음(MP3·M4A·WAV)',
   'files.fmt.video': '영상(MP4·MOV)',

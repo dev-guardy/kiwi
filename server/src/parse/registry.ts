@@ -14,6 +14,7 @@
 
 import { words } from '../content/index.ts';
 import { parseCaptions, saidAloud } from './captions.ts';
+import { parseCalendar, parseContacts } from './cards.ts';
 import { parseJson, parseXmlData } from './data.ts';
 import { parseDocx } from './docx.ts';
 import { parseOdg } from './drawing.ts';
@@ -22,6 +23,7 @@ import { FigureSink, sniffImage } from './figures.ts';
 import { heifEnabled, heifToJpeg } from './heif.ts';
 import { parseHtml } from './html.ts';
 import { parseHwp } from './hwp.ts';
+import { parseTex } from './latex.ts';
 import type { PdfLayout } from './layout.ts';
 import { parseMail } from './mail.ts';
 import { parseMarkdown } from './markdown.ts';
@@ -68,6 +70,9 @@ export type FileFormat =
   | 'rst'
   | 'adoc'
   | 'org'
+  | 'tex'
+  | 'ics'
+  | 'vcf'
   | 'ipynb'
   | 'txt'
   | 'captions'
@@ -353,6 +358,20 @@ export const FORMATS: readonly FormatSpec[] = [
     parse: parseXmlData,
   },
   {
+    id: 'ics',
+    extensions: ['ics', 'ical'],
+    mime: ['text/calendar'],
+    reads: { text: true, tables: true, figures: false },
+    parse: parseCalendar,
+  },
+  {
+    id: 'vcf',
+    extensions: ['vcf', 'vcard'],
+    mime: ['text/vcard'],
+    reads: { text: true, tables: true, figures: false },
+    parse: parseContacts,
+  },
+  {
     id: 'html',
     extensions: ['html', 'htm', 'xhtml', 'shtml'],
     mime: ['text/html', 'application/xhtml+xml'],
@@ -410,6 +429,13 @@ export const FORMATS: readonly FormatSpec[] = [
     mime: ['text/org'],
     reads: { text: true, tables: true, figures: false },
     parse: parseOrg,
+  },
+  {
+    id: 'tex',
+    extensions: ['tex', 'ltx'],
+    mime: ['application/x-tex'],
+    reads: all,
+    parse: parseTex,
   },
   {
     id: 'ipynb',

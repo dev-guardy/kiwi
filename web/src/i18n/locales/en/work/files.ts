@@ -43,6 +43,8 @@ export const files = {
   'files.fmt.drawing': 'Drawings (Visio)',
   'files.fmt.web': 'Web pages',
   'files.fmt.mail': 'Mail',
+  'files.fmt.calendar': 'Calendars (ICS)',
+  'files.fmt.contacts': 'Contacts (VCF)',
   'files.fmt.captions': 'Captions',
   'files.fmt.audio': 'Recordings (MP3, M4A, WAV)',
   'files.fmt.video': 'Videos (MP4, MOV)',

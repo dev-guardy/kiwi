@@ -106,6 +106,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   Works, and what Office 2003 kept as XML go through LibreOffice. A report that a web system calls .xls and that is a web
   page or lines of text is read as what it is; it was refused before. TAR, GZIP and mailboxes are opened, and archives in
   archives and in the attachments of a mail. A photograph taken on its side is kept upright.
+- Notes, conversations and papers as they are kept. A folder or an archive of notes (Obsidian and others) goes in as it
+  is: a picture is part of the note that shows it and not a source of its own, in the watched folder too, where it may
+  come after the note. A conversation saved from WhatsApp, KakaoTalk, LINE, Telegram, Discord or IRC is read by day and by
+  speaker, and a channel of a Slack export is one source with people's names in it. LaTeX is read as it is printed, a paper
+  in many files as one source, and formulas, in Markdown too, are lines one can search: "(a+b)/c". Calendars (.ics) and
+  contacts (.vcf) are tables, an invitation part of the mail it came with.
 - Recordings and videos. Where a transcription service is set (`TRANSCRIBE_BASE_URL`, any with OpenAI's
   `/audio/transcriptions`; `compose.models.yaml` has one to start with `--profile transcribe`), MP3, M4A, WAV, AAC, OGG,
   FLAC, MP4, MOV and WebM files are written down, searched and written up like any other source. Hours of them are cut
@@ -986,6 +992,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   and was offered back for one it had nothing to do with.
 - An answer that says nothing was found no longer goes on to tell what the sources are about instead.
 - Loading the sample no longer leaves some fifty tasks for the model, whose results the sample already holds.
+- Asked in a language that is not the wiki's, a short answer that finds only something near says so in that language too,
+  and no longer begins with a sentence in the wiki's.
 - The upload page says what a file it cannot read is missing here: the program or the service that reads it.
 - A task whose end or next try could not be written down, because the database was away for that moment, is run again. If
   the database was back an instant later the task had been closed as failed, or as cancelled where it was only waiting.

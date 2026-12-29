@@ -358,9 +358,11 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 **Reading sources**
 
 - PDF, Hangul (HWP, HWPX), Word, PowerPoint, Excel, Visio, OpenDocument, Pages and Keynote, web pages, e-mail
-  (Outlook's and whole mailboxes too), recordings and videos, captions, e-books, notebooks, Markdown, reStructuredText, AsciiDoc, plain text,
-  CSV, JSON and XML, images and photographs of phones, and archives of these, in archives too
+  (Outlook's and whole mailboxes too), recordings and videos, captions, e-books, notebooks, Markdown, LaTeX, reStructuredText, AsciiDoc,
+  plain text, exported conversations (Slack, WhatsApp, KakaoTalk, IRC), calendars and contacts, CSV, JSON and XML, images and photographs of phones, and archives of these, in archives too
   ([docs/FORMATS.md](docs/FORMATS.md)). A file is read as what it is, whatever it is called.
+- A folder of notes dropped in as it is, from Obsidian for one: each note a source, with the pictures it shows in it. A
+  paper's LaTeX files make one source, and so do the days of a Slack channel.
 - Tables recovered from the file's structure, from ruling lines, from where their figures stand in PDFs that print
   them without rules, and, with the optional layout service (Docling Serve), any others such PDFs hold. The cells are
   filled with the PDF's own text, every piece of it once.

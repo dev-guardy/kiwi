@@ -12,6 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ApiError, languageHeader } from '../../api';
 import { tNow } from '../../i18n';
 import { at } from '../../space';
+import { gathered } from './gather';
 import type { Picked } from './pick';
 import { alreadySending } from './sending';
 import { hashOf } from './sha256';
@@ -264,8 +265,9 @@ export function useCheck(collectionId: string, containers: ReadonlySet<string>) 
   }, [collectionId, work]);
 
   const add = useCallback(
-    (picked: Picked[]) => {
-      if (!picked.length) return;
+    async (chosen: Picked[]) => {
+      if (!chosen.length) return;
+      const picked = await gathered(chosen);
       now.current = [...now.current, ...picked.map((p) => ({ id: `f${++ids}`, file: p.file, path: p.path }))];
       setCands(now.current);
       void work();

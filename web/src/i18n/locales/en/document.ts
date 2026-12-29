@@ -47,6 +47,12 @@ export const document = {
   'sources.kind.invoice': 'Invoice',
   'sources.kind.receipt': 'Receipt',
   'sources.kind.patent': 'Patent',
+  'sources.kind.news_article': 'News article',
+  'sources.kind.blog_post': 'Blog post',
+  'sources.kind.photo': 'Photo',
+  'sources.kind.screenshot': 'Screenshot',
+  'sources.kind.diagram': 'Diagram',
+  'sources.kind.poster': 'Poster',
   'sources.kind.document': 'Document',
   'sources.kind.other': 'Other',
 

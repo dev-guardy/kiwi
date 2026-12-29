@@ -385,6 +385,32 @@ export const ko = {
     /** Why a file could not be read, and what was lost while reading one. Kept with the version and shown to whoever uploaded it. */
     parse: {
       noBody: '문서에서 읽을 수 있는 본문을 찾지 못함',
+      /** The tables a calendar and an address book are read as (parse/cards.ts). */
+      cards: {
+        calendar: '일정',
+        contacts: '연락처',
+        event: ['일정', '날짜', '시간', '반복', '장소', '주최', '참석', '상태', '내용'],
+        person: ['이름', '소속', '직책', '전화', '이메일', '주소', '생일', '메모'],
+        untitled: '제목 없음',
+        cancelled: '취소',
+        every: (step: string, n: number) => {
+          const unit = ({ DAILY: '일', WEEKLY: '주', MONTHLY: '개월', YEARLY: '년' } as Record<string, string>)[step];
+          if (!unit) return '반복';
+          return n > 1
+            ? `${n}${unit}마다`
+            : ({ 일: '매일', 주: '매주', 개월: '매월', 년: '매년' } as Record<string, string>)[unit]!;
+        },
+        weekday: (code: string) => {
+          const [, n, d] = /^([+-]?\d+)?([A-Z]{2})$/.exec(code) ?? [];
+          const day = (
+            { MO: '월', TU: '화', WE: '수', TH: '목', FR: '금', SA: '토', SU: '일' } as Record<string, string>
+          )[d ?? ''];
+          if (!day) return code;
+          return `${n ? (n.startsWith('-') ? '마지막 ' : `${Number(n)}번째 `) : ''}${day}요일`;
+        },
+        until: (day: string) => `${day}까지`,
+        times: (n: number) => `${n}회`,
+      },
       unsupported: (ext: string) => `지원하지 않는 파일 형식${ext ? ` (.${ext})` : ''}`,
       saveAs: (ext: string, as: string) => `.${ext} 파일은 읽을 수 없음. .${as} 파일로 내보내 올리기`,
       legacyOffice: (ext: string) => `읽을 수 없는 오피스 형식 (.${ext}). 한글·워드·엑셀·파워포인트 문서가 아님`,
@@ -1336,7 +1362,7 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 - 문서를 몇 가지 틀에 끼워 맞추지 않는다. 규정, 논문, 증권사 리포트, 발표자료, 회의록, 제품 설명서, 교육자료, 계약서, 데이터 표는 구조와 성격이 다르다. 그 문서에 실제로 해당하는 항목만 채운다.
 
 항목
-- kinds: 문서의 종류. 짧은 영어 소문자 이름으로, 가능성이 큰 것부터 1~3개. 흔히 쓰는 이름: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent. 들어맞는 것이 없으면 알맞은 이름을 새로 짓는다. 성격이 섞인 문서(부록으로 규정을 단 보고서 등)는 여럿을 쓴다.
+- kinds: 문서의 종류. 짧은 영어 소문자 이름으로, 가능성이 큰 것부터 1~3개. 흔히 쓰는 이름: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent, news article, blog post, photo, screenshot, diagram, poster. 들어맞는 것이 없으면 알맞은 이름을 새로 짓는다. 성격이 섞인 문서(부록으로 규정을 단 보고서 등)는 여럿을 쓴다.
 - title: 문서가 스스로 내건 제목. 표지에서 크게 인쇄된 줄이 제목인 경우가 많지만, 회사명이나 쪽 머리글이 더 크게 찍혀 있기도 하다. 보고서는 발행처가 붙인 표제(헤드라인)를 인쇄된 그대로, 앞에 아무것도 붙이지 않고 쓴다. 표제와 따로 인쇄된 대상은 cover_subject에 적는다. 쪽 머리글("COMPANY", "Company Update", "산업분석" 같은 것), 투자의견과 목표주가, 날짜, 글머리표(•, ◼)로 시작하는 요약 문장, 작성자 줄은 제목이 아니다. 발행처와 날짜는 제목에 붙이지 않고 따로 적는다. 표의 머리 행과 목차라는 말("목차", "CONTENTS")은 제목이 아니다. 문서의 한 부분에 붙은 소제목은 문서 전체의 제목이 아니다(강의 계획서 맨 앞의 "수업 시간", 해마다 내는 서한의 첫 장 제목). 전체에 붙은 제목이 인쇄되어 있지 않으면 title을 쓰지 않고 described_title을 쓴다. 웹 페이지의 제목은 막대나 줄표 뒤에 메뉴와 사이트 이름이 이어지는 일이 많다. 그 이름들은 뺀다("이용 시간 | 가람도서관 | 가람시"는 "가람도서관 이용 시간"). 같은 이름의 자료가 여럿 있을 만한 제목은 그것만으로 무엇인지 알 수 없다("사용설명서", "본회의 회의록 제1호", "Publication 12", "고시 제2024-1호", "개요"). 그럴 때는 무엇의 것인지, 몇 회·몇 판인지, 언제 것인지(회의록, 해마다 내는 서한, 월간 보고서), 무엇을 정한 것인지 말하는 표지의 다른 줄을 인쇄된 그대로 이어 하나의 제목으로 쓴다("제12회 가람시의회(임시회) 본회의 회의록 제1호", "가람 세탁기 GR-100 사용설명서"). 그런 줄이 표지에 없으면 그대로 둔다. 곁에 "tells"를 적는다: 문서 천 개의 목록에서 이 제목만 본 사람이 무엇에 관한, 무엇의 문서인지 알면 true("밤에 배를 대는 법", "가람 세탁기 GR-100 사용설명서"), 모르면 false("사용설명서 10066", "항만본부고시 제2024-31호", "주요 정보", "분기 보고서").
 - cover_subject: 표지가 표제와 다른 줄에, 문서가 다루는 하나의 회사·제품·기관을 인쇄했을 때만(흔히 코드와 함께, "NAVER (035420)", "현대차 (005380)"처럼) 그 이름을 표지에 인쇄된 그대로 쓴다. 표지에 그런 이름이 없거나, 여러 대상을 다루는 문서(업종·시장·전략 보고서)이거나, 이름이 표제 안에만 있으면 쓰지 않는다. 본문에서 짐작해 쓰지 않는다.
 - described_title: 제목만으로 무엇에 관한 문서인지 알 수 없을 때, 무엇의 것인지 또는 무엇을 담았는지 말하는 짧은 명사구. 두 경우다. (1) "tells"가 false다(제목이 종류나 번호만 말한다: "사용설명서", "고시 제2024-1호", "회의록"): 무엇의 것인지, 무엇을 정한 것인지를 문서에 적힌 이름과 문서의 언어로 40자 이내로 쓴다("가람 세탁기 GR-100", "방파제 설계기준과 등대 표준시방서 개정"). (2) 스스로 내건 제목이 없다(데이터 파일, 표만 있는 파일, 제목 없는 메모, 편지): 누가 언제 낸 무엇인지, 또는 열이나 줄이 무엇을, 무엇에 대해, 어디에 대해 기록하는지 중립적으로 60자 이내로 쓴다("가람해운 2025년 주주 서한"). 제목이 무엇에 관한 것인지 스스로 말하면 쓰지 않는다.
@@ -1778,7 +1804,7 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
         `${x.notes.length ? `[알림]\n${x.notes.join('\n')}\n\n` : ''}[자료]\n${x.passages}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}${x.language ? `\n\n[답할 언어]\n${x.language}` : ''}`,
       /** Said last, of a question that is not in the wiki's language: beside pages of Korean its answer turns Korean. */
       language: ({ name, noting }: { name?: string | undefined; noting?: boolean | undefined }) =>
-        `질문은 ${name ? `${name}로` : '한국어가 아닌 말로'} 쓰였다. [자료]가 어느 언어로 쓰였든 답 전체를 질문과 같은 언어로 쓴다. 이름·번호·수치는 자료에 적힌 대로 옮긴다. ${noting ? '"근거:"와 "답:"이라는 말은 한국어 그대로 둔다. ' : ''}어느 자료에도 답이 없으면 다음 문장을 한국어 그대로 맨 앞에 쓴다: "${NO_ANSWER}"`,
+        `질문은 ${name ? `${name}로` : '한국어가 아닌 말로'} 쓰였다. [자료]가 어느 언어로 쓰였든 답 전체를 질문과 같은 언어로 쓴다. 용어도 그 언어의 말로 옮기고, 꼭 필요하면 자료의 말을 처음 한 번만 괄호에 적는다. 번호·수치는 자료에 적힌 대로 쓴다. ${noting ? '"근거:"와 "답:"이라는 말은 한국어 그대로 둔다. ' : ''}어느 자료에도 답이 없으면 다음 문장을 한국어 그대로 맨 앞에 쓴다: "${NO_ANSWER}" 그 뒤에 말을 더하면, 무엇이 자료에 없고 가까운 것으로 무엇이 있는지를 질문과 같은 언어로 쓴다.`,
       /** Asked again: what the first reply stated that no source has (api/answer.ts). */
       again: (figures: string[]) =>
         `앞서 쓴 답에 자료 어디에도 없는 수치가 있었다: ${figures.join(', ')}. 자료에 적힌 수치만 쓴다. 조·항·쪽의 번호가 자료에 없으면 그 번호만 빼고 내용은 그대로 답한다. 묻는 수치가 자료에 없으면 없다고 말하고, 자료가 말하는 가까운 내용만 알려 준다.`,

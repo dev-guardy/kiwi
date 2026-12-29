@@ -16,6 +16,8 @@ COPY server/package.json server/
 COPY web/package.json web/
 RUN pnpm install --frozen-lockfile --filter @kiwi/web
 COPY web ./web
+# What belongs together among the files of a folder is told by one set of rules, here and on the server.
+COPY server/src/ingest/pack.ts ./server/src/ingest/pack.ts
 RUN pnpm --filter @kiwi/web build
 # nginx knows a file by its extension, and has none for a module script (.mjs): it would go out as plain bytes, which no
 # browser runs. The build names them .js (web/vite.config.ts).

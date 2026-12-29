@@ -12,6 +12,7 @@ import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage } from '../util/log.ts';
+import { together } from './together.ts';
 
 /** One file taken out of an archive or a mail, and what became of it. */
 export interface MemberResult {
@@ -278,7 +279,7 @@ async function registerMembers(
 
 async function registerArchive(input: UploadInput): Promise<UploadResult> {
   const { members, skipped } = unpack(input.data, input.filename);
-  const results = await registerMembers(input, 'archive', members, config.parse.archiveFiles);
+  const results = await registerMembers(input, 'archive', together(members, input.filename), config.parse.archiveFiles);
   results.push(...leftOut(skipped));
   const taken = results.filter((r) => r.ok && r.versionId);
   if (!taken.length) {

@@ -13,17 +13,20 @@ import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { opensItem } from '../segment/grammar.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { decodeHtmlEntities, htmlLines, warningsOf } from './html.ts';
+import { mathIn } from './tex-math.ts';
 import type { Line, ParsedFile } from './types.ts';
 
 /** The fields set above the text, between two lines of dashes. */
 const FRONT = /^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
 const FIELD = /^([\p{L}\p{N}_ .-]{1,40}):[ \t]*(.*)$/u;
 const TITLED = /^(?:title|제목)$/i;
+/** What a field tells the program that shows the text: its looks and its address, nothing about what is written. */
+const OF_THE_PAGE = /^(?:css_?class(?:es)?|layout|permalink|slug|banner|cover)$/i;
 const FENCE = /^\s*(?:>\s*)*(`{3,}|~{3,})\s*(\S?)/;
 /** A line this wide (a letter of Hangul counts two) was broken by an editor's margin, not by its writer. */
 const WRAPPED = 60;
 /** What one note calls another by, in editors that link notes: "[[출장 규정|규정]]", "![[도면.png]]". */
-const NOTE_LINK = /(!?)\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g;
+const NOTE_LINK = /(`+)(?:(?!\1).)+\1|(!?)\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g;
 /** What a site generator puts its own parts in with: "{{< note >}}", "{{< tooltip text="등대" id="lamp" >}}", "{{% tab %}}". */
 const SHORTCODE = /\{\{\s*(?:<|%)\s*(\/?)\s*([\w.-]+)\s*([^{}]*?)\s*\/?\s*(?:>|%)\s*\}\}/g;
 /** The words a part shows are in one of these, or else what it names stands for them ("term_id="mooring-line""). */
@@ -31,6 +34,13 @@ const SHOWN = /\b(?:text|title|name|caption|label|alt)\s*=\s*(?:"([^"]*)"|'([^']
 const NAMES = /\b\w*id\s*=\s*"([\p{L}\p{N}_ -]+)"/u;
 /** What a site is told of a heading or a block, and no reader: its anchor, its class ("## Pausing a lamp {#pausing}", "{: .note}"). */
 const ATTRIBUTES = /(?<=^\s*#{1,6}\s.*\S)\s*\{:?\s*[#.][^{}\n]*\}\s*$|^\s*\{:\s*[#.\w][^{}\n]*\}\s*$/;
+/**
+ * What an editor of notes keeps for itself and shows no reader: a remark between two and two percent signs, within a line
+ * or over several, and the name another note finds a paragraph by (" ^4f2a1c" at its end).
+ */
+const REMARK = /(`+)(?:(?!\1).)+\1|%%[^%\n]+%%/g;
+const REMARK_OPENS = /^\s*%%\s*$/;
+const NAMED_BLOCK = /(?:^|(?<=\S)\s+)\^(?=[\w-]*[\d-])[\w-]{4,}\s*$/;
 /** The kind set before a callout: "> [!note] 제목". */
 const CALLOUT = /^(\s*(?:>\s*)+)\[!\w+\][+-]?\s*/;
 /** Bold, but in what is quoted as code. */
@@ -79,7 +89,8 @@ function fieldsOf(front: string): { title?: string; lines: Line[] } {
       const value = bare(top[2]!);
       name = top[1]!.trim();
       folded = /^[|>][+-]?\s*$/.test(top[2]!.trim());
-      if (!TITLED.test(name)) listed = value ? [value] : [];
+      if (OF_THE_PAGE.test(name)) name = '';
+      else if (!TITLED.test(name)) listed = value ? [value] : [];
       else [title, name] = [value || undefined, ''];
       continue;
     }
@@ -102,6 +113,7 @@ function fieldsOf(front: string): { title?: string; lines: Line[] } {
 function plainMarkdown(text: string): string {
   const lines = text.split('\n');
   let fence: string | undefined;
+  let remark = false;
   return lines
     .map((line, i) => {
       const [, f, told] = FENCE.exec(line) ?? [];
@@ -111,8 +123,15 @@ function plainMarkdown(text: string): string {
         return line;
       }
       if (fence) return line;
+      if (REMARK_OPENS.test(line) && (remark || lines.slice(i + 1).some((l) => REMARK_OPENS.test(l)))) {
+        remark = !remark;
+        return '';
+      }
+      if (remark) return '';
       const said = line
         .replace(ATTRIBUTES, '')
+        .replace(REMARK, (m, code?: string) => (code ? m : ''))
+        .replace(NAMED_BLOCK, '')
         .replace(CALLOUT, '$1')
         .replace(SHORTCODE, (m, closes: string, _part: string, told: string, at: number) => {
           if (closes) return '';
@@ -123,8 +142,11 @@ function plainMarkdown(text: string): string {
             ? ''
             : (NAMES.exec(told)?.[1]?.replace(/[-_]/g, ' ') ?? '');
         })
-        .replace(NOTE_LINK, (_m, picture: string, to: string, shown?: string) => (picture ? '' : (shown ?? to)))
-        .replace(/==(?=\S)([^=\n]+?)(?<=\S)==/g, '$1')
+        // What is quoted as code shows how a link is typed, and is none.
+        .replace(NOTE_LINK, (m, code?: string, picture?: string, to?: string, shown?: string) =>
+          code ? m : picture ? '' : (shown ?? to!),
+        )
+        .replace(/(`+)(?:(?!\1).)+\1|==(?=\S)([^=\n]+?)(?<=\S)==/g, (m, _tick, marked?: string) => marked ?? m)
         .replace(/<\/img>/gi, '')
         // "**국가(정부)**는": before a letter, a mark after a bracket does not end what is bold.
         .replace(BOLD, (m, _tick, shown: string | undefined) => shown ?? m)
@@ -139,6 +161,48 @@ function plainMarkdown(text: string): string {
     })
     .join('\n');
 }
+
+/** What stands between dollar signs in a line, or over several between two and two, as text; and nothing in what is quoted as code. */
+function withFormulas(text: string): string {
+  if (!/\$|\\[([]/.test(text)) return text;
+  const out: string[] = [];
+  let kept: string[] = [];
+  const flush = () => {
+    if (!kept.length) return;
+    out.push(
+      kept
+        .join('\n')
+        .split(/(`+[^`\n]*`+)/)
+        .map((part, i) =>
+          i % 2
+            ? part
+            : mathIn(part, (said, own) => {
+                const shown = said.replace(/[*_`[\]|]/g, '\\$&').replace(/</g, '&lt;');
+                return own ? `\n\n${shown}\n\n` : shown;
+              }),
+        )
+        .join(''),
+    );
+    kept = [];
+  };
+  let fence: string | undefined;
+  for (const line of text.split('\n')) {
+    const f = FENCE.exec(line)?.[1];
+    if (f && !fence) {
+      flush();
+      fence = f;
+      out.push(line);
+    } else if (fence) {
+      if (f && f[0] === fence[0] && f.length >= fence.length) fence = undefined;
+      out.push(line);
+    } else kept.push(line);
+  }
+  flush();
+  return out.join('\n');
+}
+
+/** A picture kept in the text itself, under the name the text shows it by, or where it is shown. */
+const KEPT_PICTURE = /^(\[[^\]\n]+\]:[ \t]*)(data:image\/\S+)[ \t]*$|(\]\()(data:image\/[^\s)]+)(?=\))/gm;
 
 /** Links with where they lead, and pictures kept elsewhere by their words. */
 const said = (html: string): string =>
@@ -157,17 +221,27 @@ const said = (html: string): string =>
     });
 
 export async function parseMarkdown(data: Uint8Array): Promise<ParsedFile> {
-  const text = splitLines(decodeText(data).replace(/^\uFEFF/, '')).join('\n');
+  // Pictures stand aside while the text is read: letter by letter, a photograph takes longer than all the rest.
+  const pictures: string[] = [];
+  const text = splitLines(decodeText(data).replace(/^\uFEFF/, ''))
+    .join('\n')
+    .replace(KEPT_PICTURE, (_m, label?: string, named?: string, opens?: string, shown?: string) => {
+      pictures.push(named ?? shown!);
+      return `${label ?? opens}data:,${pictures.length - 1}`;
+    });
   const front = FRONT.exec(text);
   const fields = front ? fieldsOf(front[1]!) : undefined;
-  const html = micromark(plainMarkdown(fields ? text.slice(front![0].length) : text), {
+  const html = micromark(plainMarkdown(withFormulas(fields ? text.slice(front![0].length) : text)), {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
     // Lines set in by four spaces are the items of an item in what people write, not a program.
     extensions: [gfmTable(), gfmFootnote(), { disable: { null: ['codeIndented'] } }],
     htmlExtensions: [gfmTableHtml(), gfmFootnoteHtml({ label: ' ', backLabel: '' })],
   });
-  const r = await htmlLines(said(html), { ordinal: '.' });
+  const r = await htmlLines(
+    said(html).replace(/(<img src=")data:,(\d+)(?=")/g, (_m, tag: string, n: string) => tag + pictures[Number(n)]),
+    { ordinal: '.' },
+  );
   return {
     format: 'md',
     lines: [...(fields?.lines ?? []), ...r.lines],

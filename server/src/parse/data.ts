@@ -7,6 +7,7 @@
  * line, "name: value". The brackets, quotes and tags are the file's and not what it says.
  */
 import { words } from '../content/index.ts';
+import { conversation, messagesOf } from './chat.ts';
 import { decodeText, looksBinary, splitLines } from './encoding.ts';
 import { htmlLines } from './html.ts';
 import { rowsAsTable, type SheetLimits, sheetLimits } from './sheet.ts';
@@ -138,6 +139,11 @@ async function say(v: Value, r: Reading, level: number, name = ''): Promise<void
     // One record is a thing with its fields, and no table.
     if (v.length === 1) return say(v[0]!, r, level, name);
     if (v.every(isFields)) {
+      const messages = messagesOf(v);
+      if (messages) {
+        r.lines.push(...conversation(messages, Math.min(HEADINGS, level)));
+        return;
+      }
       head(name);
       const { columns, rows } = columnsOf(v);
       const long = rows.filter((row) => row.some((c) => c.length > LONG)).length;

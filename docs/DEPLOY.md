@@ -467,7 +467,7 @@ docker compose logs worker | grep inbox
 - The folder is mounted read-only into the worker containers (as `/inbox` inside). It must exist beforehand and be readable by the container user (uid 1000). If the path does not exist, Docker creates an empty folder owned by root.
 - Mount network shares (NFS, SMB) on the host first and give that path.
 - Files directly under `WATCH_DIR` go to the default collection; files under `WATCH_DIR/<collection name>/` go to that collection. A subfolder with no collection of the same name is ignored, and the log says `folder names no collection`. Make the collection in the console first.
-- The folder is scanned every 5 seconds. A file still being copied is accepted once its size is the same twice in a row, so processing starts about 10 seconds after saving.
+- The folder is scanned every 5 seconds. A file still being copied is accepted once its size is the same twice in a row, so processing starts about 10 seconds after saving. A picture waits a minute when there are notes or web pages in the folder, for the one that shows it to come ([FORMATS.md](FORMATS.md#files-that-belong-together)).
 - The file of a source removed in the app is remembered and does not come back in even if it is still in the folder. Uploading the same file by hand in the app takes it in again.
 - With several workers the same file still comes in once.
 

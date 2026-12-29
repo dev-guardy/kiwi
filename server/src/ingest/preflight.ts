@@ -34,6 +34,7 @@ import { UnsupportedFormat } from '../parse/types.ts';
 import { aiPublish } from '../settings.ts';
 import { mapLimit } from '../util/concurrency.ts';
 import { sha256 } from '../util/ids.ts';
+import { together } from './together.ts';
 
 export interface PreflightFile {
   /** The name as sent; it may carry a folder path ("규정/2026/복무규정.hwp"). */
@@ -270,7 +271,7 @@ export async function preflight(
       try {
         const { members, skipped } = unpack(data, name);
         item.members = [];
-        for (const m of members) item.members.push(await look(m.path, m.data, depth + 1, hashOut));
+        for (const m of together(members, name)) item.members.push(await look(m.path, m.data, depth + 1, hashOut));
         for (const s of skipped) item.members.push(refuse(s.name, null, s.reason));
       } catch {
         return { ...item, supported: false, reason: 'damaged' };

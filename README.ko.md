@@ -333,8 +333,11 @@ RAG는 질문과 가장 비슷해 보이는 글 조각 몇 개로 답한다. 조
 **자료 읽기**
 
 - PDF, 한글(HWP, HWPX), 워드, 파워포인트, 엑셀, 비지오, 오픈도큐먼트, Pages와 Keynote, 웹 페이지, 메일(아웃룩과 메일함
-  포함), 녹음과 영상, 자막, 전자책, 노트북, Markdown, reStructuredText, AsciiDoc, 일반 텍스트, CSV, JSON과 XML, 그림과 휴대폰 사진(HEIC),
+  포함), 녹음과 영상, 자막, 전자책, 노트북, Markdown, LaTeX, reStructuredText, AsciiDoc, 일반 텍스트, 메신저 대화 내보내기(Slack, WhatsApp,
+  카카오톡, IRC), 일정과 연락처 파일, CSV, JSON과 XML, 그림과 휴대폰 사진(HEIC),
   이들을 묶은 압축 파일과 그 안의 압축 파일까지([docs/FORMATS.md](docs/FORMATS.md)). 이름이 무엇이든 실제 내용대로 읽는다.
+- Obsidian 같은 노트 폴더는 통째로 끌어 놓으면 노트마다 자료 하나가 되고, 노트에 넣은 그림은 그 안에 들어간다.
+  LaTeX 논문의 여러 파일도, Slack 채널의 날짜별 파일도 자료 하나로 묶는다.
 - 표는 파일의 구조와 괘선에서, 괘선 없이 인쇄한 PDF에서는 숫자가 선 자리에서 되살린다. 레이아웃 서비스(Docling Serve,
   선택)가 있으면 그 밖의 괘선 없는 표도 되살린다. 칸은 PDF 자체의 글자로, 모든 조각을 한 번씩 채운다.
 - 녹음과 영상은 받아쓰기 서비스(OpenAI 호환, 선택)가 글로 옮긴다. 글은 말한 내용을 출처로 달고, 출처를 누르면 그 순간부터

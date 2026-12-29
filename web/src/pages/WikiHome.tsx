@@ -16,7 +16,7 @@ import { KeepJoined, Restricted, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { useRead } from '../reads';
 import { wikiRead } from '../routes';
-import { DOC_TYPES, fmtNum, pageKindLabel } from '../util';
+import { fmtNum, pageKindLabel } from '../util';
 import { kindName } from './source/words';
 import '../social.css';
 
@@ -71,7 +71,7 @@ export function WikiHomePage() {
   const popular = useRead<{ pages: Array<{ id: string; title: string; short_title: string; context: string | null }> }>(
     '/api/popular?limit=8&of=wiki',
   );
-  const kindWord = (k: string) => (k === 'other' ? t('wiki.other') : DOC_TYPES[k] ? t(DOC_TYPES[k]!) : k);
+  const kindWord = (k: string) => (k === 'other' ? t('wiki.other') : kindName(t, k));
   const kind = front?.kind ?? '';
   const more = useMore(front);
   const heading = kind ? kindWord(kind) : t('wiki.title');
@@ -332,7 +332,7 @@ function Kinds({ front, across = false }: { front: WikiFront | undefined; across
         {front?.kinds.map(({ kind: k, n }) =>
           item(
             `/wiki?kind=${encodeURIComponent(k)}`,
-            k === 'other' ? t('wiki.other') : DOC_TYPES[k] ? t(DOC_TYPES[k]!) : k,
+            k === 'other' ? t('wiki.other') : kindName(t, k),
             n,
             front.kind === k,
           ),

@@ -9,6 +9,7 @@
  * whatever happens here.
  */
 import { post } from '../../api';
+import { gathered } from '../upload/gather';
 import type { Picked } from '../upload/pick';
 import { hashOf } from '../upload/sha256';
 
@@ -37,11 +38,12 @@ const PER_REQUEST = 100;
 
 export async function checkFiles(
   collectionId: string,
-  picked: Picked[],
+  chosen: Picked[],
   onProgress: (done: number) => void,
   /** False: these files may not be shown. What is here already is not sent again, and is not to be shown either. */
   shown = true,
 ): Promise<{ send: Picked[]; skipped: Skipped[] }> {
+  const picked = await gathered(chosen);
   const hashes: string[] = [];
   for (const [i, p] of picked.entries()) {
     try {

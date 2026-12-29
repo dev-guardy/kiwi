@@ -221,6 +221,8 @@ export async function writeAnswer(
   const none = prompts.answer.none;
   const bare = (text: string) => text.trim().replace(/^["“”]+|["“”]+$/g, '');
   const { nothing } = prompts.answer;
+  /** That word is in the wiki's own language: to one who asked in another, what comes after it says the same. */
+  const forAsker = (text: string) => (asked.language ? text.replace(none, '').replace(/^[\s"“”]+/, '') : text);
   const saysNone = (text: string) => {
     const said = bare(text);
     return said.startsWith(none.replace(/[.。]$/, '')) || (nothing.begins.test(said) && nothing.sentence.test(said));
@@ -283,7 +285,7 @@ export async function writeAnswer(
         // The last word that nothing answers goes on to what comes near, with its source, or to nothing worth telling:
         // "the sources discuss restart policies and a court case, but none mentions mooring".
         if (saysNone(held) && !CITES.test(held)) return;
-        text = held;
+        text = forAsker(held);
         held = null;
       }
       out.push(text);
@@ -307,7 +309,7 @@ export async function writeAnswer(
       signal,
     );
     const empty = held !== null && saysNone(held);
-    const near = empty && CITES.test(held!) ? held! : '';
+    const near = empty && CITES.test(held!) ? forAsker(held!) : '';
     if (held && !empty) out.push(held);
     return { empty, near, ...out.end(), unanswered: noted?.end() === true };
   };

@@ -12,8 +12,10 @@
  * see `mailAttachments` and ingest/upload.ts. Nothing a mail points to outside itself
  * is fetched.
  */
+
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { parseCalendar } from './cards.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { declaredCharset, htmlLines } from './html.ts';
@@ -249,12 +251,19 @@ const SIGNATURES = new Set([
   'application/pgp-keys',
 ]);
 
+/** A calendar that asks, answers or calls off is a part of the letter; one that only lists its events is a file of its own. */
+const isInvitation = (p: Part): boolean =>
+  (p.type === 'text/calendar' || /\.ics$/i.test(nameOf(p) ?? '')) &&
+  /^METHOD:(?!PUBLISH)/im.test(Buffer.from(p.body.subarray(0, 2000)).toString('latin1'));
+
 interface Mail {
   root: Part;
   body?: Part;
   /** Pictures the body shows, by cid: address and by location. */
   resources: Map<string, Uint8Array>;
   attachments: Array<{ name: string; data: Uint8Array; type: string }>;
+  /** What it asks its readers to come to, which mail programs send beside the letter, often twice. */
+  invitation?: Uint8Array;
   /** Parts beyond the limit, not read. */
   skipped: number;
 }
@@ -277,8 +286,13 @@ function readMail(data: Uint8Array): Mail {
   const html =
     body?.type === 'text/html' ? decodeCharset(body.body, body.params.charset ?? declaredCharset(body.body)) : '';
   const attachments: Mail['attachments'] = [];
+  let invitation: Uint8Array | undefined;
   let n = 0;
   for (const l of leaves(root)) {
+    if (isInvitation(l)) {
+      invitation ??= l.body;
+      continue;
+    }
     if (l === body || SIGNATURES.has(l.type) || l.type.startsWith('multipart/')) continue;
     const id = l.headers.get('content-id')?.replace(/[<>]/g, '').trim();
     const shown = !!id && html.includes(`cid:${id}`);
@@ -290,7 +304,7 @@ function readMail(data: Uint8Array): Mail {
     const ext = forwarded ? 'eml' : (l.type.split('/')[1] ?? 'bin').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
     attachments.push({ name: name || `attachment-${n}.${ext}`, data: l.body, type: l.type });
   }
-  return { root, body, resources, attachments, skipped: count.skipped };
+  return { root, body, resources, attachments, invitation, skipped: count.skipped };
 }
 
 /** A mail as a mail program sends it: one saved from Outlook is made into that first (msg.ts). */
@@ -357,6 +371,7 @@ export async function parseMail(file: Uint8Array, format: 'eml' | 'msg' | 'mht')
     const flowed = /^flowed$/i.test(body.params.format ?? '') && { delsp: /^yes$/i.test(body.params.delsp ?? '') };
     lines.push(...letterLines(decodeCharset(body.body, body.params.charset), flowed || undefined));
   }
+  if (mail.invitation) lines.push(...(await parseCalendar(mail.invitation)).lines);
   if (mail.skipped) stats.partsSkipped = mail.skipped;
   if (format !== 'mht' && mail.attachments.length)
     lines.push({ text: `${words.parse.mail.attachments}: ${mail.attachments.map((a) => a.name).join(', ')}` });

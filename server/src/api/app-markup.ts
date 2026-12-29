@@ -260,11 +260,11 @@ const timeAgo = (t: Translate, at: Date, cls?: string): string =>
 export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
   const { front } = view;
   const num = new Intl.NumberFormat(t.locale);
-  const kindWord = (k: string) => (k === 'other' ? t('page.wiki.front.other') : (sourceKindWord(t, k) ?? k));
+  const kindWord = (k: string) => (k === 'other' ? t('page.wiki.front.other') : kindLabel(k, t));
   // What a source is, as named where there is no word for it; nothing where nobody has said.
   const whatIs = (s: { kinds: string[] }) => {
     const named = s.kinds[0] ?? 'document';
-    return named === 'document' || named === 'other' ? '' : asPageTitle(sourceKindWord(t, named) ?? named);
+    return named === 'document' || named === 'other' ? '' : asPageTitle(kindLabel(named, t));
   };
   const href = (id: string, title: string) => esc(encodeURI(view.articlePath(id, title)));
   const kind = front.kind ?? '';
@@ -749,15 +749,7 @@ export function infoboxHtml(
   asOf: string | null | undefined,
 ): string {
   const kindCode = doc.kind ?? doc.doc_type ?? '';
-  const kind = kindCode
-    ? (sourceKindWord(
-        t,
-        kindCode
-          .trim()
-          .toLowerCase()
-          .replace(/[\s_]+/g, ' '),
-      ) ?? kindCode)
-    : '';
+  const kind = kindCode ? kindLabel(kindCode, t) : '';
   const row = (label: string, value: string) => `<tr><th scope="row">${esc(label)}</th><td>${value}</td></tr>`;
   const quiet = (text: string) => `<span class="infobox-quiet">${esc(text)}</span>`;
   const dates = [doc.issued, doc.effective === doc.issued ? null : doc.effective].filter((d) => !!d);

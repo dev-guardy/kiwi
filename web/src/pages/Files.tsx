@@ -99,7 +99,7 @@ export function FilesPage() {
 
   const take = (p: Picking) => {
     setCapped(p.capped);
-    check.add(p.picked);
+    void check.add(p.picked);
   };
   const choose = (id: string) =>
     setParams(

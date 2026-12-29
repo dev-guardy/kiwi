@@ -18,17 +18,22 @@ import type { Key, Translate } from '../../i18n';
 import { closedUp, unitOfFormat, withoutPlace } from '../../passage';
 import { DOC_TYPES, fmtDate } from '../../util';
 
-/** A source's kind in the reader's words; a kind outside the vocabulary (server ingest/kinds.ts) is shown as it was named. */
+/**
+ * A source's kind in the reader's words. One outside the vocabulary is shown as it was named, in
+ * English; in another language, by the word its name ends in (server ingest/kinds.ts, kindLabel).
+ */
 export function kindName(t: Translate, kind: string | null | undefined): string {
   if (!kind) return '';
-  const key =
-    DOC_TYPES[
-      kind
-        .trim()
-        .toLowerCase()
-        .replace(/[\s_]+/g, ' ')
-    ];
-  return key ? t(key) : kind;
+  const named = kind
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, ' ');
+  for (let rest = named; rest; rest = rest.split(' ').slice(1).join(' ')) {
+    const key = DOC_TYPES[rest];
+    if (key) return t(key);
+    if (t.locale === 'en') break;
+  }
+  return kind;
 }
 
 /** "2026.03.03 · 발행일": the content date with which date it is. */

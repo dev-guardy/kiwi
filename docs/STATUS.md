@@ -40,7 +40,7 @@ the entry says so.
 | Checking an installation | `cli check`: database, search engine, every configured model and service, without printing a secret | `check.test.ts` |
 | A database or worker that restarts | API answers 503 with `Retry-After` and reconnects; processes wait for the database at start; a stopping worker hands back what it could not finish, and tasks stranded by a worker killed outright run again after their lease | `db-outage.test.ts`, `worker-stop-db.test.ts` and a drill on a throwaway stack ([DEPLOY.md](DEPLOY.md#when-the-database-restarts)) |
 | Deployment | Single-host Docker Compose, offline bundle | Images built in CI; [DEPLOY.md](DEPLOY.md) |
-| Watched folder | Files dropped into a folder are taken in, one subfolder per collection | Run by hand during development; no automated test |
+| Watched folder | Files dropped into a folder are taken in, one subfolder per collection | `watched-folder-db.test.ts` |
 
 ## Partly implemented
 

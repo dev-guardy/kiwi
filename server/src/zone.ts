@@ -4,6 +4,7 @@
  * answers until nine. Such a one goes by the zone of an administrator's browser, the first to open it, and keeps it.
  */
 import { getSetting, setSetting } from './settings.ts';
+import { isZone } from './util/day.ts';
 import { errorMessage, log } from './util/log.ts';
 
 export const ZONE_KEY = 'time.zone';
@@ -11,14 +12,6 @@ const zoneNow = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 const UNSET = new Set(['UTC', 'Etc/UTC', 'GMT', 'Etc/GMT']);
 /** Told by TZ, or by the machine's own clock. Asked before anything here changes it. */
 const told = !!process.env.TZ || !UNSET.has(zoneNow());
-
-export function isZone(name: string): boolean {
-  try {
-    return !!new Intl.DateTimeFormat('en', { timeZone: name });
-  } catch {
-    return false;
-  }
-}
 
 /** Whether nobody has said yet where this installation stands. */
 export const wantsZone = async (): Promise<boolean> => !told && !(await getSetting<string | null>(ZONE_KEY, null));

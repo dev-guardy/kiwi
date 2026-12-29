@@ -292,6 +292,40 @@ export const en: Content = {
     /** Why a file could not be read, and what was lost while reading one. Kept with the version and shown to whoever uploaded it. */
     parse: {
       noBody: 'No readable text was found in the document.',
+      /** The tables a calendar and an address book are read as (parse/cards.ts). */
+      cards: {
+        calendar: 'Calendar',
+        contacts: 'Contacts',
+        event: ['Event', 'Date', 'Time', 'Repeats', 'Place', 'Organiser', 'With', 'Status', 'Notes'],
+        person: ['Name', 'Organisation', 'Title', 'Phone', 'Email', 'Address', 'Birthday', 'Notes'],
+        untitled: 'Untitled',
+        cancelled: 'cancelled',
+        every: (step: string, n: number) => {
+          const unit = ({ DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' } as Record<string, string>)[
+            step
+          ];
+          return unit ? `every ${n > 1 ? `${n} ${unit}s` : unit}` : 'again';
+        },
+        weekday: (code: string) => {
+          const [, n, d] = /^([+-]?\d+)?([A-Z]{2})$/.exec(code) ?? [];
+          const day = (
+            {
+              MO: 'Monday',
+              TU: 'Tuesday',
+              WE: 'Wednesday',
+              TH: 'Thursday',
+              FR: 'Friday',
+              SA: 'Saturday',
+              SU: 'Sunday',
+            } as Record<string, string>
+          )[d ?? ''];
+          if (!day) return code;
+          if (!n) return day;
+          return `${n.startsWith('-') ? 'last' : (['1st', '2nd', '3rd', '4th', '5th'][Number(n) - 1] ?? `${Number(n)}th`)} ${day}`;
+        },
+        until: (day: string) => `until ${day}`,
+        times: (n: number) => `${n} times`,
+      },
       unsupported: (ext) => `This file format is not supported${ext ? ` (.${ext})` : ''}.`,
       saveAs: (ext, as) => `.${ext} files cannot be read. Export the file as .${as} and upload that.`,
       legacyOffice: (ext) =>
@@ -1163,7 +1197,7 @@ Rules
 - Do not force the document into a few moulds. Regulations, papers, analyst reports, slide decks, minutes, product manuals, training material, contracts and data tables differ in structure and nature. Fill only the items that apply to this document.
 
 Items
-- kinds: what kind of document it is, as short lower-case English names, most likely first, one to three. Usual names: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent. If none fits, make up a fitting name. A mixed document (a report with a regulation as its annex) gets several.
+- kinds: what kind of document it is, as short lower-case English names, most likely first, one to three. Usual names: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent, news article, blog post, photo, screenshot, diagram, poster. If none fits, make up a fitting name. A mixed document (a report with a regulation as its annex) gets several.
 - title: the title the document gives itself. Often the line printed largest on the cover, but a company name or a page header may be printed larger. For a report, the headline its issuer gave it, exactly as printed, with nothing added in front: the subject printed apart from it goes in cover_subject. A page header ("COMPANY", "Company Update", "Sector Report"), a rating or target price, a date, a summary sentence that starts with a bullet (•, ◼) and an author line are not titles. The issuer and the date are separate items, not part of the title. A table's header row and the word over a list of contents ("CONTENTS") are not titles. A heading over one part of the document is not the title of the whole ("Class Meeting Times" at the head of a syllabus, the heading of the first chapter of a yearly letter): where the document prints none for the whole, leave title out and give described_title. The title of a web page often ends in the names of its section and its site, set off by bars or dashes: leave those off ("Opening hours | Garam Library | Garam City" is "Opening hours, Garam Library"). A title that many documents could carry does not say which one this is ("User manual", "Minutes No. 1", "Publication 12", "Overview"). Then join to it, exactly as printed, the other lines of the cover that say what it is of, which session, edition, day or year it is (minutes, a yearly letter, a monthly report), or what it sets out, and give them as one title ("Publication 12: Mooring Fees and Exemptions", "Garam GR-100 Washing Machine User Manual"). Where the cover prints no such line, leave the title as it is. "tells" beside it: true where somebody who sees only this title in a list of a thousand documents knows what this one is about or of ("Mooring at night", "Garam GR-100 Washing Machine User Manual"), false where they do not ("User Manual SKU: 10066", "Harbour Authority Notice No. 2024-31", "Important information", "Quarterly report").
 - cover_subject: only when the cover prints, on a line apart from the headline, the one company, product or organisation the document is about (often with its code, as in "NAVER (035420)" or "현대차 (005380)"): that name exactly as the cover prints it. Leave it out when the cover prints no such name, when the document is about several (a sector, market or strategy note), or when the name is printed only inside the headline. Never infer it from the text.
 - described_title: a short noun phrase saying what the document is of or holds, only when its title does not tell. Two cases. (1) "tells" is false (the title says only what kind of a document it is, or its number: "User manual", "Notice No. 12", "Minutes"): what it is of, or what it sets out, in the names and the language of the document, at most 40 characters ("Garam GR-100 washing machine", "mooring fee schedule amendment"). (2) The document gives itself no title (a data file, a bare table, an untitled note, a letter): what it is, whose and of when, or what its columns or lines record, of what, where, neutrally and in the document's language, at most 60 characters ("Garam Shipping, letter to shareholders 2025"). Leave it out when the title itself says what the document is about.
@@ -1532,7 +1566,7 @@ Output JSON only: {"items":[{"claim":"C1","issue":"contradicted","severity":"maj
       user: (x) =>
         `${x.notes.length ? `[Notes]\n${x.notes.join('\n')}\n\n` : ''}[Sources]\n${x.passages}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}${x.language ? `\n\n[Language]\n${x.language}` : ''}`,
       language: ({ name, noting }) =>
-        `${name ? `The question is in ${name}. ` : ''}Write the whole answer in the language of the question, whatever the language of [Sources]. Copy names, codes and figures as the sources write them. ${noting ? 'The words "Evidence:" and "Answer:" stay in English. ' : ''}If no source answers the question, begin with this sentence as it stands, in English: "${NO_ANSWER}"`,
+        `${name ? `The question is in ${name}. ` : ''}Write the whole answer in the language of the question, whatever the language of [Sources]. Put terms into its words too, with the word of the source in brackets once where a reader needs it. Copy codes and figures as the sources write them. ${noting ? 'The words "Evidence:" and "Answer:" stay in English. ' : ''}If no source answers the question, begin with this sentence as it stands, in English: "${NO_ANSWER}" If you add anything to it, say in the language of the question what the sources do not have and what they do have that comes near.`,
       again: (figures) =>
         `An answer written before this one had figures that stand in no source: ${figures.join(', ')}. Write only figures the sources have. Where the number of an article, a paragraph or a page is not in them, leave out the number alone and keep the rest. If the figure asked for is not in them, say so, and give only what they say that is close.`,
       look: 'The first reading said that the sources do not answer. Look once more. A source that says what the question asks in other words or in another language answers it, and so does one that says what is asked where only a detail the question adds is not as the sources have it. Copy the passages that come nearest to what is asked into the evidence first. Where one of them says the value or the way asked for, answer with it, and say in a word where the question differs from the sources. What is said only of another thing or another time is no answer. If there is still none, say so.',

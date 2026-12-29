@@ -12,7 +12,7 @@
  * Their words for a reader are in the interface language. For the server that is
  * `sources.kind.*` in src/i18n; the web client keeps the same keys.
  */
-import type { Key } from '../i18n/index.ts';
+import type { Key, Translate } from '../i18n/index.ts';
 
 /** The names the profile prompts offer, in the order they offer them. */
 export const DOCUMENT_KINDS = [
@@ -63,6 +63,12 @@ export const DOCUMENT_KINDS = [
   'invoice',
   'receipt',
   'patent',
+  'news article',
+  'blog post',
+  'photo',
+  'screenshot',
+  'diagram',
+  'poster',
 ] as const;
 
 /** The kind of a source with no profile yet, and of sources an earlier classifier put in no kind. */
@@ -75,8 +81,20 @@ export function kindKey(kind: string): Key | undefined {
   return `sources.kind.${kind.replace(/ /g, '_')}` as Key;
 }
 
-/** A kind in the reader's words, or as the model named it when the vocabulary has no word for it. */
-export function kindLabel(kind: string, t: (key: Key) => string): string {
-  const key = kindKey(kind);
-  return key ? t(key) : kind;
+/**
+ * A kind in the reader's words. A kind the vocabulary has no word for is shown as the model named
+ * it, which is in English; in another language it goes by the word its name ends in ("wiki
+ * article" is an article), and by the name itself where that is no kind either.
+ */
+export function kindLabel(kind: string, t: Pick<Translate, 'locale'> & ((key: Key) => string)): string {
+  const named = kind
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, ' ');
+  for (let rest = named; rest; rest = rest.split(' ').slice(1).join(' ')) {
+    const key = kindKey(rest);
+    if (key) return t(key);
+    if (t.locale === 'en') break;
+  }
+  return kind;
 }

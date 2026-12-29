@@ -189,4 +189,32 @@ describe('Markdown', () => {
     const read = (await parseMarkdown(new TextEncoder().encode(text))).lines;
     expect(read.filter((l) => l.heading).map((l) => l.text)).toEqual(['끄는 때']);
   });
+
+  it('leaves out what an editor of notes keeps for itself', async () => {
+    expect(
+      await lines(
+        [
+          '---',
+          'cssclasses: wide',
+          'permalink: lamp/daily',
+          'keeper: 서누리',
+          '---',
+          '등대는 해 질 녘에 켠다. ^4f2a1c',
+          '',
+          '렌즈는 매주 닦는다 %%누가 닦는지 물어볼 것%% 마른 천으로.',
+          '',
+          '%%',
+          '아직 쓰는 중',
+          '%%',
+          '',
+          '할인은 5%, 세금은 10%. `%%a%%`와 2 ^10은 그대로.',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      'keeper: 서누리',
+      '등대는 해 질 녘에 켠다.',
+      '렌즈는 매주 닦는다 마른 천으로.',
+      '할인은 5%, 세금은 10%. %%a%%와 2 ^10은 그대로.',
+    ]);
+  });
 });
