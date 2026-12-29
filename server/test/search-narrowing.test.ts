@@ -9,7 +9,7 @@ process.env.DATABASE_URL ??= 'postgres://127.0.0.1:1/none';
 const { dayAfter, filtersOf, markedWords, namesSection, narrowingFilters, phrasesOf } = await import(
   '../src/search/queries.ts'
 );
-const { isQuestion, wordsIn } = await import('../src/search/query.ts');
+const { isQuestion, partNamedLift, wordsIn } = await import('../src/search/query.ts');
 const { formatWanted, prefersMarkdown } = await import('../src/api/page-formats.ts');
 const { storableQuery } = await import('../src/search/query-log.ts');
 
@@ -152,6 +152,17 @@ describe('a name or a question', () => {
     expect(wordsIn('주차관리 규정', title)).toBe(true);
     expect(wordsIn('규정 주차관리', title)).toBe(true);
     expect(wordsIn('주차관리 세칙', title)).toBe(false);
+  });
+
+  it('lifts a part of a source whose own name has the words, by how much of the name they are', () => {
+    const whole = partNamedLift('민원 접수', '민원의접수');
+    expect(whole).toBeGreaterThan(0.25);
+    expect(partNamedLift('접수 민원', '민원의접수절차')).toBe(whole);
+    // Scattered in a long name that is about something else, they count for little.
+    expect(partNamedLift('휴직 기간', '위탁교육을받은직원의휴직과의무근무기간')).toBeLessThan(whole / 3);
+    expect(partNamedLift('민원 처리', '민원의접수')).toBe(0);
+    // One word stands in many names, and says of none that it is meant.
+    expect(partNamedLift('민원', '민원의접수')).toBe(0);
   });
 });
 

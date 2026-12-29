@@ -63,6 +63,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   calls a request and another a question counts as both, and is listed once.
 - An assistant that asks how many there are, or which is the newest, while the lists are still being read is told so
   (`degraded`: `lists`) and can ask again a moment later. It took the few passages it was given for all there are.
+- A search in two or three words finds the part of a source that is called so. "Receipt of complaints" gave the page on
+  complaints and the source as a whole before the section of that name, which has both words.
 - "How many are about refunds?" counts the cases that are about refunds: also one that asks for its money back and never
   says the word, and not one that only names the refunds office, nor one with the word inside a longer one that names
   something else ("the swimmingpool roof leaks" is not about swimming). Asked again it gives the same count: a case that

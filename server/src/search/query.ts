@@ -214,6 +214,17 @@ export const holdsAll = (key: string, p: { text: string; relevance?: number }): 
   key.trim().includes(' ') && (p.relevance ?? 0) >= HOLDS_RELEVANT && heldShare(key, p.text) === 1;
 /** What a page gains whose name is the query but for a slip of the finger: enough to go before pages that only speak of it, not before one that answers better by far. */
 const MISTYPED_LIFT = 0.3;
+/**
+ * What a part of a source gains whose own name has every word of a query of more than one: "receipt of complaints" is the
+ * section called so before the page on complaints and the source as a whole, which hold one word of it. In full where the
+ * words are half of the name or more, and less where they stand scattered in a long one that is about something else.
+ */
+const PART_NAMED_LIFT = 0.3;
+export const partNamedLift = (words: string, nameNorm: string): number =>
+  /\S\s+\S/.test(words) && wordsIn(words, nameNorm)
+    ? PART_NAMED_LIFT * Math.min(1, (2 * normName(words).length) / nameNorm.length) ** 2
+    : 0;
+
 export function isQuestion(q: string): boolean {
   return q.trim().split(/\s+/).length >= 3 || QUESTION.test(q);
 }
@@ -1212,12 +1223,15 @@ async function retrieveRanked(
             : 0;
       // A section asked for by its source's title and its own name is named as surely as by its title;
       // with only a clear part of the source's title it still goes before any page that merely matches.
+      const isPart = !c.exact && (a.kind === 'section' || a.kind === 'changes');
       const section =
-        !c.exact && (a.kind === 'section' || a.kind === 'changes') && a.doc_title
+        isPart && a.doc_title
           ? (namesSection(text, a.doc_title, a.topic_name) ?? namesSection(key, a.doc_title, a.topic_name))
           : undefined;
       if (section === 'full') [c.exact, c.boost] = [true, 1.5];
       else if (section === 'part') c.boost = 1;
+      else if (isPart)
+        c.boost = Math.max(c.boost, ...[text, key].map((words) => partNamedLift(words, normName(a.topic_name))));
       // Concept and overview pages, and pages many others link to, are favoured for a name, not for a question.
       const kindPrior =
         a.kind === 'concept'
