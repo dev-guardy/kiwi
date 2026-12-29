@@ -122,10 +122,21 @@ const forAssistants = servers();
  * (`RERANK_ASSISTANT_TIMEOUT_MS`): measured on a loaded machine, one in eight such searches went on without it at
  * the shorter wait, and gave an assistant passages in an order nobody had judged.
  */
-export const judge = (q: string, texts: string[], patient = false): Promise<number[] | undefined> => {
+export const judge = async (q: string, texts: string[], patient = false): Promise<number[] | undefined> => {
   const ms = patient ? config.rerank.assistantTimeoutMs : config.rerank.timeoutMs;
-  return (patient ? forAssistants : forPeople).crossEncoder.ask(() => rerank(q, texts, ms), ms);
+  const judged = await (patient ? forAssistants : forPeople).crossEncoder.ask(() => rerank(q, texts, ms), ms);
+  return judged && listedAside(judged, texts);
 };
+
+/** What an entry of an index is worth beside a passage of text the reranker finds as good. */
+const LISTED = 0.25;
+/**
+ * The scores of an index and of a table of contents set back. "Renewing a lost card · 21-119" is as near to the question
+ * as a line can be, and says which volume answers it, not the answer: of the best six passages for fifteen questions
+ * put to a wiki with two such books, 33 were entries of their indexes. Where nothing else answers, they still come.
+ */
+export const listedAside = (scores: number[], texts: string[]): number[] =>
+  scores.map((score, i) => (score > 0 && listingLike(texts[i]!) ? score * LISTED : score));
 
 /** Results that share only some of the query's words, put to the cross-encoder beside the others; and how far over the least score of a match it must put one. */
 const UNSURE_JUDGED = 8;

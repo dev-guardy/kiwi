@@ -9,7 +9,7 @@ process.env.DATABASE_URL ??= 'postgres://127.0.0.1:1/none';
 const { dayAfter, filtersOf, markedWords, namesSection, narrowingFilters, phrasesOf } = await import(
   '../src/search/queries.ts'
 );
-const { isQuestion, partNamedLift, wordsIn } = await import('../src/search/query.ts');
+const { isQuestion, listedAside, partNamedLift, wordsIn } = await import('../src/search/query.ts');
 const { formatWanted, prefersMarkdown } = await import('../src/api/page-formats.ts');
 const { storableQuery } = await import('../src/search/query-log.ts');
 
@@ -163,6 +163,19 @@ describe('a name or a question', () => {
     expect(partNamedLift('민원 처리', '민원의접수')).toBe(0);
     // One word stands in many names, and says of none that it is meant.
     expect(partNamedLift('민원', '민원의접수')).toBe(0);
+  });
+});
+
+describe('an entry of an index', () => {
+  it('comes after text that answers half as well, and before what does not answer', () => {
+    const index = Array.from({ length: 9 }, (_, i) => `잃어버린 회원증의 재발급 가부 · ${20 + i}-11${i}`).join('\n');
+    const answers = '회원증을 잃어버린 사람은 신분증을 내고 다시 받을 수 있으며, 수수료는 천 원이다.';
+    const [listed, said, aside] = listedAside([0.9, 0.5, 0.01], [index, answers, '주차장은 여덟 시에 연다.']);
+    expect(said).toBe(0.5);
+    expect(listed).toBeLessThan(said!);
+    expect(listed).toBeGreaterThan(aside!);
+    // A reranker that answers in scores under zero is left as it is.
+    expect(listedAside([-3], [index])).toEqual([-3]);
   });
 });
 

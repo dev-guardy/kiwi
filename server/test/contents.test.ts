@@ -181,6 +181,51 @@ describe('a text cut by its contents', () => {
   });
 });
 
+describe('the index at the end of a book cut by its contents', () => {
+  const dots = '·····································';
+  const index = [
+    '가람시 문서 편람 총목차',
+    '1. 문서 일반',
+    `옛 서식을 쓴 문서의 효력 ${dots} 1-13`,
+    `도장을 찍지 않은 문서의 접수 ${dots} 2-29`,
+    // An entry over three lines, one whose name leaves no room for the dots, and one whose dots have a line of their own.
+    '두 부서가 함께 쓴 문서를 한 부서가 나중에 고쳐 쓴 때 처음',
+    '문서를 보관하던 부서에 그 사실을 알려야 하는지와 알리지',
+    `않은 때의 효력 ${dots} 14-161`,
+    '시민이 우편으로 보낸 문서가 늦게 닿은 때 접수한 날을 정하는 방법 ·24-82',
+    '이름이 바뀐 부서가 앞서 만든 문서를 고치는 절차와 그 표시를 하는 자리',
+    `${dots}${dots} 27-151`,
+    `없어진 부서의 문서 ${dots} 28-16`,
+    '2. 보존 일반',
+    `보존 기간의 셈 ${dots} 9-44`,
+    `물에 젖은 문서의 복원 ${dots} 9-46`,
+    `빌려 준 문서의 독촉 ${dots} 11-47`,
+  ];
+
+  it('stands by itself, an entry to a line, and is no part of the last chapter', () => {
+    const { segments } = segmentFile(
+      file([...handbook, ...index.map((t): Line => ({ text: t, full: true, trailingSpace: false }))], 'pdf'),
+    );
+    const last = segments.findLast((s) => s.label.includes('문서의 보존'))!;
+    expect(last.text).not.toContain('옛 서식');
+    const said = segments
+      .filter((s) => [...s.path, s.label].includes('가람시 문서 편람 총목차'))
+      .map((s) => s.text)
+      .join('\n');
+    expect(said.split('\n').filter((l) => / · \d+-\d+$/.test(l))).toEqual([
+      '옛 서식을 쓴 문서의 효력 · 1-13',
+      '도장을 찍지 않은 문서의 접수 · 2-29',
+      '두 부서가 함께 쓴 문서를 한 부서가 나중에 고쳐 쓴 때 처음 문서를 보관하던 부서에 그 사실을 알려야 하는지와 알리지 않은 때의 효력 · 14-161',
+      '시민이 우편으로 보낸 문서가 늦게 닿은 때 접수한 날을 정하는 방법 · 24-82',
+      '이름이 바뀐 부서가 앞서 만든 문서를 고치는 절차와 그 표시를 하는 자리 · 27-151',
+      '없어진 부서의 문서 · 28-16',
+      '보존 기간의 셈 · 9-44',
+      '물에 젖은 문서의 복원 · 9-46',
+      '빌려 준 문서의 독촉 · 11-47',
+    ]);
+  });
+});
+
 describe('a heading with nothing under it', () => {
   const h = (t: string, heading: number): Line => ({ text: t, heading });
   const cut = segmentFile(

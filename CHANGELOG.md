@@ -217,6 +217,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - An HWP or Word file whose headings are only set large or in bold is cut at them, and so is one whose parts are titled in a
   table of one row ("Ⅰ | 추진 근거", "붙임 2 | …"), as most plans and notices of Korean offices are. Of the passages of 566
   such files 6.8% go by a page number alone where 13.7% did, and a plan's chapters, parts and items lie in one another.
+- An index is read as one and stands aside. The one at the end of a book that is cut by its own contents was read as more of
+  its last chapter, its entries run together; it stands by itself now, an entry to a line, also where a long name left no
+  room for the dots. In a search its entries come after the passages that answer: of the best six passages for fifteen
+  questions put to a wiki with two such books, 14 are entries where 33 were. A phone book, whose numbers have dashes in
+  them, and a rota with its days written "12-29" were told for an index, and no page was written from them.
 - Tables that share a frame are read each by its own columns: several set under one another, each with its title and its
   head, and the boxes at the top of a form over the list they belong to. Laid out on one grid, a cell was said once for
   every column of the others, up to seven times on a line. Of 820 files tried none lost a word by it.

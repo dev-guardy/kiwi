@@ -288,10 +288,13 @@ const INDEX_LETTERS = 40;
 /**
  * Whether a passage is an index: entries each followed by where they are, as a volume and a page ("… 대출 대상인지
  * 23-41"), one reference to every forty letters or so. Prose cites a page now and then; an index does after every entry.
+ * A phone book has as many numbers with a dash in them ("02-555-0142"), and so has a rota that writes its days so ("12-29"):
+ * neither is an index.
  */
 export function indexLike(text: string): boolean {
-  const references = text.match(/(?<![\d.,])\d{1,2}-\d{1,4}(?![\d.,])/g)?.length ?? 0;
-  return references >= INDEX_REFERENCES && references * INDEX_LETTERS >= text.replace(/\s+/g, '').length;
+  const references = [...text.matchAll(/(?<![\d.,-])(\d{1,2})-(\d{1,3})(?![\d.,-])/g)];
+  if (references.every(([, month, day]) => Number(month) <= 12 && Number(day) <= 31)) return false;
+  return references.length >= INDEX_REFERENCES && references.length * INDEX_LETTERS >= text.replace(/\s+/g, '').length;
 }
 
 /**

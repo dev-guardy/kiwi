@@ -344,6 +344,8 @@ function leaderDots(t: string): number {
 /** A line of a table of contents: a run of leader dots, and the page it names at its end ("… 44", "··· 33-3", "··· 1 9"). */
 const contentsEntry = (t: string) =>
   leaderDots(t) >= CONTENTS_DOTS && /\d{1,4}(?:\s*[-–]\s*\d{1,4})?\s*$/.test(t) && /\p{L}/u.test(t);
+/** One whose name left little room or none for the leaders, told by an entry just before it: "… ···26-69", "… 25-49". */
+const SHORT_ENTRY = /(?:[·.․‥…•ㆍ･]{2,}\s*\d{1,4}|[·.․‥…•ㆍ･\s]\d{1,3}\s*[-–]\s*\d{1,4})(?:\s*[-–,]\s*\d{1,4})*$/;
 /** A wrapped entry's first line goes on in the next: the next line is its tail, opening without a number of its own. */
 const opensEntry = (t: string) => /^(?:제\s*\d+|\d{1,3}[.)]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|[가나다라마바사아자차카타파하][.)])/.test(t);
 
@@ -372,28 +374,33 @@ const entryName = (t: string) =>
  * and taken out, the book no longer said which volume holds what. Such a table stays, an entry to a line.
  */
 function withoutContentsRuns(lines: Line[]): Line[] {
+  const entry: boolean[] = [];
+  for (const [i, l] of lines.entries()) {
+    const t = l.text.trim();
+    const near = entry[i - 1] || entry[i - 2];
+    const short = !!near && !l.table && SHORT_ENTRY.test(t);
+    entry.push(contentsEntry(t) || (short && (/\p{L}/u.test(t) || !entry[i - 1])));
+  }
+  /** A line of an entry that wrapped, before its last: the entry ends in the next, or in the one after that. */
+  const wraps = (k: number, more = 1): boolean =>
+    !entry[k] &&
+    k + 1 < lines.length &&
+    lines[k]!.text.trim().length <= 80 &&
+    !opensEntry(lines[k + 1]!.text.trim()) &&
+    (entry[k + 1]! || (more > 0 && wraps(k + 1, more - 1)));
   const runs: number[][] = [];
   for (let i = 0; i < lines.length; ) {
-    if (!contentsEntry(lines[i]!.text.trim())) {
+    if (!entry[i]) {
       i++;
       continue;
     }
     const run = [i];
     let j = i + 1;
     while (j < lines.length) {
-      const t = lines[j]!.text.trim();
-      if (contentsEntry(t)) run.push(j++);
-      // The first line of an entry that wrapped: the line after it is that entry's tail.
-      else if (
-        j + 1 < lines.length &&
-        t.length <= 80 &&
-        contentsEntry(lines[j + 1]!.text.trim()) &&
-        !opensEntry(lines[j + 1]!.text.trim())
-      )
-        run.push(j++);
-      else break;
+      if (!entry[j] && !wraps(j)) break;
+      run.push(j++);
     }
-    const entries = run.filter((k) => contentsEntry(lines[k]!.text.trim())).length;
+    const entries = run.filter((k) => entry[k]).length;
     if (entries >= CONTENTS_RUN) {
       // An entry wrapped across the run's start: its first line stands just before.
       const first = lines[i]!.text.trim();
@@ -424,7 +431,7 @@ function withoutContentsRuns(lines: Line[]): Line[] {
   // Every line that is no entry: where the chapters of an index are named over what they list.
   const named = squash(
     lines
-      .filter((l) => !contentsEntry(l.text.trim()))
+      .filter((_, k) => !entry[k])
       .map((l) => l.text)
       .join(''),
   ).replace(/[^\p{L}\p{N}]/gu, '');
@@ -442,8 +449,7 @@ function withoutContentsRuns(lines: Line[]): Line[] {
     const seen = new Map<string, number>();
     const drawn = (t: string) => t.replace(/\d+/g, '#').replace(/\s+/g, '');
     for (let k = from; k <= to; k++)
-      if (!contentsEntry(lines[k]!.text.trim()))
-        seen.set(drawn(lines[k]!.text), (seen.get(drawn(lines[k]!.text)) ?? 0) + 1);
+      if (!entry[k]) seen.set(drawn(lines[k]!.text), (seen.get(drawn(lines[k]!.text)) ?? 0) + 1);
     // Its title, printed over it, heads it: without one it was read as more of the chapter before it.
     for (let k = from - 1; k >= 0 && k >= from - INDEX_TITLE_WITHIN; k--)
       if (/\S\s*(?:목\s*차|색\s*인|차\s*례)$|\b(?:index|contents)$/i.test(lines[k]!.text.trim())) {
@@ -453,19 +459,26 @@ function withoutContentsRuns(lines: Line[]): Line[] {
     let name = '';
     for (let k = from; k <= to; k++) {
       const t = lines[k]!.text.trim();
-      if (!contentsEntry(t)) {
+      if (!entry[k]) {
         if (/\d\s*$/.test(t) && (seen.get(drawn(t)) ?? 0) >= CONTENTS_RUN) drop.add(k);
-        else if (opensEntry(t) || !drop.has(k)) {
+        else if (opensEntry(t) || !(drop.has(k) || wraps(k))) {
           drop.delete(k);
           name = '';
-        } else name += `${t} `;
+        } else {
+          drop.add(k);
+          name += `${t} `;
+        }
         continue;
       }
-      const m = /^(.*?)\s*[·.․‥…•ㆍ･][·.․‥…•ㆍ･\s]*(\d[\d\s,~–-]*)$/u.exec(t);
+      const m = /^(.*?)(?:\s*[·.․‥…•ㆍ･][·.․‥…•ㆍ･\s]*|\s+)(\d[\d\s,~–-]*)$/u.exec(t);
       // The index's own chapters, with the pages of this book they begin on.
       const own = !!m && /^\d+$/.test(m[2]!.trim()) && named.includes(entryName(t));
       if (!own)
-        kept.set(k, { ...lines[k]!, text: m ? `${name}${m[1]} · ${m[2]!.trim()}` : `${name}${t}`, apart: true });
+        kept.set(k, {
+          ...lines[k]!,
+          text: m ? `${`${name}${m[1]}`.trim()} · ${m[2]!.trim()}` : `${name}${t}`,
+          apart: true,
+        });
       name = '';
     }
   }
@@ -2235,7 +2248,8 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
   const listed = slides || said ? undefined : byContents(read);
   const outlined = listed && withPrinted(listed);
   const book = outlined && (statuteStart(plain) !== 0 || inOnePart(outlined)) ? outlined : undefined;
-  const stripped = book ? book.lines : plain;
+  // The index at the end of a book is none of its contents: it stays, an entry to a line, as in any other text.
+  const stripped = book ? withoutContentsRuns(book.lines) : plain;
   // A page breaks its lines where it ends, and so may a text without marks (parse/text.ts); the words it writes whole
   // decide how a break is joined.
   const written = parsed.lines.some((l) => l.full) ? wordsWritten(stripped) : undefined;

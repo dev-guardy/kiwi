@@ -333,6 +333,15 @@ describe('a passage that is a listing', () => {
         '교육훈련 중인 수습직원들의 보수지급 대상 23-41명예퇴직수당 지급 범위 2-60휴직자의 봉급 및 연금지급 6-35부상직원의 요양비 지급기간 32-99가람시 공무원의 연가 일수 산정 14-123당직 근무 후 휴무일 처리 9-17위탁 교육 기간의 근속 산입 11-30공용지 취득 절차 13-88',
       ),
     ).toBe(true);
+    // One whose entries stand on a line each.
+    expect(
+      listingLike(Array.from({ length: 9 }, (_, i) => `열람실 이용 시간의 연장 가부 · ${20 + i}-4${i}`).join('\n')),
+    ).toBe(true);
+    // A phone book and a rota have as many numbers with a dash in them.
+    const phones = Array.from({ length: 12 }, (_, i) => `| 자료${i}과 | 김하나 | 02-555-01${10 + i} |`);
+    expect(listingLike(phones.join('\n'))).toBe(false);
+    const days = Array.from({ length: 12 }, (_, i) => `| 12-${10 + i} | 이두리 |`);
+    expect(listingLike(days.join('\n'))).toBe(false);
     // Text that cites a page or two is text.
     expect(
       listingLike(
