@@ -33,6 +33,7 @@ import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { pageOf, SORT_DIRECTIONS } from '../util/paging.ts';
 import { normName } from '../util/text.ts';
+import { isZone, keepZone } from '../zone.ts';
 import { type Env, Refuse, refuse, refused } from './context.ts';
 import { listDisagreements, reviewDisagreement } from './disagreements.ts';
 import { bool, idList, level, loginOf, password, readBody, text } from './input.ts';
@@ -1051,6 +1052,11 @@ admin.patch('/settings', async (c) => {
     await setSetting(ADMINS_READ_KEY, b.admins_read, c.get('viewer').userId);
     readRightsChanged();
     log.info('what administrators read changed', { admins_read: b.admins_read, by: c.get('viewer').login });
+  }
+  if (b.time_zone !== undefined) {
+    if (typeof b.time_zone !== 'string' || !isZone(b.time_zone)) throw new Refuse(400, 'admin.settings.timeZone');
+    await keepZone(b.time_zone, c.get('viewer').userId);
+    log.info('time zone changed', { zone: b.time_zone, by: c.get('viewer').login });
   }
   // Only administrators edit pages (settings.ts, mayEdit): there is no rule to change.
   if (b.edit_by !== undefined && b.edit_by !== 'admins') throw new Refuse(400, 'admin.settings.editBy');

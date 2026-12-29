@@ -40,6 +40,7 @@ import {
   type Sending,
   useSending,
 } from './upload/sending';
+import { ShownChoice, useShown } from './upload/shown';
 import '../sources.css';
 
 interface Collection {
@@ -80,6 +81,7 @@ export function FilesPage() {
   );
   const check = useCheck(colId, boxes);
   const [capped, setCapped] = useState(false);
+  const [shown, setShown] = useShown();
 
   useEffect(() => {
     document.title = `${t('files.title')} · KiWi`;
@@ -114,7 +116,13 @@ export function FilesPage() {
   const send = () => {
     if (!col || !toSend.length) return;
     enqueue(
-      toSend.map((c) => ({ file: c.file, path: c.path, hash: c.hash!, collection: { id: col.id, name: col.name } })),
+      toSend.map((c) => ({
+        file: c.file,
+        path: c.path,
+        hash: c.hash!,
+        collection: { id: col.id, name: col.name },
+        shown,
+      })),
     );
     check.removeMany(new Set(toSend.map((c) => c.id)));
     // The button pressed is gone or disabled now: focus follows the files to where their sending is shown.
@@ -142,6 +150,8 @@ export function FilesPage() {
               local={local}
               colId={colId}
               toSend={toSend}
+              shown={shown}
+              onShown={setShown}
               onSend={send}
               onClear={() => {
                 check.removeMany(new Set(check.cands.map((c) => c.id)));
@@ -324,6 +334,8 @@ function CheckSection({
   local,
   colId,
   toSend,
+  shown,
+  onShown,
   onSend,
   onClear,
 }: {
@@ -331,6 +343,8 @@ function CheckSection({
   local: Map<string, Local>;
   colId: string;
   toSend: Candidate[];
+  shown: boolean;
+  onShown: (shown: boolean) => void;
   onSend: () => void;
   onClear: () => void;
 }) {
@@ -446,7 +460,12 @@ function CheckSection({
         </section>
       )}
 
+      {/* In the bar that stays in sight: what is answered here is answered before anything is sent, however long the list. */}
       <div className="up-sendbar">
+        <ShownChoice shown={shown} onChange={onShown} />
+        {!shown && cands.some((c) => c.askedFor === colId && c.verdict?.duplicate) && (
+          <p className="doc-note up-shown-here">{t('files.shown.here')}</p>
+        )}
         <span className="up-sendbar-what">
           {toSend.length
             ? t.n('files.check.files', toSend.length, { size: fmtBytes(bytes) })
@@ -793,7 +812,9 @@ function SentRow({
       <div className="up-sent-file">
         <span className="up-item-name">{f?.document_id ? <Link to={`/d/${f.document_id}`}>{name}</Link> : name}</span>
         <span className="meta">
-          {[folderOf(s.path), fmtBytes(s.file.size), s.collection.name].filter(Boolean).join(' · ')}
+          {[folderOf(s.path), fmtBytes(s.file.size), s.collection.name, s.shown === false ? t('drive.shown.mark') : '']
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </div>
       <div className="up-sent-cell">

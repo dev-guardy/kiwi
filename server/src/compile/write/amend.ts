@@ -9,7 +9,7 @@ import { chatJson } from '../../llm/client.ts';
 import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
 import { isTallyText } from '../../tables/tally.ts';
 import { type Applied, applyEdits, keptLead, type SourceChange, withoutQuoteSection } from '../amend.ts';
-import { citedIds, isTombstone, MARK, resolveCitations } from '../markup.ts';
+import { citedIds, isTombstone, MARK, resolveIn } from '../markup.ts';
 import { amendSystem } from '../prompts.ts';
 import { asEv, linesOnlyIn, type SegRow, wordsChanged } from './evidence.ts';
 import { rewriteLinks } from './linkables.ts';
@@ -252,7 +252,7 @@ export async function amendDraft(
   const clip = (t: string) => (t.length > 3000 ? `${t.slice(0, 3000)}\n${prompts.evidence.cut}` : t);
   const edition = (c: SourceChange) => {
     const d = docs.get(c.document_id);
-    return [d?.title, c.rule_no, c.date].filter(Boolean).join(', ');
+    return (d?.kept ? [prompts.evidence.unnamed, c.date] : [d?.title, c.rule_no, c.date]).filter(Boolean).join(', ');
   };
   const shown = changes.map((c, i) => {
     const n = i + 1;
@@ -306,10 +306,21 @@ export async function amendDraft(
     c.kind !== 'removed' && c.to && isFigureText(c.to.text) ? [`S${numberOf.get(c.to.id)}`] : [],
   );
   const figureNote = newFigures.length ? `\n\n${prompts.evidence.figures(newFigures.join(', '))}` : '';
+  const listing = new Set(ev.flatMap((e) => (e.lists ? [e.id] : [])));
   const newTallies = changes.flatMap((c) =>
-    c.kind !== 'removed' && c.to && isTallyText(c.to.text) ? [`S${numberOf.get(c.to.id)}`] : [],
+    c.kind !== 'removed' && c.to && isTallyText(c.to.text) && !listing.has(c.to.id)
+      ? [`S${numberOf.get(c.to.id)}`]
+      : [],
   );
   const tallyNote = newTallies.length ? `\n\n${prompts.evidence.tallies(newTallies.join(', '))}` : '';
+  // A list of people that changed is told by how many are in each unit now, which its changed lines do not say.
+  const newLists = changes.flatMap((c) => {
+    const e = c.kind !== 'removed' && c.to && listing.has(c.to.id) && ev.find((x) => x.id === c.to!.id);
+    return e ? [{ n: `S${numberOf.get(e.id)}`, counted: e.counted ?? '' }] : [];
+  });
+  const peopleNote = newLists.length
+    ? `\n\n${newLists.map((l) => `[${l.n}]\n${l.counted}`).join('\n\n')}\n\n${prompts.evidence.people(newLists.map((l) => l.n).join(', '))}`
+    : '';
   const article = [
     `L0 (${prompts.verify.lead}): ${local(prior.summary ?? '')}`,
     ...priorLines.flatMap((l, i) => (l.trim() && !isTombstone(l) ? [`L${i + 1}: ${local(l)}`] : [])),
@@ -323,7 +334,7 @@ export async function amendDraft(
       maxTokens: 8000,
       temperature: 0.1,
       // A reviewer's reasons go first: the request itself is read in the order it is laid out.
-      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}${tallyNote}`)}`,
+      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}${tallyNote}${peopleNote}`)}`,
     },
     AmendReply,
   );
@@ -341,7 +352,7 @@ export async function amendDraft(
         );
         return `\u0001${earlierCites.length - 1}\u0001`;
       });
-    const r = resolveCitations(held, (n) => ev[n - 1]?.id);
+    const r = resolveIn(held, ev);
     return r.text
       .replace(/\u0001(\d+)\u0001/g, (_, i: string) => (r.used.length > 0 ? earlierCites[Number(i)]! : ''))
       .trimEnd();

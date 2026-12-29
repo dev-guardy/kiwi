@@ -101,9 +101,9 @@ export async function linkedEvidence(
       join passage_refs r on r.name = dn.name and r.place = ${bareOf(sql`m.place`)}
     )
     select j.at, j.way, j.said, s.id, d.id as document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal,
-           d.authority, d.audience_id, d.level, ('all' = any(a.principals)) as open
+           d.authority, readers_of(d.audience_id) as audience_id, d.level, ('all' = any(a.principals)) as open
     from joined j join segments s on s.id = j.segment_id
-    join documents d on d.id = j.document_id join audiences a on a.id = d.audience_id
+    join documents d on d.id = j.document_id join audiences a on a.id = readers_of(d.audience_id)
     join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
     where s.material and s.kind not in ('addendum', 'figure')
       and d.id not in (select document_id from mine) and not (s.id = any(${ev.map((e) => e.id)}))

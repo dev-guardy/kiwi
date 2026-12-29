@@ -18,7 +18,7 @@ import { type DocumentsWant, documentsAddress } from '../../routes';
 import { fmtNum } from '../../util';
 import { contentDateText, inFlight, STATE_TONE, stateName } from '../source/words';
 import type { Target } from './dnd';
-import { FileGlyph, FolderGlyph, GroupDots } from './glyphs';
+import { FileGlyph, FolderGlyph, GroupDots, NotShown } from './glyphs';
 import {
   type DriveCollection,
   type DriveFolder,
@@ -337,6 +337,7 @@ export function Listing({
                 <span className="drive-icon-name">{d.title}</span>
                 <span className="drive-icon-meta">
                   {marks.length > 0 && <GroupDots groups={marks} max={3} />}
+                  {d.shown === false && <NotShown />}
                   {place ? <span className="drive-icon-where">{place}</span> : date ? date.date : ''}
                 </span>
               </div>
@@ -497,6 +498,7 @@ function UploadTile({ u, onChanged }: { u: UploadRow; onChanged: () => void }) {
       </span>
       <span className="drive-icon-name">{u.filename}</span>
       <span className="drive-icon-meta">
+        {u.shown === false && <NotShown />}
         <UploadState u={u} onChanged={onChanged} />
       </span>
       <span className="sr-only">{t('drive.upload.handedIn')}</span>
@@ -516,7 +518,7 @@ function UploadListRow({ u, onChanged }: { u: UploadRow; onChanged: () => void }
         </span>
         <span className="meta">{t('drive.upload.handedIn')}</span>
       </th>
-      <td className="drive-c-marks" />
+      <td className="drive-c-marks">{u.shown === false && <NotShown />}</td>
       <td className="drive-c-date" />
       <td className="drive-c-used num" />
       <td className="drive-c-more" />
@@ -553,7 +555,12 @@ function SourceRow({
         </span>
         {meta && <span className="meta">{meta}</span>}
       </th>
-      <td className="drive-c-marks">{marks.length > 0 && <GroupDots groups={marks} />}</td>
+      <td className="drive-c-marks">
+        <span className="drive-c-marks-in">
+          {marks.length > 0 && <GroupDots groups={marks} />}
+          {d.shown === false && <NotShown />}
+        </span>
+      </td>
       <td className="drive-c-date">{date ? date.date : ''}</td>
       <td className={`drive-c-used num${d.cited_pages ? '' : ' zero'}`}>
         {d.cited_pages ? (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bySentence, rejoin, spacedOut, tidy } from '../src/social/ground.ts';
+import { spacedOut, tidy } from '../src/social/ground.ts';
 import { noveltyOf } from '../src/social/novelty.ts';
-import { sentencesOf, unaddressed, unnumbered } from '../src/social/sentences.ts';
+import { bySentence, rejoin, sentencesOf, unaddressed, unnumbered } from '../src/social/sentences.ts';
 import { drifts, onlyEndingChanged } from '../src/social/voice.ts';
 
 describe('a paragraph by its sentences', () => {

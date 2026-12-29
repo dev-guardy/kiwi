@@ -67,7 +67,7 @@ export const shell = {
   'shell.toTop': 'Back to the top',
 
   'searchbox.placeholder.short': 'Search',
-  'searchbox.placeholder': 'Search the wiki, the blog, files',
+  'searchbox.placeholder': 'Search pages, files, people, dates',
   'searchbox.placeholder.space': 'Search or ask this space',
   'searchbox.label': 'Search',
   'searchbox.clear': 'Clear',

@@ -704,6 +704,8 @@ export const admin = {
   'admin.audit.action.collection.created': 'Created the collection {name}',
   'admin.audit.action.collection.changed': 'Changed the collection {name}',
   'admin.audit.action.document.secured': 'Changed which groups may see the file {name}',
+  'admin.audit.action.document.shown': 'Showed the original of the file {name}',
+  'admin.audit.action.document.kept_back': 'Stopped showing the original of the file {name}',
 
   // ───────── sources ─────────
   'admin.col.title': 'Collections',
@@ -1057,6 +1059,7 @@ export const admin = {
   'admin.settings.key.access.admins': 'What administrators read',
   'admin.settings.key.edit.by': 'Who may edit pages',
   'admin.settings.key.spaces': 'Spaces',
+  'admin.settings.key.time.zone': 'Time zone',
   'admin.settings.key.agents.count': 'Number of runners',
   'admin.settings.key.sample': 'Sample wiki',
   'admin.settings.key.models.chat': 'Model for writing',

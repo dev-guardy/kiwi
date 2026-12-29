@@ -123,10 +123,10 @@ export function Tray({
                   {s.path}
                 </span>
                 <span className="drive-tray-state">
-                  {s.kind === 'duplicate' ? (
+                  {s.kind === 'duplicate' || s.kind === 'kept' ? (
                     s.sourceId ? (
                       <Link to={`/d/${s.sourceId}`} title={s.title ?? undefined}>
-                        {t('drive.tray.already')}
+                        {t(s.kind === 'kept' ? 'drive.tray.kept' : 'drive.tray.already')}
                       </Link>
                     ) : (
                       t('drive.tray.already')

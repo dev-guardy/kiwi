@@ -5,7 +5,8 @@
  * as an administrator held to the read rule, and no answer may hold the one word that only the closed material has. The
  * routes are taken from the application itself, so a route added later is asked too. A space (spaces/store.ts) with a
  * source of its own stands beside them: the wiki tells nobody of what is in it, its members included, and inside it
- * nothing of the wiki is told.
+ * nothing of the wiki is told. And a source that is worked from and not shown (auth/acl.ts, keptAudience): the pages,
+ * the post, the thread, the people and the cases made of it are read by everybody, and nothing anywhere leads to it.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -66,6 +67,8 @@ const CLOSED = 'Bluefin';
 /** Only what is in the space has this one, and only what is in the wiki has that one. */
 const SPACED = 'Kestrel';
 const SHARED = 'belt';
+/** The source that is not shown has this one in its name, its file, its text and the id of all that is of it. */
+const KEPT = 'magpie';
 const SPACE = 'col_nest';
 const ASKERS = ['guest', 'reader', 'boss'] as const;
 const LANES = 6;
@@ -90,7 +93,10 @@ describe.skipIf(!db)('what is made of a closed source', () => {
         const path = paths[next++]!;
         const res = await get(who, `${at}${path}`);
         if (res.status >= 500) failed.add(`${res.status} ${at}${path}`);
-        const text = `${await res.text()} ${decodeURIComponent(res.headers.get('location') ?? '')}`;
+        // What was asked for is not told by saying it back ("there is no page at …").
+        const text = `${await res.text()} ${decodeURIComponent(res.headers.get('location') ?? '')}`
+          .replaceAll(path, '')
+          .replaceAll(path.replaceAll('&', '&amp;'), '');
         if (text.toLowerCase().includes(word.toLowerCase())) found.push(path);
       }
     };
@@ -160,6 +166,7 @@ describe.skipIf(!db)('what is made of a closed source', () => {
         } as never,
       )}, '{letter}', ${[normName(title)]}, 'x', 'x')`;
       await sql`insert into document_names (document_id, name) values (${id}, ${normName(title)})`;
+      await sql`insert into events (kind, actor, subject_type, subject_id, title, required_audiences, level) values ('document.added', 'system', 'document', ${id}, ${title}, ${[audience]}, 0)`;
       await sql`insert into names_given (document_id, short, name, printed) values (${id}, ${normName(title)}, ${normName(`${title} order`)}, ${`${title} order`})`;
       await sql`insert into passage_refs (segment_id, n, document_id, name, printed, place, said) values (${`seg_${id}_0`}, 0, ${id}, ${normName(`${title} order`)}, ${`${title} order`}, null, ${`the ${title} order`})`;
     };
@@ -177,6 +184,19 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       ['grp_closed'],
       [`Nadia Orlo of ${CLOSED} asked on 6 May 2025 why the crane stops.`, `The ${CLOSED} nets were paid for.`],
     );
+    // Handed in to be worked from: its audience is its bringer's, and what is made of it is everybody's.
+    const back = await acl.keptAudience(all, insider);
+    const doc = `doc_${KEPT}`;
+    await source(
+      doc,
+      'Magpie notes',
+      back,
+      [],
+      ['Magpie: the nets are mended on Mondays by Ines Holm.', 'Magpie: a net costs 40.'],
+    );
+    await sql`insert into document_versions (id, collection_id, filename, format, bytes, sha256, storage_key, status, version_seq, uploaded_by, original_open)
+              values (${`ver_${KEPT}_waiting`}, ${col}, 'Magpie waiting.txt', 'txt', 10, ${KEPT}, ${`k/${KEPT}`}, 'failed', 1, ${insider}, false)`;
+    await sql`insert into document_relations (id, from_document_id, to_document_id, kind, status, decided_by, note) values ('rel_kept', 'doc_open', ${doc}, 'same_subject', 'confirmed', 'rule', 'Both on magpie nets')`;
     const spaced = acl.spaceAudience(SPACE);
     await sql`insert into audiences (id, key, name, principals) values (${spaced}, 'nest', 'Nest', ${[`space:${SPACE}`]})`;
     await sql`insert into collections (id, name, description, audience_id, level, kind, ai_publish) values (${SPACE}, 'Nest', '', ${spaced}, 0, 'space', 'auto')`;
@@ -193,6 +213,31 @@ describe.skipIf(!db)('what is made of a closed source', () => {
     await sql`insert into document_versions (id, collection_id, filename, format, bytes, sha256, storage_key, status, version_seq, security, folder_id, uploaded_by, error)
               values ('ver_waiting', ${col}, ${`${CLOSED} waiting.txt`}, 'txt', 10, ${sha}, ${`k/${sha}`}, 'failed', 1, '{grp_closed}', 'fld_in', ${insider}, ${`${CLOSED} could not be read`})`;
     await sql`insert into document_relations (id, from_document_id, to_document_id, kind, status, decided_by, note) values ('rel_a', 'doc_open', 'doc_closed', 'same_subject', 'uncertain', 'rule', ${`both on ${CLOSED}`})`;
+
+    // Who works where and what comes when, as each source tells it (people/).
+    const directory = async (doc: string, name: string, what: string) => {
+      const seat = { person: name, units: ['Harbour', `${what} crew`], post: `${what} lead`, listed: true };
+      const phone = { phones: [{ name: null, number: '555-0100' }] };
+      const none = { rank: null, about: what, traits: [], also: [], key: null, reports_to: null, row: 0 };
+      const span = { state: 'now', from: null, until: null };
+      const due = [{ weekdays: [1, 2] }, { on: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) }];
+      const duty = { who: name, what: `${what} meeting`, when: 'soon', due };
+      const rest = { deadline: false, time: null, place: `${what} room`, to: null, form: null };
+      const seg = { segment_id: `seg_${doc}_0` };
+      const rows = [
+        { kind: 'seat', said: { ...seat, contact: phone, ...none, ...span, ...seg } },
+        { kind: 'duty', said: { ...duty, ...rest, ...seg } },
+        { kind: 'role', said: { name: `${what} warden`, is: name, ...seg } },
+      ];
+      await sql`insert into people_readings (version_id, reading, found) values (${`ver_${doc}`}, 1, ${rows.length})`;
+      for (const [ordinal, { kind, said }] of rows.entries())
+        await sql`insert into people_said (document_id, id, version_id, ordinal, kind, segment_id, said)
+                  values (${doc}, ${`${kind}_${doc.slice(4).replace(KEPT, 'back')}`}, ${`ver_${doc}`}, ${ordinal}, ${kind}, ${`seg_${doc}_0`}, ${sql.json(said as never)})`;
+    };
+    await directory('doc_open', 'Robin Vale', 'crane');
+    await directory('doc_closed', `Nadia ${CLOSED}`, `${CLOSED} nets`);
+    await directory(`doc_${KEPT}`, 'Ines Holm', 'mended nets');
+    await directory('doc_spaced', `Nadia ${SPACED}`, `${SPACED} ropes`);
 
     await sql`insert into record_themes (id, audience_id, level, name, name_norm) values ('thm_open', ${all}, 0, 'Crane', 'crane'), ('thm_closed', ${closed}, 0, ${`${CLOSED} nets`}, ${normName(`${CLOSED} nets`)})`;
     const record = (id: string, doc: string, title: string, who: string, on: string, theme: string) => sql`
@@ -220,7 +265,7 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       await sql`insert into articles (id, topic_id, variant_key, required_audiences, level, title, title_norm, summary, status)
                 values (${id}, ${topic}, ${readers.join('+')}, ${readers}, 0, ${title}, ${normName(title)}, ${text}, 'published')`;
       await sql`insert into revisions (id, article_id, seq, title, summary, body, meta, evidence_segment_ids, evidence_document_ids, required_audiences, level, input_hash, change_kind, note, author)
-                values (${`rev_${id}`}, ${id}, 1, ${title}, ${text}, ${`${text} [^${segs[0]}]\n\n## More\n\n${text} [[Harbour letters]]`}, '{}', ${segs}, ${docs}, ${readers}, 0, 'x', 'create', ${text}, ${`agent:${agent}`})`;
+                values (${`rev_${id}`}, ${id}, 1, ${title}, ${text}, ${`${text} [@${segs[0]}]\n\n## More\n\n${text} [[Harbour letters]]`}, '{}', ${segs}, ${docs}, ${readers}, 0, 'x', 'create', ${text}, ${`agent:${agent}`})`;
       await sql`update articles set current_revision_id = ${`rev_${id}`} where id = ${id}`;
       await sql`insert into article_names (article_id, name, norm, kind) values (${id}, ${title}, ${normName(title)}, 'title')`;
       for (const d of docs)
@@ -296,12 +341,42 @@ describe.skipIf(!db)('what is made of a closed source', () => {
         insert into proposals (id, topic_id, variant_key, title, summary, body, required_audiences, level, change_kind, evidence_segment_ids, evidence_document_ids, input_hash, fingerprint, author_profile_id, author_profile_version)
         values (${id}, ${topic}, ${variant}, ${title}, ${title}, ${title}, ${[...readers]}, 0, 'update', '{}', '{}', ${id}, ${id}, ${agent}, 1)`;
 
+    const noted = `The nets are mended on Mondays. [@seg_${doc}_0]\n\n{{원문:seg_${doc}_1}}\n\n## Prices\n\nA net costs 40. [@seg_${doc}_1][@seg_doc_open_0] {{개정:ver_${doc}}}`;
+    await page('art_notes', 'top_notes', 'doc', doc, 'Notes on nets', [all], [doc], noted);
+    await page('art_nets', 'top_nets', 'concept', null, 'Nets', [all], ['doc_open', doc], noted);
+    await page('art_mending', 'top_mending', 'post', null, 'When nets are mended', [all], ['doc_open', doc], noted);
+    await sql`update articles set summary = ${`Nets are mended. [@seg_${doc}_0]`} where id = any(${['art_notes', 'art_nets', 'art_mending']})`;
+    await sql`update revisions set note = ${`Nets. [@seg_${doc}_0]`}, evidence_segment_ids = ${[`seg_${doc}_0`, `seg_${doc}_1`, 'seg_doc_open_0']}, meta = ${sql.json(
+      {
+        amendments: [{ id: `ver_${doc}`, version_id: `ver_${doc}`, document_id: doc }],
+        conflicts: {
+          items: [
+            {
+              topic: 'Nets',
+              a: { segment_id: `seg_${doc}_0`, quote: 'Magpie' },
+              b: { segment_id: 'seg_doc_open_0', quote: 'Robin' },
+            },
+          ],
+        },
+      } as never,
+    )} where article_id = any(${['art_notes', 'art_nets', 'art_mending']})`;
+    for (const id of ['art_notes', 'art_nets', 'art_mending'])
+      await sql`insert into events (kind, actor, subject_type, subject_id, title, required_audiences, level, data) values ('article.created', 'agent:writer', 'article', ${id}, 'Nets', ${[all]}, 0, ${sql.json({ revision_id: `rev_${id}`, seq: 1, document_ids: [doc] } as never)})`;
+    // What a check left out of a page, and why, is in the words of the source.
+    await sql`update revisions set stats = ${sql.json({ verify: { ok: 1 }, held: [{ why: 'unverified', line: 'Magpie: a net costs 40.' }] } as never)} where article_id = 'art_nets'`;
     await sql`insert into community_boards (id, slug, name) values ('brd_a', 'quay', 'The quay') on conflict do nothing`;
     const thread = (id: string, title: string, readers: string[], docs: string[]) => sql`
       insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, evidence_segment_ids, evidence_document_ids, comment_count)
       values (${id}, 'brd_a', ${title}, ${title}, 'question', ${agent}, ${sql.json({ kind: 'segment', id: `seg_${docs[0]}_0`, title } as never)}, ${readers}, ${docs.map((d) => `seg_${d}_0`)}, ${docs}, 2)`;
     await thread('thr_open', 'Why does the crane stop?', [all], ['doc_open']);
     await thread('thr_closed', `Why does ${CLOSED} ask?`, both, ['doc_closed']);
+    await sql`
+      insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, evidence_segment_ids, evidence_document_ids, comment_count)
+      values ('thr_nets', 'brd_a', 'When are nets mended?', ${`On Mondays? [@seg_${doc}_0]`}, 'question', ${agent}, ${sql.json({ kind: 'segment', id: `seg_${doc}_0`, title: 'Magpie notes 1', quote: 'Magpie: the nets' } as never)}, ${[all]}, ${[`seg_${doc}_0`]}, ${[doc]}, 1)`;
+    // Raised by words a page had before they were put in others: the quote stands nowhere any more.
+    await sql`
+      insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, evidence_segment_ids, evidence_document_ids, comment_count)
+      values ('thr_quoted', 'brd_a', 'What does a net cost?', 'Is it still 40?', 'question', ${agent}, ${sql.json({ kind: 'article', article_id: 'art_nets', title: 'Nets', quote: 'By the Magpie notes, a net costs 40.' } as never)}, ${[all]}, ${[`seg_${doc}_1`]}, ${[doc]}, 0)`;
     const comment = (
       id: string,
       on: string,
@@ -315,6 +390,8 @@ describe.skipIf(!db)('what is made of a closed source', () => {
     await comment('cmt_closed', 'thread', 'thr_open', `${CLOSED} paid.`, both, ['agent', agent]);
     await comment('cmt_page', 'page', 'top_crane', `${CLOSED} paid for it.`, both, ['user', insider]);
 
+    await comment('cmt_nets', 'thread', 'thr_nets', `On Mondays. [@seg_${doc}_0]`, [all], ['agent', agent]);
+    await sql`update comments set evidence_segment_ids = ${[`seg_${doc}_0`]}, evidence_document_ids = ${[doc]} where id = 'cmt_nets'`;
     for (const user of [boss, reader])
       await sql`insert into notifications (user_id, kind, subject_type, subject_id, title, required_audiences) values (${user}, 'reply', 'thread', 'thr_closed', ${`Why does ${CLOSED} ask?`}, ${both})`;
     for (const [kind, key] of [
@@ -325,6 +402,7 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       ['themes', `${closed}@0`],
       ['records', 'doc_spaced'],
       ['write', 'top_spaced'],
+      ['profile', doc],
       ['themes', `${spaced}@0`],
     ] as const)
       await sql`insert into tasks (kind, key, status, last_error, finished_at) values (${kind}, ${key}, 'failed', ${`${key.includes('spaced') || key.startsWith(spaced) ? SPACED : CLOSED} went wrong`}, now())`;
@@ -350,6 +428,8 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       if (name === 'hash') return ['0123456789abcdef'];
       if (name === 'picture') return ['1'];
       if (name === 'board') return ['quay'];
+      if (before === 'people')
+        return ['Crane', 'Harbour letters', 'Robin Vale', 'Ines Holm', `Nadia ${CLOSED}`, `Nadia ${SPACED}`];
       if (name === 'title' || name === 'name') return ['Crane', 'Harbour letters'];
       if (name === 'file')
         return before === 'sitemaps'
@@ -381,6 +461,10 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       '/api/agent/records',
       '/api/cases',
       '/api/cases.csv',
+      '/api/people',
+      '/api/people.csv',
+      '/api/calendar',
+      '/api/calendar.ics',
       '/api/wiki',
       '/api/documents',
       '/api/blog',
@@ -390,7 +474,7 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       for (const w of words) paths.push(`${p}?q=${w}`);
     for (const id of ids)
       paths.push(
-        `/api/agent/open?id=${id}`,
+        ...['article', 'document', 'segment', 'thread'].map((kind) => `/api/agent/open?ref=${kind}:${id}`),
         `/api/comments?article=${id}`,
         `/api/comments?thread=${id}`,
         `/api/drive?folder=${id}`,
@@ -419,6 +503,35 @@ describe.skipIf(!db)('what is made of a closed source', () => {
     expect(await told('insider', SPACED)).toEqual([`/api/spaces/${SPACE}`]);
   });
 
+  it.each(ASKERS)('nor what is worked from and not shown, though what is made of it is: %s', async (who) => {
+    expect(await told(who, KEPT)).toEqual([]);
+    const read = await told(who, 'mended');
+    for (const p of [
+      '/api/articles/art_nets',
+      '/api/articles/art_notes',
+      '/a/art_nets.md',
+      '/api/blog',
+      '/api/community/threads',
+      '/api/people',
+      '/api/people.csv',
+      '/api/units',
+      '/api/calendar',
+      '/api/calendar.ics',
+      '/api/calendar/next',
+    ])
+      expect(read, p).toContain(p);
+  });
+  it('and only the source itself is there for whoever brought it in', async () => {
+    const found = await told('insider', KEPT);
+    expect(found).toContain(`/api/documents/doc_${KEPT}`);
+    expect(
+      found.filter((p) => /^\/(api\/)?(a|articles|blog|community|wiki)\b/.test(p)),
+      'what is written from it reads the same to all',
+    ).toEqual([]);
+    // An assistant's answers are read by others: it is given none of it, whoever it works for.
+    expect(found.filter((p) => p.startsWith('/api/agent'))).toEqual([]);
+  });
+
   it('is told inside the space to those who are in it, and nothing of the wiki with it', async () => {
     const at = `/s/${SPACE}`;
     const found = await told('insider', SPACED, at);
@@ -428,6 +541,8 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       '/api/documents',
       '/api/documents/doc_spaced',
       '/api/articles/art_spaced',
+      '/api/people',
+      '/api/calendar',
     ])
       expect(found, p).toContain(p);
     expect(await told('insider', SHARED, at)).toEqual([]);
@@ -449,6 +564,12 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       '/a/art_closed.md',
       '/api/community/threads',
       '/api/blog',
+      '/api/people',
+      '/api/people.csv',
+      '/api/units',
+      '/api/calendar',
+      '/api/calendar.ics',
+      '/api/calendar/next',
     ])
       expect(found, p).toContain(p);
     expect(found.length).toBeGreaterThan(25);

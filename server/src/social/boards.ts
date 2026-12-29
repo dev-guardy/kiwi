@@ -5,6 +5,7 @@
  * reader may read. A question goes to the board its member names; one that names none known goes to the nearest.
  */
 import { z } from 'zod';
+import { SHOWN } from '../auth/acl.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
@@ -77,8 +78,9 @@ export async function ensureBoards(taskId: string): Promise<Board[]> {
     const pages = await pagesFor(lens, { kinds: ['doc', 'concept', 'synthesis'], limit: 120 });
     lines.push(...pages.map((p) => `- ${p.title}`));
     const docs = await sql<{ title: string }[]>`
-      select title from documents where current_version_id is not null and audience_id = any(${lens.audiences}) and level <= ${lens.clearance}
-      order by updated_at desc limit 80`;
+      select d.title from documents d
+      where d.current_version_id is not null and ${SHOWN} and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}
+      order by d.updated_at desc limit 80`;
     lines.push(...docs.map((d) => `- ${d.title}`));
   }
   let made = lines.length

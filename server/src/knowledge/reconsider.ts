@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { counted, currentProfile, logDone, report } from '../agents/activity.ts';
 import { drawFor } from '../agents/leanings.ts';
 import { allAgents } from '../agents/store.ts';
+import { isKept, readersOf } from '../auth/acl.ts';
 import { locate } from '../compile/claims.ts';
 import { indexNearness } from '../compile/discover.ts';
 import { passagesAsEvidence } from '../compile/write/evidence.ts';
@@ -30,6 +31,7 @@ import { questionOf } from '../social/answer.ts';
 import { plainOf } from '../social/ground.ts';
 import { Defer, enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
+import { localDay } from '../util/day.ts';
 import { randomId } from '../util/ids.ts';
 import { log } from '../util/log.ts';
 import { truncate } from '../util/text.ts';
@@ -279,10 +281,16 @@ export async function candidatesFor(e: Edition): Promise<Pair[]> {
   return pairs;
 }
 
+/** What a source is called to the model: what it says of it is read by people, so not by its name when it is not shown. */
+const calledOf = (d: { title: string; audience_id: string } | undefined): string =>
+  d && isKept(d.audience_id) ? prompts.evidence.unnamed : (d?.title ?? '');
+
 /** What the model is told of the new material: what it is, when it was issued and takes effect, what it replaces. */
 function materialLine(e: Edition, lineage: boolean): string {
   return [
-    `${e.title}${e.rule_no ? ` (${e.rule_no})` : ''}${e.issuer ? ` · ${e.issuer}` : ''}`,
+    isKept(e.audience_id)
+      ? calledOf(e)
+      : `${e.title}${e.rule_no ? ` (${e.rule_no})` : ''}${e.issuer ? ` · ${e.issuer}` : ''}`,
     `발행 ${e.issued ?? '모름'} · 시행 ${e.effective ?? '밝히지 않음'} · 권위 ${e.authority}`,
     lineage ? '같은 규정의 새 판이다(이전 판을 대체한다).' : '',
   ]
@@ -446,7 +454,7 @@ async function judgeBatch(
       const where = p.fresh ? `가장 가까운 새 조각: N${freshNo.get(p.fresh)}` : '새 판에서 이 근거가 빠졌다.';
       return [
         `K${i + 1}: ${p.claim.statement}${p.claim.scope ? ` (적용 대상: ${p.claim.scope})` : ''}`,
-        `  근거: 「${d?.title ?? ''}」 ${old?.label ?? ''}${d?.issued ? ` (${d.issued})` : ''}: ${truncate(old?.text ?? '', KNOWLEDGE.passageChars / 2)}`,
+        `  근거: 「${calledOf(d)}」 ${old?.label ?? ''}${d?.issued ? ` (${d.issued})` : ''}: ${truncate(old?.text ?? '', KNOWLEDGE.passageChars / 2)}`,
         `  ${where}`,
       ].join('\n');
     })
@@ -465,7 +473,7 @@ async function judgeBatch(
     },
     Judged,
   );
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   // Each passage a claim rested on: how high its source stands, and when that edition was issued.
   const oldSource = new Map(
     (
@@ -527,8 +535,8 @@ async function judgeBatch(
           system: prompts.knowledge.verify.system,
           user: prompts.knowledge.verify.user({
             claim: p.claim.statement,
-            old: `「${byId.get(p.old) ? (docs.get(byId.get(p.old)!.document_id)?.title ?? '') : ''}」 ${byId.get(p.old)?.label ?? ''} (${old?.issued ?? ''}): ${j.quote_old}`,
-            fresh: `「${e.title}」 ${freshSeg ? (byId.get(freshSeg)?.label ?? '') : ''} (${e.issued ?? ''}): ${j.quote_new}`,
+            old: `「${calledOf(docs.get(byId.get(p.old)?.document_id ?? ''))}」 ${byId.get(p.old)?.label ?? ''} (${old?.issued ?? ''}): ${j.quote_old}`,
+            fresh: `「${calledOf(e)}」 ${freshSeg ? (byId.get(freshSeg)?.label ?? '') : ''} (${e.issued ?? ''}): ${j.quote_new}`,
           }),
         },
         Verified,
@@ -607,7 +615,7 @@ export async function openChallenge(o: {
   if (talking) return null;
   const [docs] = await sql<{ audience_id: string; level: number }[]>`
     select audience_id, level from documents where id = ${o.freshDocument}`;
-  const required = [...new Set([...where.required_audiences, ...(docs ? [docs.audience_id] : [])])].sort();
+  const required = [...new Set([...where.required_audiences, ...(docs ? [readersOf(docs.audience_id)] : [])])].sort();
   const level = Math.max(where.level, docs?.level ?? 0);
   const id = randomId('chl');
   const [made] = await sql<{ id: string }[]>`

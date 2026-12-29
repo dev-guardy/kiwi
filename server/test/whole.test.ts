@@ -56,6 +56,24 @@ describe('the lists a passage sets out', () => {
   });
 });
 
+describe('a passage that may not be shown whole', () => {
+  it('is not shown for a line that leads to it, which goes with it', () => {
+    const body = '## 대출\n\n열흘이다.[@seg_p]\n\n## 자료\n\n대출하지 않는 자료는 다음과 같다.[@seg_s]';
+    expect(withWhole(body, { textOf }).body).toContain('{{원문:seg_s}}');
+    expect(withWhole(body, { textOf, shows: (id) => id !== 'seg_s' }).body).toBe('## 대출\n\n열흘이다.[@seg_p]');
+  });
+});
+
+describe('what a long table comes to', () => {
+  it('is no list of the source, and is not shown for one', () => {
+    const tally =
+      '[집계] 표의 111행을 모두 센 값\n열 3개: 부서, 성명, 직책\n\n- 부서: 17가지\n- 성명: 서로 다른 값 109개';
+    const body = '## 구성\n\n열흘이다.[@seg_p]\n\n산하 팀은 다음과 같다.[@seg_t]';
+    const done = withWhole(body, { textOf: (id) => (id === 'seg_t' ? tally : textOf(id)) }).body;
+    expect(done).not.toMatch(/17가지|원문:seg_t/);
+  });
+});
+
 describe('a section that says nothing', () => {
   it('goes with its heading, and one that says something stays', () => {
     const body = '## 대출\n\n열흘이다.[@seg_p]\n\n## 자료 간 차이\n\n없음.\n\n## 연체\n\n- 해당 사항 없음';

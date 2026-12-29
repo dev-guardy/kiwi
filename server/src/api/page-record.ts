@@ -20,9 +20,10 @@
  */
 
 import { asOfArticle, asOfDocuments } from '../as-of.ts';
-import { canSee, fullest, isRestricted, nameShown, type Viewer } from '../auth/acl.ts';
+import { canSee, fullest, isRestricted, nameShown, SHOWN, type Viewer } from '../auth/acl.ts';
 import type { Amendment } from '../compile/amend.ts';
 import { isTombstone, MARK, showComputed } from '../compile/markup.ts';
+import { withoutUnshown } from '../compile/unshown.ts';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
@@ -30,6 +31,7 @@ import { overridesOf } from '../ingest/identity.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { normName, shownDots } from '../util/text.ts';
 import { disagreementKey, loadReviews } from './disagreements.ts';
+import { keptPassages, unshownIn } from './kept.ts';
 import { articlePath, postPath } from './seo.ts';
 import { documentVisible, resolveNames, successorOf, visible } from './views.ts';
 
@@ -263,14 +265,20 @@ export async function pageRecord(viewer: Viewer, id: string, base = ''): Promise
     select a.id, a.title as name, r.title, t.kind, a.required_audiences, a.level, a.created_at, a.updated_at,
            r.id as revision_id, r.seq, r.change_kind, r.created_at as revised_at, r.summary, r.body, r.meta, r.evidence_document_ids,
            r.required_audiences as r_audiences, r.level as r_level,
-           t.name as topic_name, t.document_id as part_doc, (select d.title from documents d where d.id = t.document_id) as part_title
+           t.name as topic_name, t.document_id as part_doc, (select d.title from documents d where d.id = t.document_id and ${SHOWN}) as part_title
     from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
     where a.id = ${id} and a.status <> 'retired'`;
   if (!r || !canSee(viewer, r) || !canSee(viewer, { required_audiences: r.r_audiences, level: r.r_level }))
     return undefined;
 
+  // Written from a source this reader is not shown: nothing of it is left in the text (api/kept.ts).
+  const unshown = await unshownIn([r.summary, r.body], r.meta?.amendments);
+  r.summary = withoutUnshown(r.summary, unshown);
+  r.body = withoutUnshown(r.body, unshown);
   const cited = citedInOrder(`${r.summary}\n${r.body}`);
-  const conflicts = r.meta?.conflicts?.items ?? [];
+  const found = r.meta?.conflicts?.items ?? [];
+  const closed = await keptPassages(found.flatMap((c) => [c.a.segment_id, c.b.segment_id]));
+  const conflicts = found.filter((c) => !closed.has(c.a.segment_id) && !closed.has(c.b.segment_id));
   const passages = await passageRefs(
     viewer,
     [...cited, ...conflicts.flatMap((c) => [c.a.segment_id, c.b.segment_id])],
@@ -295,7 +303,7 @@ export async function pageRecord(viewer: Viewer, id: string, base = ''): Promise
 
   const docs = r.evidence_document_ids.length
     ? await sql<{ id: string; title: string; issuer: string | null; current_version_id: string | null }[]>`
-        select d.id, d.title, d.issuer, d.current_version_id from documents d where d.id = any(${r.evidence_document_ids}) and ${documentVisible(viewer)} order by d.title, d.id`
+        select d.id, d.title, d.issuer, d.current_version_id from documents d where d.id = any(${r.evidence_document_ids}) and ${documentVisible(viewer)} and ${SHOWN} order by d.title, d.id`
     : [];
   const issued = await asOfDocuments(docs.map((d) => d.id));
   const corrections = await overridesOf(docs.map((d) => d.id));

@@ -19,7 +19,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlePath } from '../../address';
 import type { DocumentView, Version } from '../../api';
-import { Download, External, KindIcon, Lock } from '../../components/icons';
+import { Download, External, Eye, KindIcon, Lock } from '../../components/icons';
 import { termsOf } from '../../components/PageFrame';
 import { PassageLinks } from '../../components/PlaceLinks';
 import { momentOf, momentsIn, RecordingPlayer, usePlaying, withMoments } from '../../components/Recording';
@@ -77,6 +77,11 @@ export function ReaderSource({
           {doc.restricted && (
             <span className="chip">
               <Lock size={11} /> {t('doc.restricted')}
+            </span>
+          )}
+          {doc.shown === false && (
+            <span className="chip" title={t('doc.notShown.hint')}>
+              <Eye closed size={12} /> {t('doc.notShown')}
             </span>
           )}
         </div>

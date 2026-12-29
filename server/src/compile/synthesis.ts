@@ -59,8 +59,8 @@ export async function readingWhatWasDecided<V extends { required_audiences: stri
   variants: V[],
 ): Promise<V[]> {
   const basis = await sql<{ audience_id: string; level: number; open: boolean }[]>`
-    select distinct d.audience_id, d.level, ('all' = any(a.principals)) as open
-    from editorial_decisions e cross join unnest(e.documents) x(id) join documents d on d.id = x.id join audiences a on a.id = d.audience_id
+    select distinct readers_of(d.audience_id) as audience_id, d.level, ('all' = any(a.principals)) as open
+    from editorial_decisions e cross join unnest(e.documents) x(id) join documents d on d.id = x.id join audiences a on a.id = readers_of(d.audience_id)
     where e.topic_id = ${topicId} and e.action = 'new_page'`;
   return variants.filter((v) => basis.every((d) => readableWith(d, v)));
 }

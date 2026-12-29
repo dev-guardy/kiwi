@@ -3,7 +3,7 @@
  */
 
 import { report } from '../../agents/activity.ts';
-import { prompts, unlabel } from '../../content/index.ts';
+import { prompts, unlabel, words } from '../../content/index.ts';
 import { chat, readsOnce } from '../../llm/client.ts';
 import { isTallyText } from '../../tables/tally.ts';
 import { errorMessage, log } from '../../util/log.ts';
@@ -11,6 +11,7 @@ import { bigrams, estimateTokens, normName } from '../../util/text.ts';
 import {
   brokenAtQuote,
   type ClaimStats,
+  countedSupport,
   emptyStats,
   type Held,
   type LineSupport,
@@ -32,7 +33,8 @@ import {
   citedIds,
   localizeCitations,
   marksOf,
-  resolveCitations,
+  namingCited,
+  resolveIn,
   sentencesOf,
   setMark,
   units,
@@ -45,6 +47,7 @@ import { mostlyTable, numberSource, PAGE_GROUP, renderEvidence } from './evidenc
 import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
 import { type Place, placeOf, placeShown } from './place.ts';
 import type { DocInfo, Ev } from './types.ts';
+import { unitRow } from './unit-rows.ts';
 
 /**
  * The most a verifier's reply to these lines can need: every line given back corrected in full,
@@ -216,7 +219,14 @@ export async function verify(
           ? [{ id, text: e.text, counted: e.untrusted ? undefined : e.counted, about: docFacts(e.document_id) }]
           : [];
       });
-      quotes = (isTableRow(text) && rowSupport(text, passages)) || tableSupport(text, passages) || [];
+      quotes =
+        (isTableRow(text) && rowSupport(text, passages)) ||
+        tableSupport(text, passages) ||
+        countedSupport(
+          v.quotes.map((q) => q.quote),
+          passages,
+        ) ||
+        [];
     }
     if (quotes.length === 0) quotes = quotedApart(v, new Set(cites));
     const kept = cites.filter((id) => quotes.some((q) => q.segment_id === id));
@@ -285,6 +295,8 @@ export async function verify(
               byId.has(x) &&
               !shownWhole.has(x) &&
               !byId.get(x)!.group?.startsWith(PAGE_GROUP) &&
+              // Nor one of a source that is not shown: readers would be given nothing in its place (api/kept.ts).
+              !docs.get(byId.get(x)!.document_id)?.kept &&
               // Nor what a register comes to: a sheet of figures in place of a sentence, none of them the source's words.
               !isTallyText(byId.get(x)!.text) &&
               !(toldInRows.has(x) && mostlyTable(byId.get(x)!.text)),
@@ -296,7 +308,7 @@ export async function verify(
 
   /** A fixed line as it may stand, or null: a table row stays a row with as many cells, and some passage is cited. */
   const fixedLine = (original: string, v: Verdict, fallback: string[]): string | null => {
-    const fixed = resolveCitations(unlabel(v.text), (n) => ev[n - 1]?.id);
+    const fixed = resolveIn(unlabel(v.text), ev);
     let text = fixed.text.trim();
     if (fixed.used.length === 0) text = setCites(text, idsOf(v.cites).length ? idsOf(v.cites) : fallback);
     const row = isTableRow(original);
@@ -316,8 +328,13 @@ export async function verify(
 
   /** A fixed lead, or null when it cites nothing. */
   const fixedLead = (v: Verdict): string | null => {
-    const fixed = resolveCitations(unlabel(v.text), (n) => ev[n - 1]?.id);
+    const fixed = resolveIn(unlabel(v.text), ev);
     return fixed.used.length ? fixed.text.replace(/\s+/g, ' ') : null;
+  };
+
+  const titleOf = (id: string): string | null => {
+    const d = docs.get(byId.get(id)?.document_id ?? '');
+    return d?.title && !d.kept ? words.claims.titled(d.title) : null;
   };
 
   /** One line's verdict applied: the line as it stands after it, or null when it goes. */
@@ -339,6 +356,27 @@ export async function verify(
       keep(original, stands, [written]);
       return original;
     }
+    const told =
+      !lead &&
+      isTableRow(original) &&
+      unitRow(
+        original,
+        citedIds(original).flatMap((id) => byId.get(id) ?? []),
+      );
+    // Its number was counted by code, and is in no words of the source. A row that names somebody as well is left to the
+    // verifier where it says more than that it found none.
+    if (told && (!told.somebody || !v || v.verdict === 'ok' || v.problem === 'not_stated')) {
+      const stands: Verdict = { ...AS_WRITTEN, ...(v?.verdict === 'ok' ? v : {}) };
+      const p = byId.get(told.id)!;
+      const lines = told.lines.length ? told.lines : [p.text.split('\n').find(isTableRow) ?? p.text.split('\n')[0]!];
+      tally(stats, stands);
+      keep(
+        original,
+        stands,
+        lines.map((quote) => ({ segment_id: told.id, quote })),
+      );
+      return original;
+    }
     if (!v) return hold('unverified', original, lead);
     note(v, original);
     // A line that cites nothing is left to the rules that hold whatever the models say (build).
@@ -351,6 +389,8 @@ export async function verify(
     else if (v.verdict === 'fix')
       text = v.text.trim() ? (lead ? fixedLead(v) : fixedLine(original, v, citedIds(original))) : null;
     else if (v.verdict === 'drop') text = null;
+    // A citation the line still uses as a word is given the name it stands for.
+    text &&= namingCited(text, titleOf);
     tally(stats, text === null ? { ...v, verdict: 'drop' } : v);
     if (text === null) return null;
     const q = quoted(text, v) ?? quoted(citedAnew(text, v), v);

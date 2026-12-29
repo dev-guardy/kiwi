@@ -38,6 +38,8 @@ export interface Sending {
    */
   folder?: string | null;
   dir?: string;
+  /** False: worked from and never shown (shown.tsx). */
+  shown?: boolean;
   status: SendStatus;
   /** Bytes the server has received. */
   loaded: number;
@@ -75,7 +77,9 @@ export const finished = (s: Sending) => s.status === 'sent' || s.status === 'dup
 export const alreadySending = (hash: string, collectionId: string) =>
   items.find((i) => i.hash === hash && i.collection.id === collectionId && (active(i) || finished(i)));
 
-export function enqueue(files: Array<Pick<Sending, 'file' | 'path' | 'hash' | 'collection' | 'folder' | 'dir'>>): void {
+export function enqueue(
+  files: Array<Pick<Sending, 'file' | 'path' | 'hash' | 'collection' | 'folder' | 'dir' | 'shown'>>,
+): void {
   items = [...items, ...files.map((f): Sending => ({ ...f, id: `up${++seq}`, status: 'waiting', loaded: 0 }))];
   tell();
   pump();
@@ -194,6 +198,7 @@ function start(item: Sending): void {
   form.append('files', item.file, item.file.name);
   if (item.folder) form.append('folder', item.folder);
   if (item.dir) form.append('path', item.dir);
+  if (item.shown === false) form.append('shown', 'false');
   xhr.send(form);
 }
 

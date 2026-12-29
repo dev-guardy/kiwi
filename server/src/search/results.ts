@@ -256,7 +256,8 @@ export interface SearchResponse {
    * not answered with nothing) and
    * 'order' (the cross-encoder was asked for its order, of the results or of the passages read further into, and
    * did not give it). Such a list is not kept for the next asker (resultCache). An assistant's search may also have
-   * gone without the 'reading' of its question (search/plan.ts): it was then searched as it stood.
+   * gone without the 'reading' of its question (search/plan.ts): it was then searched as it stood; and without the
+   * 'lists' of the sources and of what they record (tables/catalogue.ts), which were not read or counted in time.
    */
   stages: { pages: number; passages: number; vectors: number; reranked: boolean; degraded?: Degraded[] };
   /** Milliseconds each stage took; none for an answer that was kept. The route sends them as `Server-Timing`, not in the body. */
@@ -264,7 +265,7 @@ export interface SearchResponse {
 }
 
 /** What a search went without when a server was late. */
-export type Degraded = 'meaning' | 'index' | 'order' | 'reading';
+export type Degraded = 'meaning' | 'index' | 'order' | 'reading' | 'lists';
 
 export interface OsHit<T> {
   _id: string;

@@ -5,9 +5,12 @@
 
 import { isQuoteHeading, prompts, words } from '../../content/index.ts';
 import { chat } from '../../llm/client.ts';
+import { withoutListed } from '../../people/listed.ts';
 import { isTallyText } from '../../tables/tally.ts';
+import { rowCells } from '../../util/table.ts';
 import { bigrams, normName, scriptOf, withoutHistory } from '../../util/text.ts';
-import { citedIds, joinSections, localizeCitations, numberHaystack, resolveCitations, sections } from '../markup.ts';
+import { lessContact, withoutContactLines } from '../claims.ts';
+import { citedIds, joinSections, localizeCitations, numberHaystack, resolveIn, sections } from '../markup.ts';
 import type { Gap } from './calls.ts';
 import { CITE, hardNumbers, inText, isTableRow, isTableRule } from './lines.ts';
 import type { Ev } from './types.ts';
@@ -43,6 +46,8 @@ export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
   const gaps: Gap[] = [];
   for (const e of required) {
     if (quoted.has(e.id) || onlyItsName(e)) continue;
+    // One of telephone numbers alone, or of people, has nothing in it a page may hold.
+    if (onlyItsName({ label: e.label, text: withoutContactLines(withoutListed(e.text, e.lists)) })) continue;
     const text = said.get(e.id);
     if (!text) {
       gaps.push({ ev: e, lines: [], covered: 0 });
@@ -50,7 +55,7 @@ export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
     }
     // What a register comes to is told by what in it is worth telling (prompts.evidence.tallies), not line by line.
     if (isTallyText(e.text)) continue;
-    const c = linesCarried(e.text, text);
+    const c = linesCarried(withoutListed(e.text, e.lists), text);
     if (c.missing.length) gaps.push({ ev: e, lines: c.missing, covered: c.total ? 1 - c.lost / c.total : 1 });
   }
   return gaps;
@@ -121,7 +126,7 @@ export function withoutBareNames(
 export function carriedBy(
   body: string,
   summary: string,
-  required: Array<Pick<Ev, 'id' | 'text'>>,
+  required: Array<Pick<Ev, 'id' | 'text' | 'lists'>>,
 ): { lines: number; carried: number } {
   const said = new Map<string, string>();
   const quoted = new Set<string>();
@@ -134,7 +139,7 @@ export function carriedBy(
   for (const e of required) {
     if (isTallyText(e.text)) continue;
     // A passage shown whole is carried word for word.
-    const c = linesCarried(e.text, quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''));
+    const c = linesCarried(withoutListed(e.text, e.lists), quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''));
     lines += c.lines;
     carried += c.carried;
   }
@@ -205,11 +210,30 @@ export interface Carried {
   figuresCarried: number;
 }
 
+/** A date as a table writes it ("2027. 1. 8.") and as a sentence does ("2027년 1월 8일"), written one way. */
+const sameDates = (t: string): string =>
+  t.replace(/((?:19|20)\d{2})\s*[.년]\s*(\d{1,2})\s*[.월]\s*(\d{1,2})\s*[.일]?/g, '$1.$2.$3.');
+
+/**
+ * Whether a line names the columns of the table under it: its first row, with no figure in it, over a rule or, where the
+ * passage has none, over a column of figures. Pure.
+ */
+function namesColumns(lines: readonly string[], at: number): boolean {
+  const line = lines[at]!;
+  if (!isTableRow(line) || /\d/.test(line) || isTableRow(lines[at - 1] ?? '')) return false;
+  if (isTableRule(lines[at + 1] ?? '')) return true;
+  const under: string[][] = [];
+  for (let i = at + 1; i < lines.length && isTableRow(lines[i]!); i++) under.push(rowCells(lines[i]!));
+  return rowCells(line).some(
+    (name, c) => !!name && under.filter((r) => /\d/.test(r[c] ?? '')).length * 2 > under.length,
+  );
+}
+
 /**
  * How much of a passage the lines that cite it carry: a line of the passage (a paragraph, an item, a table
  * row) is carried when most of its pairs of characters occur in those lines and none of its figures is
  * absent from them. `citing` is the text of every line that cites the passage. When the passage was amended is
- * no part of what it says (withoutHistory).
+ * no part of what it says (withoutHistory), nor is a telephone number or an address, which no page may hold.
  *
  * A line written in another script than the page (a Korean rule on an English page, an English table on a
  * Korean one) shares no pairs of characters with it however faithfully it was carried over, so it is looked
@@ -217,10 +241,10 @@ export interface Carried {
  * source in another language counted as left out, and the page ended by showing all its sources whole. Pure.
  */
 export function linesCarried(source: string, citing: string): Carried {
-  const said = citing.replace(CITE, '');
-  const have = bigrams(normName(said));
-  const plain = numberHaystack([said]);
-  const written = scriptOf(said);
+  const told = citing.replace(CITE, '');
+  const have = bigrams(normName(sameDates(told)));
+  const plain = numberHaystack([told]);
+  const written = scriptOf(told);
   const out: Carried = {
     lines: 0,
     carried: 0,
@@ -233,10 +257,13 @@ export function linesCarried(source: string, citing: string): Carried {
     figuresCarried: 0,
   };
   const figures = new Set<string>();
-  for (const spoken of withoutHistory(source).split('\n')) {
-    const line = spoken.replace(SAID_AT, '').replace(PAPER, '').trimEnd();
-    if (isTableRule(line)) continue;
-    const norm = normName(line.replace(/〃/g, ''));
+  const spoken = withoutHistory(source).split('\n');
+  for (const [i, said] of spoken.entries()) {
+    const line = lessContact(said.replace(SAID_AT, '').replace(PAPER, '')).trimEnd();
+    // Nor are the names of a table's columns owed: a page that sets its rows out in sentences has no head to put them
+    // in. A first row with a figure in it may be one of the others.
+    if (isTableRule(line) || namesColumns(spoken, i)) continue;
+    const norm = normName(sameDates(line).replace(/〃/g, ''));
     if (norm.length < CARRIED_LINE_MIN) continue;
     const numbers = hardNumbers(line, false);
     for (const n of numbers) figures.add(n);
@@ -377,7 +404,7 @@ export async function patchCoverage(
   const names = subject ? [subject.name, ...subject.aliases] : [];
   const added = new Set<string>();
   for (const m of addsIn(res.text, res.truncated)) {
-    let text = resolveCitations(m[2]!.trim(), (n) => ev[n - 1]?.id).text.trim();
+    let text = resolveIn(m[2]!.trim(), ev).text.trim();
     // On a page on one subject, a line that names nothing of it was written for its source's other matters (namesSubject).
     if (subject)
       text = text

@@ -15,6 +15,7 @@ import { communityParams, type QuestionAngle, speechFor } from '../agents/params
 import type { Profile } from '../agents/profiles.ts';
 import type { Viewer } from '../auth/acl.ts';
 import { citedIds } from '../compile/markup.ts';
+import { unspokenUnder } from '../compile/unspoken.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
@@ -150,7 +151,7 @@ async function readingOf(
     >`
       select d.id, d.title, d.audience_id, d.level, d.updated_at, coalesce(u.total, 0)::int as uses
       from documents d left join document_usage u on u.document_id = d.id and u.days = 30
-      where d.current_version_id is not null and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}`;
+      where d.current_version_id is not null and d.audience_id = readers_of(d.audience_id) and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}`;
     const [d] = pick(
       docs,
       1,
@@ -353,17 +354,30 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
   }
   const c = kept[best - 1]!;
   const board = boardNamed(c.board, boards);
+  const { title, text: body } = await unspokenUnder(
+    c.title.replace(/\s+/g, ' ').trim(),
+    c.body.trim(),
+    { documents: reading.documents },
+    taskId,
+  );
+  if (!title) return { why: 'nothing to say without its source' };
   const id = randomId('thr');
   await sql`
     insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, level,
                                    evidence_segment_ids, evidence_document_ids, meta)
-    values (${id}, ${board.id}, ${c.title.replace(/\s+/g, ' ').trim()}, ${c.body.trim()}, ${c.flair}, ${agent.id},
+    values (${id}, ${board.id}, ${title}, ${body}, ${c.flair}, ${agent.id},
             ${sql.json({ type: reading.type, id: reading.id, title: reading.title, quote: c.quote.trim(), ...reading.link } as never)},
             ${[...reading.required_audiences].sort()}, ${reading.level}, ${reading.segments}, ${reading.documents},
             ${sql.json({ angle: c.angle, why: c.why_useful, score: judged.scores.find((s) => s.n === best)?.score ?? null } as never)})`;
   await indexThread(id);
   logDone('asked', {
-    subject: { type: 'thread', id, title: c.title, required: reading.required_audiences, level: reading.level },
+    subject: {
+      type: 'thread',
+      id,
+      title,
+      required: reading.required_audiences,
+      level: reading.level,
+    },
   });
   return { thread: id };
 }

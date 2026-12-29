@@ -13,7 +13,6 @@ import {
   type FormEvent,
   type KeyboardEvent,
   memo,
-  type ReactNode,
   useContext,
   useEffect,
   useId,
@@ -28,14 +27,14 @@ import { useAgentLink } from '../agentLink';
 import { ApiError, type CommentView, del, post } from '../api';
 import { useSession } from '../app';
 import { type Key, useT } from '../i18n';
-import { Sliding, usePresence } from '../motion';
+import { Sliding } from '../motion';
 import { useRead } from '../reads';
 import { fmtDate } from '../util';
 import { every } from '../visible';
 import { Accepted, Alert, Check, Reply, Trash } from './icons';
 import { ClaimsPanel, KnowledgeState } from './knowledge';
 import { AgentAvatar, AiMark, KiwiPlate, PersonAvatar, ShareButton, SocialText, SourcesOf, VoteRail } from './social';
-import { Time } from './ui';
+import { Folding, Time } from './ui';
 
 const MAX = 2000;
 /** How often the page asks again while an agent is answering, and for how long at most. */
@@ -112,20 +111,6 @@ interface Shared {
   reload: () => Promise<void>;
 }
 const SharedContext = createContext<Shared | null>(null);
-
-/**
- * What folds away with a comment: drawn open from the start, without moving (a comment is not a disclosure opened on
- * demand, and a thread that grew into place as it loaded would push the reader's place down the page), and eased shut
- * and open again from then on, its row of the grid going to nothing and back. Shut, what it holds leaves the page.
- */
-function Folding({ open, children }: { open: boolean; children: ReactNode }) {
-  const { shown } = usePresence(open, 2);
-  return (
-    <div className="folding" data-open={open || undefined} inert={!open || undefined}>
-      <div className="folding-in">{shown && children}</div>
-    </div>
-  );
-}
 
 function CommentList({
   target,

@@ -13,12 +13,14 @@ import { buildWorker } from './tasks/handlers.ts';
 import { TRIM_EVERY_MS, trimTasks } from './tasks/retention.ts';
 import { log } from './util/log.ts';
 import { queueDueRuns } from './web/intake.ts';
+import { followZone } from './zone.ts';
 
 guardProcess('worker');
 const { collectionId, seats } = await untilDatabase('start', async () => {
   await migrate();
   const { collectionId } = await seed();
   await followModels();
+  await followZone();
   const seats = await ensureSeats();
   // The agent work is done as when no other is named: made once, from the general example (agents/store.ts).
   await ensureAgents();

@@ -69,6 +69,25 @@ describe('profile check', () => {
     expect(Object.keys(profile.dates)).toEqual([]);
   });
 
+  it('names nobody the passages do not name as whose statements they are, nor in the words of its own', () => {
+    const { profile } = check({
+      stance: [
+        { kind: 'facts', whose: '나인폴드전자', c: 0.9, s: [1] },
+        { kind: 'opinions', whose: '서린투자리서치', c: 0.9, s: [1] },
+      ],
+      applies_to: { v: { text: '나인폴드전자 직원 112명의 인사 정보', entities: [] }, c: 0.8, s: [1] },
+      excludes: { v: { text: '계약직 직원', entities: [] }, c: 0.8, s: [1] },
+      described_title: { v: '나인폴드전자 직원 명부', c: 0.8, s: [1] },
+    });
+    expect(profile.stance.map((s) => [s.kind, s.whose])).toEqual([
+      ['facts', null],
+      ['opinions', '서린투자리서치'],
+    ]);
+    expect(profile.applies_to).toBeUndefined();
+    expect(profile.described_title).toBeUndefined();
+    expect(profile.excludes?.value.text).toBe('계약직 직원');
+  });
+
   it('keeps copied values only when the passages hold them', () => {
     const { profile, dropped } = check({
       issuer: { v: '나인폴드리서치', c: 0.9, s: [1] },
@@ -236,6 +255,15 @@ describe('title of a source', () => {
     });
     expect(described).toMatchObject({ title: '구별 분기 견인 대수와 보관료 수입', from: 'described', uncertain: true });
     expect(described.candidates.map((c) => c.title)).toEqual(['towing-by-district']);
+    // It begins as a title does, unless its first word is written its own way.
+    for (const [says, title] of [
+      ['staff contacts of the logistics company', 'Staff contacts of the logistics company'],
+      ['e-mail addresses by office', 'E-mail addresses by office'],
+      ['iPhone repairs by month', 'iPhone repairs by month'],
+    ] as const)
+      expect(
+        chooseTitle({ describedTitle: says, supportingText: [], cover: [], hints: [], filename: 'x.csv' }),
+      ).toMatchObject({ title, from: 'described' });
     // A title it gives itself comes first.
     expect(
       chooseTitle({

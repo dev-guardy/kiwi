@@ -23,6 +23,7 @@
 
 import { Hono } from 'hono';
 import { canSee, nameShown, type Viewer } from '../auth/acl.ts';
+import type { Amendment } from '../compile/amend.ts';
 import {
   approveProposal,
   holdProposal,
@@ -44,6 +45,7 @@ import {
   schedulePatrol,
 } from '../compile/patrol.ts';
 import { PAGE_MODES, type PageMode, REJECT_CODES, type RejectCode, type Rejection } from '../compile/proposals.ts';
+import { withoutUnshown } from '../compile/unshown.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { FILING_KEY, filing, queueFiling } from '../drive/librarian.ts';
@@ -69,6 +71,7 @@ import { errorMessage, log } from '../util/log.ts';
 import { sourceAndPassage } from '../util/text.ts';
 import { pageAi, reasonsFor, sourcesFor } from './ai-view.ts';
 import { type Ctx, type Env, Refuse, refuse, refused } from './context.ts';
+import { unshownIn } from './kept.ts';
 import { documentVisible, segmentsByIds, shortTitle, visible } from './views.ts';
 
 const MAX = { reason: 500, pauseReason: 300 };
@@ -334,9 +337,10 @@ review.get('/proposals/:id', async (c) => {
           created_at: Date;
           required_audiences: string[];
           level: number;
+          meta: { amendments?: Amendment[] } | null;
         }[]
       >`
-        select seq, title, summary, body, author_type, author_name, created_at, required_audiences, level from revisions where id = ${against}`
+        select seq, title, summary, body, meta, author_type, author_name, created_at, required_audiences, level from revisions where id = ${against}`
     : [];
   const [base] = p.base_revision_id
     ? await sql<{ seq: number }[]>`select seq from revisions where id = ${p.base_revision_id}`
@@ -351,6 +355,13 @@ review.get('/proposals/:id', async (c) => {
   const shownCurrent = cur && canSee(viewer, cur) ? cur : null;
   const comparable = !against || !!shownCurrent;
   const change = comparable ? claimChange(shownCurrent, p) : null;
+  // What cites a source this reviewer is not shown is not in either text (kept.ts). The changes keep their numbers, which
+  // are those of the texts as stored; one that is only of such marks is nothing to choose.
+  const unshown = await unshownIn(
+    [p.summary, p.body, shownCurrent?.summary, shownCurrent?.body],
+    [...((p.meta?.amendments as Amendment[] | undefined) ?? []), ...(shownCurrent?.meta?.amendments ?? [])],
+  );
+  const text = (stored: string) => withoutUnshown(stored, unshown);
   const changedSegments = change ? [...new Set([...change.added, ...change.removed].flatMap((x) => x.cites))] : [];
   return c.json({
     id: p.id,
@@ -385,17 +396,22 @@ review.get('/proposals/:id', async (c) => {
       ? {
           seq: shownCurrent.seq,
           title: shownCurrent.title,
-          summary: shownCurrent.summary,
-          body: shownCurrent.body,
+          summary: text(shownCurrent.summary),
+          body: text(shownCurrent.body),
           author_type: shownCurrent.author_type,
           author_name: nameShown(viewer, shownCurrent.author_name),
           created_at: shownCurrent.created_at,
         }
       : null,
-    proposed: { title: p.title, summary: p.summary, body: p.body },
+    proposed: { title: p.title, summary: text(p.summary), body: text(p.body) },
     quoted: await quotedIn(viewer, [p.body, shownCurrent?.body ?? '']),
     // The text cut where it differs, numbered: approving in part names the hunks to take (compile/change.ts). Null when the page it would replace is not this viewer's to read.
-    hunks: comparable ? hunksOf(shownCurrent, p) : null,
+    hunks: comparable
+      ? hunksOf(shownCurrent, p).map((h) => {
+          const [before, after] = [text(h.before), text(h.after)];
+          return { ...h, before, after, kind: before === after ? ('same' as const) : h.kind };
+        })
+      : null,
     claims: change ? await claimsView(viewer, p.topic_id, p.variant_key, change) : null,
     impact: await impactOf(viewer, p.topic_id, changedSegments),
     // Structured reviews of the proposal by other perspectives (review/view.ts).

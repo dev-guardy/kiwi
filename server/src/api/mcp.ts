@@ -13,7 +13,7 @@ import { casesFor, kindsHeld } from '../records/store.ts';
 import { askOf } from '../search/asked.ts';
 import { filtersOf } from '../search/queries.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { agentOpen, agentOpenText, agentSearch, agentSearchText } from './agent.ts';
+import { agentOpen, agentOpenText, agentSearch, agentSearchText, listsTold } from './agent.ts';
 import { tOf } from './context.ts';
 import { baseUrl } from './seo.ts';
 import {
@@ -31,7 +31,7 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Read by models, not people: one fixed language, whatever the deployment's.
 const INSTRUCTIONS =
-  "KiWi is the organisation's own wiki: the documents it holds, and pages an AI wrote from them with a citation on every line. Use it as you would a web search engine for what the organisation's documents say. " +
+  "KiWi is the organisation's own wiki: the documents it holds, and pages an AI wrote from them with a citation on every line. Use it as you would a web search engine for what the organisation's documents say, and for whom to ask: who works where, their number, who looks after what. " +
   'Call search with the question, or with the terms its documents would use; a question that asks several things is searched once for each by itself. When what came back does not hold something the question needs, search again for that thing alone, in other words, or open the ref that looks closest: a whole page, a source’s contents, or a passage. ' +
   'Every passage says whose it is and as of when, and a page’s statements say which source each rests on. ' +
   'Name the page or source an answer rests on, give its date when time matters, keep apart what different sources say, and say so when what was found does not answer the question. Results are limited to what the person asking may read. ' +
@@ -57,6 +57,7 @@ const TOOLS = [
       'The answer lists the passages that bear on the query, best first, whichever page or document each is from; read them from the top. Over each passage one line says what it is (a passage of a source, a section or the summary of a wiki page, a source’s contents), whose it is and as of when, how well it answers (relevance, 0 to 1), its ref and its address. A section drawn from several documents follows each statement with the source it rests on, as [S1], [S2] (listed at the end; one document is one number throughout), so that who reported what, and when, can be told line by line. "part of it" marks one or two parts of a long passage, those that answer best (… where lines are left out); a passage the last amendment changed says what it read before. The pages and sources found are listed at the end with their kind, date and address. ' +
       'A place asked for by its number, with its source ("the Leave Act article 28", "도서관법 28조, 29조", "the travel handbook page 88", "slide 7 of …", "3장"), comes first and whole; where the source has no such place, or is not held, a line says so: say that rather than answer from a neighbouring one. A sentence copied from a document is found where it stands. ' +
       'A question about the documents themselves (which there are of a kind, who issued them, a rule’s number and dates, what it cites) is answered first by the wiki’s own list of them: answer from that list, which is complete where the passages found are a few. ' +
+      'So is a question about people: who works in a unit or heads it, a phone number, who looks after something, how many people there are of a kind, who is on duty on a day ("영업1팀장 연락처", "who handles payroll?"). Units may be named by their short names. That answer is put together from every chart, list and phone book of the wiki and says how things stand now, where a passage found may show an older list. ' +
       'Under a passage of a document, "Refers to", "Referred to by" and "Cites what the wiki does not hold" name what the documents themselves connect it with, each with its ref: the decree that carries out an article, the directive that applies it, the appendix it sends its reader to. When an answer depends on what a passage refers to, open that ref. ' +
       'Answer from the passages when they suffice, and name the page or source each statement rests on, with its date when time matters; open a ref for all of a page, a source or a passage. ' +
       'A question that asks several things is searched once for each, and the passages for each take turns; search again in other words for what is still missing. A question about a whole document is answered by its overview, its contents and the summary of each page written from it. A question that names the document its answer is to come from (who issued it, its date, its title) is searched within that document as well, and its passages come first. A passage that only repeats one above it is left out. Words in double quotes must appear as written. ' +
@@ -214,7 +215,7 @@ async function handle(
           if (args.format === 'json') {
             const found = await agentSearch(viewer, query, limit, base, filters, opts);
             // With nothing found, the places asked for by number still say why: the source is not held, or has no such article.
-            const said = found.results.length || found.places?.length;
+            const said = found.results.length || found.places?.length || listsTold(found);
             return result(req.id, toolText(said ? found : t('agent.nothing', { query })));
           }
           const text = await agentSearchText(viewer, query, limit, base, filters, opts);

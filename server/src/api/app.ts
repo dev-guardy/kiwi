@@ -4,16 +4,17 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
-import { canSee, ensureAudience, guestViewer, type Viewer } from '../auth/acl.ts';
+import { canSee, ensureAudience, guestViewer, shownOnly, type Viewer } from '../auth/acl.ts';
 import { readsWith, recordAccessChange } from '../auth/audit.ts';
 import { FIRST_ADMIN_PASSWORD_MIN, makeFirstAdmin, wantsFirstAdmin } from '../auth/first-admin.ts';
 import { oidcEnabled } from '../auth/oidc.ts';
 import { platformViewer } from '../auth/platform.ts';
 import { readableRefs, readableVersions } from '../auth/readable.ts';
-import { login, logout, SESSION_COOKIE, viewerFromToken } from '../auth/session.ts';
+import { forgetViewers, login, logout, SESSION_COOKIE, viewerFromToken } from '../auth/session.ts';
 import { isAccessToken, viewerFromAccessToken } from '../auth/tokens.ts';
 import { config } from '../config.ts';
 import { DATABASE_RETRY_AFTER_S, databaseUnavailable, sql } from '../db.ts';
+import { keepBackEditions } from '../drive/security.ts';
 import { ensurePath } from '../drive/store.ts';
 import { trashDays, trashFile, trashSource } from '../drive/trash.ts';
 import { defaultLocale } from '../i18n/index.ts';
@@ -26,6 +27,7 @@ import { recordingHealth, rerankEnabled, rerankHealth, writerSet } from '../llm/
 import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import { acceptedExtensions, formatList } from '../parse/registry.ts';
 import { UnsupportedFormat } from '../parse/types.ts';
+import { hasDates, hasPeople } from '../people/store.ts';
 import { casesFor, hasCases, kindsHeld } from '../records/store.ts';
 import { searchChoices } from '../search/choices.ts';
 import { otherWords } from '../search/elsewhere.ts';
@@ -46,12 +48,14 @@ import { heaviest, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { used } from '../usage.ts';
 import { Attempts } from '../util/attempts.ts';
+import { localDay } from '../util/day.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { SORT_DIRECTIONS } from '../util/paging.ts';
 import { forgetKept } from '../util/scoped.ts';
 import { normName, openingWords } from '../util/text.ts';
 import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pagesOf } from '../view/pages.ts';
+import { wantsZone } from '../zone.ts';
 import { account } from './account.ts';
 import { admin, audienceName } from './admin.ts';
 import { adminOps } from './admin-ops.ts';
@@ -67,6 +71,7 @@ import {
 } from './agent.ts';
 import { REPLY_TOKENS, writeAnswer } from './answer.ts';
 import { mayAsk } from './asks.ts';
+import { calendar, datesOf, datesSuggested } from './calendar.ts';
 import { cases, casesNamedIn } from './cases.ts';
 import { clientAddress, requestHost, requestProto } from './client.ts';
 import { type Env, Refuse, refuse, refused, speak, worded } from './context.ts';
@@ -83,6 +88,7 @@ import { modelsAdmin } from './models.ts';
 import { office } from './office.ts';
 import { signIn } from './oidc.ts';
 import { formatWanted, pageData } from './page-formats.ts';
+import { people, peopleListedBy, peopleNamedIn, peopleSuggested, peopleTitled } from './people.ts';
 import { popular } from './popular.ts';
 import { readRightsChanged } from './read-rights.ts';
 import { reader } from './reader.ts';
@@ -175,9 +181,9 @@ function headerText(value: string | undefined): string | undefined {
  */
 const PLATFORM_READS = [
   /^\/api\/agent\//,
-  /^\/api\/(?:search|suggest|answer|me|collections|cases|spaces|health)$/,
+  /^\/api\/(?:search|suggest|answer|me|collections|cases|people|units|calendar|spaces|health)$/,
   /^\/api\/spaces\/(?:people|[\w-]+)$/,
-  /^\/api\/(?:articles|documents|segments|media|versions|community)\//,
+  /^\/api\/(?:articles|documents|segments|media|versions|community|people)\//,
 ];
 const PLATFORM_WRITES = [/^\/api\/collections\/[^/]+\/(?:upload|preflight)$/, /^\/api\/versions\/[^/]+\/reparse$/];
 export function platformMay(method: string, path: string, inside = false): boolean {
@@ -455,10 +461,16 @@ app.get('/api/me', async (c) =>
     answers: writerSet(),
     // Whether any of their sources reports a case (api/cases.ts): the bar has that place only for those who do.
     cases: await hasCases(c.get('viewer')),
+    // Whether they name anybody who works here (api/people.ts).
+    people: await hasPeople(c.get('viewer')),
+    // Whether they name a day for anything (api/calendar.ts).
+    dates: await hasDates(c.get('viewer')),
     // The space the page is in, and whether the person has any, or may make one: the bar has that place only then.
     ...(await spacesNow(c.get('viewer'))),
     locale: defaultLocale(),
     ...(c.get('viewer').guest ? await firstAdminWanted() : {}),
+    // Where this installation stands is not known yet: an administrator's browser is asked (zone.ts).
+    ...(c.get('viewer').isAdmin && (await wantsZone()) ? { zone_wanted: true } : {}),
   }),
 );
 
@@ -495,10 +507,13 @@ app.get('/api/search', async (c) => {
   // as discussions are on a search engine's page, never ranked among them. Each is found by the query's words, whole,
   // and kept only where the cross-encoder finds it about the query (social/search.ts), asked beside the search itself.
   const besides = vertical === 'all' && page === 1 && !!q.trim();
-  const [res, posts, threads] = await Promise.all([
+  const [res, posts, threads, named, folk, dates] = await Promise.all([
     search({ ...request, vertical, page, size }),
     besides ? searchPosts(viewer, q, 3) : null,
     besides ? searchThreads(viewer, q, { size: 3, judged: true }) : null,
+    besides ? casesNamedIn(viewer, q) : null,
+    besides ? peopleNamedIn(viewer, q) : null,
+    besides ? datesOf(viewer, q) : null,
   ]);
   const { timings, ...found } = res;
   if (timings)
@@ -508,7 +523,6 @@ app.get('/api/search', async (c) => {
     );
   const brief = (hits: typeof res.hits) =>
     hits.map((h) => ({ ...h, passages: h.passages.map(({ text: _t, cites: _c, marked: _m, ...p }) => p) }));
-  const named = vertical === 'all' && page === 1 && q.trim() ? await casesNamedIn(viewer, q) : null;
   // Passage text is for agents and answers; the result page needs only the snippets. The page
   // also gets what it can offer to narrow the search to, so its controls arrive with the results.
   return c.json({
@@ -516,11 +530,21 @@ app.get('/api/search', async (c) => {
     hits: brief(res.hits),
     ...(posts?.length || threads?.hits.length ? { social: { posts: posts ?? [], threads: threads?.hits ?? [] } } : {}),
     ...(named ? { cases: named } : {}),
+    ...(folk ? { people: folk } : {}),
+    ...(dates ? { dates } : {}),
     choices: await searchChoices(viewer),
   });
 });
 
-app.get('/api/suggest', async (c) => c.json({ suggestions: await suggest(c.req.query('q') ?? '', c.get('viewer')) }));
+app.get('/api/suggest', async (c) => {
+  const [q, viewer] = [c.req.query('q') ?? '', c.get('viewer')];
+  const [suggestions, folk, dates] = await Promise.all([
+    suggest(q, viewer),
+    peopleSuggested(viewer, q),
+    datesSuggested(viewer, q),
+  ]);
+  return c.json({ suggestions, ...(folk.length ? { people: folk } : {}), ...(dates.length ? { dates } : {}) });
+});
 
 // A signed-in reader asks for a page on words that found none: counted as demand (search/query-log.ts). Nothing is written now.
 app.post('/api/search/request', async (c) => {
@@ -543,6 +567,8 @@ app.route('/api', social);
 app.route('/api', knowledge);
 app.route('/api', wiki);
 app.route('/api', cases);
+app.route('/api', people);
+app.route('/api', calendar);
 
 /**
  * How much source text the answer above the results is written from, in characters. Of 236
@@ -557,8 +583,6 @@ const answerRoom = () =>
 const WIDER_CONTEXT_CHARS = 8000;
 /** How much of each source a reader is shown at its number in the answer, in characters: a glance, not the passage. */
 const ANSWER_EXCERPT_CHARS = 280;
-/** The day it is where this server stands, as an answer is told it: a rule may hold until a date. */
-const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 
 /** A short answer written from the passages that bear on the question, streamed, with numbered sources. */
 app.get('/api/answer', (c) => {
@@ -573,7 +597,10 @@ app.get('/api/answer', (c) => {
     try {
       if (limited) {
         await stream.writeSSE({ event: 'sources', data: '[]' });
-        await stream.writeSSE({ event: 'error', data: JSON.stringify({ error: t('answer.limited') }) });
+        await stream.writeSSE({
+          event: 'error',
+          data: JSON.stringify({ error: t(viewer.guest ? 'answer.limitedGuest' : 'answer.limited') }),
+        });
         return;
       }
       // Written from the results the reader is looking at: narrowed the same way, and not logged
@@ -670,7 +697,7 @@ app.get('/api/answer', (c) => {
           passages: [...blocks],
           notes: [...notes],
           question: q,
-          today: today(),
+          today: localDay(),
           brief: found.brief,
           counted,
           groups: found.groups,
@@ -712,8 +739,13 @@ app.get('/api/articles/:id', async (c) => {
   const type = a.kind === 'post' ? 'post' : 'page';
   const knowledge = seq ? null : ((await statusOf(viewer, type, [a.id])).get(a.id) ?? null);
   // The cases of the person or the matter a page is about: counted from the reader's own, now.
-  const named = !seq && a.kind === 'concept' ? await casesNamedIn(viewer, a.title, true) : null;
-  return c.json({ ...a, knowledge, cases: named });
+  // So are the people and the units its title names.
+  // The overview of a list of people leaves them to the directory, and shows the way to them.
+  const [named, folk] =
+    !seq && a.kind === 'concept'
+      ? await Promise.all([casesNamedIn(viewer, a.title, true), peopleTitled(viewer, a.title)])
+      : [null, !seq && a.kind === 'doc' && a.document ? await peopleListedBy(viewer, a.document.id) : null];
+  return c.json({ ...a, knowledge, cases: named, people: folk });
 });
 
 app.get('/api/articles/:id/history', async (c) => {
@@ -1233,6 +1265,8 @@ app.post('/api/collections/:id/upload', async (c) => {
       >`select area, security from folders where id = ${folderId}`
     : [];
   const placed = folderId !== null && into?.area !== 'inbox';
+  // "shown=false": worked from and not shown (auth/acl.ts, keptAudience). What is in a space is its members' as it is.
+  const keptBack = field(form.shown) === 'false' && !viewer.space;
   type Result = {
     filename: string;
     ok: boolean;
@@ -1261,7 +1295,15 @@ app.post('/api/collections/:id/upload', async (c) => {
         ...(into?.area === 'inbox' ? { folderId, security: into.security } : {}),
         ...(arranges ? {} : { handIn: true }),
         ...(c.get('platform') ? { platform: true } : {}),
+        ...(keptBack ? { keptBack: true } : {}),
       });
+      // Here already, and now not to be shown: so it is from now on, where whoever says so may arrange the drive.
+      const again = [r, ...(r.members ?? [])].flatMap((x) => (x.duplicate && x.versionId ? [x.versionId] : []));
+      if (keptBack && arranges && again.length) {
+        await keepBackEditions(viewer, again);
+        readRightsChanged();
+        forgetKept();
+      }
       // The same bytes already here, as a source this person may not read: they are told it is here, not which it is.
       const hidden = await unreadableDuplicates(viewer, [
         ...(r.duplicate && r.versionId ? [r.versionId] : []),
@@ -1301,6 +1343,8 @@ app.post('/api/collections/:id/upload', async (c) => {
       });
     }
   }
+  // Whoever handed these in, and administrators, hold an audience there may not have been before.
+  if (keptBack) forgetViewers();
   return c.json({ results });
 });
 
@@ -1442,13 +1486,13 @@ app.get('/api/home', async (c) => {
 });
 
 /** The sorts of cases the person's sources report (records/store.ts): what a platform may be asked about without a word that says so. */
-app.get('/api/agent/records', async (c) => c.json({ records: kindsHeld(await casesFor(c.get('viewer'))) }));
+app.get('/api/agent/records', async (c) => c.json({ records: kindsHeld(await casesFor(shownOnly(c.get('viewer')))) }));
 
 // ───────────────────────── agents ─────────────────────────
 
 /**
  * The two tools a chat assistant needs: search, and open what a result points to.
- * They run with the permissions of the person the assistant is working for.
+ * They run with the permissions of the person the assistant is working for, less the sources that are not shown.
  */
 app.get('/api/agent/search', async (c) => {
   const [q, k, filters] = [
@@ -1467,24 +1511,24 @@ app.get('/api/agent/search', async (c) => {
   // As text a model reads (`format=text`, what the MCP tool gives), or as data.
   if (c.req.query('format') === 'text')
     return c.text(
-      (await agentSearchText(c.get('viewer'), q, k, baseUrl(c), filters, opts)) ??
+      (await agentSearchText(shownOnly(c.get('viewer')), q, k, baseUrl(c), filters, opts)) ??
         c.get('t')('agent.nothing', { query: q }),
     );
-  return c.json(await agentSearch(c.get('viewer'), q, k, baseUrl(c), filters, opts));
+  return c.json(await agentSearch(shownOnly(c.get('viewer')), q, k, baseUrl(c), filters, opts));
 });
 
 app.get('/api/agent/open', async (c) => {
-  const opened = await agentOpen(c.get('viewer'), c.req.query('ref') ?? '', baseUrl(c));
+  const opened = await agentOpen(shownOnly(c.get('viewer')), c.req.query('ref') ?? '', baseUrl(c));
   return opened ? c.json(opened) : notFound(c);
 });
 
 /** Which of these refs the person may read: for a platform that keeps what somebody else was given (docs/API.md). */
 app.get('/api/agent/readable', async (c) => {
   const refs = (c.req.query('refs') ?? '').split(',').filter(Boolean).slice(0, 200);
-  return c.json({ readable: await readableRefs(c.get('viewer'), refs) });
+  return c.json({ readable: await readableRefs(shownOnly(c.get('viewer')), refs) });
 });
 
-app.post('/mcp', (c) => mcpPost(c, c.get('viewer'), () => mayAsk(c.get('viewer'), clientAddress(c))));
+app.post('/mcp', (c) => mcpPost(c, shownOnly(c.get('viewer')), () => mayAsk(c.get('viewer'), clientAddress(c))));
 // No server-initiated stream is offered, and there is no session to end.
 app.on(['GET', 'DELETE'], '/mcp', (c) => c.body(null, 405, { Allow: 'POST' }));
 

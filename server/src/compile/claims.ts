@@ -39,8 +39,15 @@ import { withoutPictures } from '../parse/cell-pictures.ts';
 import { isTallyText } from '../tables/tally.ts';
 import { normName, scriptOf } from '../util/text.ts';
 import { lineKey } from './human.ts';
-import { citedIds, factualNumbers, numberHaystack, units } from './markup.ts';
-import { type CitedPassage, computedProblems, missingFigures, occurs, untrustedFigures } from './numbers.ts';
+import { citedIds, factualNumbers, numberHaystack, sentencesOf, units } from './markup.ts';
+import {
+  type CitedPassage,
+  computedProblems,
+  countsUnsaid,
+  missingFigures,
+  occurs,
+  untrustedFigures,
+} from './numbers.ts';
 import { PROMPT_VERSION } from './prompts.ts';
 
 export const CLAIM_KINDS = ['fact', 'opinion', 'forecast', 'synthesis', 'unconfirmed'] as const;
@@ -701,12 +708,15 @@ const cellsOfRow = (row: string): string[] =>
  * supported when every number in it stands in the passages it cites (inText, as for every line) and every cell of
  * words stands in one of them, spacing and punctuation aside; which value goes with which item is what the verifier
  * judged, reading the passage. A cell in another script than the passages (a label the page translated) is not
- * looked for. Undefined when some cell is not there. Pure.
+ * looked for. What code counted of a passage stands for it as well. Undefined when some cell is not there. Pure.
  */
-export function rowSupport(row: string, passages: Array<{ id: string; text: string }>): Quote[] | undefined {
+export function rowSupport(
+  row: string,
+  passages: Array<{ id: string; text: string; counted?: string }>,
+): Quote[] | undefined {
   const cells = cellsOfRow(row);
   if (cells.length < 2 || passages.length === 0) return undefined;
-  const haystack = numberHaystack(passages.map((p) => p.text));
+  const haystack = numberHaystack(passages.flatMap((p) => [p.text, p.counted ?? '']));
   const quotes: Quote[] = [];
   for (const cell of cells) {
     const numbers = factualNumbers(cell);
@@ -714,7 +724,9 @@ export function rowSupport(row: string, passages: Array<{ id: string; text: stri
       return undefined;
     const words = normName(cell.replace(/[\d,.%△▲▼+\-−]+/g, ' '));
     if (words.length < CELL_WORDS_MIN) {
-      const at = passages.find((p) => numbers.length && numbers.every((n) => numberHaystack([p.text]).includes(n)));
+      const at = passages.find(
+        (p) => numbers.length && numbers.every((n) => numberHaystack([p.text, p.counted ?? '']).includes(n)),
+      );
       if (at) quotes.push({ segment_id: at.id, quote: cell });
       continue;
     }
@@ -740,7 +752,10 @@ export function rowSupport(row: string, passages: Array<{ id: string; text: stri
       continue;
     }
     if (script && passages.every((p) => scriptOf(p.text) && scriptOf(p.text) !== script)) continue;
-    return undefined;
+    // A long list is told by what it comes to, and its smaller departments are named in the count alone.
+    const counted = passages.find((p) => p.counted && normName(p.counted).includes(words));
+    if (!counted) return undefined;
+    quotes.push({ segment_id: counted.id, quote: cell });
   }
   return quotes.length ? quotes : undefined;
 }
@@ -817,6 +832,22 @@ export function tableSupport(line: string, passages: TablePassage[]): Quote[] | 
     return (holding.length ? holding : naming)
       .slice(0, TABLE_LINES)
       .map((l) => ({ segment_id: p.id, quote: p.text.slice(l.start, l.end), start: l.start, end: l.end }));
+  }
+  return undefined;
+}
+
+/**
+ * The support of a line the verifier passed by quoting what code counted ("The whole list: 32 people"), which is no text
+ * of the source: it stands on what was counted, the table the passage opens with. Its numbers are looked up apart. Pure.
+ */
+export function countedSupport(quotes: readonly string[], passages: TablePassage[]): Quote[] | undefined {
+  const said = quotes.map(normName).filter((q) => q.length >= CELL_WORDS_MIN);
+  for (const p of passages) {
+    const told = (p.counted ?? '').split('\n').slice(1).map(normName).filter(Boolean);
+    if (!told.some((t) => said.some((q) => t.includes(q) || q.includes(t)))) continue;
+    const line = p.text.split('\n').find((l) => l.startsWith('|')) ?? p.text.split('\n')[0]!;
+    const start = p.text.indexOf(line);
+    return [{ segment_id: p.id, quote: line, start, end: start + line.length }];
   }
   return undefined;
 }
@@ -1033,7 +1064,14 @@ export function attributed(context: string, sources: Attribution[]): boolean | u
 }
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
-const PHONE = /(?<![\d.])(?:\+\s?\d{1,3}[-.\s]?)?\(?0\d{1,2}\)?[-.\s]?\d{3,4}[-.\s]\d{4}(?!\d)/;
+/** As numbers are written in Korea and Japan and in London; in the rest of Britain ("0113 496 0201", "07700 900001"); and in North America ("(202) 555-0143"). */
+const PHONE = new RegExp(
+  [
+    String.raw`(?<![\d.])(?:\+\s?\d{1,3}[-.\s]?)?\(?0\d{1,2}\)?[-.\s]?\d{3,4}[-.\s]\d{4}(?!\d)`,
+    String.raw`(?<![\d.,-])\(?0\d{3,4}\)?\s\d{3}\s?\d{3,4}(?![\d-])`,
+    String.raw`(?<![\d.,-])(?:\+?1[-.\s])?(?:\([2-9]\d{2}\)\s?|[2-9]\d{2}[-.])\d{3}[-.]\d{4}(?![\d-])`,
+  ].join('|'),
+);
 /**
  * A number without an area code given as somebody's line ("작성관의 연락처는 700-4185이다"), as
  * offices give their extensions. A bare 700-4185 can be a rule number or a range as well, so it
@@ -1045,13 +1083,11 @@ const LOCAL_PHONE =
 const LABEL = /(?:\b(?:tel|phone|fax|e-?mail|mobile)\b|전화|이메일|연락처|팩스)\s*[.:：]?\s*/;
 // A number may be given as a range of lines ("02-1234-5678~9"): the range goes with it.
 const CONTACT = new RegExp(
-  `(?:${LABEL.source})?(?:${EMAIL.source}|${PHONE.source}(?:\\s*~\\s*\\d{1,4})?)|${LOCAL_PHONE.source}`,
+  `(?:${LABEL.source})?(?:${EMAIL.source}|(?:${PHONE.source})(?:\\s*~\\s*\\d{1,4})?)|${LOCAL_PHONE.source}`,
   'gi',
 );
 /** The marker that opens a list item, kept when the item's first sentence goes. */
 const ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
-/** Where a sentence ends: a stop after a word, not after a digit (2025. 4. 30. is one date), with the citations that follow it. */
-const SENTENCE_END = /(?<=[^\d\s][.!?](?:\[@[a-z0-9_]+\])*)\s+/;
 const CITES = /\[@[a-z0-9_]+\]/g;
 
 /** Whether a text holds a personal contact detail: an e-mail address or a telephone number. */
@@ -1059,14 +1095,20 @@ export const hasContact = (text: string): boolean => EMAIL.test(text) || PHONE.t
 
 /** Brackets that hold contact details and nothing else ("담당(전화 700-4185)이며"): the sentence reads on without them. */
 const withoutContactBrackets = (text: string): string =>
-  text.replace(/\(([^()]*)\)/g, (all, inner: string) =>
+  text.replace(/\s*\(([^()]*)\)/g, (all, inner: string) =>
     hasContact(inner) && !/[\p{L}\p{N}]/u.test(inner.replace(CONTACT, '')) ? '' : all,
   );
 
+/** What an item of a list gives the number of ("- Reception: 020 7946 1000"); nothing where it says only that it is one ("- 전화번호: …"). */
+function numberOf(item: string): string | undefined {
+  const of = /^(.*\S)\s*[:：]\s*$/.exec(item.replace(CITES, '').replace(CONTACT, ''))?.[1];
+  return of && !new RegExp(LABEL.source, 'i').test(of) ? of : undefined;
+}
+
 /**
  * A line without the contact details it holds. Details in brackets of their own go with the
- * brackets. A sentence that still holds one goes whole, since taking the detail out of it leaves
- * "전화번호는 이다"; its citations move to the end of the line, where a citation may stand for the
+ * brackets, and an item that gives a number is left as what the number is of. A sentence that still
+ * holds one goes whole, since taking the detail out of it leaves "전화번호는 이다"; its citations move to the end of the line, where a citation may stand for the
  * whole line. A table row loses the details from its cells.
  */
 export function withoutContact(line: string): string {
@@ -1077,7 +1119,9 @@ export function withoutContact(line: string): string {
     const item = ITEM.exec(line)?.[0] ?? '';
     const kept: string[] = [];
     const moved: string[] = [];
-    for (const sentence of line.slice(item.length).split(SENTENCE_END)) {
+    const of = item && numberOf(line.slice(item.length));
+    if (of) return `${item}${of}${(line.match(CITES) ?? []).join('')}`;
+    for (const sentence of sentencesOf(line.slice(item.length))) {
       const s = withoutContactBrackets(sentence);
       if (hasContact(s)) moved.push(...(s.match(CITES) ?? []));
       else kept.push(s);
@@ -1095,6 +1139,61 @@ export function withoutContact(line: string): string {
       .replace(/\s+(\[@)/g, '$1')
       .trimEnd()
   );
+}
+
+/** A passage as it may be put on a page: its lines without the contact details in them, those that say nothing else left out. */
+export const withoutContactLines = (text: string): string =>
+  text
+    .split('\n')
+    .flatMap((line) => {
+      if (!hasContact(line)) return [line];
+      const rest = withoutContact(line);
+      return /[\p{L}\p{N}]{2,}/u.test(rest.replace(ITEM, '')) ? [rest] : [];
+    })
+    .join('\n');
+
+/** What of a line a page may be asked to carry: all but the contact details it would lose again. */
+export const lessContact = (line: string): string => line.replace(CONTACT, '');
+
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}[\s|:-]*$/;
+/**
+ * A table without the columns that taking the contact details out left empty: "Email", over nothing in any row. What an
+ * emptied cell cites stands in the last cell of its row. Pure.
+ */
+export function withoutEmptied(lines: string[], keep: (index: number) => boolean = () => false): string[] {
+  const out = [...lines];
+  for (let from = 0; from < lines.length; from++) {
+    if (!TABLE_ROW.test(lines[from]!) || !TABLE_RULE.test(lines[from + 1] ?? '')) continue;
+    let end = from + 2;
+    while (end < lines.length && TABLE_ROW.test(lines[end]!)) end++;
+    const at = Array.from({ length: end - from }, (_, k) => from + k);
+    const cells = new Map(
+      at.map(
+        (i) =>
+          [
+            i,
+            lines[i]!.trim()
+              .slice(1, -1)
+              .split(/(?<!\\)\|/),
+          ] as const,
+      ),
+    );
+    const [head, , ...rows] = at.map((i) => cells.get(i)!);
+    const empty = head!.flatMap((_, k) =>
+      k > 0 && rows.length && rows.every((r) => !(r[k] ?? '').replace(CITES, '').trim()) ? [k] : [],
+    );
+    if (empty.length && !at.some(keep) && rows.every((r) => r.length === head!.length))
+      for (const i of at) {
+        const row = cells.get(i)!;
+        const left = row.filter((_, k) => !empty.includes(k));
+        const cites = empty.flatMap((k) => row[k]!.match(CITES) ?? []).filter((c) => !left.join('').includes(c));
+        if (cites.length) left.push(`${left.pop()!.trimEnd()} ${[...new Set(cites)].join('')} `);
+        out[i] = `|${left.join('|')}|`;
+      }
+    from = end - 1;
+  }
+  return out;
 }
 
 /** How a line needs to be read by `gateClaims`. */
@@ -1251,10 +1350,13 @@ export function gateClaims(i: GateInput): Gated {
   };
 
   const out: string[] = [];
+  /** Lines of `out` that people wrote, or that stand as published. */
+  const theirs = new Set<number>();
   lines.forEach((line, n) => {
     if (/^#{2,6}\s/.test(line)) above = [];
     const unit = units(line)[0];
     if (!unit || i.keep(n, line)) {
+      if (unit) theirs.add(out.length);
       out.push(line);
       above.push(plainOf(line));
       return;
@@ -1278,7 +1380,11 @@ export function gateClaims(i: GateInput): Gated {
       summary = judged;
     }
   }
-  return { body: out.join('\n'), summary, rekeyed, held, stats };
+  const body = stats.contacts_removed ? withoutEmptied(out, (n) => theirs.has(n)) : out;
+  const now = new Map(out.flatMap((l, n) => (body[n] === l ? [] : [[lineKey(l), lineKey(body[n]!)] as const])));
+  for (const [from, to] of rekeyed) if (now.has(to)) rekeyed.set(from, now.get(to)!);
+  for (const [from, to] of now) if (!rekeyed.has(from)) rekeyed.set(from, to);
+  return { body: body.join('\n'), summary, rekeyed, held, stats };
 }
 
 /** The verifier's records under the wording lines have after `gateClaims` reworded them. */
@@ -1440,6 +1546,8 @@ export function numbersNote(text: string, cited: CitedPassage[], about: string[]
   if (shaky.length) return ` ${prompts.verify.untrustedNumbers(shaky.join(', '))}`;
   const missing = missingFigures(text, cited, about);
   if (missing.length) return ` ${prompts.verify.numbersNotFound(missing.join(', '))}`;
+  const miscounted = countsUnsaid(text, cited, about);
+  if (miscounted.length) return ` ${prompts.verify.countsUnsaid(miscounted.join(', '))}`;
   const computed = computedProblems(text, cited);
   if (computed.length)
     return ` ${prompts.verify.computedWrong(computed.map((c) => `${c.computed.value} ≠ ${c.computed.formula}`).join(', '))}`;

@@ -222,7 +222,7 @@ function cellText(
       } else {
         // Broken by words: inside a word only where the word was too long for a line of its own (a three-letter name in a column
         // two letters wide) and the next line does not open with a word the table writes on its own elsewhere
-        // ("동해안연구사업단" over "참모장"), or before a particle, which never stands alone.
+        // ("동해안연구사업단" over "기획실장"), or before a particle, which never stands alone.
         const last = prev.text.split(/\s+/).pop() ?? '';
         const first = l.text.split(/\s+/)[0] ?? '';
         const tooLong = wordWidth(last + first, c.glyph) > room && !standsAlone(first);

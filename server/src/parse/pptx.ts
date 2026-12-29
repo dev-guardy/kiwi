@@ -26,6 +26,7 @@ import {
   slideTitle,
   spotKey,
 } from './deck.ts';
+import { type Branch, type Drawn, drawnTrees, type Link, type Point } from './drawn-tree.ts';
 import { FigureSink } from './figures.ts';
 import { expandCells, rowLine, rowLines, type TableCell, tableRows } from './table.ts';
 import type { Line, ParsedFile, ParseStats } from './types.ts';
@@ -492,6 +493,8 @@ interface SlideContext {
   charts: Map<string, XmlElement | undefined>;
   /** Pictures that are links to files outside the package. */
   linked: { count: number };
+  /** Charts drawn of boxes and lines, by the box at their top; the other boxes are read with it. */
+  trees: Map<XmlElement, Array<Branch<XmlElement>>>;
 }
 
 async function addPicture(
@@ -609,9 +612,66 @@ async function readShapes(container: XmlElement | undefined, transform: Transfor
       // A shape filled with a stretched picture is a picture with a frame; a tiled fill is a texture.
       const fill = at(el, 'p:spPr', 'a:blipFill');
       if (fill && !child(fill, 'a:tile')) await addPicture(fill, at(el, 'p:nvSpPr', 'p:cNvPr'), ctx);
-      ctx.lines.push(...textLines(el, ctx));
+      const tree = ctx.trees.get(el);
+      if (tree) ctx.lines.push(...tree.map((b) => ({ text: bulletLine(boxText(b.id), b.depth), page: ctx.page })));
+      else ctx.lines.push(...textLines(el, ctx));
     }
   }
+}
+
+/** What a box of a drawn chart says, in one line: a unit, and the one who heads it. */
+const boxText = (sp: XmlElement) =>
+  paragraphs(child(sp, 'p:txBody'))
+    .map((p) => p.text)
+    .join(' · ');
+
+const LINE_SHAPE = /^(?:line|straightConnector|bentConnector|curvedConnector)/;
+/** The lines drawn between the shapes of a tree, groups opened: connectors, and plain lines used as such. */
+function linksIn(
+  container: XmlElement | undefined,
+  transform: Transform,
+): Array<{ ids: [string?, string?]; ends: [Point, Point]; straight: boolean }> {
+  return (container?.children ?? []).flatMap((el) => {
+    if (el.name === 'p:grpSp') return linksIn(el, xfrmTransform(at(el, 'p:grpSpPr', 'a:xfrm'), transform));
+    const kind = at(el, 'p:spPr', 'a:prstGeom')?.attrs.prst ?? '';
+    if (el.name !== 'p:cxnSp' && !(el.name === 'p:sp' && LINE_SHAPE.test(kind))) return [];
+    const xfrm = at(el, 'p:spPr', 'a:xfrm');
+    const own = boxOf(xfrm);
+    if (!own) return [];
+    const b = transform(own);
+    const [left, right] = on(xfrm?.attrs.flipH) ? [b.x + b.w, b.x] : [b.x, b.x + b.w];
+    const [top, bottom] = on(xfrm?.attrs.flipV) ? [b.y + b.h, b.y] : [b.y, b.y + b.h];
+    const glue = at(el, 'p:nvCxnSpPr', 'p:cNvCxnSpPr');
+    return [
+      {
+        ids: [child(glue, 'a:stCxn')?.attrs.id, child(glue, 'a:endCxn')?.attrs.id],
+        ends: [
+          [left, top],
+          [right, bottom],
+        ],
+        straight: !/bent|curved/.test(kind),
+      },
+    ];
+  });
+}
+
+function treesOn(
+  tree: XmlElement | undefined,
+  placed: Array<Placed<XmlElement>>,
+  skip: Set<XmlElement>,
+  height: number,
+): Array<Array<Branch<XmlElement>>> {
+  const drawn = linksIn(tree, (box) => box);
+  if (!drawn.length) return [];
+  const boxes: Array<Drawn<XmlElement>> = placed.flatMap((p) =>
+    p.kind === 'text' && p.box && p.text.trim() && !skip.has(p.id) ? [{ id: p.id, box: p.box }] : [],
+  );
+  const byId = new Map(boxes.map((b) => [at(b.id, 'p:nvSpPr', 'p:cNvPr')?.attrs.id, b.id]));
+  const links = drawn.map(({ ids, ends, straight }): Link<XmlElement> => {
+    const [from, to] = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
+    return { ends, straight, ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  });
+  return drawnTrees(boxes, links, height);
 }
 
 const shapeText = (sp: XmlElement) =>
@@ -812,6 +872,11 @@ export async function parsePptx(data: Uint8Array): Promise<ParsedFile> {
       around.set(id, { ...around.get(id), labels: l });
       for (const x of l.ids) skip.add(x);
     }
+    const trees = new Map<XmlElement, Array<Branch<XmlElement>>>();
+    for (const t of treesOn(tree, placed, skip, dims.h)) {
+      trees.set(t[0]!.id, t);
+      for (const b of t.slice(1)) skip.add(b.id);
+    }
     for (const id of chartsOfTables(placed)) around.set(id, { ...around.get(id), drawsTable: true });
     await readShapes(tree, (box) => box, {
       pkg,
@@ -825,6 +890,7 @@ export async function parsePptx(data: Uint8Array): Promise<ParsedFile> {
       around,
       charts,
       linked,
+      trees,
     });
 
     const notesPart = [...rels.values()].find((r) => r.kind === 'notesSlide' && !r.external)?.target;

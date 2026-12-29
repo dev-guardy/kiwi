@@ -7,7 +7,14 @@ or integrations; the column on the right says which table or module holds each t
 | English (interface) | Korean (interface) | What it is | Where it lives |
 |---|---|---|---|
 | Source | 자료 | An original that was uploaded or collected: a file, a web page. Never edited by the wiki. | `documents` |
+| Source not shown | 원문 비공개 | A source that is written from like any other and is never given as the evidence: only whoever handed it in and administrators open it. | `documents.audience_id` `kept:…`, `document_versions.original_open` |
 | Collection | 자료 묶음 | A set of sources with one set of readers. Readers of a source are the readers of its collection. | `collections`, `audiences` |
+| People | 사람 | Who works where, what they look after and how they are reached, as the reader's own sources tell it. | `people_said`, `people/` |
+| Unit | 부서 | A part of an organisation people sit in: a company, a division, a team, a committee. Known by its long, short and former names. | `people/units.ts` |
+| Post, grade | 직책, 직급 | What somebody is in their unit ("Head of Sales"), and the rung they stand on ("L5", "Senior Manager"). | `people/posts.ts`, `people/grades.ts` |
+| Number (of nobody) | 대표번호 | A number no one person is named for: a front desk, a service desk, a unit's own line. | `people/resolve.ts`, `desks` |
+| Calendar | 일정 | The meetings, deadlines and turns of duty the sources give a time for, on the days they fall on. | `people/calendar.ts`, `api/calendar.ts` |
+| Turn | 당직, 차례 | A day or a week that a roster gives to somebody. | `people/said.ts`, `turn` |
 | Space | 공간 | A wiki apart from everybody's, for one person or the people they ask in: its files, and what is written from them, are read there and nowhere else. | `collections.kind = 'space'`, `space_members`, `spaces/` |
 | Member (of a space) | 멤버 | A person or a group asked into a space, as its owner (소유자), an editor (편집 가능) or a reader (읽기만). | `space_members` |
 | Drive | 자료 (화면) | Where the sources are kept, for administrators: each collection's unsorted files, the folders the agents keep, the trash, and the security groups. | `pages/drive`, `api/drive.ts` |

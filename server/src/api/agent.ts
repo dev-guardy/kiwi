@@ -54,7 +54,7 @@ import { type FromTables, reckon } from '../tables/reckon.ts';
 import { used } from '../usage.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens, normName } from '../util/text.ts';
-import { withinTime } from '../util/within-time.ts';
+import { comesInTime } from '../util/within-time.ts';
 import { decodeEntities } from '../view/svg.ts';
 import {
   type PageRecord,
@@ -555,8 +555,13 @@ async function outlineOf(viewer: Viewer, overview: From, place: number): Promise
  * What counts as one source when the sources of a question take turns (`across`, search/plan.ts): a source and
  * the pages written from it alone are one; a page across sources is one of its own.
  */
-const sourceOf = (x: Pick<Given, 'h'>): string =>
-  x.h.type === 'document' ? `document:${x.h.id}` : x.h.document_id ? `document:${x.h.document_id}` : keyOf(x.h);
+const sourceOf = ({ h }: Pick<Given, 'h'>): string => {
+  if (h.type === 'document') return `document:${h.id}`;
+  if (h.document_id) return `document:${h.document_id}`;
+  // Of a source that is not shown, whose id no hit says: its page, and the pages that are part of it.
+  const whole = h.kind === 'doc' ? h.title : h.part_of;
+  return whole ? `part of ${whole}` : keyOf(h);
+};
 
 /** The overview page of the source a passage is from, or is from a page of, as this reader may read it; none for a page across sources. */
 async function overviewOf(viewer: Viewer, hit: From): Promise<(From & { lead?: string }) | undefined> {
@@ -671,7 +676,7 @@ export async function passagesFor(
     connected(viewer, withPlaces(places, passages, asked)).then((list) => withBeside(viewer, list, asked)),
     reckon(o.tables === false ? '' : asked, passages.slice(0, RECKONED_OF).flatMap(documentsOf)),
   ]);
-  const catalogue = await listed?.();
+  const { found: catalogue, late } = (await listed?.()) ?? {};
   const given = withItems(
     await withCounts(withReckoned(all, catalogue?.overall ? { ...tables, reckoned: [] } : tables), asked),
     asked,
@@ -679,16 +684,18 @@ export async function passagesFor(
   return {
     searches,
     ...found,
+    degraded: late ? [...found.degraded, 'lists' as const].sort() : found.degraded,
     // What is reckoned from the list is a list as often as a name.
     brief: catalogue ? false : brief,
     places,
-    ...(catalogue
-      ? { catalogue: (catalogue.of === 'cases' ? prompts.catalogue.cases : prompts.catalogue).note(catalogue.text) }
-      : {}),
+    ...(catalogue ? { catalogue: NOTES[catalogue.of].note(catalogue.text) } : {}),
     groups: catalogue?.groups,
     passages: catalogue ? withSources(given, catalogue) : given,
   };
 }
+
+/** How whoever answers is told what came of the list, by what it is of. */
+const NOTES = { sources: prompts.catalogue, cases: prompts.catalogue.cases, people: prompts.people.told };
 
 /**
  * How long the list of sources is waited for once the search is done: until it is known whether the question is one for
@@ -698,14 +705,14 @@ export async function passagesFor(
  */
 const CATALOGUE_ASKED_MS = 3500;
 const CATALOGUE_FOUND_MS = 10_500;
-function listedFor(viewer: Viewer, question: string): () => Promise<Catalogued | undefined> {
+/** What came of the lists, or that they were late: told from the passages alone, a count is a guess and the newest is the newest of ten. */
+function listedFor(viewer: Viewer, question: string): () => Promise<{ found?: Catalogued; late?: true }> {
   let coming!: () => void;
-  const known = new Promise<true>((ok) => {
-    coming = () => ok(true);
+  const known = new Promise<void>((ok) => {
+    coming = ok;
   });
   const found = catalogued(viewer, question, coming);
-  return async () =>
-    (await withinTime(Promise.race([found, known]), CATALOGUE_ASKED_MS)) && withinTime(found, CATALOGUE_FOUND_MS);
+  return () => comesInTime(found, known, { coming: CATALOGUE_ASKED_MS, there: CATALOGUE_FOUND_MS });
 }
 
 /** The sources a look at the list named, each by its line of it, before the passages: they are what the answer is about, to be cited and opened. */
@@ -1406,9 +1413,13 @@ export async function agentSearchText(
   return textFound(await agentFound(viewer, q, k, base, filters, opts), base);
 }
 
+/** Whether the lists say something, or were late to: with no passage beside it, that is what there is to tell. */
+export const listsTold = (found: { catalogue?: string; degraded?: Degraded[] }): boolean =>
+  !!found.catalogue || !!found.degraded?.includes('lists');
+
 /** What was found as text; nothing at all when there is neither a passage nor a reason for its absence to tell. */
 export function textFound(found: AgentFound, base: string): string | undefined {
-  if (found.kept.length || found.listed.length) return searchText(found, base).text;
+  if (found.kept.length || found.listed.length || listsTold(found)) return searchText(found, base).text;
   // Nothing to read, but why is known: the article asked for is of a source the wiki does not hold.
   const notes = placeNotes(found.places);
   return notes.length ? [`Search: ${found.query}`, ...notes, 'No passage was found.'].join('\n') : undefined;
@@ -1607,6 +1618,8 @@ const WENT_WITHOUT: Record<Degraded, string> = {
   index: 'a part of the index was not searched',
   order: 'some passages come in an order nobody judged',
   reading: 'the question was searched as it stands',
+  lists:
+    'what the lists of the sources and of the cases say is not among it: no count and no newest one below comes from them',
 };
 
 /**

@@ -200,7 +200,7 @@ export async function rederiveSocial(tx: Tx, documentIds: readonly string[]): Pr
   await tx`
     update community_threads t set required_audiences = p.auds, level = p.level
     from (
-      select t.id, coalesce(array_agg(distinct d.audience_id order by d.audience_id) filter (where d.id is not null), '{}') as auds,
+      select t.id, coalesce(array_agg(distinct readers_of(d.audience_id) order by readers_of(d.audience_id)) filter (where d.id is not null), '{}') as auds,
              coalesce(max(d.level), 0) as level
       from community_threads t left join documents d on d.id = any(t.evidence_document_ids)
       where t.evidence_document_ids && ${ids} group by t.id
@@ -212,7 +212,7 @@ export async function rederiveSocial(tx: Tx, documentIds: readonly string[]): Pr
       select k2.id,
              array(select distinct x from unnest(
                k2.required_audiences
-               || coalesce(array_agg(d.audience_id) filter (where d.id is not null), '{}')
+               || coalesce(array_agg(readers_of(d.audience_id)) filter (where d.id is not null), '{}')
                || coalesce((select t.required_audiences from community_threads t where k2.target_type = 'thread' and t.id = k2.target_id), '{}')
              ) x order by x) as auds,
              greatest(k2.level, coalesce(max(d.level), 0),

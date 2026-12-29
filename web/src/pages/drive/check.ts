@@ -12,7 +12,8 @@ import { post } from '../../api';
 import type { Picked } from '../upload/pick';
 import { hashOf } from '../upload/sha256';
 
-export type SkipKind = 'duplicate' | 'trash' | 'repeated' | 'unsupported';
+/** `kept`: here already, and from now on not shown, as it was handed in again to be. */
+export type SkipKind = 'duplicate' | 'kept' | 'trash' | 'repeated' | 'unsupported';
 
 export interface Skipped {
   path: string;
@@ -38,6 +39,8 @@ export async function checkFiles(
   collectionId: string,
   picked: Picked[],
   onProgress: (done: number) => void,
+  /** False: these files may not be shown. What is here already is not sent again, and is not to be shown either. */
+  shown = true,
 ): Promise<{ send: Picked[]; skipped: Skipped[] }> {
   const hashes: string[] = [];
   for (const [i, p] of picked.entries()) {
@@ -71,11 +74,12 @@ export async function checkFiles(
   const skipped: Skipped[] = [];
   picked.forEach((p, i) => {
     const v = verdicts[i];
-    if (!v) send.push(p);
+    // Here, and no source yet: it is sent again, for the server to hear that it is not to be shown.
+    if (!v || (v.duplicate && !shown && !v.duplicate.source_id)) send.push(p);
     else if (v.duplicate)
       skipped.push({
         path: p.path,
-        kind: 'duplicate',
+        kind: shown ? 'duplicate' : 'kept',
         title: v.duplicate.title ?? v.duplicate.filename,
         sourceId: v.duplicate.source_id,
       });

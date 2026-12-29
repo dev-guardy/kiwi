@@ -175,10 +175,10 @@ describe('the home page as the server writes it', () => {
 
 describe('words joined by a middle dot', () => {
   it('keeps each run on one line, the dot as written, and escapes the rest', () => {
-    expect(keepJoined('군수품 잃어버렸다면? 손·망실 보고 절차')).toBe(
-      '군수품 잃어버렸다면? <span class="nb">손·망실</span> 보고 절차',
+    expect(keepJoined('공구 잃어버렸다면? 손·망실 보고 절차')).toBe(
+      '공구 잃어버렸다면? <span class="nb">손·망실</span> 보고 절차',
     );
-    expect(keepJoined('인사·복무·병무 <안내>')).toBe('<span class="nb">인사·복무·병무</span> &lt;안내&gt;');
+    expect(keepJoined('인사·복무·채용 <안내>')).toBe('<span class="nb">인사·복무·채용</span> &lt;안내&gt;');
     expect(keepJoined('가람시 기록관리 규정')).toBe('가람시 기록관리 규정');
   });
 

@@ -1,0 +1,49 @@
+Name,Team,Position,Direct dial,E-mail,Looks after
+"Weir, Kofi",Management,Managing Director,0161 496 0153,kweir@lflogistics.example,
+"Ivanova, Greta",Finance,Finance Director,0161 496 0154,givanova@lflogistics.example,
+"Patel, Priya",Finance / Accounts Payable,AP Manager,0161 496 0155,ppatel55@lflogistics.example,supplier invoices
+"van der Berg, Lucas",Finance / Accounts Payable,Senior AP Clerk,0161 496 0156,lvanderberg@lflogistics.example,supplier invoices
+"Tate, Marcus",Finance / Accounts Payable,AP Clerk,0161 496 0157,mtate@lflogistics.example,supplier invoices
+"Jansen, Margaret",Finance / Accounts Payable,AP Clerk,0161 496 0158,mjansen@lflogistics.example,supplier invoices
+"Brandt, Nadia",Finance / Accounts Payable,AP Clerk,0161 496 0159,nbrandt@lflogistics.example,supplier invoices
+"Jones, William",Finance / Accounts Payable,AP Clerk,0161 496 0160,wjones60@lflogistics.example,supplier invoices
+"Bell, Christopher",Finance / Payroll,Payroll Manager,0161 496 0161,cbell@lflogistics.example,timesheets and overtime
+"Smith, Robert",Finance / Payroll,Senior Payroll Specialist,0161 496 0162,rsmith162@lflogistics.example,timesheets and overtime
+"Smith, Omar",Finance / Payroll,Payroll Specialist,0161 496 0163,osmith@lflogistics.example,timesheets and overtime
+"Young, Margaret",Finance / Payroll,Payroll Specialist,0161 496 0164,myoung@lflogistics.example,timesheets and overtime
+"Rossi, Quentin",Operations,Operations Director,0161 496 0165,qrossi65@lflogistics.example,
+"Whitaker, Maya",Operations / Warehouse,Warehouse Manager,0161 496 0166,mwhitaker@lflogistics.example,"goods in, stock counts"
+"Smith, Robert",Operations / Warehouse,Senior Warehouse Operative,0161 496 0167,rsmith167@lflogistics.example,"goods in, stock counts"
+"Jones, Alexander",Operations / Warehouse,Warehouse Operative,0161 496 0168,ajones@lflogistics.example,"goods in, stock counts"
+"Fischer, Nina",Operations / Warehouse,Warehouse Operative,0161 496 0169,nfischer@lflogistics.example,"goods in, stock counts"
+"Smith-Jones, Yuki",Operations / Warehouse,Warehouse Operative,0161 496 0170,ysmith-jones70@lflogistics.example,"goods in, stock counts"
+"Novak, Sara",Operations / Warehouse,Warehouse Operative,0161 496 0171,snovak@lflogistics.example,"goods in, stock counts"
+"Bell, William",Operations / Fleet,Fleet Manager,0161 496 0172,wbell@lflogistics.example,vehicle bookings
+"Novak, Kofi",Operations / Fleet,Senior Fleet Coordinator,0161 496 0173,knovak@lflogistics.example,vehicle bookings
+"Vogel, Andrew",Operations / Fleet,Fleet Coordinator,0161 496 0174,avogel@lflogistics.example,vehicle bookings
+"Whitaker, Wendy",Operations / Fleet,Fleet Coordinator,0161 496 0175,wwhitaker75@lflogistics.example,vehicle bookings
+"Smith-Jones, Elizabeth",Operations / Fleet,Fleet Coordinator,0161 496 0176,esmith-jones@lflogistics.example,vehicle bookings
+"Hale, Diego",Operations / Customs,Customs Manager,0161 496 0177,dhale@lflogistics.example,import declarations
+"Garcia, Dmitri",Operations / Customs,Senior Customs Specialist,0161 496 0178,dgarcia@lflogistics.example,import declarations
+"Reyes, Noor",Operations / Customs,Customs Specialist,0161 496 0179,nreyes@lflogistics.example,import declarations
+"Fischer, Lucas",Sales,Head of Sales,0161 496 0180,lfischer80@lflogistics.example,
+"Mensah, Ulrich",Sales / Inside Sales,Inside Sales Manager,0161 496 0181,umensah@lflogistics.example,
+"Vogel, Wendy",Sales / Inside Sales,Senior Sales Representative,0161 496 0182,wvogel@lflogistics.example,
+"Ellery, Michael",Sales / Inside Sales,Sales Representative,0161 496 0183,mellery@lflogistics.example,
+"Carter, Lucas",Sales / Inside Sales,Sales Representative,0161 496 0184,lcarter@lflogistics.example,
+"Brown, Bruno",Sales / Inside Sales,Sales Representative,0161 496 0185,bbrown85@lflogistics.example,
+"Fry, Quentin",Sales / Field Sales,Field Sales Manager,0161 496 0186,qfry@lflogistics.example,
+"van der Berg, Felix",Sales / Field Sales,Senior Sales Representative,0161 496 0187,fvanderberg@lflogistics.example,
+"Lopez, Daniel",Sales / Field Sales,Sales Representative,0161 496 0188,dlopez@lflogistics.example,
+"Rossi, Yasmin",IT,IT Manager,0161 496 0189,yrossi@lflogistics.example,
+"Bell, Ravi",IT / Service Desk,Service Desk Lead,0161 496 0190,rbell90@lflogistics.example,"password resets, laptops"
+"Reyes, Lena",IT / Service Desk,Senior IT Support Analyst,0161 496 0191,lreyes@lflogistics.example,"password resets, laptops"
+"McAllister, Andrew",IT / Service Desk,IT Support Analyst,0161 496 0192,amcallister@lflogistics.example,"password resets, laptops"
+"Tate, Yuki",IT / Service Desk,IT Support Analyst,0161 496 0193,ytate@lflogistics.example,"password resets, laptops"
+"Foss, Felix",IT / Service Desk,IT Support Analyst,0161 496 0194,ffoss@lflogistics.example,"password resets, laptops"
+"Smith-Jones, Oscar",IT / Infrastructure,Infrastructure Manager,0161 496 0195,osmith-jones95@lflogistics.example,
+"Young, Sofia",IT / Infrastructure,Senior Systems Engineer,0161 496 0196,syoung@lflogistics.example,
+"Smith, Oscar",IT / Infrastructure,Systems Engineer,0161 496 0197,osmith@lflogistics.example,
+"Fischer, Felix",IT / Infrastructure,Systems Engineer,0161 496 0198,ffischer@lflogistics.example,
+"Weir, Walter",IT / Infrastructure,Systems Engineer,0161 496 0199,wweir@lflogistics.example,
+"Osei, Daniel",IT / Infrastructure,Systems Engineer,0161 496 0200,dosei100@lflogistics.example,

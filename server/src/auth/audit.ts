@@ -28,6 +28,8 @@ export type AccessAction =
   | 'collection.created'
   | 'collection.changed'
   | 'document.secured'
+  | 'document.shown'
+  | 'document.kept_back'
   | 'space.created'
   | 'space.member_set'
   | 'space.member_removed'

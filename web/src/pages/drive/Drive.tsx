@@ -25,6 +25,7 @@ import { ApiError, type DocumentList } from '../../api';
 import { useSession } from '../../app';
 import { KiwiMark } from '../../components/brand';
 import {
+  Eye,
   Folder,
   FolderPlus,
   Grid,
@@ -63,7 +64,7 @@ import { useFileDrop } from '../upload/drop';
 import { folderOf, fromList, type Picking } from '../upload/pick';
 import { active, enqueue, useSending } from '../upload/sending';
 import { checkFiles, type Skipped } from './check';
-import { ConfirmDialog, MoveDialog, NameDialog, PurgeDialog, TrashDialog } from './Dialogs';
+import { ConfirmDialog, MoveDialog, message, NameDialog, PurgeDialog, TrashDialog } from './Dialogs';
 import { carriesFiles, carriesItems, DRIVE_DRAG, type Dragging, picked, type Target, targetKey } from './dnd';
 import { ExtractsView } from './Extracts';
 import { Listing, type ViewMode } from './Listing';
@@ -81,11 +82,13 @@ import {
   moveToCollection,
   pathTo,
   seenWith,
+  show,
   split,
   type Trash,
 } from './model';
 import { Rail } from './Rail';
 import { GroupChips, GroupsDialog, SecureFolderDialog, type Securing, SecurityDialog } from './Security';
+import { SendDialog, type Showing, ShownDialog } from './Shown';
 import { Side } from './Side';
 import { TrashView } from './TrashView';
 import { Tray } from './Tray';
@@ -127,6 +130,9 @@ type Dialog =
   | { kind: 'new' }
   | { kind: 'secureFolder' }
   | { kind: 'security'; what: Securing }
+  /** Files dropped or chosen, not sent yet. */
+  | { kind: 'send'; picking: Picking; target: Target }
+  | { kind: 'shown'; what: Showing }
   | { kind: 'groups' }
   | { kind: 'rename'; folder: DriveFolder }
   | { kind: 'purge'; ids: string[] }
@@ -318,7 +324,7 @@ export function DrivePage() {
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const upload = useCallback(
-    async (picking: Picking, target: Target) => {
+    async (picking: Picking, target: Target, shown: boolean) => {
       const c = cols.find((x) => x.id === target.collection);
       if (!c || picking.picked.length === 0) return;
       // Into the top of the agents' tree means handed in: the agents file it. A folder of theirs is a person's choice.
@@ -327,8 +333,17 @@ export function DrivePage() {
       setTrayOpen(true);
       const total = picking.picked.length;
       setChecking({ done: 0, total });
-      const { send, skipped: passed } = await checkFiles(c.id, picking.picked, (done) => setChecking({ done, total }));
+      const { send, skipped: passed } = await checkFiles(
+        c.id,
+        picking.picked,
+        (done) => setChecking({ done, total }),
+        shown,
+      );
       setChecking(null);
+      // Here already, and not to be shown from now on: said of the sources they are.
+      const here = passed.flatMap((s) => (s.kind === 'kept' && s.sourceId ? [s.sourceId] : []));
+      if (here.length)
+        await show(here, false).catch((e) => setNote({ text: message(e, t('drive.shown.failed')), tone: 'error' }));
       if (passed.length) setSkipped((now) => [...passed, ...now].slice(0, 200));
       enqueue(
         send.map((p) => ({
@@ -339,6 +354,7 @@ export function DrivePage() {
           collection: { id: c.id, name: c.name },
           folder: into,
           dir: folderOf(p.path),
+          shown,
         })),
       );
       setCapped(picking.capped ? picking.picked.length : 0);
@@ -359,6 +375,18 @@ export function DrivePage() {
 
   // ── actions ──
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  /** Files to go to a place: asked first whether they may be shown. More of them while that is asked join the rest. */
+  const offer = (picking: Picking, target: Target) => {
+    if (picking.picked.length === 0) return;
+    setDialog((d) =>
+      d?.kind === 'send' && targetKey(d.target) === targetKey(target)
+        ? {
+            ...d,
+            picking: { picked: [...d.picking.picked, ...picking.picked], capped: d.picking.capped || picking.capped },
+          }
+        : { kind: 'send', picking, target },
+    );
+  };
   /** What moved away or went to the trash fades where it stood before the place is read again. */
   const leave = (keys: string[], then: () => void) => {
     let any = false;
@@ -417,6 +445,15 @@ export function DrivePage() {
         }
       : null;
   };
+  /** Whether these sources are shown now, for the dialog that changes it. */
+  const showing = (keys: string[]): Showing | null => {
+    const docs = split(keys)
+      .documents.map((id) => rows.find((r) => r.id === id))
+      .filter((r) => !!r);
+    return docs.length
+      ? { ids: docs.map((d) => d.id), titles: docs.map((d) => d.title), now: docs.map((d) => d.shown !== false) }
+      : null;
+  };
   const [menu, setMenu] = useState<{ x: number; y: number; keys: string[] } | null>(null);
   const menuFor = (keys: string[]): MenuEntry[] => {
     if (!col) return [];
@@ -429,6 +466,7 @@ export function DrivePage() {
         : rows.find((r) => `d:${r.id}` === k)?.filed_by === 'agent',
     );
     const secure = securing(keys);
+    const shownNow = showing(keys);
     const filed = !inInbox && !want.group;
     return [
       one && { label: t('drive.open'), run: () => openItem(one) },
@@ -440,6 +478,12 @@ export function DrivePage() {
         fs.length === 0 && {
           label: t('drive.security.menu'),
           run: () => setDialog({ kind: 'security', what: secure }),
+        },
+      canChange &&
+        shownNow &&
+        fs.length === 0 && {
+          label: t('drive.shown.menu'),
+          run: () => setDialog({ kind: 'shown', what: shownNow }),
         },
       canChange &&
         theFolder?.area === 'inbox' && {
@@ -499,7 +543,7 @@ export function DrivePage() {
           const d = dragging;
           setDragging(null);
           if (takes(d, target)) moveInto(d.keys, target);
-        } else if (carriesFiles(e)) void picked(e).then((p) => upload(p, target));
+        } else if (carriesFiles(e)) void picked(e).then((p) => offer(p, target));
       },
     };
   };
@@ -521,7 +565,7 @@ export function DrivePage() {
         }
       : {};
   // Files dragged in from the desktop anywhere over the page: the place open takes them unless a folder does.
-  const filesOver = useFileDrop(canChange && !!here, (p) => here && void upload(p, here));
+  const filesOver = useFileDrop(canChange && !!here, (p) => here && offer(p, here));
 
   // ── keyboard, over the folders and sources of the place ──
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -578,14 +622,16 @@ export function DrivePage() {
   const [sideOpen, setSideOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const one = chosen.length === 1 ? chosen[0]! : null;
+  const oneRow = one?.startsWith('d:') ? rows.find((r) => `d:${r.id}` === one) : undefined;
   const side = (
     <Side
       tree={tree.data}
-      col={col}
+      // Found across every collection, a source is told of as one of its own.
+      col={col ?? cols.find((c) => c.id === oneRow?.collection_id)}
       folder={folder}
       place={want.place}
       selected={one}
-      row={one?.startsWith('d:') ? rows.find((r) => `d:${r.id}` === one) : undefined}
+      row={oneRow}
       chosenFolder={one?.startsWith('f:') ? col?.folders.find((f) => `f:${f.id}` === one) : undefined}
       tick={activityTick}
       canChange={canChange}
@@ -593,6 +639,7 @@ export function DrivePage() {
       onOpen={(to) => open(to)}
       onNote={setNote}
       onSecure={(what) => setDialog({ kind: 'security', what })}
+      onShow={(what) => setDialog({ kind: 'shown', what })}
     />
   );
   const rail = tree.data && (
@@ -864,12 +911,27 @@ export function DrivePage() {
                 </button>
                 {(() => {
                   const what = securing(chosen);
+                  const now = showing(chosen);
                   return (
                     what &&
+                    now &&
                     split(chosen).folders.length === 0 && (
-                      <button type="button" className="btn small" onClick={() => setDialog({ kind: 'security', what })}>
-                        <Shield size={15} /> {t('drive.security.menu')}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => setDialog({ kind: 'security', what })}
+                        >
+                          <Shield size={15} /> {t('drive.security.menu')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => setDialog({ kind: 'shown', what: now })}
+                        >
+                          <Eye closed={!now.now.every(Boolean)} size={15} /> {t('drive.shown.menu')}
+                        </button>
+                      </>
                     )
                   );
                 })()}
@@ -1043,7 +1105,7 @@ export function DrivePage() {
         multiple
         hidden
         onChange={(e) => {
-          if (e.target.files && here) void upload(fromList(e.target.files), here);
+          if (e.target.files && here) offer(fromList(e.target.files), here);
           e.target.value = '';
         }}
       />
@@ -1057,7 +1119,7 @@ export function DrivePage() {
         multiple
         hidden
         onChange={(e) => {
-          if (e.target.files && here) void upload(fromList(e.target.files), here);
+          if (e.target.files && here) offer(fromList(e.target.files), here);
           e.target.value = '';
         }}
       />
@@ -1156,6 +1218,29 @@ export function DrivePage() {
             setNote({
               text: r.articles ? t.n('drive.security.doneWithPages', r.articles) : t('drive.security.done'),
             });
+          }}
+        />
+      )}
+      {dialog?.kind === 'send' && (
+        <SendDialog
+          picking={dialog.picking}
+          target={dialog.target}
+          onClose={() => setDialog(null)}
+          onSend={(shown) => {
+            const d = dialog;
+            setDialog(null);
+            void upload(d.picking, d.target, shown);
+          }}
+        />
+      )}
+      {dialog?.kind === 'shown' && (
+        <ShownDialog
+          what={dialog.what}
+          onClose={() => setDialog(null)}
+          onDone={(shown) => {
+            setDialog(null);
+            changed();
+            setNote({ text: t(shown ? 'drive.shown.done.on' : 'drive.shown.done.off') });
           }}
         />
       )}

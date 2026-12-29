@@ -4,7 +4,7 @@
  * of the pages index (social/threads.ts, indexThread) under the same permission filter as every entry.
  */
 import type { Viewer } from '../auth/acl.ts';
-import { canSee, isRestricted, restrictedIn } from '../auth/acl.ts';
+import { canSee, isRestricted, restrictedIn, SHOWN } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { aclFilters } from '../search/acl-filter.ts';
 import { markWhole } from '../search/grouping.ts';
@@ -101,7 +101,7 @@ async function sourcesOf(
   const all = [...new Set([...ids.values()].flat())];
   const docs = all.length
     ? await sql<{ id: string; title: string; audience_id: string; level: number }[]>`
-        select id, title, audience_id, level from documents where id = any(${all})`
+        select d.id, d.title, d.audience_id, d.level from documents d where d.id = any(${all}) and ${SHOWN}`
     : [];
   const readable = new Map(
     docs

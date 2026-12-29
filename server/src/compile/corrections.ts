@@ -47,11 +47,11 @@ export interface Correction {
 export async function correctionsOf(documentIds: string[]): Promise<Correction[]> {
   if (documentIds.length === 0) return [];
   const rows = await sql<Array<Omit<Correction, 'passages'> & { version_id: string }>>`
-    select r.from_document_id as by, r.to_document_id as of, d.audience_id, d.level, d.current_version_id as version_id,
+    select r.from_document_id as by, r.to_document_id as of, readers_of(d.audience_id) as audience_id, d.level, d.current_version_id as version_id,
            ('all' = any(a.principals)) as open
     from document_relations r
     join documents d on d.id = r.from_document_id
-    join audiences a on a.id = d.audience_id
+    join audiences a on a.id = readers_of(d.audience_id)
     where r.kind = 'corrects' and r.status = 'confirmed' and r.to_document_id = any(${documentIds})
       and not (r.from_document_id = any(${documentIds})) and d.current_version_id is not null
     order by r.to_document_id, r.from_document_id`;

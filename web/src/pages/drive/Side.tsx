@@ -6,12 +6,12 @@
  * tree they draw). A line can be taken back as a whole; what is put back is then the person's
  * decision, and the agents leave it.
  */
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, type DocumentRow, patch } from '../../api';
 import { useSession } from '../../app';
 import { KiwiMark } from '../../components/brand';
-import { Doc, Download, Folder, Shield, Undo } from '../../components/icons';
+import { Doc, Download, Eye, Folder, Shield, Undo } from '../../components/icons';
 import { Badge, Time } from '../../components/ui';
 import { useT } from '../../i18n';
 import { Reveal } from '../../motion';
@@ -36,6 +36,7 @@ import {
   undo,
 } from './model';
 import { GroupChips, type Securing } from './Security';
+import type { Showing } from './Shown';
 
 export function Side({
   tree,
@@ -51,6 +52,7 @@ export function Side({
   onOpen,
   onNote,
   onSecure,
+  onShow,
 }: {
   tree: DriveTree | undefined;
   col: DriveCollection | undefined;
@@ -65,6 +67,7 @@ export function Side({
   onOpen: (to: { collection?: string; folder?: string; place?: DocumentsWant['place'] }) => void;
   onNote: (n: { text: string; tone?: 'error' }) => void;
   onSecure: (what: Securing) => void;
+  onShow: (what: Showing) => void;
 }) {
   const t = useT();
   if (selected && col && (row || chosenFolder))
@@ -72,7 +75,7 @@ export function Side({
       // Keyed by what is shown: a new selection steps in, rather than changing its words in place.
       <div className="drive-info" key={selected}>
         {row ? (
-          <SourceInfo tree={tree} col={col} row={row} canChange={canChange} onSecure={onSecure} />
+          <SourceInfo tree={tree} col={col} row={row} canChange={canChange} onSecure={onSecure} onShow={onShow} />
         ) : (
           <FolderInfo
             tree={tree}
@@ -105,34 +108,59 @@ export function Side({
   );
 }
 
-/** A source's marks, and the way to change them. */
-function Marks({
-  tree,
-  ids,
-  canChange,
+/** One thing about who sees what is chosen, as it stands, and the way to change it. */
+function Setting({
+  icon,
+  name,
+  children,
   onChange,
-  none,
 }: {
-  tree: DriveTree | undefined;
-  ids: readonly string[];
-  canChange: boolean;
-  onChange: () => void;
-  none: string;
+  icon: ReactNode;
+  name: string;
+  children: ReactNode;
+  onChange?: () => void;
 }) {
   const t = useT();
   return (
-    <div className="drive-marks">
-      <span className="drive-marks-head">
-        <Shield size={14} />
-        {t('drive.security')}
+    <div className="drive-setting">
+      <span className="drive-setting-name">
+        {icon}
+        {name}
       </span>
-      {groupsOf(tree, ids).length > 0 ? <GroupChips tree={tree} ids={ids} /> : <span className="meta">{none}</span>}
-      {canChange && (
-        <button type="button" className="btn small quiet" onClick={onChange}>
-          {t('drive.security.change')}
+      <span className="drive-setting-is">{children}</span>
+      {onChange && (
+        <button
+          type="button"
+          className="btn small quiet"
+          aria-label={`${name}: ${t('drive.change')}`}
+          onClick={onChange}
+        >
+          {t('drive.change')}
         </button>
       )}
     </div>
+  );
+}
+
+/** The groups a source, or a folder that marks what is dropped in it, is marked with. */
+function Marks({
+  tree,
+  ids,
+  onChange,
+}: {
+  tree: DriveTree | undefined;
+  ids: readonly string[];
+  onChange?: () => void;
+}) {
+  const t = useT();
+  return (
+    <Setting icon={<Shield size={14} />} name={t('drive.security')} onChange={onChange}>
+      {groupsOf(tree, ids).length > 0 ? (
+        <GroupChips tree={tree} ids={ids} />
+      ) : (
+        <span title={t('drive.security.collection')}>{t('drive.security.no')}</span>
+      )}
+    </Setting>
   );
 }
 
@@ -142,14 +170,17 @@ function SourceInfo({
   row,
   canChange,
   onSecure,
+  onShow,
 }: {
   tree: DriveTree | undefined;
   col: DriveCollection;
   row: DocumentRow;
   canChange: boolean;
   onSecure: (what: Securing) => void;
+  onShow: (what: Showing) => void;
 }) {
   const t = useT();
+  const shown = row.shown !== false;
   const path = pathTo(col, row.folder_id ?? null).map((f) => f.name);
   const where = [
     ...(tree && tree.collections.length > 1 ? [col.name] : []),
@@ -170,13 +201,24 @@ function SourceInfo({
       <h2 className="drive-info-title">
         <span>{row.title}</span>
       </h2>
-      <Marks
-        tree={tree}
-        ids={row.security ?? []}
-        canChange={canChange}
-        none={t('drive.security.collection')}
-        onChange={() => onSecure({ kind: 'documents', ids: [row.id], titles: [row.title], now: [row.security ?? []] })}
-      />
+      <div className="drive-settings">
+        <Marks
+          tree={tree}
+          ids={row.security ?? []}
+          onChange={
+            canChange
+              ? () => onSecure({ kind: 'documents', ids: [row.id], titles: [row.title], now: [row.security ?? []] })
+              : undefined
+          }
+        />
+        <Setting
+          icon={<Eye closed={!shown} size={14} />}
+          name={t('drive.shown.label')}
+          onChange={canChange ? () => onShow({ ids: [row.id], titles: [row.title], now: [shown] }) : undefined}
+        >
+          {t(shown ? 'drive.shown.yes' : 'drive.shown.no')}
+        </Setting>
+      </div>
       <dl className="drive-facts">
         <dt>{t('drive.info.kind')}</dt>
         <dd>{kindName(t, row.doc_type)}</dd>
@@ -278,13 +320,13 @@ function FolderInfo({
         <span>{f.name}</span>
       </h2>
       {f.area === 'inbox' && (
-        <Marks
-          tree={tree}
-          ids={f.security}
-          canChange={canChange}
-          none={t('drive.security.collection')}
-          onChange={() => onSecure({ kind: 'folder', folder: f })}
-        />
+        <div className="drive-settings">
+          <Marks
+            tree={tree}
+            ids={f.security}
+            onChange={canChange ? () => onSecure({ kind: 'folder', folder: f }) : undefined}
+          />
+        </div>
       )}
       {f.about && <p className="drive-info-about">{f.about}</p>}
       <dl className="drive-facts">
@@ -430,6 +472,8 @@ const KIND_ORDER: ActivityItem['kind'][] = [
   'moved_in',
   'moved_out',
   'secured',
+  'shown',
+  'kept_back',
 ];
 
 function BatchLine({

@@ -6,9 +6,11 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
-import type { Home, KnowledgeEvent } from '../api';
+import type { CalendarEntry, Home, KnowledgeEvent } from '../api';
 import { useSession } from '../app';
 import { KiwiLogo, KiwiWriting } from '../components/brand';
+import { NextLines } from '../components/calendar';
+import { Chevron } from '../components/icons';
 import { KnowledgeFeed } from '../components/knowledge';
 import { greet, introduce } from '../components/logoMotion';
 import { SearchBox } from '../components/SearchBox';
@@ -16,7 +18,7 @@ import { Empty } from '../components/ui';
 import { useT } from '../i18n';
 import { useRead } from '../reads';
 // What changed in what KiWi knows, under the office: spelled in routes.tsx, which asks for it with the page.
-import { KNOWLEDGE_READ } from '../routes';
+import { COMING_READ, KNOWLEDGE_READ } from '../routes';
 
 /** What the first page reads: the counts (is there anything yet?) and the collections. The server writes the same page first. */
 export const HOME_READ = '/api/home';
@@ -133,6 +135,7 @@ function HomeLogo() {
 
 export function HomePage() {
   const t = useT();
+  const { hasDates } = useSession();
   const { data: home, error, reload } = useRead<Home>(HOME_READ, { keep: true });
   const retry = useCallback(() => void reload(), [reload]);
   // The title the server gives the first page (api/seo.ts, page.home.title), not the bare name.
@@ -170,8 +173,29 @@ export function HomePage() {
           <HomeOffice />
         </Suspense>
       )}
+      {!empty && !(error && !home) && hasDates && <Coming />}
       {!empty && !(error && !home) && <KnowledgeChanges />}
     </div>
+  );
+}
+
+/** What comes next of all the reader's sources give a day for. */
+function Coming() {
+  const t = useT();
+  const { data } = useRead<{ entries: CalendarEntry[] }>(COMING_READ, { keep: true });
+  const title = useId();
+  if (data?.entries.length === 0) return null;
+  return (
+    <section className="home-tile" aria-labelledby={title}>
+      <div className="home-tile-head">
+        <h2 id={title}>{t('calendar.upcoming')}</h2>
+        <Link className="home-office-more" to="/calendar">
+          {t('calendar.see')}
+          <Chevron size={12} />
+        </Link>
+      </div>
+      <NextLines of={data?.entries ?? null} />
+    </section>
   );
 }
 
@@ -181,8 +205,8 @@ function KnowledgeChanges() {
   const { data } = useRead<{ events: KnowledgeEvent[] }>(KNOWLEDGE_READ, { keep: true });
   const title = useId();
   return (
-    <section className="home-knowledge" aria-labelledby={title}>
-      <div className="home-knowledge-head">
+    <section className="home-tile" aria-labelledby={title}>
+      <div className="home-tile-head">
         <h2 id={title}>{t('knowledge.feed.title')}</h2>
         <p>{t('knowledge.feed.lead')}</p>
       </div>

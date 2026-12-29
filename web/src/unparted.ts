@@ -3,10 +3,10 @@
  * and word-break were tried, 2026-12-16 and 2026-12-28).
  *
  * - Before a middle dot (인사·복무, 영구·준영구·30년): the next line then starts with the dot. A word is kept whole with the
- *   dot after it, so a line may break after a dot and never before one. A wave between words (사원~부장) likewise.
+ *   dot after it, so a line may break after a dot and never before one. A wave between words (과장~부장) likewise.
  * - Between a closing mark and the particle that belongs to it: "20%" and, on the next line, "면"; "(특별승진)" and "은";
  *   "「가람법」" and "에". `word-break: keep-all` keeps letters together and takes these marks for the end of a word.
- * - Inside a measure or a model's name: "30" and "㎞", "80g/" and "㎡", "KF-" and "16".
+ * - Inside a measure or a model's name: "30" and "㎞", "80g/" and "㎡", "KX-" and "16".
  *
  * Each is kept on one line. The text stays as it was written, with nothing invisible in it: what is copied from the
  * page still finds itself in a search. The server writes the same into the pages it sends (server api/typeset.ts,

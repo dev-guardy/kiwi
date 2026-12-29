@@ -315,6 +315,12 @@ const seen = (viewer: Viewer) => (r: { audience_id: string; level: number }) =>
 /** SQL fragment: the sources (alias `d`) this reader may read. The names the others print are not told either. */
 export const mayRead = (viewer: Viewer) =>
   sql`d.audience_id = any(${viewer.audiences}::text[]) and d.level <= ${viewer.clearance}`;
+/**
+ * SQL fragment: the sources (alias `d`) whose content this reader may know of: theirs, and those the wiki works from
+ * for them without showing them (auth/acl.ts, keptAudience). What is made of the latter names no source.
+ */
+export const mayKnow = (viewer: Viewer) =>
+  sql`(d.audience_id = any(${viewer.audiences}::text[]) or readers_of(d.audience_id) = any(${viewer.audiences}::text[])) and d.level <= ${viewer.clearance}`;
 /** SQL fragment: what the key of a place ends in for the rule of its file that a name (alias `dn`) is of (segment/rules.ts). */
 export const tag = sql`(case when dn.rule > 1 then ' [' || dn.rule || ']' else '' end)`;
 type Fragment = ReturnType<typeof sql>;

@@ -220,6 +220,7 @@ function ProcessingRow({ f, admin }: { f: PipelineFile; admin: boolean }) {
     }
   };
   const notes = [
+    f.shown ? '' : t('drive.shown.mark'),
     f.status === 'alternate'
       ? t('files.note.alternate')
       : f.document_id && !f.is_current

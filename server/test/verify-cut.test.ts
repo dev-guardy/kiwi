@@ -130,6 +130,14 @@ describe('a verifier’s reply cut short', () => {
     expect(v.held.map((h) => h.why)).toEqual(Array(7).fill('unverified'));
   });
 
+  it('shows nothing in the place of a line whose source is not shown: readers would be given nothing', async () => {
+    model.answer = () => 'cut';
+    const kept = new Map([['doc_a', { ...docs.get('doc_a')!, title: '', kept: '가람시 당직 및 비상근무 규정' }]]);
+    const v = await verify(lines, lead, ev, kept, new Set(), 'task_test');
+    expect(v.lines).toEqual(Array(6).fill(null));
+    expect(v.stats.unverified).toBe(7);
+  });
+
   it('changes no line and fails the check when the call itself fails', async () => {
     model.answer = () => 'fail';
     const v = await verify(lines, lead, ev, docs, new Set(), 'task_test');

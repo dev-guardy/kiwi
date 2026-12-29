@@ -103,6 +103,21 @@ export function namedByMemo(memo: Memo | undefined): Set<string> {
   return new Set([...items, ...memo.terms.map((t) => t.segment), ...memo.depends.flatMap((d) => [d.segment, d.on])]);
 }
 
+/** A memo without what was noted from these passages alone. */
+export function memoWithout(memo: Memo, segmentIds: ReadonlySet<string>): Memo {
+  const others = <T extends { segments: string[] }>(items: T[]) =>
+    items.filter((i) => !i.segments.length || i.segments.some((s) => !segmentIds.has(s)));
+  return {
+    ...memo,
+    about: others(memo.about),
+    scope: others(memo.scope),
+    parts: others(memo.parts),
+    findings: others(memo.findings),
+    figures: others(memo.figures),
+    dates: others(memo.dates),
+  };
+}
+
 /** One segment of the version as the memo reads it. */
 export interface MemoSegment {
   id: string;

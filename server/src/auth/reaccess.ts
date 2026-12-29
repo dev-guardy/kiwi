@@ -19,7 +19,7 @@ import { indexArticle, indexDocument, refreshIndices } from '../search/indexer.t
 import { rederiveSocial } from '../social/threads.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { log } from '../util/log.ts';
-import { derivePermission, ensureAudience } from './acl.ts';
+import { derivePermission, ensureAudience, withReaders } from './acl.ts';
 
 export interface AccessChange {
   /** Principals: "all", "members", "group:<id>", "user:<id>". At least one. */
@@ -69,7 +69,7 @@ export async function rederive(tx: Tx, documentIds: string[]): Promise<string[]>
     update revisions r set required_audiences = p.auds, level = p.level
     from (
       select r.id,
-             coalesce(array_agg(distinct d.audience_id order by d.audience_id) filter (where d.id is not null), '{}') as auds,
+             coalesce(array_agg(distinct readers_of(d.audience_id) order by readers_of(d.audience_id)) filter (where d.id is not null), '{}') as auds,
              coalesce(max(d.level), 0) as level
       from revisions r
       left join lateral unnest(r.evidence_document_ids) as e(document_id) on true
@@ -158,7 +158,7 @@ async function reproposals(tx: Tx, documentIds: string[]): Promise<void> {
     update proposals x set required_audiences = p.auds, level = p.level
     from (
       select x.id,
-             coalesce(array_agg(distinct d.audience_id order by d.audience_id) filter (where d.id is not null), '{}') as auds,
+             coalesce(array_agg(distinct readers_of(d.audience_id) order by readers_of(d.audience_id)) filter (where d.id is not null), '{}') as auds,
              coalesce(max(d.level), 0) as level
       from proposals x
       left join lateral unnest(x.evidence_document_ids) as e(document_id) on true
@@ -203,16 +203,26 @@ export async function changeCollectionAccess(
     const audienceId = await ensureAudience(principals, col.name, tx);
     await tx`update collections set audience_id = ${audienceId}, level = ${change.level} where id = ${collectionId}`;
     await recorded?.(tx);
-    const documents = (
-      await tx<{ id: string }[]>`
-        update documents set audience_id = ${audienceId}, level = ${change.level}, updated_at = now()
-        where collection_id = ${collectionId} and (audience_id <> ${audienceId} or level <> ${change.level})
-          -- A source marked with security groups is read by those groups, not by its collection (drive/security.ts).
-          and cardinality(security) = 0
-        returning id`
-    ).map((d) => d.id);
+    // One that is not shown stays so, and is worked from for the new readers (acl.ts, withReaders).
+    const as = new Map<string, string>();
+    for (const { audience_id: was } of await tx<{ audience_id: string }[]>`
+      select distinct audience_id from documents where collection_id = ${collectionId} and cardinality(security) = 0`)
+      as.set(was, await withReaders(was, audienceId, tx));
+    const documents: string[] = [];
+    for (const [was, audience] of as) {
+      const moved = (
+        await tx<{ id: string }[]>`
+          update documents set audience_id = ${audience}, level = ${change.level}, updated_at = now()
+          where collection_id = ${collectionId} and audience_id = ${was} and (audience_id <> ${audience} or level <> ${change.level})
+            -- A source marked with security groups is read by those groups, not by its collection (drive/security.ts).
+            and cardinality(security) = 0
+          returning id`
+      ).map((d) => d.id);
+      if (moved.length)
+        await tx`update events set required_audiences = ${[audience]}, level = ${change.level} where subject_type = 'document' and subject_id = any(${moved})`;
+      documents.push(...moved);
+    }
     if (documents.length === 0) return { documents, articles: [], conceptTopics: [] };
-    await tx`update events set required_audiences = ${[audienceId]}, level = ${change.level} where subject_type = 'document' and subject_id = any(${documents})`;
     const articles = await rederive(tx, documents);
 
     // A concept page exists once per class of reader; who can read which sources has changed.

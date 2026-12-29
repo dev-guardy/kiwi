@@ -17,6 +17,7 @@ import { workingAs } from '../agents/current.ts';
 import { organiseParams } from '../agents/params.ts';
 import { inScope, unscoped } from '../agents/scope.ts';
 import { allAgents } from '../agents/store.ts';
+import { keptOf } from '../compile/across.ts';
 import { findSamePages, keeps } from '../compile/duplicates.ts';
 import { findTwins, mergeConcepts, mergePages } from '../compile/resolve.ts';
 import { sql } from '../db.ts';
@@ -54,8 +55,7 @@ export async function organiseTask(_payload: Record<string, unknown>, task: { id
     const [a, b] = t.a.id < t.b.id ? [t.a, t.b] : [t.b, t.a];
     let status: 'suggested' | 'merged' | 'dismissed' = t.same ? 'suggested' : 'dismissed';
     if (t.same && agent.tools.merge === 'apply') {
-      // The one more documents speak of keeps its name, as findTwins merges.
-      const [into, from] = t.b.documents > t.a.documents ? [t.b, t.a] : [t.a, t.b];
+      const [into, from] = keptOf(t.a, t.b);
       if (await mergeConcepts(from.id, into.id)) {
         status = 'merged';
         merged++;
@@ -116,9 +116,8 @@ export async function queueOrganise(): Promise<{ queued: boolean; why?: string }
 }
 
 /**
- * A person's answer to a pair an organiser suggested: merge them (the concept more documents speak
- * of keeps its name, as an organiser merges) or keep them apart. Either way the pair is not asked
- * about again. Returns false when the pair is not waiting, or a merge could not be made (one of
+ * A person's answer to a pair an organiser suggested: merge them (as an organiser merges) or keep
+ * them apart. Either way the pair is not asked about again. Returns false when the pair is not waiting, or a merge could not be made (one of
  * them is no longer an active concept): nothing is changed then.
  */
 export async function decideTwin(a: string, b: string, merge: boolean, byUser: string | null): Promise<boolean> {
@@ -128,8 +127,10 @@ export async function decideTwin(a: string, b: string, merge: boolean, byUser: s
   >`select a_id from concept_twins where a_id = ${lo} and b_id = ${hi} and status = 'suggested'`;
   if (!waiting) return false;
   if (merge) {
-    const docs = await sql<{ id: string; kind: string; n: number; published: boolean; created_at: Date }[]>`
-      select t.id, t.kind, t.created_at, (select count(distinct document_id)::int from topic_evidence where topic_id = t.id) as n,
+    const docs = await sql<
+      { id: string; name: string; kind: string; n: number; published: boolean; created_at: Date }[]
+    >`
+      select t.id, t.name, t.kind, t.created_at, (select count(distinct document_id)::int from topic_evidence where topic_id = t.id) as n,
              exists (select 1 from articles x where x.topic_id = t.id and x.status <> 'retired' and x.current_revision_id is not null) as published
       from topics t where t.id in ${sql([lo, hi])}`;
     const of = (id: string) => docs.find((d) => d.id === id);
@@ -145,9 +146,9 @@ export async function decideTwin(a: string, b: string, merge: boolean, byUser: s
       const [into, from] = keeps(page(lo), page(hi));
       if (!(await mergePages(from.id, into.id, 'synthesis'))) return false;
     } else {
-      const n = (id: string) => of(id)?.n ?? 0;
-      const [into, from] = n(hi) > n(lo) ? [hi, lo] : [lo, hi];
-      if (!(await mergeConcepts(from, into))) return false;
+      const concept = (id: string) => ({ id, name: of(id)?.name ?? '', documents: of(id)?.n ?? 0 });
+      const [into, from] = keptOf(concept(lo), concept(hi));
+      if (!(await mergeConcepts(from.id, into.id))) return false;
     }
   }
   const done = await sql`

@@ -86,6 +86,7 @@ const CORRECTING = new Set([
   'removed',
   'replanned',
   'access',
+  'kept_back',
   'source_removed',
   'instruction',
   'corrected',

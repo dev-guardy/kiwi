@@ -66,7 +66,7 @@ export const shell: Record<keyof typeof en, string> = {
   'shell.toTop': '맨 위로',
 
   'searchbox.placeholder.short': '검색',
-  'searchbox.placeholder': '위키, 블로그, 파일 검색',
+  'searchbox.placeholder': '글, 파일, 사람, 일정 검색',
   'searchbox.placeholder.space': '이 공간에서 찾거나 묻기',
   'searchbox.label': '검색',
   'searchbox.clear': '지우기',

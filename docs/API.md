@@ -83,6 +83,7 @@ limit in front of it as well (for example nginx `limit_req`); see [DEPLOY.md](DE
 | Password sign-in | 8 attempts a minute per address and login | 429 |
 | AI summary for guests (`/api/answer`) | `GUEST_ANSWERS_PER_MINUTE` (6) a minute per address | the stream sends an `error` event; search itself is not limited |
 | AI summary for a signed-in person, and an assistant's question read by the model (`/api/answer`, `/api/agent/search`, MCP `search`) | `MEMBER_ASKS_PER_MINUTE` (30) a minute per person; a guest's are counted with their answers | an answer sends an `error` event; a search is searched as asked, without the model's reading |
+| What words go by here (`/api/otherwise`) | counted with the reader's answers, where the model has not been asked the same yet | nothing is told (`same`: null) |
 | Search | 300 characters of `q`: a longer one is searched by the sentences that ask and its last, with as much of the rest beside them as fits; `size` at most 50; `page` at most 20 | the values are clamped |
 | Narrowing a search | at most 20 collections | the rest are dropped |
 
@@ -213,6 +214,49 @@ tickets), the newest first; `GET /api/cases.csv`, with the same parameters, is a
 | `cases[]` | `kind`, `title`, `raised_by`, `role`, `raised_on`, `asked`, `outcome`, `outcome_on`, `handled_by`, `state`, `theme`, `fields[]`, `materials[]` (`name`, `as`: `table`, `picture`, `file`, `text`, and its passage), `sources[]` |
 | `next` | the `offset` of what follows, or null |
 
+## People
+
+`GET /api/people` lists who works where, as the reader's sources tell it, 60 at a time. All are optional: `q` (a name, a
+number, a unit, a post or a grade, in any order), `unit` (a unit's `id`), `offset`. `GET /api/people.csv` is all of them
+as a table, with `q` and `unit`.
+
+| Field | |
+| --- | --- |
+| `all`, `total`, `next` | people there are for this reader, those that fit, and the `offset` of what follows or null |
+| `people[]` | `id`, `name`, `to` (their page), `desk` (true for a number nobody is named for, such as a front desk), `post`, `rank`, `path[]` (`id`, `name`: the units they are in, the largest first), `about`, `phones[]` (`name`, `number`, `full[]`), `email`, `when` (`now`, `next`, `past`) |
+| `unit` | the unit asked for: `names[]`, `n`, `head`, `path[]`, `under[]`, `duties[]`, `dates` |
+| `asked` | with `q`: the units it names, `rest[]` (words nothing answers to), `whole` (false where nobody fits all of it), `now` and `persons` (how many fit as things stand, and how many of those are no desk) |
+
+`GET /api/otherwise?q=` is what the words go by here, where `asked` has a `rest` or is not `whole`: `same` (true where it is
+the same by another name, false for what only comes nearest, null for nothing), `units[]`, `people[]`. It is asked of the
+model once for each question and counts against [the limit of answers](#limits) then.
+
+`GET /api/units` is every unit, each after the one it lies in. `GET /api/people/<name>` is one person (`?id=` where
+several go by the name; without it they are listed in `several`): `person` with `places[]` (now, to come and before, each
+with its sources), `roles[]`, `duties[]`, `traits[]`; `around`, the units over and under them; `maybe[]`, who may be the
+same person; `others[]`, other people of the name; `beside[]`, who works with them. Administrators settle whether two
+are one with `POST /api/people/settle` (`a`, `b`: ids; `same`) and take it back with `DELETE /api/people/settle/<id>`.
+
+A search carries the same rows as `people` where all of its words are told by the directory: `people[]`, `units[]`,
+`desks[]`, `total`.
+
+## Calendar
+
+`GET /api/calendar` is what falls on which day: meetings, deadlines and turns of duty the reader's sources give a time
+for. All are optional: `from` and `to` (`YYYY-MM-DD`; from today for 61 days, two years at most), `unit`, `q` (words;
+a time among them, such as "next week", is the time asked for). Without `to`, what `q` names is looked for up to six
+years on where it is on none of the 61 days. `GET /api/calendar.ics` is the same as a file for a
+calendar app, a year ahead. `GET /api/calendar/next` is the next few.
+
+| Field | |
+| --- | --- |
+| `entries[]` | `id`, `what`, `on` (the day, or the last of several), `from` (the first of several), `only` (`month` or `week` where no day is told), `time`, `deadline`, `who`, `by[]` (the people that is, with their pages), `place`, `to`, `form`, `when` (the source's words), `round` (it comes round), `turns[]` (`what`, `who`), `sources[]` |
+| `weekly[]` | what comes round every week, once, with its `weekdays` (Monday is 1) |
+| `often[]` | what is only said to be done so often, and on no day: `every` (`every`: `week`, `month`, `quarter`, `half` or `year`; `n`: every so many of them) |
+| `units[]` | units that have something in it, and how much |
+| `any` | whether any source of the reader's tells of a day at all |
+| `from`, `to`, `period` | the days it covers; `period` where the words of `q` named them |
+
 ## Spaces
 
 A space is a wiki of a person's own ([ARCHITECTURE.md](ARCHITECTURE.md#spaces)). Everything here is open to a person
@@ -312,7 +356,7 @@ each passage with the `ref` that opens it; or a passage with where it stands and
 | `catalogue` | For a question about the sources themselves (which there are, how many, who issued them, a rule's number, dates, citations, appendices): what the wiki's own list of them says, as text. The passages it rests on have the ref `document:…` |
 | `results[]` | The pages and sources those passages are from, in the order of their passages: `ref`, `url`, `title` (its own name), `part_of`, `kind`, `as_of`, `modified`, `sources`, `disagreements`, `restricted` (true where not everybody may read it, so that whoever passes its words on knows; a citation of a passage says it too) |
 | `searches[]` | Only for a question that asks several things: the searches it was read as, one for each (`SEARCH_PLAN`) |
-| `degraded` | Only when a server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `index` (a part of the search index did not answer), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) and `reading` (the model that reads the question first was late: the question was searched as it stood). Such an answer is not kept, so asking again a moment later gets the whole search |
+| `degraded` | Only when a server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `index` (a part of the search index did not answer), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) `reading` (the model that reads the question first was late: the question was searched as it stood) and `lists` (what the lists of the sources and of the cases say was not there in time: a count or a newest one told from the passages is not to be trusted). Such an answer is not kept, so asking again a moment later gets the whole search |
 
 Most passages come whole. For a question whose answer is short (a name, a figure, a date, yes or no, as the model
 that reads the question says), a long passage of a source that one of its lines answers is given by the lines that
@@ -385,6 +429,7 @@ the trash, the right to remove it.
 | `PATCH /api/drive/:collection/folders/:id` | `{"name"?, "about"?, "security"?}`: renaming makes the folder a person's; `security`, for a folder where files are handed in, marks what is dropped in it from then on and what waits in it now |
 | `POST /api/drive/:collection/move` | `{"documents": [], "folders": [], "to": id, null or "inbox"}`: what a person moves is theirs from then on; into a folder where files are handed in, the sources take its groups; `"inbox"`, back among the files handed in, to be filed again. Folders stay in their area. 404 for a source the reader may not read. Answers `{batch, moved}` |
 | `POST /api/drive/security` | `{"documents": [], "security": [group ids]}`: mark sources with groups (none: their collection's readers again). Recorded with the changes of who reads what. `{changed, articles}` |
+| `POST /api/drive/shown` | `{"documents": [], "shown": true or false}`: whether the originals may be shown, or are only worked from. `{changed, articles}`. Each row of `GET /api/documents` has `shown` |
 | `POST /api/drive/move-collection` | `{"documents": [], "to": collection, "folder": id or null}`: sources to another collection, which gives them its readers; a source whose file is there already is skipped. `{moved, articles, skipped[]}` |
 | `GET /api/drive/:collection/extracts?kind=figure\|table&folder=` | What the agents read out of the sources at a place: pictures or tables, with their source |
 | `POST /api/drive/:collection/keep` | `{"documents", "folders", "keeper": "person" or "agent"}`: keep in place, or leave to the agents |
@@ -397,7 +442,9 @@ the trash, the right to remove it.
 `POST /api/collections/:id/upload` takes `folder` (a folder of that collection) and `path` (for a file out of a
 directory handed in whole, the folders down to it: `A/B`), made where they are missing. A place given among the
 agents' folders is the uploader's; into a folder where files are handed in, the file waits there with its groups; with
-neither, it waits outside any folder. `POST /api/collections/:id/preflight` checks files by their SHA-256 before they
+neither, it waits outside any folder. `shown=false` hands a file in that is worked from and never shown; without it the
+original is shown. A new edition handed in so closes the source it joins, and handing in an edition that may be shown
+never opens one that is closed. `POST /api/collections/:id/preflight` checks files by their SHA-256 before they
 are sent (`{"files": [{"name", "size", "sha256"}]}`): one already there, or in the trash, is not sent again. Neither
 names a source the person may not read: the same bytes as such a source are said to be there under the name the
 person gave them (`duplicate` without `source_id`, `title` or `version_id`, and an upload's result without

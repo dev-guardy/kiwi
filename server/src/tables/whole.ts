@@ -76,6 +76,8 @@ const NAME_CHARS = 60;
 interface Raw {
   page: number | null;
   sheet: string;
+  /** The heading it stands under. */
+  part: string;
   title: string;
   head: string[];
   rows: string[];
@@ -94,14 +96,19 @@ export function rawTables(passages: TablePassage[], leftOut: (line: string) => n
   const raw: Raw[] = [];
   const sheets = new Map<number | null, string>();
   const parts = new Set<string>();
+  const partOf = (p: TablePassage) => p.label.replace(PART, '');
+  // A file without sheets is one where all of it goes by one name; else its passages have headings of their own.
+  const isOne = new Set(passages.map(partOf)).size === 1;
   for (const p of passages) {
     const lines = p.text.split('\n').map((l) => l.trim());
     const named = lines[0] && !isRow(lines[0]) && !GAP.test(lines[0]) ? lines[0] : '';
-    if (!sheets.has(p.page)) sheets.set(p.page, named && p.label.replace(PART, '') === named ? named : '');
+    const part = partOf(p);
+    if (!sheets.has(p.page)) sheets.set(p.page, (p.page !== null || isOne) && named === part ? named : '');
     const sheet = sheets.get(p.page)!;
     // A part of the sheet under a heading of its own names its tables, in each passage it is cut into.
-    const part = p.label.replace(PART, '');
     if (lines[0] === part && part !== sheet) parts.add(`${p.page}\n${part}`);
+    // The name of a form is put together of its lines ("○○ 규정 [서식 3]", "물품 인수증").
+    const headed = lines.some((l) => l.length > 2 && !isRow(l) && (l.includes(part) || part.includes(l)));
     for (let i = 0, over = parts.has(`${p.page}\n${part}`) ? part : ''; i < lines.length; ) {
       if (!isRow(lines[i]!)) {
         const line = lines[i++]!;
@@ -119,17 +126,21 @@ export function rawTables(passages: TablePassage[], leftOut: (line: string) => n
       }
       const rows = lines.slice(i, end);
       const head = rows.slice(0, headRows(rows));
+      // Two lists of a document with the same columns, each under a heading of its own, are two. Where a page of it only goes
+      // on, no heading stands over the rows.
+      const runsOn = (t: Raw) => p.page !== null || t.part === part || !headed;
       // A part of a table read before its head was told from the rows over it has only those.
       const same = raw.findLast(
         (t) =>
           t.page === p.page &&
+          runsOn(t) &&
           (t.head.join('\n') === head.join('\n') ||
             (rowsOverHead(t.head) >= head.length && t.head.slice(0, head.length).join('\n') === head.join('\n'))),
       );
       const into =
         same && (!over || over === same.title)
           ? same
-          : { page: p.page, sheet, title: over, head, rows: [], passages: new Set<string>(), missing: 0 };
+          : { page: p.page, sheet, part, title: over, head, rows: [], passages: new Set<string>(), missing: 0 };
       if (into !== same) raw.push(into);
       into.rows.push(...rows.slice(head.length));
       into.passages.add(p.segment_id);
@@ -232,7 +243,7 @@ function tableOf(t: Raw & { sheets?: string[] }): WholeTable {
   if (groups.some(Boolean)) add(korean ? '구분' : 'group', groups, asWords(groups));
   called.forEach((name, k) => {
     const held = cells.map((r) => r[k] ?? '');
-    if (name || held.some(Boolean)) add(name || `${korean ? '열' : 'column'} ${k + 1}`, held);
+    if (name || held.some(Boolean)) add(name || `${korean ? NO_NAME.ko : NO_NAME.en} ${k + 1}`, held);
   });
   return {
     sheet: t.sheets ? '' : t.sheet,
@@ -245,6 +256,11 @@ function tableOf(t: Raw & { sheets?: string[] }): WholeTable {
     passages: t.passages,
   };
 }
+
+const NO_NAME = { ko: '열', en: 'column' };
+/** Whether a column goes by its place alone, for its table gives it no name. */
+export const goesByPlace = (name: string): boolean =>
+  Object.values(NO_NAME).some((n) => name.startsWith(`${n} `) && /^[\d ]+$/.test(name.slice(n.length)));
 
 /** What a column is called: its cells in the rows of the head, from the top, each once ("1분기 매출"). */
 function nameOf(all: string[][], k: number): string {

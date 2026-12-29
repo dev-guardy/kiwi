@@ -15,11 +15,11 @@ export const TYPING_PAUSE_MS = 250;
 export const typedSoFar = (text: string): string => text.trim().replace(/[\u3131-\u3163]+$/, '');
 
 /** The value once it has stopped changing for that long. */
-export function useSettled<T>(value: T): T {
+export function useSettled<T>(value: T, pause = TYPING_PAUSE_MS): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), TYPING_PAUSE_MS);
+    const timer = setTimeout(() => setSettled(value), pause);
     return () => clearTimeout(timer);
-  }, [value]);
+  }, [value, pause]);
   return settled;
 }

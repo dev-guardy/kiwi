@@ -13,6 +13,7 @@ import { trialTask } from '../agents/trial.ts';
 import { discoverTask } from '../compile/editorial.ts';
 import { patrolTask } from '../compile/patrol.ts';
 import { planTask } from '../compile/plan.ts';
+import { unnameTask } from '../compile/unnamed.ts';
 import { writeTask } from '../compile/write/task.ts';
 import { fileTask } from '../drive/librarian.ts';
 import { linkTask } from '../ingest/link-task.ts';
@@ -22,6 +23,7 @@ import { claimsTask } from '../knowledge/claims.ts';
 import { challengeTask } from '../knowledge/debate.ts';
 import { reconsiderTask } from '../knowledge/reconsider.ts';
 import { revisitTask } from '../knowledge/revisit.ts';
+import { peopleTask } from '../people/task.ts';
 import { recordsTask } from '../records/task.ts';
 import { themesTask } from '../records/themes.ts';
 import { organiseTask } from '../review/organise.ts';
@@ -136,6 +138,8 @@ export function buildWorker(
     relate: relateTask,
     // The cases a source reports, and the names they are counted by (records/).
     records: recordsTask,
+    // Who works where and who does what (people/).
+    people: peopleTask,
     themes: themesTask,
     index_document: (p) => indexDocument(String(p.documentId)),
     // Everything indexed again, for vectors it did not have (search/rebuild.ts).
@@ -163,6 +167,8 @@ export function buildWorker(
     reconsider: reconsiderTask,
     challenge: challengeTask,
     revisit: revisitTask,
+    // Pages, posts and talk that name a source which is no longer shown (compile/unnamed.ts).
+    unname: unnameTask,
     trial: trialTask,
     ...(opts.patrol ? { patrol: patrolTask } : {}),
   };

@@ -7,6 +7,7 @@
  * beside them, or in their label.
  */
 import { useId } from 'react';
+import { Eye } from '../../components/icons';
 import { useT } from '../../i18n';
 import type { DriveGroup, GroupColor } from './model';
 
@@ -166,6 +167,16 @@ export function GroupDots({ groups, max = 4 }: { groups: readonly DriveGroup[]; 
         <span key={g.id} className={`group-dot tag-${g.color}`} />
       ))}
       {groups.length > max && <span className="group-dots-more">+{groups.length - max}</span>}
+    </span>
+  );
+}
+
+/** A source worked from and shown to nobody (pages/upload/shown.tsx). */
+export function NotShown() {
+  const t = useT();
+  return (
+    <span className="not-shown" role="img" aria-label={t('drive.shown.mark')} title={t('drive.shown.mark')}>
+      <Eye closed size={14} />
     </span>
   );
 }

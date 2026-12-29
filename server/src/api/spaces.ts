@@ -41,6 +41,7 @@ const READS = [
   /^\/api\/drive$/,
   /^\/api\/agent\/(?:search|open)$/,
   /^\/api\/cases(?:\.csv)?$/,
+  /^\/api\/(?:units|people(?:\.csv|\/[^/]+)?|calendar(?:\.ics|\/next)?)$/,
 ];
 const WRITES: ReadonlyArray<readonly [method: string, path: RegExp]> = [
   ['POST', /^\/api\/collections\/[^/]+\/(?:upload|preflight)$/],

@@ -14,6 +14,7 @@ import { sql } from '../db.ts';
 import { getSetting, setSetting } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
+import { localDay } from '../util/day.ts';
 import { log } from '../util/log.ts';
 import { type ChallengeMeta, type ChallengeRow, challengeById, postClosing } from './debate.ts';
 import { KNOWLEDGE } from './params.ts';
@@ -197,7 +198,7 @@ async function deferred(): Promise<number> {
     limit 1`;
   if (!x?.old) return 0;
   const { openChallenge, statusFor } = await import('./reconsider.ts');
-  const status = statusFor(x.relation as never, null, new Date().toISOString().slice(0, 10));
+  const status = statusFor(x.relation as never, null, localDay());
   if (status)
     await sql`update claims set status = ${status}, status_at = now() where id = ${x.claim_id} and status = 'current'`;
   const opened = await openChallenge({
@@ -214,7 +215,7 @@ async function deferred(): Promise<number> {
 
 /** What was scheduled to change changes on its day; what applied until then is of the past. */
 async function scheduled(): Promise<number> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const now = await sql`
     update claims set status = 'current', status_at = now(), updated_at = now()
     where status = 'scheduled' and valid_from is not null and valid_from <= ${today} returning id`;

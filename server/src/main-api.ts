@@ -9,6 +9,7 @@ import { flushVisits, startUpkeep } from './popularity.ts';
 import { seed } from './seed.ts';
 import { flushUsage } from './usage.ts';
 import { log } from './util/log.ts';
+import { followZone } from './zone.ts';
 
 guardProcess('api');
 limitStatements(config.databaseStatementMs);
@@ -16,6 +17,7 @@ await untilDatabase('start', async () => {
   await migrate();
   await seed();
   await followModels();
+  await followZone();
   await ensureSeats();
   // The agent work is done as when no other is named: made once, from the general example (agents/store.ts).
   await ensureAgents();

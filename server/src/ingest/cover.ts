@@ -11,7 +11,7 @@
  */
 import type { Line } from '../parse/types.ts';
 import { type DocumentHeader, ruleIssuer } from '../segment/segmenter.ts';
-import { normForHash, shownDots } from '../util/text.ts';
+import { asPageTitle, normForHash, shownDots } from '../util/text.ts';
 
 export interface CoverLine {
   text: string;
@@ -467,7 +467,7 @@ export function chooseTitle(o: {
     choice = { title: tidyTitle(prominent[0]), from: 'cover', printed: prominent[0], confidence: SURENESS.cover };
   else if (o.describedTitle && titleShaped(o.describedTitle))
     choice = {
-      title: withItsTime(tidyTitle(o.describedTitle), fromFile),
+      title: withItsTime(asPageTitle(tidyTitle(o.describedTitle)), fromFile),
       from: 'described',
       confidence: SURENESS.described,
     };

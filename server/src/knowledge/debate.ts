@@ -631,7 +631,7 @@ export async function postClosing(
   c: NonNullable<ChallengeMeta['closing']>,
 ): Promise<void> {
   const [docs] = await sql<{ audiences: string[]; level: number }[]>`
-    select coalesce(array_agg(distinct audience_id), '{}') as audiences, coalesce(max(level), 0) as level from documents where id = any(${c.documents})`;
+    select coalesce(array_agg(distinct readers_of(audience_id)), '{}') as audiences, coalesce(max(level), 0) as level from documents where id = any(${c.documents})`;
   await addAgentComment({
     target_type: ch.target_type,
     target_id: ch.target_id,

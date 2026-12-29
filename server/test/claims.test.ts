@@ -26,6 +26,8 @@ import {
   verdictsIn,
   withoutContact,
   withoutContactEmbeds,
+  withoutContactLines,
+  withoutEmptied,
 } from '../src/compile/claims.ts';
 import { lineKey } from '../src/compile/human.ts';
 import {
@@ -505,6 +507,27 @@ describe('the checks code makes after the verifier', () => {
     });
   });
 
+  it('leave no column standing over nothing where the contact details of a table went', () => {
+    const table = [
+      '| Name | Post | Email | Phone |',
+      '|---|---|---|---|',
+      '| Amara Ito | Chief People Officer | [@seg_f] | |',
+      '| Rui Garcia | Recruiter | | [@seg_g] |',
+    ];
+    expect(withoutEmptied(['Text.', ...table, 'More.'])).toEqual([
+      'Text.',
+      '| Name | Post |',
+      '|---|---|',
+      '| Amara Ito | Chief People Officer [@seg_f] |',
+      '| Rui Garcia | Recruiter [@seg_g] |',
+      'More.',
+    ]);
+    // One that a row fills stays, and so does a table with a person's line in it.
+    const filled = [...table.slice(0, 3), '| Rui Garcia | Recruiter | by post | |'];
+    expect(withoutEmptied(filled)[0]).toBe('| Name | Post | Email |');
+    expect(withoutEmptied(table, (n) => n === 2)).toEqual(table);
+  });
+
   it('take out personal contact details, and an embedded passage that holds them', () => {
     expect(withoutContact('- 문의: 연구원 (전화 02-1234-5678, research@example.invalid)[@seg_f]')).toBe(
       '- 문의: 연구원[@seg_f]',
@@ -542,6 +565,25 @@ describe('the checks code makes after the verifier', () => {
     expect(withoutContact('| 교육원 | 무료 교육 | ☎ 02-1234-5678, www.example.invalid |')).toBe(
       '| 교육원 | 무료 교육 | www.example.invalid |',
     );
+    // Nor do the brackets leave their space behind; numbers as Britain and North America write them are numbers too.
+    expect(withoutContact('The Chief People Officer is Amara Ito (aito@larkfield.example).[@seg_f]')).toBe(
+      'The Chief People Officer is Amara Ito.[@seg_f]',
+    );
+    for (const number of ['0113 496 0201', '020 7946 0000', '07700 900001', '(202) 555-0143', '202-555-0143'])
+      expect(withoutContact(`| Owen Lindqvist | Managing Director | ${number} |`), number).toBe(
+        '| Owen Lindqvist | Managing Director | |',
+      );
+    expect(withoutContact('ISO 27001, 2019-2024, 1 200 350 people and 0.113 496 0201')).toBe(
+      'ISO 27001, 2019-2024, 1 200 350 people and 0.113 496 0201',
+    );
+    // A list is completed from its passage without them: what was taken out does not come back that way.
+    const useful =
+      'Useful numbers\n\n- IT Service Desk: 020 7946 1999\n- Post room: ground floor\n- Reception: 020 7946 1000';
+    expect(withoutContactLines(useful)).toBe(
+      'Useful numbers\n\n- IT Service Desk\n- Post room: ground floor\n- Reception',
+    );
+    expect(withoutContact('- 안내 데스크: 02-1234-5678[@seg_f]')).toBe('- 안내 데스크[@seg_f]');
+    expect(withoutContact('- 전화번호: 02-1234-5678[@seg_f]')).not.toContain('전화');
     const body = '본문이다.[@seg_f]\n\n**연락처**\n\n{{원문:seg_c}}';
     expect(withoutContactEmbeds(body, (id) => (id === 'seg_c' ? 'Tel. 02-1234-5678' : undefined))).toEqual({
       body: '본문이다.[@seg_f]',

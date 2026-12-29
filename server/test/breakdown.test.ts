@@ -37,6 +37,17 @@ describe('a list of cases counted by what is written of each', () => {
     expect(counts(breakdown([...audit, ...audit], stateOf), 'source')).toBeUndefined();
   });
 
+  it('counts none by source where one is told by a source that is not shown, whose being there it would tell', () => {
+    const audit = Array.from({ length: 3 }, () => one({ kind: 'finding', sources: from('Spring audit') }));
+    const meeting = Array.from({ length: 2 }, () => one({ kind: 'request', sources: from('Tenants’ meeting') }));
+    const x = breakdown([...audit, ...meeting, one({ kind: 'finding' })], stateOf);
+    expect(of(x, 'source')).toBeUndefined();
+    expect(counts(x, 'kind')).toEqual([
+      ['finding', 4],
+      ['request', 2],
+    ]);
+  });
+
   const nine = [
     one({ theme: 'Repairs', handled_by: 'Facilities', raised_on: '2025-05-07', outcome_on: '2025-05-10' }),
     one({ theme: 'Fire safety', handled_by: 'Facilities', raised_on: '2025-06-10', outcome_on: '2025-06-20' }),

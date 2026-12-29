@@ -1,7 +1,10 @@
+import { isKept, keptAudience } from '../auth/acl.ts';
+import { recordAccessChange } from '../auth/audit.ts';
 import { audienceFor } from '../auth/groups.ts';
 import { sql, type Tx, withLock } from '../db.ts';
 import { queueFiling } from '../drive/librarian.ts';
 import { queueReconsider } from '../knowledge/upkeep.ts';
+import { queuePeople } from '../people/task.ts';
 import { queueRecords } from '../records/task.ts';
 import { alignSegments } from '../segment/align.ts';
 import type { DocumentHeader, SegmentDraft } from '../segment/segmenter.ts';
@@ -48,6 +51,8 @@ interface VersionRow {
   filed_by: 'agent' | 'person' | null;
   /** Security groups the source it starts is marked with (drive/security.ts). */
   security: string[];
+  /** Whether the source it starts is shown, or only worked from (auth/acl.ts, keptAudience). */
+  original_open: boolean;
   uploaded_by: string | null;
   /** Handed in by someone who may only hand files in (upload.ts, `hand_in`). */
   hand_in: boolean;
@@ -332,6 +337,25 @@ export interface Linked {
   leftBehind: string | undefined;
 }
 
+/** A source that was shown is no longer: as an administrator would have it (drive/security.ts, setShown), said to be whoever handed the edition in. */
+async function keepBack(tx: Tx, documentId: string, by: string | null): Promise<void> {
+  const [d] = await tx<{ title: string; audience_id: string; space_id: string | null }[]>`
+    select title, audience_id, space_id from documents where id = ${documentId}`;
+  if (!d || d.space_id || isKept(d.audience_id)) return;
+  const audience = await keptAudience(d.audience_id, by, tx);
+  await tx`update documents set audience_id = ${audience}, kept_since = now() where id = ${documentId}`;
+  // Any of its editions set apart as a source of its own later is not to be shown either.
+  await tx`update document_versions set original_open = false where document_id = ${documentId}`;
+  await tx`update events set required_audiences = ${[audience]} where subject_type = 'document' and subject_id = ${documentId}`;
+  const [user] = await tx<{ id: string; login: string }[]>`select id, login from users where id = ${by}`;
+  await recordAccessChange(
+    tx,
+    { userId: user?.id ?? '', login: user?.login ?? '' },
+    { action: 'document.kept_back', subject: { type: 'document', id: documentId, name: d.title }, own: false },
+  );
+  await enqueue('unname', `from:${documentId}`, { documents: [documentId] }, { priority: BAND.correct }, tx);
+}
+
 /**
  * Link one edition inside the caller's transaction, which holds the collection's link lock.
  * `closeGap: false` is for a caller that empties the source the edition leaves (a merge,
@@ -345,7 +369,7 @@ export async function linkInside(
 ): Promise<Linked | undefined> {
   const [v] = await tx<VersionRow[]>`
     select id, document_id, collection_id, filename, title, meta, issued_date, effective_date, created_at, intake->>'same_as' as same_as,
-           folder_id, filed_by, security, uploaded_by, coalesce(intake->>'hand_in' = 'true', false) as hand_in
+           folder_id, filed_by, security, original_open, uploaded_by, coalesce(intake->>'hand_in' = 'true', false) as hand_in
     from document_versions where id = ${versionId}`;
   if (!v) return undefined;
   const header = v.meta.header ?? {};
@@ -374,7 +398,12 @@ export async function linkInside(
     // A later edition joins its source where that lies.
     const filedBy = v.filed_by ?? 'none';
     // Read by its security groups' members when it is marked with any; else by its collection's readers.
-    const readers = await audienceFor(tx, v.collection_id, v.security ?? []);
+    const readers = await audienceFor(
+      tx,
+      v.collection_id,
+      v.security ?? [],
+      v.original_open ? undefined : { by: v.uploaded_by },
+    );
     await tx`
       insert into documents (id, collection_id, title, title_norm, doc_type, issuer, rule_no, authority, audience_id, level, meta, folder_id, filed_by, filed_at, security)
       values (${documentId}, ${v.collection_id}, ${title}, ${normName(title)}, ${v.meta.doc_type ?? 'document'}, ${header.issuer ?? null},
@@ -422,6 +451,8 @@ export async function linkInside(
   const prevId = ordered[at - 1];
   const nextId = ordered[at + 1];
 
+  // An edition handed in to be worked from and not shown closes the source it joins: the two are read as one.
+  if (!created && !v.original_open) await keepBack(tx, documentId, v.uploaded_by);
   await materialize(tx, documentId, versionId, drafts, prevId);
   if (nextId) {
     // Inserted before an existing edition: that edition now descends from this one.
@@ -506,6 +537,8 @@ export async function followLink(result: Linked): Promise<void> {
   await enqueue('relate', result.documentId, { documentId: result.documentId }, { priority: BAND.plan, scope });
   // The cases it reports, one by one (records/).
   if (result.becameCurrent) await queueRecords(result.documentId, scope);
+  // Who works where and who does what, by it (people/).
+  if (result.becameCurrent) await queuePeople(result.documentId, scope);
   // What it says anew, read against what the wiki, the blog and the community already state (knowledge/reconsider.ts).
   if (result.becameCurrent && result.versionId) await queueReconsider(result.versionId);
   if (result.leftBehind) await followBehind(result.leftBehind, scope);

@@ -58,6 +58,7 @@ export const admin = {
     'Rewrite the pages of “{title}” ({pages}; {edited} edited by people are left as they are)',
 
   'admin.settings.adminsRead': 'admins_read must be all or own.',
+  'admin.settings.timeZone': 'time_zone must be the name of a time zone, such as Europe/Paris.',
   'admin.settings.uploadBy': 'upload_by must be admins, unsorted or members.',
   'admin.settings.editBy': 'edit_by must be admins or members.',
   'admin.settings.budgetTokens': 'The daily budget must be a number of tokens, 0 or more. 0 means no limit.',

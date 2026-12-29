@@ -167,6 +167,11 @@ describe.skipIf(!db)('a new installation', () => {
     expect((await ask('GET', `/api/articles/${page!.id}`, undefined, '')).body).toMatchObject({ title: page!.title });
     const [doc] = await sql<{ id: string }[]>`select current_version_id as id from documents limit 1`;
     expect((await app.request(`/api/versions/${doc!.id}/file`)).status).toBe(200);
+    // Who works where and what is due are in it, with no model to read them out.
+    const people = await ask('GET', '/api/people', undefined, '');
+    expect(people.body.total).toBeGreaterThan(100);
+    const january = await ask('GET', '/api/calendar?from=2027-01-01&to=2027-01-31', undefined, '');
+    expect(january.body.entries.length).toBeGreaterThan(5);
     // A second one does not go on top, and an upload keeps the first from being swept away.
     expect((await ask('POST', '/api/admin/sample', { lang })).status).toBe(409);
     await sql`update document_versions set created_at = now() + interval '1 minute' where id = ${doc!.id}`;

@@ -36,6 +36,7 @@ import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { writerModel } from '../llm/client.ts';
 import { currentPause } from '../pause.ts';
+import { listedIn, withoutListed } from '../people/listed.ts';
 import { getSetting } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND, budgetState, collectionOf, enqueueWrite } from '../tasks/schedule.ts';
@@ -209,7 +210,13 @@ export async function measure(documentIds: string[]): Promise<Measured[]> {
       where document_id = any(${ids}) order by document_id, lower(title), created_at desc
     ) latest where why = 'aside' and rule >= ${ASIDE_CONFIRMED_SINCE}`)
     for (const id of p.segments) aside.add(id);
-  const passages: Passage[] = rows.map((r) => ({ ...r, aside: aside.has(r.id) }));
+  // Whoever a list of people names is looked up: a page owes nothing of their lines (people/listed.ts).
+  const lists = await listedIn(rows.map((r) => r.id));
+  const passages: Passage[] = rows.map((r) => ({
+    ...r,
+    text: withoutListed(r.text, lists.get(r.id)?.people),
+    aside: aside.has(r.id),
+  }));
   const current = new Set(passages.map((p) => p.id));
 
   // Every line readers are shown that cites a passage of these documents (a page published, or published while its

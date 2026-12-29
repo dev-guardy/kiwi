@@ -147,7 +147,8 @@ export function breakdown(
     // Every case with a value of its own is no grouping, and what few of them say is not what they come to.
     if (!all.length || all.length === said || said * 2 < cases.length) return [];
     if (of === 'box' && (all.length * 2 > said || all.some((x) => x.name.length > BOX_LETTERS))) return [];
-    if (of === 'source' && (all.length < 2 || all.length > VALUES_MOST)) return [];
+    // A case without a source is told by one that is not shown: nothing is counted by source then, or the rest would tell of it.
+    if (of === 'source' && (said < cases.length || all.length < 2 || all.length > VALUES_MOST)) return [];
     if (of === 'month') {
       const months = monthsOver(all);
       if (!months.length) return [];

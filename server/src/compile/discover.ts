@@ -469,7 +469,7 @@ export async function nearPages(
 ): Promise<Array<NearPage & { evidence_documents: string[] }>> {
   return sql<Array<NearPage & { evidence_documents: string[] }>>`
     with readers as (
-      select coalesce(array_agg(distinct d.audience_id), '{}') as audiences, coalesce(max(d.level), 0) as level from documents d where d.id = any(${documentIds})
+      select coalesce(array_agg(distinct readers_of(d.audience_id)), '{}') as audiences, coalesce(max(d.level), 0) as level from documents d where d.id = any(${documentIds})
     ),
     hit as (
       select te.topic_id,
@@ -496,9 +496,9 @@ export async function nearPages(
       and (a.title is not null
            or (t.kind = 'synthesis'
                and not exists (select 1 from articles x where x.topic_id = t.id and x.status <> 'retired' and x.current_revision_id is not null)
-               and not exists (select 1 from topic_evidence e join documents d on d.id = e.document_id left join audiences au on au.id = d.audience_id
+               and not exists (select 1 from topic_evidence e join documents d on d.id = e.document_id left join audiences au on au.id = readers_of(d.audience_id)
                                where e.topic_id = t.id
-                                 and (d.level > rd.level or not (d.audience_id = any(rd.audiences) or coalesce('all' = any(au.principals), false))))))
+                                 and (d.level > rd.level or not (readers_of(d.audience_id) = any(rd.audiences) or coalesce('all' = any(au.principals), false))))))
     order by h.passages desc, h.documents desc, t.id
     limit ${max}`;
 }

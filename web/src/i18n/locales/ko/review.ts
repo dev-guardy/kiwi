@@ -35,6 +35,7 @@ export const review: Record<keyof typeof en, string> = {
   'ai.reason.demand': '검색됨',
   'ai.reason.instruction': '관리자 지시',
   'ai.reason.access': '자료의 열람 대상 변경',
+  'ai.reason.kept_back': '자료 원문 비공개',
   'ai.reason.ordered': '관리자 요청',
   'ai.reason.patrol.review': '순찰: 이전 개정을 다시 봄',
   'ai.reason.patrol.refresh': '순찰: 예전 작성 지침으로 쓰인 글',

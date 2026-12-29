@@ -36,6 +36,7 @@ export const review = {
   'ai.reason.demand': 'Searched for',
   'ai.reason.instruction': 'Instruction from an administrator',
   'ai.reason.access': 'Readers of its sources changed',
+  'ai.reason.kept_back': 'A source is no longer shown',
   'ai.reason.ordered': 'Asked for by an administrator',
   'ai.reason.patrol.review': 'Patrol: the last revision was doubted',
   'ai.reason.patrol.refresh': 'Patrol: written under older instructions',

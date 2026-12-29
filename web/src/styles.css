@@ -1172,6 +1172,23 @@ main:focus {
 .tile-rows > li + li {
   border-top: 1px solid var(--line);
 }
+/* The way to all of what a tile shows the first of. */
+.tile-all {
+  display: block;
+  width: 100%;
+  padding: var(--sp-5) var(--sp-8);
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.tile-all:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
 .tile-empty {
   margin: 0;
   padding: var(--sp-16) var(--sp-8);
@@ -1596,6 +1613,15 @@ button.chip:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.suggest [role="option"] .as {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  color: var(--island-text-2);
+}
 .suggest [role="option"] .what {
   margin-left: auto;
   padding-left: var(--sp-6);
@@ -1964,6 +1990,33 @@ button.chip:hover {
 }
 .home-office > :not(.home-office-scene) {
   margin-inline: var(--sp-5);
+}
+/* What stands under the office: a list with its name and a few words or a way on beside it. */
+.home-tile {
+  margin: var(--sp-8) 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-4);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.home-tile-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-5);
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--line);
+}
+.home-tile-head h2 {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.home-tile-head p {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
 }
 /* Where a search starts, under the box it applies to: a word that opens a list, not a box. */
 p.home-scope {
@@ -11201,6 +11254,70 @@ dialog[open]:not([data-leaving])::backdrop {
   font-family: var(--font);
 }
 
+/* A source worked from and not shown: an eye struck through, as quiet as the words beside it. */
+.not-shown {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+}
+.drive-c-marks-in {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+/* Whether the original may be shown (pages/upload/shown.tsx): the choice, and under it what it means as it stands. */
+.shown-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2) var(--sp-5);
+  margin: 0 0 var(--sp-8);
+  padding: var(--sp-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.shown-choice:hover {
+  border-color: var(--line-strong);
+}
+.shown-choice input {
+  margin: 0;
+}
+.shown-choice-name {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.shown-choice-said {
+  display: grid;
+  grid-column: 2;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-text);
+}
+.shown-choice-said > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.shown-choice-said > [data-said] {
+  visibility: visible;
+  opacity: 1;
+}
+.drive-send-what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+.drive-send-what b {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
 /* Security marks: a dot of each group's colour, a little over the one before. */
 .group-dots {
   display: inline-flex;
@@ -11266,6 +11383,7 @@ dialog[open]:not([data-leaving])::backdrop {
 .drive-icon {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-content: start;
   gap: var(--sp-3);
@@ -11540,25 +11658,30 @@ dialog[open]:not([data-leaving])::backdrop {
   border-radius: var(--r-3);
   background: var(--bg-soft);
 }
-.drive-marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3) var(--sp-4);
-  padding: var(--sp-5) var(--sp-6);
+.drive-settings {
+  padding: 0 var(--sp-6);
   border: 1px solid var(--line);
   border-radius: var(--r-2);
   font-size: var(--fs-small);
 }
-.drive-marks-head {
+.drive-setting {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: var(--h-3);
+}
+.drive-setting + .drive-setting {
+  border-top: 1px solid var(--line);
+}
+.drive-setting-name {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
   color: var(--text-2);
-  font-weight: 600;
 }
-.drive-marks .btn {
-  margin-left: auto;
+.drive-setting .btn {
+  margin-right: calc(var(--sp-4) * -1);
 }
 .drive-info-actions {
   display: flex;

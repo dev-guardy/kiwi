@@ -19,6 +19,10 @@ import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { sourceIdentities } from '../ingest/identity.ts';
 import { chatJson } from '../llm/client.ts';
+import { toldByDate } from '../people/ask-when.ts';
+import { type PeopleAsked, peopleAsked } from '../people/asked.ts';
+import { directoryFor } from '../people/store.ts';
+import { type PeopleTold, saysMore, toldByName } from '../people/told.ts';
 import { casesFor, type KnownCase, tallied } from '../records/store.ts';
 import { askOf, QUESTION_CHARS } from '../search/asked.ts';
 import { mayRead } from '../search/linked.ts';
@@ -27,6 +31,7 @@ import { RULE_TYPES } from '../segment/grammar.ts';
 import { withoutRule } from '../segment/rules.ts';
 import type { DocumentHeader } from '../segment/segmenter.ts';
 import { Semaphore } from '../util/concurrency.ts';
+import { localDay } from '../util/day.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { sharedByScope } from '../util/scoped.ts';
 import { soonest } from '../util/soonest.ts';
@@ -59,8 +64,8 @@ const atOnce = new Semaphore(4);
 const LATE_MS = 2000;
 
 export interface Catalogued {
-  /** Whether it is of the sources themselves or of the cases they report. */
-  of: 'sources' | 'cases';
+  /** Whether it is of the sources themselves, of the cases they report or of the people they name. */
+  of: 'sources' | 'cases' | 'people';
   /**
    * Counted over cases of several kinds, whatever source they are in: what one register comes to is then no answer. Given
    * beside it as reckoned from every row, the eleven of the register were taken for all there are four times in six.
@@ -89,13 +94,21 @@ interface Entry {
  * first two come first for the sake of the third. Of questions told with their story ("I have just changed departments, the
  * files are in disorder and I am looking through them one by one …"), one in four was taken to ask for a list of files.
  */
-const ListReply = QueriesReply.extend({ asks: z.string().optional(), of: z.string().trim().optional() });
+const ListReply = QueriesReply.extend({
+  asks: z.string().optional(),
+  of: z.string().trim().optional(),
+  /** Whether one person is looked for, and not a list. */
+  one: z.boolean().nullish().catch(null),
+});
 
 type TableName = 'sources' | 'cites' | 'annexes' | 'amendments' | 'cases';
 /** The names queries call them by. */
 const NAMES: Record<TableName, string> = { sources: 't1', cites: 't2', annexes: 't3', amendments: 't4', cases: 't5' };
+const PEOPLE = { people: 't6', units: 't7', duties: 't8', desks: 't9' };
+/** Rows of the directory a query may pick: how many people they are is counted from them. */
+const PEOPLE_MOST = 20_000;
 
-const day = (d: Date | null): string | null => (d ? new Intl.DateTimeFormat('sv-SE').format(d) : null);
+const day = (d: Date | null): string | null => (d ? localDay(d) : null);
 /** What a rule is called, the last word of its title: "예규", "훈령". People ask for a rule by that name and not as a "규정". */
 const CALLED = new RegExp(`(?:시행령|시행규칙|${RULE_TYPES}|조례|(?<!방)법)$`);
 /** A cell of several names as the queries look into it: "=" and "in" find none of them, and a model writes them all the same. */
@@ -385,14 +398,37 @@ export async function catalogued(
   question: string,
   coming?: () => void,
 ): Promise<Catalogued | undefined> {
-  if (!config.tables.on || !config.llm.baseUrl || !config.llm.model || !question.trim()) return undefined;
+  if (!question.trim()) return undefined;
   try {
-    return await looked(viewer, askOf(question, QUESTION_CHARS), coming);
+    // Somebody or a unit by name, or when something is, and nothing else: it is known at once what there is to say.
+    const known = await directoryFor(viewer);
+    const asked = askOf(question, QUESTION_CHARS);
+    const named = (async () => (await toldByName(known, asked)) ?? (await toldByDate(known, asked)))();
+    const whole = named.then((told) => (told && !saysMore(known, asked) ? told : null));
+    const early = await withinTime(whole, NAMED_FIRST_MS);
+    if (early) return ofPeople(viewer, early, []);
+    const isAsked = config.tables.on && !!config.llm.baseUrl && !!config.llm.model;
+    // Names and days that take longer to tell are told beside the look at the lists, which is not kept waiting for them.
+    const list = isAsked ? looked(viewer, asked, coming) : undefined;
+    list?.catch(() => {});
+    const own = await whole;
+    if (own) return ofPeople(viewer, own, []);
+    const told = await named;
+    if (!told) return await list;
+    // It names somebody and says more: the lists have the first word, and whoever is named stands where they have nothing.
+    coming?.();
+    const found = await withinTime(list?.catch(() => undefined) ?? Promise.resolve(undefined), LISTS_FIRST_MS);
+    return found ?? (told.loose ? undefined : ofPeople(viewer, told, []));
   } catch (e) {
     log.warn('reckoning from the list of sources failed', { error: errorMessage(e) });
     return undefined;
   }
 }
+
+/** Most questions that only name somebody, or ask when something is, are told in this time, and no model is asked for them. */
+const NAMED_FIRST_MS = 150;
+/** How long the lists are waited for where somebody's name is there to be told. */
+const LISTS_FIRST_MS = 6000;
 
 /** A look at the lists for one question: whether there is something to come is known seconds before what it is. */
 interface Look {
@@ -423,17 +459,25 @@ async function looked(viewer: Viewer, asked: string, coming?: () => void): Promi
 
 async function fromList(viewer: Viewer, question: string, coming?: () => void): Promise<Catalogued | undefined> {
   const citing = citesFor(viewer);
-  const [list, cases, cites] = await Promise.all([
+  const asked = askOf(question, QUESTION_CHARS);
+  const [list, cases, people, cites] = await Promise.all([
     sourcesFor(viewer),
     casesFor(viewer),
+    directoryFor(viewer).then((known) => peopleAsked(known, asked, PEOPLE)),
     withinTime(
       citing.catch(() => []),
       CITED_WAIT_MS,
     ),
   ]);
   if (!list.length) return undefined;
+  let announced = false;
+  const isComing = () => {
+    if (!announced) coming?.();
+    announced = true;
+  };
+  // Worth waiting for before the model has said so: no passage tells it better than the directory.
+  if (people?.names) isComing();
   const t = prompts.catalogue;
-  const asked = askOf(question, QUESTION_CHARS);
   const titles = [...new Set(list.map((x) => x.title))];
   const notHeld = [...new Set((cites ?? []).flatMap((c) => (c[2] === t.no ? [String(c[1])] : [])))];
   const SEVERAL = new Set([
@@ -466,18 +510,20 @@ async function fromList(viewer: Viewer, question: string, coming?: () => void): 
     cited: titlesTouched(asked, notHeld, CITED_TOLD),
   });
   const told5 = cases.length ? casesTable(cases, list) : undefined;
-  const system = told5 ? `${t.system}\n${t.cases.system(NAMES.cases)}` : t.system;
-  const shownAll = told5 ? `${shown}\n\n${toldOf(told5, cases, asked)}` : shown;
-  const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+  const system = [
+    t.system,
+    ...(told5 ? [t.cases.system(NAMES.cases)] : []),
+    ...(people ? [prompts.people.told.system(PEOPLE)] : []),
+  ].join('\n');
+  const shownAll = [shown, ...(told5 ? [toldOf(told5, cases, asked)] : []), ...(people ? [people.told] : [])].join(
+    '\n\n',
+  );
+  const today = localDay();
   // Which of the lists it asks for stands at the head of the reply, seconds before the queries under it are written out.
-  let announced = false;
-  const isComing = () => {
-    if (!announced) coming?.();
-    announced = true;
-  };
   const onText = (text: string) => {
     const of = /"of"\s*:\s*"([^"]+)"/.exec(text)?.[1];
     if (of && of.trim() !== t.content) isComing();
+    if (of?.trim() === prompts.people.told.of) people?.begin();
   };
   const ask = (before?: string) =>
     chatJson(
@@ -530,6 +576,7 @@ async function fromList(viewer: Viewer, question: string, coming?: () => void): 
     { name: NAMES.sources, table: sources },
     ...more,
     ...(told5 ? [{ name: NAMES.cases, table: told5 }] : []),
+    ...(people ? peopleTables(people, first.queries) : []),
   ];
   return atOnce.run(async () => {
     const reckoner = openReckoner(over);
@@ -537,14 +584,15 @@ async function fromList(viewer: Viewer, question: string, coming?: () => void): 
     const ofCases = (sql: string) => new RegExp(`\\b${NAMES.cases}\\b`).test(sql);
     const loosely = (sql: string) =>
       ofCases(sql) ? byAnyName(looselyIn(sql, SEVERAL), kind, also) : looselyIn(sql, SEVERAL);
+    const run = (x: { sql: string; says: string }) =>
+      reckoner.run(loosely(x.sql), overPeople(x.sql) ? PEOPLE_MOST : undefined).then(
+        (result) => ({ ...x, result }),
+        (e) => ({ ...x, error: errorMessage(e) }),
+      );
     try {
-      const run = (x: { sql: string; says: string }) =>
-        reckoner.run(loosely(x.sql)).then(
-          (result) => ({ ...x, result }),
-          (e) => ({ ...x, error: errorMessage(e) }),
-        );
       let done = await Promise.all(first.queries.map(run));
-      const wrong = done.filter((x) => 'error' in x || comesToNothing(x.result));
+      // Of the people, nobody is asked for twice: whoever answers is given those closest to what was asked instead.
+      const wrong = done.filter((x) => 'error' in x || (!overPeople(x.sql) && comesToNothing(x.result)));
       if (wrong.length) {
         // Of the sources, the cells of several names are looked into (looselyIn), and are not told by one value each.
         const known = [
@@ -559,6 +607,12 @@ async function fromList(viewer: Viewer, question: string, coming?: () => void): 
       }
       const ran = done.flatMap((x) => ('result' in x ? [x] : []));
       const good = ran.filter((x) => !comesToNothing(x.result));
+      if (people && ran.some((x) => overPeople(x.sql)))
+        return ofPeople(
+          viewer,
+          await people.answer(ran, PEOPLE, !!first.one),
+          ran.map((x) => x.sql),
+        );
       if (good.length && good.some((x) => ofCases(x.sql))) {
         const { number, who, on, title, by, state, source, about } = t.cases.columns;
         const listed = [number, kind, on, who, title, by, state];
@@ -813,8 +867,9 @@ function toldCases(
     // A bare figure names no case: it is borne out by those it was reckoned from, one of each source in turn.
     const of = new Map<string, KnownCase[]>();
     for (const c of (numbers ?? []).flatMap((n) => cases[n - 1] ?? [])) {
-      const id = c.sources[0]!.document_id;
-      of.set(id, [...(of.get(id) ?? []), c]);
+      // One told only by sources that are not shown is borne out by none.
+      const id = c.sources[0]?.document_id;
+      if (id) of.set(id, [...(of.get(id) ?? []), c]);
     }
     return [...of.values()];
   });
@@ -824,8 +879,8 @@ function toldCases(
     for (const r of perRow) if (r[k] && named.size < SOURCES_TOLD) named.add(r[k]!);
   const records = new Map<string, string[]>();
   for (const c of named) {
-    const id = c.sources[0]!.document_id;
-    records.set(id, [...(records.get(id) ?? []), lineOf(c)]);
+    const id = c.sources[0]?.document_id;
+    if (id) records.set(id, [...(records.get(id) ?? []), lineOf(c)]);
   }
   // The number a row goes by here is no reader's. In its place each case listed has its other boxes, asked for or not: its
   // own number is one of them, and a model that had it only from a passage gave it to the case of another row.
@@ -898,6 +953,33 @@ function toldCases(
       const e = by.get(id);
       return e ? [{ id: e.id, title: e.title, issuer: e.issuer, as_of: e.as_of, record: lines.join('\n\n') }] : [];
     }),
+  };
+}
+
+// ───────────────────────── the people sources name ─────────────────────────
+
+const overPeople = (query: string) => Object.values(PEOPLE).some((name) => new RegExp(`\\b${name}\\b`).test(query));
+/** Its tables as they are filled: the whole directory is copied only for a question about it. */
+const peopleTables = (people: PeopleAsked, queries: ReadonlyArray<{ sql: string }>) => {
+  const used = queries.some((x) => overPeople(x.sql));
+  return (['people', 'units', 'duties', 'desks'] as const).map((k) => ({
+    name: PEOPLE[k],
+    table: used ? people.tables[k] : { ...people.tables[k], rows: [] },
+  }));
+};
+
+async function ofPeople(viewer: Viewer, { text, sources }: PeopleTold, ran: string[]): Promise<Catalogued> {
+  const by = new Map((await sourcesFor(viewer)).map((e) => [e.id, e]));
+  return {
+    of: 'people',
+    text,
+    sql: ran,
+    sources: sources
+      .flatMap(({ id, record }) => {
+        const e = by.get(id);
+        return e ? [{ id: e.id, title: e.title, issuer: e.issuer, as_of: e.as_of, record }] : [];
+      })
+      .slice(0, SOURCES_TOLD),
   };
 }
 

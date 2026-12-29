@@ -101,7 +101,9 @@ export type ActivityKind =
   | 'purged'
   | 'moved_out'
   | 'moved_in'
-  | 'secured';
+  | 'secured'
+  | 'shown'
+  | 'kept_back';
 
 export interface Batch {
   id: string;
@@ -234,6 +236,10 @@ export const moveTo = (collection: string, keys: Iterable<string>, to: string | 
 /** Sources marked with these security groups (none: read by their collection's readers again). */
 export const secure = (documents: string[], security: string[]) =>
   post<{ changed: number; articles: number }>('/api/drive/security', { documents, security });
+
+/** Sources shown to whoever may read what is written from them, or worked from and shown to nobody. */
+export const show = (documents: string[], shown: boolean) =>
+  post<{ changed: number; articles: number }>('/api/drive/shown', { documents, shown });
 
 /** Groups are made and named in the console's place for them (Admin → Groups), where their members are kept. */
 export const makeGroup = (name: string, color: GroupColor) =>

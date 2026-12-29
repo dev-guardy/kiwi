@@ -95,12 +95,12 @@ const NEVER_IN_DATA = [
 const PUBLISHED_DATA = [
   {
     path: 'examples/sample/en/rows.jsonl.gz',
-    why: 'the English sample wiki, written from five publications of NIST',
+    why: 'the English sample wiki, written from five publications of NIST and the papers of a made-up company (examples/company)',
     mail: /@nist\.gov$/i,
   },
   {
     path: 'examples/sample/ko/rows.jsonl.gz',
-    why: 'the Korean sample wiki, written from the fictional demo corpus (examples/demo)',
+    why: 'the Korean sample wiki, written from the fictional demo corpus (examples/demo) and the papers of a made-up company (examples/company)',
   },
 ];
 

@@ -1,0 +1,111 @@
+Employee ID,Legal name,Preferred name,Company,Department,Job title,Grade,Manager,Location,Start date
+LF4021,Susan F. Novak,Sue,Larkfield Energy,Maintenance,Analyst,L5,Owen Jones,London,2011-10-02
+LF4056,Samantha Cole,Sam,Larkfield Energy,Accounts Payable,AP Clerk,L3,Susan Novak,Manchester,2025-01-01
+LF4070,Robert Smith,Rob,Larkfield Energy,Payroll,Senior Payroll Specialist,L5,Greta Okoro,London,2015-04-14
+LF4077,Felix B. Keane,,Larkfield Energy,Payroll,Payroll Specialist,L4,Greta Okoro,London,2016-09-07
+LF4084,Lucas Fry,,Larkfield Energy,Payroll,Payroll Specialist,L2,Greta Okoro,York,2017-08-24
+LF4091,Thomas McAllister,Tom,Larkfield Energy,Treasury,Treasury Manager,L6,,Leeds,2013-08-22
+LF4105,Elena E. Foss,,Larkfield Energy,Treasury,Treasury Analyst,L2,Thomas McAllister,York,2020-06-09
+LF4112,Katherine Lindqvist,,Larkfield Energy,Treasury,Treasury Analyst,L4,Thomas McAllister,Leeds,2024-09-21
+LF4119,Omar Weir,,Larkfield Energy,Operations,Operations Director,L7,,London,2009-09-22
+LF4126,Rosa C. McAllister,,Larkfield Energy,Plant Operations,Plant Operations Manager,L6,,Manchester,2017-03-09
+LF4133,Victoria Young,Vicky,Larkfield Logistics,Inside Sales,Analyst,L3,Ulrich Mensah,York,2017-07-26
+LF4140,Marcus Khan,,Larkfield Energy,Plant Operations,Plant Operator,L5,Rosa McAllister,Leeds,2023-03-16
+LF4147,Samantha D. Rossi,,Larkfield Energy,Plant Operations,Plant Operator,L3,Rosa McAllister,York,2009-10-27
+LF4189,Rebecca Tanaka,Becky,Larkfield Energy,Health and Safety,HSE Manager,L6,,Manchester,2022-12-12
+LF4196,Samantha Brandt,Sam,Larkfield Energy,Health and Safety,Senior Safety Officer,L2,Rebecca Tanaka,York,2013-05-06
+LF4203,Alexander E. Jones,,Larkfield Energy,Health and Safety,Safety Officer,L2,Rebecca Tanaka,Manchester,2018-01-07
+LF4210,Bruno Underwood,,Larkfield Energy,Health and Safety,Safety Officer,L2,Rebecca Tanaka,London,2012-12-09
+LF4217,Owen Walsh,,Larkfield Energy,Engineering,Head of Engineering,L7,,Leeds,2023-09-25
+LF4231,Nina B. Nguyen,,Larkfield Energy,Electrical Engineering,Senior Electrical Engineer,L4,Xavier Lund,Manchester,2017-05-28
+LF4238,Olivia Jones,,Larkfield Energy,Electrical Engineering,Electrical Engineer,L4,Xavier Lund,Manchester,2012-07-18
+LF4252,Sofia Patel,,Larkfield Retail,Brand,Analyst,L4,Priya Mensah,Manchester,2008-03-16
+LF4259,Daniel A. Vance,,Larkfield Energy,Civil Engineering,Civil Engineer,L5,Sara Pryce,London,2011-11-13
+LF4273,Elena Reyes,,Larkfield Energy,Civil Engineering,Civil Engineer,L4,Sara Pryce,Leeds,2010-09-13
+LF4280,Rosa Lund,,Larkfield Energy,Civil Engineering,Civil Engineer,L5,Sara Pryce,London,2024-12-17
+LF4301,Omar G. Costa,,Larkfield Energy,Trading,Senior Energy Trader,L2,Daniel Rossi,Manchester,2008-08-03
+LF4308,Samantha Carter,Sam,Larkfield Energy,Trading,Energy Trader,L2,Daniel Rossi,Manchester,2012-02-07
+LF4315,Stefan Rossi,,Larkfield Energy,Trading,Energy Trader,L4,Daniel Rossi,Manchester,2010-03-24
+LF4322,Ingrid D. Moss,,Larkfield Energy,Trading,Energy Trader,L2,Daniel Rossi,Manchester,2023-04-10
+LF4329,Thomas Quill,Tom,Larkfield Energy,Key Accounts,Key Accounts Manager,L5,,Manchester,2022-08-12
+LF4336,Nicholas Jones,Nick,Larkfield Energy,Key Accounts,Senior Account Executive,L4,Thomas Quill,York,2023-08-28
+LF4343,Iris A. Underwood,,Larkfield Retail,Visual Merchandising,Analyst,L3,Noor Dalton,London,2019-02-04
+LF4350,Amara Silva,,Larkfield Energy,Key Accounts,Account Executive,L4,Thomas Quill,Leeds,2008-09-21
+LF4357,Bruno Patel,,Larkfield Energy,Key Accounts,Account Executive,L4,Thomas Quill,Leeds,2011-10-14
+LF4364,Xavier C. Hale,,Larkfield Energy,Key Accounts,Account Executive,L3,Thomas Quill,London,2022-10-08
+LF4378,Greta Ivanova,,Larkfield Logistics,Finance,Finance Director,L7,,Manchester,2014-06-06
+LF4385,Priya Patel,,Larkfield Logistics,Accounts Payable,AP Manager,L6,,York,2009-08-02
+LF4392,Lucas D. van der Berg,,Larkfield Logistics,Accounts Payable,Senior AP Clerk,L4,Priya Patel,Leeds,2022-07-25
+LF4420,William Jones,Bill,Larkfield Logistics,Accounts Payable,AP Clerk,L5,Priya Patel,Leeds,2023-11-13
+LF4427,Christopher Bell,Chris,Larkfield Logistics,Payroll,Payroll Manager,L6,,Leeds,2022-11-07
+LF4441,Omar D. Smith,,Larkfield Logistics,Payroll,Payroll Specialist,L2,Christopher Bell,Manchester,2010-09-09
+LF4448,Margaret Young,Maggie,Larkfield Logistics,Fleet,Analyst,L3,William Bell,York,2011-08-15
+LF4455,Quentin Rossi,,Larkfield Logistics,Operations,Operations Director,L7,,London,2009-07-16
+LF4469,Robert J. Smith,Bob,Larkfield Logistics,Warehouse,Senior Warehouse Operative,L3,Maya Whitaker,Leeds,2024-03-16
+LF4476,Alexander Jones,Alex,Larkfield Logistics,Warehouse,Warehouse Operative,L3,Maya Whitaker,York,2011-11-09
+LF4483,Nina Fischer,,Larkfield Logistics,Warehouse,Warehouse Operative,L3,Maya Whitaker,Leeds,2018-10-21
+LF4490,Yuki F. Smith-Jones,,Larkfield Logistics,Warehouse,Warehouse Operative,L5,Maya Whitaker,York,2009-02-14
+LF4511,Kofi Novak,,Larkfield Logistics,Fleet,Senior Fleet Coordinator,L3,William Bell,Manchester,2015-04-26
+LF4525,Wendy Whitaker,,Larkfield Logistics,Fleet,Fleet Coordinator,L3,William Bell,London,2017-08-16
+LF4532,Elizabeth D. Smith-Jones,Liz,Larkfield Logistics,Fleet,Fleet Coordinator,L3,William Bell,Manchester,2024-02-23
+LF4539,Diego Hale,,Larkfield Logistics,Customs,Customs Manager,L6,,London,2025-07-18
+LF4546,Dmitri Garcia,,Group Services,Information Security,Analyst,L2,Joseph Álvarez,Manchester,2014-11-21
+LF4553,Noor A. Reyes,,Larkfield Logistics,Customs,Customs Specialist,L3,Diego Hale,London,2016-10-04
+LF4560,Lucas Fischer,,Larkfield Logistics,Sales,Head of Sales,L7,,Manchester,2023-04-18
+LF4567,Ulrich Mensah,,Larkfield Logistics,Inside Sales,Inside Sales Manager,L6,,Leeds,2016-02-13
+LF4574,Wendy G. Vogel,,Larkfield Logistics,Inside Sales,Senior Sales Representative,L2,Ulrich Mensah,Manchester,2010-01-21
+LF4581,Michael Ellery,Mike,Larkfield Logistics,Inside Sales,Sales Representative,L2,Ulrich Mensah,York,2019-10-21
+LF4588,Lucas Carter,,Larkfield Logistics,Inside Sales,Sales Representative,L2,Ulrich Mensah,York,2020-11-13
+LF4602,Quentin E. Fry,,Larkfield Logistics,Field Sales,Field Sales Manager,L6,,Leeds,2022-04-19
+LF4609,Felix van der Berg,,Larkfield Logistics,Field Sales,Senior Sales Representative,L5,Quentin Fry,London,2012-03-20
+LF4616,Daniel Lopez,,Larkfield Logistics,Field Sales,Sales Representative,L3,Quentin Fry,Manchester,2022-09-18
+LF4623,Yasmin G. Rossi,,Larkfield Energy,Plant Operations,Analyst,L7,Rosa McAllister,Leeds,2022-01-14
+LF4637,Lena Reyes,,Larkfield Logistics,Service Desk,Senior IT Support Analyst,L5,Ravi Bell,London,2015-02-27
+LF4651,Yuki Tate,,Larkfield Logistics,Service Desk,IT Support Analyst,L3,Ravi Bell,Manchester,2020-09-07
+LF4665,Oscar H. Smith-Jones,,Larkfield Logistics,Infrastructure,Infrastructure Manager,L6,,Leeds,2012-10-16
+LF4672,Sofia Young,,Larkfield Logistics,Infrastructure,Senior Systems Engineer,L2,Oscar Smith-Jones,York,2020-01-09
+LF4686,Felix Fischer,,Larkfield Logistics,Infrastructure,Systems Engineer,L5,Oscar Smith-Jones,York,2014-01-04
+LF4693,Walter D. Weir,,Larkfield Logistics,Infrastructure,Systems Engineer,L2,Oscar Smith-Jones,Manchester,2011-03-08
+LF4714,Stefan Silva,,Larkfield Retail,Store Operations,Director of Stores,L7,,Leeds,2020-12-20
+LF4749,Petra Cole,,Larkfield Retail,Leeds Store,Sales Assistant,L3,Rosa Ibarra,Leeds,2017-12-14
+LF4770,Yuki F. Patel,,Larkfield Retail,York Store,Senior Sales Assistant,L4,Amara Fry,London,2012-02-28
+LF4784,Theo Brown,,Larkfield Energy,Key Accounts,Analyst,L3,Thomas Quill,London,2018-01-10
+LF4791,Aisha Osei,,Larkfield Retail,Hull Store,Store Manager,L6,,York,2013-09-20
+LF4805,Sofia D. Jansen,,Larkfield Retail,Hull Store,Sales Assistant,L4,Aisha Osei,York,2009-04-26
+LF4812,Ravi Nguyen,,Larkfield Retail,Hull Store,Sales Assistant,L3,Aisha Osei,York,2022-06-23
+LF4819,Paula Brown,,Larkfield Retail,Hull Store,Sales Assistant,L4,Aisha Osei,York,2016-08-22
+LF4833,Hannah G. Grant,,Larkfield Retail,Buying,Buying Manager,L6,,Manchester,2024-10-17
+LF4840,Priya Patel,,Larkfield Retail,Buying,Senior Buyer,L4,Hannah Grant,York,2011-06-22
+LF4854,Katherine Jansen,Kate,Larkfield Retail,Buying,Buyer,L4,Hannah Grant,Manchester,2017-07-11
+LF4861,Noor C. Dalton,,Larkfield Retail,Visual Merchandising,Visual Merchandising Manager,L6,,Leeds,2012-11-09
+LF4868,Susan Lindqvist,Sue,Larkfield Retail,Visual Merchandising,Senior Visual Merchandiser,L5,Noor Dalton,Leeds,2011-01-06
+LF4875,Nicholas Tate,,Group Services,Data Protection,Analyst,L4,Dmitri Weir,London,2017-07-07
+LF4882,Kofi E. Cole,,Larkfield Retail,Visual Merchandising,Visual Merchandiser,L5,Noor Dalton,Manchester,2008-06-06
+LF4896,Margaret Brown,,Larkfield Retail,Visual Merchandising,Visual Merchandiser,L2,Noor Dalton,London,2009-12-14
+LF4903,Ravi Hale,,Larkfield Retail,Marketing,Marketing Director,L7,,York,2015-01-20
+LF4910,Priya H. Mensah,,Larkfield Retail,Brand,Brand Manager,L5,,London,2011-03-06
+LF4917,Stefan Smith,,Larkfield Retail,Brand,Senior Brand Executive,L3,Priya Mensah,London,2012-02-21
+LF4931,Liam Carter,,Larkfield Retail,Brand,Brand Executive,L3,Priya Mensah,London,2021-08-13
+LF4938,Matthew D. Moss,,Larkfield Retail,Brand,Brand Executive,L4,Priya Mensah,York,2017-06-18
+LF4952,Matthew Patel,Matt,Larkfield Retail,Digital Marketing,Senior Content Editor,L4,Una Smith-Jones,York,2022-03-26
+LF4966,Owen Ivanova,,Larkfield Retail,Digital Marketing,Content Editor,L4,Una Smith-Jones,York,2022-11-10
+LF4973,Maya E. de Souza,,Larkfield Retail,Leeds Store,Analyst,L2,Rosa Ibarra,Manchester,2023-04-12
+LF4980,Amara Ito,,Group Services,People Operations,Chief People Officer,L7,,Manchester,2008-10-17
+LF4994,Nina Ortega,,Group Services,Recruitment,Senior Recruiter,L3,Matthew McAllister,London,2024-11-10
+LF5001,Mei G. Young,,Group Services,Recruitment,Recruiter,L2,Matthew McAllister,Leeds,2016-04-12
+LF5008,Robert Weir,Rob,Group Services,Recruitment,Recruiter,L5,Matthew McAllister,Leeds,2022-02-15
+LF5015,Patricia Patel,Pat,Group Services,Recruitment,Recruiter,L4,Matthew McAllister,London,2018-01-16
+LF5043,Diego F. Grant,,Group Services,Learning and Development,Trainer,L4,Elena Bell,London,2013-06-05
+LF5050,Zoe Ellery,,Group Services,Learning and Development,Trainer,L5,Elena Bell,Manchester,2017-12-24
+LF5057,Michael Silva,,Group Services,Legal,General Counsel,L7,,Manchester,2008-06-24
+LF5064,Kofi J. Sharma,,Group Services,Contracts,Contracts Manager,L6,,Manchester,2025-11-07
+LF5078,Omar Okoro,,Larkfield Retail,Leeds Store,Analyst,L4,Rosa Ibarra,Leeds,2018-09-12
+LF5092,Yasmin Young,,Group Services,Data Protection,Senior Privacy Analyst,L4,Dmitri Weir,London,2021-03-28
+LF5099,Elena B. Lund,,Group Services,Data Protection,Privacy Analyst,L5,Dmitri Weir,York,2008-07-07
+LF5106,Petra Silva,,Group Services,Data Protection,Privacy Analyst,L3,Dmitri Weir,London,2017-05-11
+LF5127,Joseph Álvarez,Joe,Group Services,Information Security,Information Security Manager,L5,,London,2013-03-23
+LF5141,Nina C. Vance,,Group Services,Information Security,Security Analyst,L5,Joseph Álvarez,Manchester,2012-04-17
+LF5148,Una Rossi,,Group Services,Information Security,Security Analyst,L2,Joseph Álvarez,York,2013-06-16
+LF5155,Katherine Ellery,Kate,Group Services,Information Security,Security Analyst,L2,Joseph Álvarez,York,2023-06-21
+LF5183,Patricia C. Reyes,,Group Services,Data Science,Data Science Manager,L5,,London,2014-06-05
+LF5204,Dmitri Patel,,Group Services,Data Science,Data Scientist,L3,Patricia Reyes,Leeds,2011-05-22

@@ -4,6 +4,7 @@
  * writer and the verifier read.
  */
 
+import { isKept } from '../../auth/acl.ts';
 import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
@@ -11,10 +12,11 @@ import { profileLines } from '../../ingest/profile.ts';
 import { blankPictures } from '../../parse/cell-pictures.ts';
 import { looseSlideText } from '../../parse/office.ts';
 import { formatSpec } from '../../parse/registry.ts';
+import { type Listing, listedIn, numbersIn } from '../../people/listed.ts';
 import { rewordings } from '../../segment/reworded.ts';
 import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
 import { tableFacts } from '../../tables/facts.ts';
-import { isTallyText } from '../../tables/tally.ts';
+import { columnsOfTally, isTallyText } from '../../tables/tally.ts';
 import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
 import { normName } from '../../util/text.ts';
 import { overviewEvidence, pagePassage } from '../context.ts';
@@ -24,6 +26,9 @@ import { OVERSIZED } from '../plan.ts';
 import { untrustedNumbers } from '../trust.ts';
 import { isTableRow } from './lines.ts';
 import type { DocInfo, Ev, Topic } from './types.ts';
+
+/** The name of the page about a document, or that its section pages begin with: its title, whether the document is shown or not. */
+export const pageTitle = (d: Pick<DocInfo, 'title' | 'kept'> | undefined): string => d?.kept ?? d?.title ?? '';
 
 /** What may be said of a document beside its passages: its title, number and date. Numbers a line takes from these were not made up. */
 export const docFacts = (d: DocInfo): string[] => [d.title, d.issued ?? '', d.rule_no ?? ''].filter(Boolean);
@@ -51,8 +56,18 @@ export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
            coalesce(v.issued_date, v.effective_date)::text as issued, v.revision_kind, v.format, v.extraction->>'unit' as unit
     from documents d left join document_versions v on v.id = d.current_version_id
     where d.id = any(${ids})`;
-  const profiles = await profileLines(ids);
-  return new Map(rows.map((r) => [r.id, { ...r, ...(profiles.has(r.id) ? { profile: profiles.get(r.id) } : {}) }]));
+  const kept = new Set(rows.flatMap((r) => (isKept(r.audience_id) ? [r.id] : [])));
+  const profiles = await profileLines(ids, kept);
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        ...r,
+        ...(kept.has(r.id) ? { title: '', rule_no: null, issuer: null, kept: r.title } : {}),
+        ...(profiles.has(r.id) ? { profile: profiles.get(r.id) } : {}),
+      },
+    ]),
+  );
 }
 
 export interface SegRow {
@@ -105,6 +120,41 @@ export const asEv = (r: SegRow, group?: string): Ev => ({
   counted: tableFacts(r, words.parse.facts),
 });
 
+/**
+ * Passages with what is known of the people they list (people/listed.ts). Whoever writes from one or checks a line against
+ * it is told the same: a reviewer who saw the rows of a department's list and not that they come to 26 took every line
+ * out that said so.
+ */
+export async function withListings(ev: Ev[]): Promise<{ ev: Ev[]; lists: Map<string, Listing> }> {
+  const lists = await listedIn(ev.map((e) => e.id));
+  // Of a list of a few, the table is told by what it comes to, but not which of its telephone numbers is the largest.
+  const numbers = await numbersIn([
+    ...new Set(ev.flatMap((e) => (e.counted && !lists.has(e.id) ? [e.document_id] : []))),
+  ]);
+  if (!lists.size && !numbers.size) return { ev, lists };
+  const told = ev.map((e) => {
+    const l = lists.get(e.id);
+    if (!l)
+      return e.counted && numbers.has(e.document_id)
+        ? { ...e, counted: tableFacts(e, words.parse.facts, numbers.get(e.document_id)) }
+        : e;
+    // A tally goes through every column, and a page written from it did: so many schools, so many empty cells.
+    const shown = isTallyText(e.text) ? columnsOfTally(e.text) : e.shown;
+    return { ...e, shown, lists: l.people, units: l.units, counted: words.parse.listed(l) };
+  });
+  return { ev: told, lists };
+}
+
+/**
+ * "Part 1" of a source without a second is what its passage is called where the source gives it no name: it names
+ * nothing, and a writer told it made it the heading of the page. Pure.
+ */
+export const namesNothing = (label: string, all: readonly string[]): boolean =>
+  label === words.segment.body(1) && !all.includes(words.segment.body(2));
+
+/** Whether a passage is what a list of people comes to (tables/tally.ts): "Tally" is no name of the list. */
+export const countsPeople = (e: Ev): boolean => !!e.lists && isTallyText(e.text);
+
 /** The kinds of passage that are the text of a rule: a clause, an addendum, an annex. */
 const RULE_KINDS = new Set(['article', 'addendum', 'appendix']);
 
@@ -132,19 +182,31 @@ export function mostlyTable(text: string): boolean {
 /**
  * Passages by id, as the writer and the verifier read them, with their documents: for another
  * agent's review of a proposal (review/task.ts), which checks and fixes lines with the same
- * verifier. A passage is read in the edition of its document where it stands now, else in any.
+ * verifier. A passage is read in the edition of its document where it stands now, else in the last it stood in, and
+ * is then said to be of that edition: a source is introduced as it now stands, and a clause amended since would read
+ * as the one in force.
  */
 export async function passagesAsEvidence(ids: string[]): Promise<{ ev: Ev[]; docs: Map<string, DocInfo> }> {
   if (ids.length === 0) return { ev: [], docs: new Map() };
-  const rows = await sql<SegRow[]>`
-    select distinct on (s.id) s.id, s.document_id, s.kind, coalesce(vs.label, '') as label, coalesce(vs.path, '{}') as path, s.text, s.tokens, s.material, coalesce(vs.ordinal, 0) as ordinal
+  const rows = await sql<Array<SegRow & { former: boolean; rule_no: string | null; issued: string | null }>>`
+    select distinct on (s.id) s.id, s.document_id, s.kind, coalesce(vs.label, '') as label, coalesce(vs.path, '{}') as path, s.text, s.tokens, s.material, coalesce(vs.ordinal, 0) as ordinal,
+           coalesce(v.version_seq < cv.version_seq, false) as former, v.meta->'header'->>'rule_no' as rule_no, coalesce(v.issued_date, v.effective_date)::text as issued
     from segments s join documents d on d.id = s.document_id
+    left join document_versions cv on cv.id = d.current_version_id
     left join version_segments vs on vs.segment_id = s.id
+    left join document_versions v on v.id = vs.version_id
     where s.id = any(${ids})
-    order by s.id, (vs.version_id = d.current_version_id) desc nulls last, vs.ordinal`;
-  const byId = new Map(rows.map((r) => [r.id, asEv(r)]));
-  const ev = ids.map((id) => byId.get(id)).filter((e): e is Ev => !!e);
-  return { ev, docs: await docInfos([...new Set(ev.map((e) => e.document_id))]) };
+    order by s.id, (vs.version_id = d.current_version_id) desc nulls last, v.version_seq desc nulls last, vs.ordinal`;
+  const docs = await docInfos([...new Set(rows.map((r) => r.document_id))]);
+  const byId = new Map(
+    rows.map((r) => {
+      // Of a source that is not shown, the date alone: its number is a name of it.
+      const edition = [docs.get(r.document_id)?.kept ? null : r.rule_no, r.issued].filter(Boolean).join(', ');
+      return [r.id, { ...asEv(r), ...(r.former ? { former: edition } : {}) }];
+    }),
+  );
+  const { ev } = await withListings(ids.flatMap((id) => byId.get(id) ?? []));
+  return { ev, docs };
 }
 
 /**
@@ -419,6 +481,9 @@ export async function changesEvidence(topic: Topic): Promise<{ ev: Ev[]; omitted
 export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
   const { before, beforeRemoved, after, afterAdded, loose: looseNote } = prompts.evidence;
   const out: string[] = [];
+  const labels = new Map<string, string[]>();
+  for (const e of ev) labels.set(e.document_id, [...(labels.get(e.document_id) ?? []), e.label]);
+  const nameless = (e: Ev) => countsPeople(e) || namesNothing(e.label, labels.get(e.document_id)!);
   let last = '';
   ev.forEach((e, i) => {
     if (e.document_id !== last) {
@@ -426,7 +491,7 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
       const info = [d?.issuer, d?.rule_no, d?.issued ? `${d.issued} ${d.revision_kind ?? ''}`.trim() : '']
         .filter(Boolean)
         .join(', ');
-      out.push(prompts.evidence.document(d?.title ?? '', info, d?.profile ?? ''));
+      out.push(prompts.evidence.document(d?.kept ? '' : (d?.title ?? ''), info, d?.profile ?? '', !!d?.kept));
       last = e.document_id;
     }
     const clause = e.restates ? ev.findIndex((x) => x.id === e.restates!.clause) + 1 : 0;
@@ -437,13 +502,15 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
           ? ` ${e.change === 'added' ? afterAdded : after}`
           : e.context
             ? ` ${prompts.evidence.elsewhere}`
-            : e.linked
-              ? ` ${prompts.evidence.linking(e.linked.way, e.linked.said)}`
-              : e.corrects
-                ? ` ${prompts.evidence.correcting(e.corrects)}`
-                : e.restates && clause > 0
-                  ? ` ${prompts.evidence.restating(e.restates.name, e.restates.date, `S${clause}`)}`
-                  : '';
+            : e.former !== undefined
+              ? ` ${prompts.evidence.former(e.former)}`
+              : e.linked
+                ? ` ${prompts.evidence.linking(e.linked.way, e.linked.said)}`
+                : e.corrects
+                  ? ` ${prompts.evidence.correcting(e.corrects)}`
+                  : e.restates && clause > 0
+                    ? ` ${prompts.evidence.restating(e.restates.name, e.restates.date, `S${clause}`)}`
+                    : '';
     const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
@@ -456,8 +523,11 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
       .map((n) => `${n}\n`)
       .join('');
     out.push(
-      `[S${i + 1}]${tag} ${e.label}${where}\n${notes}${e.shown}${countedOf(e)}${e.differs?.length ? `\n${prompts.evidence.differs(e.differs)}` : ''}`,
+      `[S${i + 1}]${tag}${nameless(e) ? '' : ` ${e.label}`}${where}\n${notes}${e.shown}${countedOf(e)}${e.differs?.length ? `\n${prompts.evidence.differs(e.differs)}` : ''}`,
     );
   });
+  // How a source that is not shown is written from: said with the sources, so that whoever checks the page reads it too.
+  const unnamed = ev.flatMap((e, i) => (docs.get(e.document_id)?.kept ? [`S${i + 1}`] : []));
+  if (unnamed.length) out.push(prompts.evidence.kept(unnamed.join(', ')));
   return out.join('\n\n');
 }

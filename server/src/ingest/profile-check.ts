@@ -235,6 +235,14 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
   const copied = (v: { v: string }, texts: string[]) => writtenIn(v.v, texts);
   const dated = (v: { v: string }, texts: string[]) => realDate(v.v) && yearPrinted(v.v, texts.join('\n'));
 
+  // Whose statements they are, by name. A name no passage has is the model's own: it called the staff of a roster that
+  // names no company those of one it made up, and the page did after it. Nor is a sentence of its own kept that has it.
+  const shown = [...input.segments.map((s) => s.text), ...input.cover];
+  const madeUp = list(r.stance)
+    .map((s) => shapes.stance.safeParse(s).data?.whose ?? '')
+    .filter((w) => normForHash(w).length > 1 && !writtenIn(w, shown));
+  const ofNobody = (said: string) => !madeUp.some((w) => normForHash(said).includes(normForHash(w)));
+
   const profile: StoredProfile = {
     kinds: [],
     stance: [],
@@ -267,7 +275,9 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
   // A description is the model's own words, so it is not looked for in the source; it stands only where no title does.
   // A title that says only what kind of a document it is stands with what the model says it is of (cover.ts, chooseTitle).
   if (!profile.title || namesOnlyItsKind(profile.title.value))
-    profile.described_title = asField(keep('described_title', r.described_title, shapes.text(80)));
+    profile.described_title = asField(
+      keep('described_title', r.described_title, shapes.text(80), (v) => ofNobody(v.v)),
+    );
   const languages = keep('languages', r.languages, shapes.list(8, 6), (v) =>
     v.v.every((l) => /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(l)),
   );
@@ -282,7 +292,7 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
     if (printed.length) profile.authors = { value: printed, segments: authors.segments, confidence: round(authors.c) };
   }
   for (const name of ['applies_to', 'excludes'] as const) {
-    const s = keep(name, r[name], shapes.scope);
+    const s = keep(name, r[name], shapes.scope, (v) => ofNobody(v.v.text));
     if (!s) continue;
     // What a scope names must be in the passages; the sentence about it is the model's own words.
     const texts = textOf(s.segments).join('\n');
@@ -302,7 +312,7 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
     if (kept)
       profile.stance.push({
         kind: kept.kind,
-        whose: kept.whose?.trim() || null,
+        whose: (ofNobody(kept.whose ?? '') && kept.whose?.trim()) || null,
         segments: kept.segments,
         confidence: round(kept.c),
       });

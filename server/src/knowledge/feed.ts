@@ -5,7 +5,7 @@
  * posted), shown only to a reader who may read what it speaks of, and says only what the record says.
  */
 import { articlePath, postPath, threadPath } from '../api/paths.ts';
-import { canSee, type Guarded, type Viewer } from '../auth/acl.ts';
+import { canSee, type Guarded, SHOWN, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 
 export const EVENT_KINDS = ['arrived', 'challenged', 'debating', 'settled', 'carried', 'revisited'] as const;
@@ -175,7 +175,7 @@ export async function knowledgeFeed(viewer: Viewer, limit = 12): Promise<Knowled
   const docs = new Map(
     (docIds.length
       ? await sql<(Guarded & { id: string; title: string })[]>`
-          select id, title, array[audience_id] as required_audiences, level from documents where id = any(${docIds})`
+          select d.id, d.title, array[d.audience_id] as required_audiences, d.level from documents d where d.id = any(${docIds}) and ${SHOWN}`
       : []
     )
       .filter((d) => canSee(viewer, d))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSee, derivePermission, planVariants, type Viewer } from '../src/auth/acl.ts';
+import { canSee, derivePermission, planVariants, shownOnly, type Viewer } from '../src/auth/acl.ts';
 
 const viewer = (audiences: string[], clearance = 0): Viewer => ({
   userId: 'u',
@@ -26,6 +26,16 @@ describe('permission of derived content', () => {
 
   it('fails closed when nothing says who may read', () => {
     expect(canSee(viewer(['aud_all'], 9), { required_audiences: [], level: 0 })).toBe(false);
+  });
+
+  it('gives an assistant no source that is not shown, whoever it reads for', () => {
+    const source = { required_audiences: ['kept:u:aud_all'], level: 0 };
+    const other = { required_audiences: ['aud_all'], level: 0 };
+    for (const who of [viewer(['aud_all', 'kept:u:aud_all']), { ...viewer(['aud_all']), readsAll: true }]) {
+      expect(canSee(who, source)).toBe(true);
+      expect(canSee(shownOnly(who), source)).toBe(false);
+      expect(canSee(shownOnly(who), other)).toBe(true);
+    }
   });
 });
 

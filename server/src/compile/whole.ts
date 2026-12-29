@@ -14,6 +14,7 @@
  * holds no citation: the lines under it have their own.
  */
 import { words } from '../content/index.ts';
+import { isTallyText } from '../tables/tally.ts';
 import { withoutHistory } from '../util/text.ts';
 import { isRuleRow, isTableRow, rowCells, support } from './amend.ts';
 import { citedIds, MARK, sentencesOf } from './markup.ts';
@@ -303,13 +304,24 @@ export function shownApart(lines: string[], theirs: (line: string) => boolean = 
 
 /**
  * The text with every table and list it speaks of. `textOf` gives a passage's words by its id; `theirs` tells the lines
- * people wrote. `embeds` is false where a passage is not shown whole (a comment, an answer in a thread). Pure.
+ * people wrote. `embeds` is false where a passage is not shown whole (a comment, an answer in a thread), and `shows` says
+ * which may not be, wherever they stand (one that gives telephone numbers). Pure.
  */
 export function withWhole(
   body: string,
-  o: { textOf: (id: string) => string | undefined; theirs?: (line: string) => boolean; embeds?: boolean },
+  o: {
+    textOf: (id: string) => string | undefined;
+    theirs?: (line: string) => boolean;
+    embeds?: boolean;
+    shows?: (id: string) => boolean;
+  },
 ): Whole {
   const embeds = o.embeds !== false;
+  /** What a long table comes to is counted, not written: its lines are no list of the source (tables/tally.ts). */
+  const counted = (id: string) => isTallyText(o.textOf(id) ?? '');
+  const textOf = (id: string): string | undefined => (counted(id) ? undefined : o.textOf(id));
+  const showable = (id: string, most: number) =>
+    (o.shows?.(id) ?? true) && !counted(id) && (textOf(id) ?? '').length <= most;
   const theirs = o.theirs ?? (() => false);
   const added: Whole['added'] = [];
   let tables = 0;
@@ -333,7 +345,7 @@ export function withWhole(
   };
   /** The list the words mean, as the text is to have it: its items, or its passage; nothing where the text says it already. */
   const listFor = (said: string, ids: string[], rest = ''): string[] | undefined => {
-    const meant = listMeant(said, ids, o.textOf);
+    const meant = listMeant(said, ids, textOf);
     if (!meant || shown.has(meant.id)) return undefined;
     const { id, list } = meant;
     const items = list.items.map((i) => i.text);
@@ -341,7 +353,7 @@ export function withWhole(
     const all = [...items, ...list.items.flatMap((i) => i.under)];
     if (all.length <= (embeds ? ITEMS_MOST : TALK_ITEMS) && all.join('').length <= (embeds ? LIST_CHARS : TALK_CHARS))
       return put(setOut(id, list));
-    return embeds && (o.textOf(id) ?? '').length <= SHOWN_CHARS * 2 ? show(id) : undefined;
+    return embeds && showable(id, SHOWN_CHARS * 2) ? show(id) : undefined;
   };
 
   const depthOf = (l: string): number => /^#{1,6}(?=\s)/.exec(l)?.[0].length ?? 0;
@@ -375,14 +387,14 @@ export function withWhole(
       const above = near(i - 1, -1);
       const by = above && citedIds(above).length ? above : (near(rule + 1, 1) ?? '');
       const ids = [...new Set(citedIds(by))];
-      const meant = head ? listMeant(bareOf(by), ids, o.textOf) : undefined;
+      const meant = head ? listMeant(bareOf(by), ids, textOf) : undefined;
       const rows = meant && asRows(meant.id, meant.list, width);
       if (rows) out.push(line, lines[rule]!, ...put(rows));
       else if (head) {
         const tabled = ids.find((id) => {
-          const text = o.textOf(id) ?? '';
+          const text = textOf(id) ?? '';
           const own = text.split('\n').filter((l) => isTableRow(l));
-          return own.length >= 3 && own.join('').length * 2 >= text.length && text.length <= SHOWN_CHARS;
+          return own.length >= 3 && own.join('').length * 2 >= text.length && showable(id, SHOWN_CHARS);
         });
         if (tabled && embeds && !shown.has(tabled)) out.push(...show(tabled));
         // What the line over it announces is set out there, below.
@@ -418,11 +430,13 @@ export function withWhole(
     if (!ids.length) {
       if (words.leadIn.test(bareOf(line))) out.pop();
     } else if (embeds) {
-      const left = ids.filter((id) => !shown.has(id) && (o.textOf(id) ?? '').length <= SHOWN_CHARS * 2);
+      const left = ids.filter((id) => !shown.has(id) && showable(id, SHOWN_CHARS * 2));
       if (left.length && (words.leadIn.test(bareOf(line)) || ids.length === 1)) {
         lists++;
         out.push(...left.flatMap(show));
       }
+      // What it leads to is not for a page: it goes with it.
+      else if (!left.length && ids.every((id) => o.shows?.(id) === false) && words.leadIn.test(bareOf(line))) out.pop();
     }
   }
   /** The lines with the items their lists and tables lost (missedIn). */
@@ -445,7 +459,7 @@ export function withWhole(
       const lead = from[above] ?? '';
       const missed =
         end > start && !block.some(theirs) && !citedIds(block.join('')).some((id) => shown.has(id))
-          ? missedIn({ from: start, to: end, table }, from, !HEADING.test(lead) && !!announcing(lead), o.textOf)
+          ? missedIn({ from: start, to: end, table }, from, !HEADING.test(lead) && !!announcing(lead), textOf)
           : undefined;
       if (table) done.push(from[i]!);
       if (missed) lists++;
@@ -460,7 +474,7 @@ export function withWhole(
   }
   /** Whether the list a line means stands as rows of a table so wide. */
   function rowsOf(line: string, width: number): boolean {
-    const meant = listMeant(bareOf(line), [...new Set(citedIds(line))], o.textOf);
+    const meant = listMeant(bareOf(line), [...new Set(citedIds(line))], textOf);
     return !!meant && !!asRows(meant.id, meant.list, width);
   }
   const text = (embeds ? filled(out) : out).join('\n');

@@ -284,13 +284,14 @@ redistribute these images; `compose.models.yaml` pulls them from their publisher
 No icon library is used. The social preview (`docs/brand/social-preview.png`) is drawn from a running KiWi
 (`scripts/demo/brand.mts`).
 
-**The demo corpus** (`examples/demo/files`, built from `examples/demo/src`) and the test fixtures
-(`server/test/fixtures`) were written for this project. Every organisation, person, rule and figure in them is
-invented ([examples/demo/README.md](../examples/demo/README.md)). They are under the project's licence.
+**The demo corpus** (`examples/demo/files`, built from `examples/demo/src`), the papers of a company
+(`examples/company`) and the test fixtures (`server/test/fixtures`) were written for this project. Every organisation,
+person, rule and figure in them is invented ([examples/demo/README.md](../examples/demo/README.md),
+[examples/company/README.md](../examples/company/README.md)). They are under the project's licence.
 
-**The sample wikis** (`examples/sample`). The Korean one was written from the demo corpus. The English one holds five
-publications of the National Institute of Standards and Technology as NIST published them, and pages a language model
-wrote from them. The publications are works of the U.S. Government, not subject to copyright in the United States;
+**The sample wikis** (`examples/sample`). The Korean one was written from the demo corpus and the papers of the made-up company.
+The English one holds five publications of the National Institute of Standards and Technology as NIST published them, the
+papers of the made-up company, and pages a language model wrote from them. The publications are works of the U.S. Government, not subject to copyright in the United States;
 NIST does not endorse KiWi ([examples/sample/README.md](../examples/sample/README.md) lists them).
 
 **Fonts the web app ships.** Pretendard (npm `pretendard`, OFL-1.1, Reserved Font Name "Pretendard") is the

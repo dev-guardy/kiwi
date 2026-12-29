@@ -21,6 +21,7 @@
 
 import { isNothing, LOCAL_CALC, LOCAL_EMBED, STRAY_EMBED, words } from '../content/index.ts';
 import { PICTURE } from '../parse/cell-pictures.ts';
+import { withParticle } from '../util/hangul.ts';
 import { asPageTitle } from '../util/text.ts';
 
 export interface ParsedArticle {
@@ -239,9 +240,8 @@ export function localizeCitations(text: string, numberOf: (id: string) => number
     .replace(/\{\{계산:([^{}]*)\}\}/g, (_, formula: string) => `{{${words.calc}:${formula}}}`);
 }
 
-export const citedIds = (text: string): string[] => [
-  ...new Set([...text.matchAll(/\[@([a-z0-9_]+)\]|\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => (m[1] ?? m[2])!)),
-];
+const CITED = /\[@([a-z0-9_]+)\]|\{\{원문:([a-z0-9_]+)\}\}/g;
+export const citedIds = (text: string): string[] => [...new Set([...text.matchAll(CITED)].map((m) => (m[1] ?? m[2])!))];
 
 /**
  * A page's text citing each passage in `moved` (an id it cites, and the id of the passage that holds its text now) as
@@ -285,14 +285,15 @@ const BEFORE_A_NAME = [
   .join('|');
 /** Korean particles and phrases that attach to a noun: a citation with one behind it is being used as that noun. */
 const KO_PARTICLE = String.raw`(?:은|는|이|가|을|를|의|와|과|도|만|에서는|에서|에는|에|에 따르면|에 의하면|으로|로)(?=[\s,])`;
+/** Each matches the citation itself. */
 const AS_WORD = [
   // At the start of a line or a sentence, with the sentence going on in small letters: "[3] focuses on …".
-  new RegExp(String.raw`(?:^|[.!?。]\s+|[:;]\s+)(?:\s*(?:[-*+]|\d{1,2}[.)])\s+)?${CITATIONS}\s+\p{Ll}`, 'u'),
+  new RegExp(String.raw`(?<=^(?:\s*(?:[-*+]|\d{1,2}[.)])\s+)?|[.!?。]\s+|[:;]\s+)${CITATIONS}(?=\s+\p{Ll})`, 'u'),
   // After a word that takes a name: "according to [3]", "while [3] emphasises".
-  new RegExp(String.raw`(?:^|[\s(,])(?:${BEFORE_A_NAME})\s+${CITATIONS}(?:\s+\p{Ll}|\s*[,.;:)])`, 'u'),
+  new RegExp(String.raw`(?<=(?:^|[\s(,])(?:${BEFORE_A_NAME})\s+)${CITATIONS}(?=\s+\p{Ll}|\s*[,.;:)])`, 'u'),
   // With a particle behind it and no word before it: "[3]은 …", "[3]에 따르면 …". Straight after a word the citation
   // is that word's mark and the particle is the word's: "자료[3]에 따르면", "대장[3]과 위[4]" read whole without it.
-  new RegExp(String.raw`(?:^|[\s(“‘"'])${CITATIONS}${KO_PARTICLE}`, 'u'),
+  new RegExp(String.raw`(?<=^|[\s(“‘"'])${CITATIONS}(?=${KO_PARTICLE})`, 'u'),
 ];
 
 /**
@@ -304,6 +305,78 @@ const AS_WORD = [
 export function citationAsWord(line: string): boolean {
   if (/^\s*\|/.test(line)) return false;
   return AS_WORD.some((re) => re.test(line));
+}
+
+/** The particles that go by how the word before them ends, each in its two forms. */
+const PAIRED = [
+  ['은', '는'],
+  ['이', '가'],
+  ['을', '를'],
+  ['과', '와'],
+  ['으로', '로'],
+] as const;
+
+/**
+ * A line in which a citation standing as a word has the name of its source before it: "[@a]은 …" is "「당직 지침」[@a]은 …".
+ * The verifier is asked to put such a line right, and often leaves it as it is. A sentence whose source has no
+ * name to give (`nameOf`), or that sets two passages of one source against each other by their numbers alone, says nothing
+ * to a reader and goes; null when nothing is left. Pure.
+ */
+export function namingCited(line: string, nameOf: (id: string) => string | null): string | null {
+  if (!citationAsWord(line)) return line;
+  const lead = /^\s*(?:[-*+]\s+|\d{1,2}[.)]\s+)?/.exec(line)![0];
+  const kept = sentencesOf(line.slice(lead.length)).flatMap((sentence) => {
+    if (!citationAsWord(sentence)) return [sentence];
+    const said: Array<string | null> = [];
+    let out = sentence;
+    for (const re of AS_WORD)
+      out = out.replace(new RegExp(re.source, 'gu'), (cites) => {
+        const names = [...new Set(citedIds(cites).map(nameOf))];
+        said.push(...names);
+        return `${names.join(', ')}${cites}`;
+      });
+    if (said.includes(null) || new Set(said).size < said.length) return [];
+    // The particle was chosen for the number that stood there.
+    for (const [closed, open] of PAIRED)
+      out = out.replace(
+        new RegExp(String.raw`(\S+?)(${CITATIONS})(?:${closed}|${open})(?=[\s,])`, 'gu'),
+        (whole, word: string, cites: string) =>
+          said.some((name) => name && word.endsWith(name.split(' ').at(-1)!))
+            ? `${word}${cites}${withParticle(word, closed, open).slice(word.length)}`
+            : whole,
+      );
+    return [out];
+  });
+  return kept.length ? `${lead}${kept.join(' ')}` : null;
+}
+
+/** A passage's label as a word or in round brackets, where a citation is written in square ones: "S2는 …", "조직도(S2)", "S1 says". */
+const LABEL_AS_WORD = new RegExp(
+  String.raw`\((S\d{1,3}(?:\s*[,，]\s*S\d{1,3})*)\)|(?<![\p{L}\p{N}[(@{:/_.-])(S\d{1,3})(?=${KO_PARTICLE}|\s+\p{Ll}|\s*[,，·]\s*S\d|[)\s]*$)`,
+  'gmu',
+);
+
+/**
+ * What a model wrote from passages shown to it as S1, S2 …, with its citations resolved. A label it wrote without its
+ * brackets ("S1은 대상을 정하고, S2는 절차를 정한다") is a citation all the same, and is made one: the verifier then has it said
+ * in words whose passage it is, as it does wherever a citation stands as a word (citationAsWord), and no reader meets a
+ * number that means nothing to them. A name the passages have themselves ("S3", a storage service) is that name. Pure.
+ */
+export function resolveIn(
+  written: string,
+  ev: ReadonlyArray<{ id: string; text: string }>,
+): ReturnType<typeof resolveCitations> {
+  const isLabel = (l: string) => {
+    const e = ev[Number(l.slice(1)) - 1];
+    return !!e && !ev.some((x) => new RegExp(`(?<![\\p{L}\\p{N}])${l}(?![\\p{Script=Latin}\\p{N}])`, 'u').test(x.text));
+  };
+  const own = dropProcessTalk(written);
+  const cited = own.text.replace(LABEL_AS_WORD, (whole, round: string | undefined, bare: string | undefined) => {
+    const labels = (round ?? bare)!.match(/S\d+/g)!;
+    return labels.every(isLabel) ? labels.map((l) => `[${l}]`).join('') : whole;
+  });
+  const out = resolveCitations(cited, (n) => ev[n - 1]?.id);
+  return { ...out, dropped: out.dropped + own.dropped };
 }
 
 export function extractLinks(text: string): Array<{ target: string; display: string }> {
@@ -464,16 +537,20 @@ export function setMark(line: string, mark: string): string {
   return bare.replace(new RegExp(`\\s*${cites}\\s*$`), (_, c: string) => `${mark}${c.trim()}`);
 }
 
-const SENTENCE_END = String.raw`(?<=(?<![0-9])[.!?。？！](?:\s*(?:\[@[a-z0-9_]+\]|\{\{[^{}]*\}\}))*)`;
-const SENTENCE_BREAK = new RegExp(`${SENTENCE_END}\\s+(?!\\[@)`);
+const MARKS_AFTER = String.raw`(?:\s*(?:\[@[a-z0-9_]+\]|\{\{[^{}]*\}\}))*`;
+const SENTENCE_END = `(?<=(?<![0-9])[.!?。？！]${MARKS_AFTER})`;
+/** A stop after a number that does end a sentence: three words run up to it, none with a stop of its own, and a capital opens what follows. */
+const ENDS_IN_NUMBER = String.raw`(?<=(?:\S*[^\s.!?]\s+){3}\S*[0-9][.!?]${MARKS_AFTER})\s+(?=["'“‘(]?[A-Z])`;
+const SENTENCE_BREAK = new RegExp(`${SENTENCE_END}\\s+(?!\\[@)|${ENDS_IN_NUMBER}`);
 /** Also before an amendment mark written straight after a sentence ("…한다.{{개정:a}}[@s]"): the mark and the citations after it are the line's, not the sentence's. */
-const SENTENCE_BREAK_AT_MARKS = new RegExp(`${SENTENCE_END}(?:\\s+(?!\\[@)|(?=\\{\\{))`);
+const SENTENCE_BREAK_AT_MARKS = new RegExp(`${SENTENCE_END}(?:\\s+(?!\\[@)|(?=\\{\\{))|${ENDS_IN_NUMBER}`);
 
 /**
  * The sentences of a text, each with the citations that follow it. A citation stands before
  * the full stop or after it ("…한다[@a]." and "…한다.[@a]", or "…한다. [@a]"); either way it stays
  * with its sentence. A full stop after a digit ends no sentence: "2021. 12. 7." is a date and "3.5%"
- * a number, and a sentence cut there leaves "12. 7." standing alone when its other half is taken out.
+ * a number, and a sentence cut there leaves "12. 7." standing alone when its other half is taken out. English
+ * sentences do end so ("It is correct as of 1 December 2026. The switchboard …"): there, by what stands around it.
  * Every place that takes a line apart into sentences (claims, changes, a reviewer's fix, a lead kept
  * through an amendment, the shape of a page) cuts it here, so that they all mean the same sentence.
  */

@@ -89,7 +89,9 @@ type Kind =
   | 'purged'
   | 'moved_out'
   | 'moved_in'
-  | 'secured';
+  | 'secured'
+  | 'shown'
+  | 'kept_back';
 
 interface Change {
   kind: Kind;

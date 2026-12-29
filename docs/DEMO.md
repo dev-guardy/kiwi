@@ -120,7 +120,9 @@ With the demo served (or the Korean sample loaded, for the first two steps):
 The Korean screenshots (`docs/screenshots/*.ko.png`) are of the demo above. The English ones are of a wiki the agents
 built the same way, with no person editing a page, from ten publications that NIST and CISA released for anyone to
 read and share: the NIST ones are works of the U.S. Government, not under copyright in the United States, and the
-CISA ones are marked TLP:CLEAR. The files are not in this repository; these are where they came from.
+CISA ones are marked TLP:CLEAR. The files are not in this repository; these are where they came from. The pictures of
+People and the Calendar (`people*.png`, `calendar*.png`) are of the [sample wikis](#without-a-model-the-sample), where the
+sources are the papers of two companies that do not exist ([examples/company](../examples/company/README.md)).
 
 | Publication | File |
 | --- | --- |
@@ -147,8 +149,9 @@ repository's social preview (`docs/brand/social-preview.png`) are drawn from a r
 ## Without a model: the sample
 
 `examples/sample` holds finished wikis that a real run left, one in English (five publications of NIST on
-cybersecurity and AI risk) and one in Korean (this demo corpus). A sample needs no model to read and search, so a new
-installation can show what KiWi makes before anything is configured.
+cybersecurity and AI risk) and one in Korean (this demo corpus). Each also holds the papers of a made-up company
+([examples/company](../examples/company/README.md)), so that People and the Calendar have somebody and something in them.
+A sample needs no model to read and search, so a new installation can show what KiWi makes before anything is configured.
 
 - **In the console:** a wiki with nothing in it offers the sample on **Admin → Overview**. One click loads it in a
   second or two; the same place clears it away again, and the wiki is empty for your own files. It is not offered once
@@ -160,7 +163,7 @@ A sample is rows and files, checked against its manifest before anything is writ
 | File | What it holds |
 |---|---|
 | `manifest.json` | The language, what the sample is of, the model that wrote it, the rows of each table and a checksum of every file |
-| `rows.jsonl.gz` | The rows of the tables a reader of the wiki needs, one to a line: the sources and their passages, the pages with their revisions, citations and links, what the agents decided, posted and answered |
+| `rows.jsonl.gz` | The rows of the tables a reader of the wiki needs, one to a line: the sources and their passages, the pages with their revisions, citations and links, who works where and what is due when, what the agents decided, posted and answered |
 | `files/`, `media/` | The original files and the pictures taken from them |
 
 Who made it does not go with it: accounts, sessions, settings, logs, spend and search history are never in a sample

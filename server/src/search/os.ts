@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../config.ts';
 import { errorMessage } from '../util/log.ts';
 
@@ -20,7 +21,25 @@ export class SearchError extends Error {
 /** How long a search is waited for. An index being built or merged takes what it takes; a reader does not wait for more than this. */
 const SEARCH_WAIT_MS = 15_000;
 
+/** Waits before the same is asked again of an engine whose queue is full; the last refusal is the caller's. */
+const FULL_WAITS_MS = [40, 80, 160, 320];
+
+/**
+ * Asks the search engine. One whose queue is full turns a request away before anything is done of it: twenty readers
+ * asking at once are enough for the analyzer, which has one thread and room for sixteen. So it is asked again a moment
+ * later, each at a time of their own.
+ */
 export async function os<T = unknown>(method: string, path: string, body?: unknown, ndjson = false): Promise<T> {
+  for (const wait of FULL_WAITS_MS)
+    try {
+      return await once<T>(method, path, body, ndjson);
+    } catch (e) {
+      if (!(e instanceof SearchError) || e.status !== 429) throw e;
+      await sleep(wait * (0.5 + Math.random()));
+    }
+  return once<T>(method, path, body, ndjson);
+}
+async function once<T>(method: string, path: string, body: unknown, ndjson: boolean): Promise<T> {
   const res = await fetch(`${config.opensearchUrl}${path}`, {
     method,
     headers: body === undefined ? {} : { 'content-type': ndjson ? 'application/x-ndjson' : 'application/json' },

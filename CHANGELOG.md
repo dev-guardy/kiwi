@@ -11,6 +11,41 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Added
 
+- People. Who works where, what they look after and how they are reached is read out of staff lists, phone books, charts,
+  divisions of work, appointments and minutes, and put together: somebody whom four lists name is there once, with the
+  newest number, where they were before and where each of it stands; who has left, by a list of former ones, a last day or
+  a status that says so, is not among those who are there. Typed into the search field, a name, a number, a
+  team, a post or a grade brings them over the results, also as people say it: a short form ("InfoSec lead"), the
+  beginning of a name, "Bob" for Robert, a team by what it was called before, "who runs payroll". A "CFO" or an "HR" that
+  goes by another name here is told by the name it has; asked for in a company the sources do not know, nobody is given in
+  its stead. Korean and English questions are both understood, whichever
+  language the wiki is written in. A number is found however it is written, one of several in a cell too ("02-555-0134,
+  0135", "555-4504~8"), and a press on it dials one of them. Whoever only an old source has in a post is shown with the
+  day of that source, after those a newer one names. Two people of one name stay two. Where the
+  sources leave it open the person's page says who may be the same, and one answer from an administrator settles it. Under
+  **People** are all of them by unit, with a table to download, and each has a page. Everybody sees what their own sources
+  tell and is not told that there is more.
+- The page of a staff list or a phone book says whose people it holds and as of when, how many there are in all and in
+  each unit, and who heads a unit where the posts make it plain. The numbers are counted by code, and a table that gives a
+  unit another one is put right. Nobody is written out there, and no telephone number: each of them is found under People.
+- Calendar. The meetings, deadlines and turns of duty that sources give a time for, on the days they fall on: "by the 10th
+  of the month after each quarter" and "the third Thursday of every quarter's first month" are worked out and come round.
+  How many things fall on each day is counted by code, and told with the list that answers a question.
+  A search for one ("board meeting", "what is due in March", "who is on call next week") shows the day over the results,
+  the first page shows the next few, and a unit's calendar opens in a calendar app. What is only said to be done so often
+  ("once a quarter", "every three years") stands beside the days, and what depends on something else ("within 7 days of
+  receipt") is on none, as what has only its month is told by the month: no day is guessed.
+- The sample wiki holds the papers of a made-up company as well: staff lists, phone books, charts, minutes, a rota and the
+  dates of a year, so that People and the Calendar have something to show in a new installation.
+- The days of an installation turn over at its own midnight. Where the server does not say in which time zone it is, the
+  one of the first administrator's browser is kept; `TZ` sets another.
+- Originals that are not to be shown. A box at every upload, **Show the original**, says whether the file may be opened by
+  whoever reads what was written from it; it is ticked at first, and every source already there is shown. A source with
+  it unticked is read and written from like any other, for the same readers, and nothing leads back to it: no citation,
+  quotation, picture, clause number, file or search result, to people or to connected assistants. The sentences
+  themselves are put in words that do not speak of a source. It can be changed later under **Sources**, for one or many;
+  pages, posts and answers already written follow, and come back as they were when the source is shown again. Whoever
+  handed a file in, and administrators, still open it there.
 - Cases. Questions and their answers, complaints, inspection findings, incidents, tickets and notes of consultations are
   read out of the sources one by one, whatever an office calls them and however its forms are drawn, with who raised
   each, when, what came of it and what was enclosed (a table, a photograph, a file). They are listed under **Cases** by
@@ -22,20 +57,22 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   reads the same from `GET /api/agent/records`, so that "how many are still open?" is looked up and not asked back.
 - "Which three took longest?" gives everything level with the third as well, and says that it does. A case that one source
   calls a request and another a question counts as both, and is listed once.
+- An assistant that asks how many there are, or which is the newest, while the lists are still being read is told so
+  (`degraded`: `lists`) and can ask again a moment later. It took the few passages it was given for all there are.
 - "How many are about refunds?" counts the cases that are about refunds: also one that asks for its money back and never
-  says the word, and not one that only names the refunds office, nor one with the word inside a longer one that
-  names something else ("the swimmingpool roof leaks" is not about swimming).
+  says the word, and not one that only names the refunds office, nor one with the word inside a longer one that names
+  something else ("the swimmingpool roof leaks" is not about swimming).
 - "What does each office mostly ask about?" is answered office by office, the busiest first, with what each asks about
   most. An answer that names the first few of a count says how many it leaves out and what they come to.
 - A page or a thread of the wiki saved as a picture or a PDF and handed in as a source goes to the trash with the reason
-  given. Read as a source, what an agent wrote once would bear out the next page. A memo that quotes a page and goes on is
-  kept.
-- A list of cases comes with what it adds up to: how many there are of each subject, desk, person, year, month and state,
-  and of whatever else a form has a box for (a building, a priority), a month with none told as none, and how long each of
-  them waited for its answer, added up and on average. Where only the first few are listed, all of them are counted. Where they were
-  told in several sources, how many each source tells is counted too, and "what did the audit find?" is answered from
-  the audit, not from every finding there is. A report or a table written from it takes those numbers and need not count
-  rows. Whatever a form calls its boxes, "Dept." is the desk and "Asker" the person who asked,
+  given. Read as a source, what an agent wrote once would bear out the next page. A memo that quotes a page and goes on
+  is kept.
+- A list of cases comes with what it adds up to: how many there are of each subject, desk, person, year, month and
+  state, and of whatever else a form has a box for (a building, a priority), a month with none told as none, and how
+  long each of them waited for its answer, added up and on average. Where only the first few are listed, all of them are
+  counted. Where they were told in several sources, how many each source tells is counted too, and "what did the audit
+  find?" is answered from the audit, not from every finding there is. A report or a table written from it takes those
+  numbers and need not count rows. Whatever a form calls its boxes, "Dept." is the desk and "Asker" the person who asked,
   and somebody's office is one office however short a form writes it. Something enclosed that a source only names is told
   as named only.
 - Spaces: a wiki of one's own beside everybody's. A person makes one, puts files in it and asks people or groups in as
@@ -95,6 +132,22 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A file read again corrects the pages written from it where its tables came out otherwise: lines that are the rows of a
   table now, or rows under names of columns they had not. The words being the same, such pages stood as they were, one of
   them telling the measures for eighty faults as "the second column".
+- A sentence that has a sub-heading to itself goes up to the section, and no longer under the sub-heading above it, which
+  said it of something else; and a page does not open with a heading that says its title again. In English, a sentence that
+  ends in a number is a sentence of its own: one that gave a telephone number took the next one with it when it went.
+- "Ten one-off dates" over a table of nine is counted again: a number on a page that no source says is held against the
+  rows and items it can have been counted from, and the model that checks the page is told where they differ. A number that
+  was counted right is no longer taken for one the page made up, which had cost a page its whole opening; and a number of
+  people is cited to the list they were counted in.
+- A list is taken for a repeat of the table beside it only when the table says most of it. One item had been taken out for
+  the likeness of a name: the head of a division, for a team leader in it whose name is one syllable away.
+- One thing under a Korean and an English name ("라크필드모빌리티", "Larkfield Mobility Co., Ltd.") no longer stands on two
+  pages, whichever paper came in first. Pairs that already stand are found by an organising agent, and the page in the
+  wiki's own language stays. A concept first met in a paper in another language is titled by the name the wiki's own
+  sources print for it, where they have one, and is still found by the other.
+- A page never says "S1" or "S2" for a source. Where a sentence is about the source itself, its title is written out.
+- The month beside the days of the Calendar is one stop of the Tab key and goes by the arrows, by Home, End, Page Up and
+  Page Down; for words searched for, it opens at the month of the first find.
 - The check of a page against its sources knows where each line stands: under which headings, below which line, in which
   columns. Given the rows of a table alone, it held the second of two tables of one shape against the first of its
   source, and put three right values wrong. Of 1,032 right lines it now alters or takes out 4 where it did 13, and

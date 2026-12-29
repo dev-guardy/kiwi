@@ -259,7 +259,8 @@ export async function documentSubject(documentId: string): Promise<Subject | nul
 
 /**
  * An upload that is not a document yet: it is as closed as the collection it was put in, or, dropped in a security
- * folder, as its groups (drive/security.ts): the source it becomes is read by their members only.
+ * folder, as its groups (drive/security.ts): the source it becomes is read by their members only. One handed in to be
+ * worked from and not shown is named to whoever handed it in.
  */
 export async function versionSubject(versionId: string): Promise<Subject | null> {
   const [v] = await sql<
@@ -271,15 +272,19 @@ export async function versionSubject(versionId: string): Promise<Subject | null>
       level: number;
       collection_id: string;
       security: string[] | null;
+      original_open: boolean;
+      uploaded_by: string | null;
     }[]
   >`
     select v.document_id, v.title, v.filename, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level,
-           v.collection_id, v.security
+           v.collection_id, v.security, v.original_open, v.uploaded_by
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     where v.id = ${versionId}`;
   if (!v) return null;
   const secured =
-    !v.document_id && (v.security ?? []).length > 0 ? await audienceFor(sql, v.collection_id, v.security!) : null;
+    !v.document_id && ((v.security ?? []).length > 0 || !v.original_open)
+      ? await audienceFor(sql, v.collection_id, v.security ?? [], v.original_open ? undefined : { by: v.uploaded_by })
+      : null;
   return {
     type: 'document',
     id: v.document_id,

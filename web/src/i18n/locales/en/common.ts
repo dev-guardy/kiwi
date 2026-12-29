@@ -63,6 +63,8 @@ export const common = {
   'task.relate': 'Relating sources',
   'task.records': 'Reading records',
   'task.themes': 'Sorting records by theme',
+  'task.people': 'Reading who works where',
+  'task.unname': 'Taking out names of originals not shown',
   'task.review': 'Reviewing',
   'task.organise': 'Organising concepts',
   'task.file': 'Filing sources in folders',

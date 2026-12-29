@@ -13,8 +13,9 @@
  */
 
 import { mendTables } from '../compile/amend.ts';
-import { rowSupport } from '../compile/claims.ts';
-import { citedIds, resolveCitations } from '../compile/markup.ts';
+import { hasContact, rowSupport } from '../compile/claims.ts';
+import { citedIds, resolveIn } from '../compile/markup.ts';
+import { unspoken } from '../compile/unspoken.ts';
 import { withWhole } from '../compile/whole.ts';
 import { exempt, hardNumbers, inheritCites, isTableRow, isTableRule } from '../compile/write/lines.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
@@ -22,7 +23,7 @@ import { verify } from '../compile/write/verify.ts';
 import { LOCAL_EMBED } from '../content/index.ts';
 import { normName } from '../util/text.ts';
 import { agentNames } from './names.ts';
-import { MARKER, sentencesOf, unaddressed } from './sentences.ts';
+import { bySentence, GENERAL, MARKER, rejoin, sentencesOf, unaddressed } from './sentences.ts';
 import { keepVoice } from './voice.ts';
 
 /** A picture placed by its passage number, as a writer here writes it: {{그림:S3}}, {{figure: 3}}. */
@@ -40,8 +41,6 @@ const heldBy = (row: string, ev: readonly Ev[]): boolean => {
 };
 /** Passages shown whole in place of sentences that could not be checked, at the most. */
 const HELD_SHOWN = 2;
-/** A line of general knowledge, as an answer marks it. */
-export const GENERAL = /^\s*(?:[-*]\s+)?\[(?:일반|general)\]\s*/i;
 /** The same mark anywhere in a line. */
 const GENERAL_MARK = /\[(?:일반|general)\]/i;
 /** An article, section or clause number said in words: these are facts of a source however they are written. */
@@ -59,78 +58,6 @@ export interface Grounded {
 }
 
 /**
- * A text's lines with each paragraph broken into its sentences, and how to put them back: the checks then weigh one
- * sentence at a time, and a sentence its passage does not bear out goes alone, not with the paragraph around it. A
- * heading, a table, a quotation, a passage shown whole and a line of general knowledge stay whole. Pure.
- */
-export function bySentence(lines: readonly string[]): {
-  units: string[];
-  groups: Array<{ from: number; to: number; prefix: string }>;
-} {
-  const units: string[] = [];
-  const groups: Array<{ from: number; to: number; prefix: string }> = [];
-  for (const line of lines) {
-    const bare = line.trim();
-    const whole =
-      !bare ||
-      /^#{1,6}\s/.test(bare) ||
-      /^\|/.test(bare) ||
-      /^>/.test(bare) ||
-      /^\{\{/.test(bare) ||
-      GENERAL.test(line) ||
-      /^\*\*[^*]+\*\*\s*[:：]?$/.test(bare);
-    const prefix = whole ? '' : (MARKER.exec(line)?.[1] ?? '');
-    const sentences = whole ? [line] : sentencesOf(line.slice(prefix.length));
-    if (sentences.length <= 1) {
-      groups.push({ from: units.length, to: units.length + 1, prefix: '' });
-      units.push(line);
-    } else {
-      groups.push({ from: units.length, to: units.length + sentences.length, prefix });
-      units.push(...sentences);
-    }
-  }
-  return { units, groups };
-}
-
-/**
- * The lines again from their checked sentences: a paragraph keeps what stood of it, a passage shown whole in place of a
- * sentence stands on a line of its own, and a paragraph none of whose sentences stood is gone (null). Pure.
- */
-export function rejoin(
-  checked: ReadonlyArray<string | null>,
-  groups: ReadonlyArray<{ from: number; to: number; prefix: string }>,
-): Array<string | null> {
-  const out: Array<string | null> = [];
-  for (const g of groups) {
-    if (g.to - g.from === 1 && !g.prefix) {
-      out.push(checked[g.from] ?? null);
-      continue;
-    }
-    const kept = checked.slice(g.from, g.to).filter((s): s is string => !!s?.trim());
-    if (kept.length === 0) {
-      out.push(null);
-      continue;
-    }
-    let run: string[] = [];
-    let first = true;
-    const flush = () => {
-      if (!run.length) return;
-      out.push((first ? g.prefix : '') + run.join(' '));
-      first = false;
-      run = [];
-    };
-    for (const s of kept) {
-      if (/^\{\{원문:[a-z0-9_]+\}\}$/.test(s.trim())) {
-        flush();
-        out.push(s.trim());
-      } else run.push(s.trim());
-    }
-    flush();
-  }
-  return out;
-}
-
-/**
  * The checks, and the verifier's call. `pages` are the titles the writer was allowed to link to. `taskId` names the
  * calls for their cost. `voice`, where the words are an agent's own (a post, an answer, a reply; not a sentence for a
  * page or another's answer), is the register they keep (social/voice.ts). `post` is a text of its own page, which shows
@@ -142,7 +69,7 @@ export async function ground(
   o: { pages: readonly string[]; taskId: string; voice?: string; post?: boolean },
 ): Promise<Grounded> {
   const { ev, docs } = shown;
-  const figures = new Set(ev.filter((e) => e.kind === 'figure').map((e) => e.id));
+  const figures = new Set(ev.filter((e) => e.kind === 'figure' && !docs.get(e.document_id)?.kept).map((e) => e.id));
   // A picture is a picture passage shown, by its number; anything else so placed goes.
   let text = written.replace(LOCAL_FIGURE, (_, n: string) => {
     const e = ev[Number(n) - 1];
@@ -153,7 +80,7 @@ export async function ground(
     const e = ev[Number(n) - 1];
     return e && figures.has(e.id) ? m : '';
   });
-  const resolved = resolveCitations(text, (n) => ev[n - 1]?.id);
+  const resolved = resolveIn(text, ev);
   text = resolved.text;
   // Links: only to a page the writer was given, by its title as given.
   const allowed = new Map(o.pages.map((t) => [normName(t), t]));
@@ -234,7 +161,13 @@ export async function ground(
   // The agent's own words: in its voice, and addressing no one by a name it was not given.
   if (o.voice) body = unaddressed((await keepVoice(body, o.voice, o.taskId)).text, await agentNames());
   const texts = new Map(ev.map((e) => [e.id, e.text]));
-  body = withWhole(mendTables(body.split('\n')).join('\n'), { textOf: (id) => texts.get(id), embeds: !!o.post }).body;
+  body = withWhole(mendTables(body.split('\n')).join('\n'), {
+    textOf: (id) => texts.get(id),
+    embeds: !!o.post,
+    shows: (id) => !hasContact(texts.get(id) ?? ''),
+  }).body;
+  if ([...docs.values()].some((d) => d.kept))
+    [body] = (await unspoken([body], { documents: [...docs.keys()] }, o.taskId)).texts;
   const cited = citedIds(body);
   return {
     text: body,

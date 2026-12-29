@@ -18,6 +18,10 @@ export function cleanText(s: string): string {
     .trim();
 }
 
+/** Whether a text has Korean letters in it. */
+export const HANGUL = /\p{Script=Hangul}/u;
+export const LATIN = /\p{Script=Latin}/u;
+
 /**
  * Every mark Korean documents use as a middle dot. Two of them are not punctuation
  * to Unicode: "ㆍ" (U+318D) and its conjoining form "ᆞ" (U+119E) are the old vowel

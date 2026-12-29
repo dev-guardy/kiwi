@@ -1,6 +1,6 @@
 /** What a table shown whole comes to, told beside it (tables/facts.ts), and the sentences that stand on it (compile/claims.ts). */
 import { describe, expect, it } from 'vitest';
-import { tableSupport } from '../src/compile/claims.ts';
+import { countedSupport, rowSupport, tableSupport } from '../src/compile/claims.ts';
 import { missingFigures } from '../src/compile/numbers.ts';
 import { words } from '../src/content/index.ts';
 import { factLines, tableFacts } from '../src/tables/facts.ts';
@@ -29,9 +29,33 @@ describe('the facts of a table', () => {
     expect(told).toContain('전년 대비: 최대 22.7% (라온점), 최소 -17.4% (바람점)');
   });
 
+  it('counts nothing in a few rows without amounts, which a page would tell for its own sake', () => {
+    const rows = Array.from(
+      { length: 8 },
+      (_, i) => `${'가나다라마바사아'[i]}람 행사 | ${i % 3 ? '총무팀' : '기획팀'}`,
+    );
+    expect(facts(table('일정 | 담당', ...rows))).toBeUndefined();
+  });
+
   it('counts the kinds, and the losses', () => {
     expect(told).toContain('지역: 2가지 — 동부 3, 서부 3');
     expect(told).toContain('손익: 최대 420 (새벽점), 최소 -236 (나래점), 0보다 작은 값 3행');
+  });
+
+  it('calls no telephone number of its source the largest', () => {
+    const duties = table(
+      '담당 | 직급 | 처리 건수 | 내선',
+      '강나연 | 부장 | 12 | 2918',
+      '서지안 | 과장 | 40 | 5552',
+      '김민수 | 대리 | 31 | 3478',
+      '류준서 | 차장 | 27 | 3056',
+      '이주원 | 과장 | 18 | 2103',
+    );
+    const text = { label: '업무분장', text: duties };
+    expect(tableFacts(text, words.parse.facts)).toContain('내선: 최대 5,552');
+    const calls = new Set(['2918', '5552', '3478', '3056', '2103']);
+    expect(tableFacts(text, words.parse.facts, calls)).toContain('처리 건수: 최대 40 (서지안)');
+    expect(tableFacts(text, words.parse.facts, calls)).not.toContain('내선:');
   });
 
   it('counts the rows of each building, and calls none of them the largest', () => {
@@ -184,5 +208,33 @@ describe('a count of what the sentence itself lists', () => {
   it('is wrong where the list is of another length', () => {
     expect(missingFigures(`${names.slice(0, 12).join(', ')}의 13개 지점이 적자이다.`, cited)).toEqual(['13']);
     expect(missingFigures('지점 13개가 적자이다.', cited)).toEqual(['13']);
+  });
+});
+
+describe('a line that tells the count of a list of people', () => {
+  const list = {
+    id: 'seg_l',
+    text: '[Tally] Counted from all 112 rows of the table\n| Department | Rows |\n|---|---|\n| Sales | 40 |',
+    counted: words.parse.listed({
+      here: 112,
+      total: 112,
+      tops: 2,
+      under: false,
+      units: [
+        { name: 'Sales', depth: 0, people: 40 },
+        { name: 'Audit', depth: 0, people: 4 },
+      ],
+    }),
+  };
+
+  it('stands on the count, as a row or as what the verifier quoted of it', () => {
+    expect(rowSupport('| Audit | 4 |[@seg_l]', [list])).toBeDefined();
+    expect(rowSupport('| Audit | 5 |[@seg_l]', [list])).toBeUndefined();
+    expect(rowSupport('| Audit office | 4 |[@seg_l]', [list])).toBeUndefined();
+    const whole = list.counted.split('\n')[1]!;
+    expect(countedSupport([whole], [list])).toEqual([
+      { segment_id: 'seg_l', quote: '| Department | Rows |', start: 47, end: 68 },
+    ]);
+    expect(countedSupport(['The audit office is new'], [list])).toBeUndefined();
   });
 });

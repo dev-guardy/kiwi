@@ -7,12 +7,15 @@
  * leaves them out (search/query.ts, `via: 'agent'`).
  */
 import { agentSearch } from '../api/agent.ts';
-import type { Viewer } from '../auth/acl.ts';
+import { keptPassages } from '../api/kept.ts';
+import { SHOWN, type Viewer } from '../auth/acl.ts';
 import { indexNearness, type Nearness } from '../compile/discover.ts';
+import { citedIds } from '../compile/markup.ts';
 import { passagesAsEvidence } from '../compile/write/evidence.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
+import { splitSections } from '../search/indexer.ts';
 import { vectorsFor } from '../search/vectors.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { listingLike } from '../util/text.ts';
@@ -95,14 +98,14 @@ export async function nearestPassages(
   return out;
 }
 
-/** Pictures of these documents (in their current editions) whose words share the most with a text. */
+/** Pictures of these documents (in their current editions; of those that are shown) whose words share the most with a text. */
 export async function figuresFor(text: string, documents: readonly string[], max: number): Promise<string[]> {
   if (documents.length === 0 || max <= 0) return [];
   const rows = await sql<{ id: string; text: string }[]>`
     select s.id, s.label || ' ' || s.text as text
     from segments s join documents d on d.id = s.document_id
     join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
-    where s.document_id = any(${documents as string[]}) and s.kind = 'figure' and s.media_id is not null and s.material`;
+    where s.document_id = any(${documents as string[]}) and s.kind = 'figure' and s.media_id is not null and s.material and ${SHOWN}`;
   const words = new Set(
     text
       .toLowerCase()
@@ -123,6 +126,32 @@ export async function figuresFor(text: string, documents: readonly string[], max
     .map((x) => x.id);
 }
 
+/** A section of a page, as a search names it. */
+const SECTION = /^article:([^#]+)#(.+)$/;
+
+/**
+ * The passages of sources worked from and not shown that these sections of pages cite, by section. The index does not
+ * have them (search/indexer.ts), so that no reader is led to such a source; who writes from the page still needs to
+ * read what it was written from, as of any other source.
+ */
+export async function unshownCited(refs: readonly string[]): Promise<Map<string, string[]>> {
+  const asked = refs.flatMap((ref) => {
+    const m = SECTION.exec(ref);
+    return m ? [{ ref, article: m[1]!, anchor: m[2]! }] : [];
+  });
+  if (asked.length === 0) return new Map();
+  const rows = await sql<{ id: string; body: string }[]>`
+    select a.id, r.body from articles a join revisions r on r.id = a.current_revision_id
+    where a.id = any(${[...new Set(asked.map((x) => x.article))]})`;
+  const sections = new Map(rows.map((r) => [r.id, splitSections(r.body)]));
+  const cited = asked.map(({ ref, article, anchor }) => ({
+    ref,
+    ids: (sections.get(article) ?? []).flatMap((s) => (s.anchor === anchor ? citedIds(s.text) : [])),
+  }));
+  const kept = await keptPassages(cited.flatMap((c) => c.ids));
+  return new Map(cited.map((c) => [c.ref, c.ids.filter((id) => kept.has(id))]));
+}
+
 /** What KiWi's own search finds for a lens: the passages of sources it gives, and the pages they were found on. */
 export async function searchFor(
   lens: Viewer,
@@ -134,8 +163,11 @@ export async function searchFor(
       passages: Array<{ ref: string; citations: Array<{ id: string }> }>;
       results: Array<{ ref: string; title: string; kind: string }>;
     };
+    const unshown = await unshownCited(found.passages.map((p) => p.ref));
     const passages = found.passages.flatMap((p) =>
-      p.ref.startsWith('segment:') ? [p.ref.slice('segment:'.length)] : p.citations.map((c) => c.id),
+      p.ref.startsWith('segment:')
+        ? [p.ref.slice('segment:'.length)]
+        : [...p.citations.map((c) => c.id), ...(unshown.get(p.ref) ?? [])],
     );
     const pages = found.results
       .filter((r) => r.ref.startsWith('article:'))

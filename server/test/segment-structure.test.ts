@@ -428,11 +428,11 @@ describe('a book of rulings', () => {
     { text: '1.가람시 공무원의 연가 사용이 휴직 기간에 포함되는지', page: 2 },
     { text: '여부 ……………………………… 3', page: 2 },
     { text: '2.당직 근무 후 휴무일이 연가에 해당하는지 여부 ……… 7', page: 2 },
-    { text: '3.예비군 훈련 기간이 근속에 포함되는지 여부 ………… 9', page: 2 },
+    { text: '3.신규자 교육 기간이 근속에 포함되는지 여부 ………… 9', page: 2 },
     { text: '제 1 장 인 사', page: 3, scale: 1.6, room: 20 },
     ...ruling(1, '가람시 공무원의 연가 사용이 휴직 기간에 포함되는지', [20, 46]),
     ...ruling(2, '당직 근무 후 휴무일이 연가에 해당하는지', [6, 31]),
-    ...ruling(3, '예비군 훈련 기간이 근속에 포함되는지', [12]),
+    ...ruling(3, '신규자 교육 기간이 근속에 포함되는지', [12]),
   ];
   const seg = segmentFile(file(lines));
   const labels = [...new Set(seg.segments.map((s) => s.label.replace(/\s*\(.*\)$/, '')))];
@@ -452,7 +452,7 @@ describe('a book of rulings', () => {
       '서 문',
       '1.가람시 공무원의 연가 사용이 휴직 기간에 포함되는지 해당하는지 여부',
       '2.당직 근무 후 휴무일이 연가에 해당하는지 해당하는지 여부',
-      '3.예비군 훈련 기간이 근속에 포함되는지 해당하는지 여부',
+      '3.신규자 교육 기간이 근속에 포함되는지 해당하는지 여부',
     ]);
   });
 
@@ -575,19 +575,19 @@ describe('the depth of numbered headings', () => {
     const lines: Line[] = [
       ...body(1),
       {
-        text: '15. 직장예비군 지휘관이 명예퇴직 후, 임명권자의 임명 없이 직장에',
+        text: '15. 사내도서관 책임자가 명예퇴직 후, 임명권자의 임명 없이 직장에',
         page: 2,
         scale: 1.6,
         room: 0.1,
         full: true,
       },
-      { text: '계약직으로 채용되어 지휘관 임무수행이 가능한지', page: 2, scale: 1.6, room: 9 },
+      { text: '계약직으로 채용되어 책임자 업무수행이 가능한지', page: 2, scale: 1.6, room: 9 },
       { text: '【질의요지】', page: 2 },
       ...body(2),
     ];
     const seg = segmentFile(file(lines));
     expect(seg.segments.map((s) => s.label)).toContain(
-      '15. 직장예비군 지휘관이 명예퇴직 후, 임명권자의 임명 없이 직장에 계약직으로 채용되어 지휘관 임무수행이 가능한지',
+      '15. 사내도서관 책임자가 명예퇴직 후, 임명권자의 임명 없이 직장에 계약직으로 채용되어 책임자 업무수행이 가능한지',
     );
   });
 });
@@ -615,8 +615,8 @@ describe('text that runs over a page', () => {
   it('leaves the notes where they are under a paragraph that ended, before a heading on the next page', () => {
     const lines: Line[] = [
       ...prose(1, 1),
-      { text: '이 논문은 한국군의 합동 지휘통제 전략을 다룬다.', page: 1, full: true },
-      { text: '1) 교신저자, 국제정치학박사', page: 1, scale: 0.7 },
+      { text: '이 논문은 중소기업의 공동 연구개발 전략을 다룬다.', page: 1, full: true },
+      { text: '1) 교신저자, 경영학박사', page: 1, scale: 0.7 },
       { text: 'Ⅰ. 서론', page: 2, scale: 1.4, room: 20 },
       ...prose(2, 2),
     ];

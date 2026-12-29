@@ -17,6 +17,7 @@ import { sql } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
 import { askOf, QUESTION_CHARS } from '../search/asked.ts';
 import { Semaphore } from '../util/concurrency.ts';
+import { localDay } from '../util/day.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { sharedByScope } from '../util/scoped.ts';
 import type { Reckoned } from './reckoner.ts';
@@ -263,7 +264,7 @@ async function reckonFrom(question: string, sources: TableSource[]): Promise<Rec
   if (!list.length) return [];
   const asked = askOf(question, QUESTION_CHARS);
   const shown = describe(list, asked);
-  const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+  const today = localDay();
   const ask = (before?: string) =>
     chatJson(
       {

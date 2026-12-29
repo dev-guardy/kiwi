@@ -10,10 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ fail: true }));
 
 vi.mock('../src/db.ts', () => {
-  const sql = (() =>
-    db.fail
-      ? Promise.reject(new Error('column "profile_id" of relation "llm_calls" does not exist'))
-      : Promise.resolve([])) as unknown as Record<string, unknown>;
+  const sql = (() => {
+    if (!db.fail) return Promise.resolve([]);
+    const failed = Promise.reject(new Error('column "profile_id" of relation "llm_calls" does not exist'));
+    // A part of a query, written out as a module is loaded (auth/acl.ts, SHOWN), is waited for by nobody.
+    failed.catch(() => {});
+    return failed;
+  }) as unknown as Record<string, unknown>;
   return { sql, withLock: vi.fn() };
 });
 

@@ -64,7 +64,7 @@ No line starts with a middle dot. Korean joins words with one (인사·복무, �
 before it; no CSS setting prevents that. Text with a dot goes through `keepTogether` (`web/src/typeset.tsx`, its rules
 in `unparted.ts`; on the server `keepTogether` in `api/typeset.ts`), which keeps each word whole with the dot after
 it, so a line breaks after the dot. The same function keeps a particle with the closing mark before it (20%면, (특별승진)은,
-「가람법」에), a figure with its unit (30㎞) and a model's name whole (KF-16): `word-break: keep-all` lets a line end after
+「가람법」에), a figure with its unit (30㎞) and a model's name whole (KX-16): `word-break: keep-all` lets a line end after
 each of those marks. A title keeps a short joined word whole (`KeepJoined`). A separator between two names (`source ·
 section`) goes with the name before it. Nothing invisible is inserted: copied text must still find itself in a search.
 In the same way a citation number stays on the line of the word it follows.

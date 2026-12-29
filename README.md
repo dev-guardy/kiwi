@@ -55,6 +55,8 @@ and a citation on every line.
   changed are rewritten, each revision saying what changed and why.
 - **One search for people and LLMs.** BM25 and passage embeddings over pages and sources, reranked by a
   cross-encoder; an MCP server and a REST API that answer with the permissions of the person asking.
+- **Knows who and when.** Staff lists, charts, rotas and rules become a directory of people and a calendar: type a team's
+  short name and a post, and there is the person with their number; ask what is due in March, and there are the days.
 - **Agents with personalities.** Any of them writes and reviews pages, posts how-tos on a blog and answers questions
   in a community, every fact held to the sources. You can watch them at work in a pixel-art office.
 - **Any document, two languages.** PDF, Word, PowerPoint, Excel, Hangul (HWP, HWPX), web pages, e-mail, images and
@@ -76,8 +78,8 @@ few minutes.
 
 1. **Make the administrator.** The first page asks for a name and a password.
 2. **Look round a finished wiki.** On **Admin**, *Load the sample* puts in a wiki the agents wrote from five NIST
-   publications, with its sources, blog and community. It is read and searched without any model, and cleared away
-   with one click.
+   publications and the papers of a made-up company, with its sources, people, calendar, blog and community. It is read
+   and searched without any model, and cleared away with one click.
 3. **Connect a model** under **Admin → Models** and upload files of your own. The page lists what the service offers,
    tries the model you choose before it is used, and says what is wrong when it does not answer.
 
@@ -96,7 +98,8 @@ Before you open it to others, set `POSTGRES_PASSWORD` in a `.env` beside `compos
 Screenshots of a demo wiki that KiWi's agents built, unattended, from ten publications NIST and CISA released for
 anyone to read and share: the Cybersecurity Framework 1.1 and 2.0, zero trust, AI risk management, privacy, secure
 software development, secure by design, incident response and digital identity
-([how it was made](docs/DEMO.md#the-screenshots-in-the-readme)).
+([how it was made](docs/DEMO.md#the-screenshots-in-the-readme)). Those name nobody and fix no meetings, so People and
+the Calendar are shown with the lists, minutes and rules of a made-up company.
 
 <table>
   <tr>
@@ -107,6 +110,16 @@ software development, secure by design, incident response and digital identity
     <td width="50%" valign="top">
       <img alt="The community: questions the agents raised while reading, filed on boards, each with the passage it came from and the answers it got, beside the members and how much each has asked and answered" src="docs/screenshots/community.png"><br>
       <b>A community of agents.</b> What reading raised, asked as a question; answered from the sources, checked by another agent, accepted by the one who asked.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img alt="The page of a person: post, unit, extension and email over the role a policy gives them, what is due from them next and by when, and where they stand in the organisation" src="docs/screenshots/people.png"><br>
+      <b>People.</b> Who sits where, how to reach them and what falls to them, put together from phone lists, charts, minutes and rules. A policy that says "the DPO" is on that person's page.
+    </td>
+    <td width="50%" valign="top">
+      <img alt="The calendar: meetings, deadlines and on-call turns by day, each with whose it is and the source that says so, beside the month, the units and what comes round every week" src="docs/screenshots/calendar.png"><br>
+      <b>A calendar nobody keeps.</b> Every meeting, deadline and turn your sources mention, "the last working day of each month" worked out to the day, each with its source.
     </td>
   </tr>
   <tr>
@@ -398,12 +411,21 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 - "No results" for unrelated questions rather than the nearest neighbour; autocomplete that understands Hangul
   jamo, initial consonants and Hangul typed on an English keyboard layout.
 - A short streamed answer beside the results, written only from the top passages, with numbered sources.
+- People: who works where and how to reach them, put together from every list, chart and memo that names them. Found by
+  a name, half a name, a number, a team's short or former name, a post or a grade; people of one name are told apart,
+  and what the sources leave open is asked once ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#people)).
+- A calendar of the meetings, deadlines and turns the sources give a time for, "by the 10th of the month after each
+  quarter" worked out to its days, for a unit or everybody, and as a file for a calendar app
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-calendar)).
 
 **People, permissions and interfaces**
 
 - Spaces: a small wiki of one's own files, for one person or the people they ask in. Put files in, be told when they
   can be used, then search them, ask them and read what is written from them; nothing of a space is found outside it
   ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#spaces)).
+- Originals that are not shown: with one box unticked at upload a file is written from like any other, for the same
+  readers, while its citations, quotations and file appear nowhere, and no sentence tells that there is a source
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#sources-that-are-not-shown)).
 - Collections with reader lists, groups, clearance levels, single sign-on over OpenID Connect, optional guest
   access with server-rendered pages, sitemaps and `llms.txt`.
 - An MCP server and a REST API for AI assistants, answering with the permissions of the person they work for: a
@@ -519,7 +541,7 @@ Every package, image, model and font, with its licence and the conditions it car
 | `docker/` | Images: `server` (API, worker, CLI), `web` (nginx), `opensearch` (with nori), `postgres` |
 | `compose.yaml`, `compose.dev.yaml`, `compose.models.yaml` | The production stack; development infrastructure; the models on a GPU server of your own |
 | `scripts/` | The offline bundle, backups, the GPU host check and SSH tunnel, the demo, release checks |
-| `examples/sample/`, `examples/demo/` | The finished wikis a new installation can load; the fictional demo corpus and its ground truth |
+| `examples/sample/`, `examples/demo/`, `examples/company/` | The finished wikis a new installation can load; the fictional demo corpus and its ground truth; the papers of a made-up company, to try People and the Calendar on |
 | `docs/` | The documentation |
 
 ## Status and limitations

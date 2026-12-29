@@ -20,7 +20,9 @@
  */
 
 import { numberRuns, numbersWithoutTable } from '../parse/quality.ts';
+import { withoutTimes } from '../search/values.ts';
 import { COMPUTED_MARK as COMPUTED, factualNumbers, numberHaystack, sentencesOf } from './markup.ts';
+import { countsIn, MEASURE, wordNumbers } from './stated.ts';
 
 /** A computed value as the page states it. */
 export interface Computed {
@@ -222,19 +224,55 @@ export function untrustedFigures(text: string, cited: CitedPassage[]): string[] 
 }
 
 /** What a count is said with: "13개 지점", "7곳", "12 stores". */
-const COUNTED = /^(?:\s?(?:개|곳|명|건|가지|종|팀|대|점|편|권|항목)|\s[a-z]{3,})/i;
+const COUNTED = /^(?:\s?(?:개|곳|명|건|가지|종|팀|대|점|편|권|항목)|\s([a-z]{3,}))/i;
+/** What follows a number of a sentence that says how many there are of something, and not how much or how long. */
+const saidAsCount = (text: string, n: string): boolean => {
+  const at = new RegExp(`(?<![\\d.,])${n}(?![\\d.,]\\d|\\d)`).exec(text);
+  const counted = at && COUNTED.exec(text.slice(at.index + n.length));
+  return !!counted && !(counted[1] && MEASURE.test(counted[1].toLowerCase()));
+};
 /** Whether a number is how many things its own sentence lists: the reader has them there to count. */
 const countsItsList = (text: string, n: string): boolean =>
-  sentencesOf(text).some((s) => {
-    const at = new RegExp(`(?<![\\d.,])${n}(?![\\d.,]\\d|\\d)`).exec(s);
-    return !!at && COUNTED.test(s.slice(at.index + n.length)) && s.split(/[,、]\s/).length === Number(n);
-  });
+  sentencesOf(text).some((s) => saidAsCount(s, n) && s.split(/[,、]\s/).length === Number(n));
 
 /**
- * The figures of a line that none of the passages it cites, nor what is known of their documents, holds: but for the
- * count of what the line itself lists.
+ * Whether a count a text gives is what counting in these passages comes to, or one they write out in words: "직원 5명" over
+ * a table of five, "6개" for "six bays". No figure of theirs says it, and it is no invention.
+ */
+export function countedIn(passages: readonly string[]): (text: string, n: string) => boolean {
+  let known: Set<number> | undefined;
+  return (text, n) => {
+    if (!saidAsCount(text, n)) return false;
+    known ??= new Set(passages.flatMap((p) => [...countsIn(p, true), ...wordNumbers(p)]));
+    return known.has(Number(n));
+  };
+}
+
+/**
+ * The figures of a line that none of the passages it cites, nor what is known of their documents, holds: but for a count
+ * of what the line itself lists, or the passages do.
  */
 export function missingFigures(text: string, cited: CitedPassage[], about: string[] = []): string[] {
   const hay = numberHaystack([...cited.map((p) => p.text), ...about]);
-  return figures(text).filter((n) => !occurs(n, hay) && !countsItsList(text, n));
+  const counted = countedIn(cited.map((p) => p.text));
+  return figures(text).filter((n) => !occurs(n, hay) && !countsItsList(text, n) && !counted(text, n));
 }
+
+/**
+ * The counts a line gives that its passages do not: a model asked for a summary counts what it read, and miscounts
+ * ("10개의 일정" over a table of nine). Such a number passes for one of the source wherever a date or an hour has it
+ * ("10:00", "2027. 10. 29."), so it is looked for among the numbers that are of neither; and what is not there is counted:
+ * the items, the rows and what a sentence names. Of 15,808 cited lines of one wiki seven are left. The verifier is told,
+ * and counts again: ten for nine was put right five times of five, and nine for nine left alone.
+ */
+export function countsUnsaid(text: string, cited: CitedPassage[], about: string[] = []): string[] {
+  const line = withoutTimes(text.replace(/\[@[a-z0-9_]+\]/g, ''));
+  const counts = figuresOf(line).filter((n) => saidAsCount(line, n) && !countsItsList(text, n));
+  if (!counts.length) return [];
+  const hay = numberHaystack([...cited.map((p) => p.text), ...about].map(withoutTimes));
+  const counted = countedIn(cited.map((p) => p.text));
+  return counts.filter((n) => !occurs(n, hay) && !counted(line, n));
+}
+/** The whole numbers of a line, of one figure as well. */
+const figuresOf = (text: string): string[] =>
+  factualNumbers(text.replace(/\{\{[^}]*\}\}/g, ' ')).filter((n) => /^\d{1,4}$/.test(n) && !/^(?:19|20)\d{2}$/.test(n));

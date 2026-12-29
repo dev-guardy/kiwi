@@ -1,5 +1,6 @@
 import { asOfArticle } from '../as-of.ts';
 import { citedIds, stripMarks } from '../compile/markup.ts';
+import { withoutUnshown } from '../compile/unshown.ts';
 import { isDetailLine } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
@@ -515,6 +516,17 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
     new Set([a.title_norm, ...aliases.map(normName)]),
   );
   // What the page shows word for word is indexed with it, as each passage stands now (withQuotesShown).
+  // One entry serves every reader, so it holds nothing of a source that is worked from and not shown (api/kept.ts): the
+  // page is found by its own words, and leads to such a source for nobody.
+  const kept = new Set(
+    (
+      await sql<{ id: string }[]>`
+        select s.id from segments s join documents d on d.id = s.document_id
+        where s.id = any(${citedIds(`${a.summary}\n${a.body}`)}) and d.audience_id <> readers_of(d.audience_id)`
+    ).map((r) => r.id),
+  );
+  a.body = withoutUnshown(a.body, { passages: kept });
+  a.summary = withoutUnshown(a.summary, { passages: kept });
   const quoted = [...new Set([...a.body.matchAll(QUOTE_MARK)].map((m) => m[1]!))];
   const shown = new Map(
     (quoted.length
@@ -535,7 +547,7 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
   const [from] = await sql<{ collection_ids: string[] | null; doc_types: string[] | null; issuers: string[] | null }[]>`
     select array_agg(distinct d.collection_id) as collection_ids, array_agg(distinct d.doc_type) as doc_types,
            array_agg(distinct d.issuer) filter (where d.issuer is not null and d.issuer <> '') as issuers
-    from documents d where d.id = any(${a.document_ids ?? []})`;
+    from documents d where d.id = any(${a.document_ids ?? []}) and d.audience_id = readers_of(d.audience_id)`;
   const asOf = await asOfArticle(a.id);
   const narrowing = facetsOf({
     collection_ids: from?.collection_ids ?? [],

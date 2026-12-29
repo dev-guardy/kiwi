@@ -166,43 +166,16 @@
 
 /* ───────── what changed in what KiWi knows: the first page ───────── */
 
-/* A tile: what it is along its top, the changes as its rows. */
-.home-knowledge {
-  margin: var(--sp-8) 0 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r-4);
-  background: var(--bg-raised);
-  overflow: hidden;
-}
-.home-knowledge-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-5);
-  padding: var(--sp-6) var(--sp-8);
-  border-bottom: 1px solid var(--line);
-}
-.home-knowledge-head h2 {
-  margin: 0;
-  font-size: var(--fs-ui);
-  font-weight: 500;
-  line-height: var(--lh-snug);
-}
-.home-knowledge-head p {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-.home-knowledge .knowledge-feed {
+.home-tile .knowledge-feed {
   border-top: 0;
 }
-.home-knowledge .knowledge-event {
+.home-tile .knowledge-event {
   padding-inline: var(--sp-8);
 }
-.home-knowledge .knowledge-event:last-child {
+.home-tile .knowledge-event:last-child {
   border-bottom: 0;
 }
-.home-knowledge .knowledge-feed-empty {
+.home-tile .knowledge-feed-empty {
   padding-inline: var(--sp-8);
   border-top: 0;
 }

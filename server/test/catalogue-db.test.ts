@@ -4,8 +4,18 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Viewer } from '../src/auth/acl.ts';
+import type { PeopleTold } from '../src/people/told.ts';
 import { type ModelServer, modelServer, type Reply } from './helpers/model-server.ts';
 import { assertThrowaway, createTestDatabase, NO_DATABASE_URL } from './helpers/testdb.ts';
+
+/** What the directory says to a question by the names in it (people/told.ts), as each test has it. */
+let byName: PeopleTold | null = null;
+let more = false;
+vi.mock('../src/people/told.ts', async (original) => ({
+  ...(await original<object>()),
+  toldByName: async () => byName,
+  saysMore: () => more,
+}));
 
 const db = await createTestDatabase();
 let replies: Reply[] = [];
@@ -83,6 +93,8 @@ describe.skipIf(!db)('a question about the sources themselves', () => {
     ]);
   });
   beforeEach(() => {
+    byName = null;
+    more = false;
     replies = [];
     server.asked.length = 0;
   });
@@ -151,6 +163,23 @@ describe.skipIf(!db)('a question about the sources themselves', () => {
     const text = (await catalogued(reader('aud_all'), '훈령과 예규 목록'))?.text;
     expect(text).toContain('훈령과 예규 (2행)');
     expect(text).toContain('자료는 모두 2건');
+  });
+
+  it('names somebody at once where that is all it asks, and what the lists say where it asks more', async () => {
+    const question = '운영과장이 낸 예규는 몇 건?';
+    const list = says([`select "제목" from t1 where "번호" = '제3호'`, '제3호']);
+    byName = { text: '운영과장: 김하늘', sources: [] };
+    expect((await catalogued(reader('aud_all'), question))?.text).toContain('김하늘');
+    expect(server.asked).toHaveLength(0);
+    more = true;
+    replies = [list];
+    const told = (await catalogued(reader('aud_all'), question))?.text;
+    expect(told).toContain('가람시 휴가 예규');
+    expect(told).not.toContain('김하늘');
+    // With nothing in the lists, whoever is named is still told of; somebody found by a loose word is not.
+    expect((await catalogued(reader('aud_all'), '운영과장이 자주 묻는 건?'))?.text).toContain('김하늘');
+    byName = { ...byName, loose: true };
+    expect(await catalogued(reader('aud_all'), '운영과장이 어제 물은 건?')).toBeUndefined();
   });
 
   it('says of a look that found nothing what was looked for, and gives no count to take for an answer', async () => {
@@ -279,6 +308,25 @@ describe.skipIf(!db)('a question about the sources themselves', () => {
       replies = [says([`select avg(length("제목")) as "평균" from t5`, '평균'])];
       const found = await catalogued(anyone, '제목은 평균 몇 글자야?');
       expect(found?.sources.map((s) => s.title).sort()).toEqual(['고장 접수 대장', '본관 안전 점검']);
+    });
+
+    it('reckons with a source that is not shown, and says nothing of there being one', async () => {
+      // Rights nobody else here has, so that the list is read anew.
+      const other = reader('aud_all', 'aud_unshown');
+      await sql`insert into audiences (id, key, name, principals) values ('kept::aud_all', 'kept', '', '{nobody}')`;
+      await sql`update documents set audience_id = 'kept::aud_all' where id = 'doc_walk'`;
+      try {
+        replies = [says([`select avg(length("제목")) as "평균" from t5 where "종류" = '지적'`, '평균'])];
+        const bare = await catalogued(other, '지적의 제목은 평균 몇 글자야?');
+        expect(bare?.text).toContain('| 7 |');
+        expect(bare?.sources).toEqual([]);
+        replies = [says([`select "번호", "제목" from t5 order by "날짜" desc`, '모두'])];
+        const listed = (await catalogued(other, '있었던 일을 다 보여 줘'))?.text;
+        expect(listed).toContain('- 종류: 접수 3건, 지적 1건');
+        expect(listed).not.toContain('본관 안전 점검');
+      } finally {
+        await sql`update documents set audience_id = 'aud_all' where id = 'doc_walk'`;
+      }
     });
 
     it('says of a list that all of it is to be written, and of a count nothing of the kind', async () => {

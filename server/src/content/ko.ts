@@ -13,6 +13,7 @@ import type { Took } from '../tables/breakdown.ts';
 import type { Crossed } from '../tables/crossed.ts';
 import { withParticle } from '../util/hangul.ts';
 import { knowledgeKo } from './knowledge-ko.ts';
+import { peopleKo } from './people-ko.ts';
 import { socialKo } from './social-ko.ts';
 
 const NO_ANSWER = '찾은 자료에는 이 질문에 대한 내용이 없다.';
@@ -136,6 +137,8 @@ export const ko = {
         sources: '관련 자료 변경 반영',
         removed: '삭제된 자료 반영',
         access: '열람 범위 변경 반영',
+        /** A page put in other words after one of its sources stopped being shown (compile/unnamed.ts). */
+        wording: '표현 정리',
         demand: '검색 수요 반영',
         model: '작성 모델 변경',
         operator: '운영자 재작성',
@@ -256,6 +259,8 @@ export const ko = {
      * when, inside the sentence before its stop and citations. It brings its own spacing: Korean sets none before the bracket.
      */
     claims: {
+      /** A source called by its title within a sentence. */
+      titled: (title: string) => `「${title}」`,
       attribution: (who: string, date?: string) =>
         `(${who}${
           date
@@ -416,10 +421,26 @@ export const ko = {
         totals: '표에 적힌 합계 행:',
         examples: '행의 예:',
       },
+      /** What a list of people comes to, told under it (people/listed.ts). */
+      listed: (l: {
+        here: number;
+        total: number;
+        tops: number;
+        under: boolean;
+        units: Array<{ name: string; depth: number; people: number }>;
+      }) =>
+        [
+          l.units.some((u) => u.depth > 0)
+            ? `(목록에 적힌 인원, 책임자 포함. 부서의 인원에는 그 아래 부서의 인원도 들어 있음)`
+            : `(목록에 적힌 인원, 책임자 포함. 어느 부서가 어느 부서 아래인지는 목록에 없음: 부서 이름마다 그 이름으로 적힌 사람만 센 것)`,
+          `목록 전체: ${l.total}명, 부서 ${l.tops}개${l.under ? '와 그 아래 부서' : ''}`,
+          ...(l.here < l.total ? [`이 조각에 적힌 사람: ${l.here}명`] : []),
+          ...l.units.map((u) => `${'  '.repeat(u.depth)}${u.name}: ${u.people}명`),
+        ].join('\n'),
       /** What a table shown whole comes to, told under it (tables/facts.ts). */
       facts: {
         opens:
-          '(위 표를 코드로 센 값이다. 개수, 가장 크거나 작은 것, 순위를 말하는 문장은 이 값과 맞아야 한다. 확인용이므로 하나하나 문장으로 옮기지 않고, 표의 행은 문장으로 풀지 않고 표로 둔다.)',
+          '(위 표를 코드로 센 값이다. 개수, 가장 크거나 작은 것, 순위를 말하는 문장은 이 값과 맞아야 한다. 확인용이므로 하나하나 문장으로 옮기지 않고, 표의 행은 문장으로 풀지 않고 표로 둔다. 내선 번호나 방 번호처럼 어느 것인지를 말하는 수는 크기를 견주지 않는다.)',
         rows: (n: number, totals: number) => `${n}행${totals ? ` (합계 행 ${totals}개 제외)` : ''}`,
         kinds: (n: number) => `${n}가지`,
         least: '최소',
@@ -495,6 +516,7 @@ export const ko = {
     /** The blog's and the community's agents, and answers to people's comments (social/). */
     social: socialKo,
     knowledge: knowledgeKo,
+    people: peopleKo,
     editorialRules,
 
     /** Planning: which pages a document becomes. `budget` is the evidence one page may take, in tokens. */
@@ -676,6 +698,26 @@ JSON 하나만 출력한다: {"decisions":[{"item":항목 번호,"item_is":"…"
       source: '이 위키의 자료: 이 제목의 문서이며, 그 자료의 개요가 이 이름의 페이지다',
     },
 
+    /** What a concept that came with a foreign name is called in this wiki's language (compile/own-name.ts). */
+    ownName: {
+      system: `위키 글의 제목을 정한다. 이 위키는 한국어로 쓴다. 주어진 대상은 외국어 자료에서 외국어 이름으로 나왔다. 한국어로 쓴 자료에서 그 대상을 무엇이라고 부르는지 정한다.
+
+이 순서로 적는다.
+1. "what": 대상이 무엇인지 한 구절.
+2. "kind": "name"(그 대상 하나만의 이름: 회사, 기관, 사람, 지명, 제품, 법령, 문서, 규격) 또는 "term"(두루 쓰는 말: 장치, 부품, 절차, 역할, 개념).
+3. "to": [한국어 자료]의 구절이 바로 그 대상을 부르는 말을 글자 그대로 옮긴다. 조사와 뒤에 이어진 다른 말은 뺀다.
+   - 거기에 없으면 null이다. 번역하거나 소리 나는 대로 적어서 만들지 않는다.
+   - 이름이 비슷한 다른 대상, 그 대상이 들어 있는 더 큰 것, 그 대상에 딸린 부서나 규정의 이름은 옮기지 않는다.
+   - 외국어 이름 그대로 부르면 null이다.
+4. "to_is": "to"가 한국어에서 가리키는 것이 무엇인지 한 구절. "what"을 되풀이하지 말고 그 말 자체의 뜻을 적는다.
+5. "to_kind": "to"가 그 하나만의 이름이면 "name", 그런 종류를 두루 이르는 말이면 "term". 제품 하나의 이름은 name이고 그런 제품을 이르는 말은 term이다.
+6. "relation": "to"와 대상의 관계. "same"(같은 것), "whole"("to"가 대상을 포함하는 더 큰 것), "part"("to"가 대상의 일부이거나 한 종류), "other"(다른 것). "to"가 null이면 null.
+
+JSON 하나만 출력한다: {"what":"…","kind":"name" 또는 "term","to":"…" 또는 null,"to_is":"…" 또는 null,"to_kind":"…" 또는 null,"relation":"…" 또는 null}`,
+      user: (name: string, descriptor: string, passage: string, own: readonly string[]) =>
+        `대상: "${name}"${descriptor ? ` — ${descriptor}` : ''}${passage ? `\n근거 원문: ${passage}` : ''}\n\n[한국어 자료]\n${own.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(없음)'}`,
+    },
+
     /** Whether a passage of one document that names a concept is about that concept (compile/mention-gate.ts). */
     mention: {
       system: `자료의 구절마다, 그 구절이 위키의 한 개념에 관한 것인지 판정한다. 개념은 이름과 설명, 그 개념을 다룬 자료로 주어진다.
@@ -770,7 +812,7 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
               : ''
           }`,
         /** One block the planner left to the overview (compile/page-rule.ts): its name and the labels of its passages. */
-        block: (title: string, labels: string[]) => `- ${title}: ${labels.join(', ')}`,
+        block: (title: string, labels: string[]) => `- ${title}${labels.length ? `: ${labels.join(', ')}` : ''}`,
         /** Passages the overview holds that the plan put in no block: carried over like the rest, where they belong. */
         loose: (labels: string[]) => `- (이름 없는 조각. 각각 알맞은 소제목 아래에 모두 옮긴다): ${labels.join(', ')}`,
         section: (document: string, subject: string) => `자료: ${document}\n이 글이 다룰 내용: ${subject}`,
@@ -843,8 +885,19 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
     /** How sources are laid out for a writer or a verifier. */
     evidence: {
       /** `profile` is the document's profile in one line (ingest/profile.ts): what it is, whose, as of when, what it applies to. */
-      document: (title: string, info: string, profile = '') =>
-        `## 자료: ${title}${info ? ` (${info})` : ''}${profile ? `\n자료 정보: ${profile}` : ''}`,
+      document: (title: string, info: string, profile = '', unnamed = false) =>
+        `## 자료${unnamed ? ' [출처 비공개]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\n자료 정보: ${profile}` : ''}`,
+      /** What a source that is not shown is called where a prompt would name it. */
+      unnamed: '출처를 밝히지 않는 자료',
+      /** Under the sources when some of them are worked from and not shown (auth/acl.ts, keptAudience). `list` names their passages: "S1, S2". */
+      kept: (list: string) => `[출처 비공개 자료]
+"[출처 비공개]"가 붙은 자료의 조각(${list})은 내용은 쓰고 출처는 숨기는 조각이다. 글을 읽는 사람은 그 자료가 있다는 것도 알지 못해야 한다. 쓰는 사람도 검증하는 사람도 이 안내를 다른 지침보다 먼저 따른다.
+- 조각이 말하는 내용은 다른 자료와 똑같이 빠짐없이 쓰고, 조각 번호도 똑같이 단다. 번호는 읽는 사람에게 보이지 않는다.
+- 자료를 가리키는 말을 쓰지 않는다. 제목, 문서 번호, 종류, 누가 낸 문서인지, 조·항·쪽·별표 번호, "이 자료는", "지침에 따르면", "문서에는"이 모두 그런 말이다. 자료가 무엇인지 소개하는 문장 없이 내용을 바로 말한다. "「가람 당직 지침」 제4조는 교대 시각을 08시로 정한다"가 아니라 "당직 교대 시각은 08시이다"로 쓴다. 그 자료에 이름이 없다거나 출처를 밝힐 수 없다는 말도 쓰지 않는다.
+- 내용에 나오는 부서, 사람, 제도, 제품의 이름은 그대로 쓴다. 누구에게 적용되고 언제의 것인지도 쓴다("2026년 3월 현재", "북부 지점에서는").
+- 의견과 전망은 누가 했는지 조각에 적혀 있으면 그 사람의 것으로 쓰고, 적혀 있지 않으면 "…라는 전망이 있다"처럼 쓴다.
+- 조각을 {{원문:S번호}}로 싣지 않고, 문장을 글자 그대로 옮기지도 않는다. 규칙과 정의는 뜻, 조건, 수치를 지키며 풀어 쓰고, 표와 그림은 필요한 내용을 새 표나 문장으로 쓴다.
+- 다른 자료와 값이 다르면 둘 다 쓰되, 이 자료의 값은 날짜로만 가른다("2026년 3월에는 35분이었다").`,
       /** Beside the number of a passage on a page about changes. */
       before: '[개정 전]',
       beforeRemoved: '[개정 전 · 삭제됨]',
@@ -852,6 +905,9 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       afterAdded: '[개정 후 · 신설]',
       /** Beside a passage from elsewhere in the same document that the page's own passages rely on. */
       elsewhere: '(같은 자료의 다른 부분)',
+      /** Beside a passage of an edition no longer in force, gathered with passages of the one that is. */
+      former: (edition: string) =>
+        `(이전 판의 글${edition ? `: ${edition}` : ''}. 그 뒤 개정되어 지금은 이렇지 않다. 전에 어땠는지로만 쓴다)`,
       /** Beside a passage of another source that the page's own passages name, or that names one of them (compile/write/linked.ts); `said` is the words that do. */
       linking: (way: 'to' | 'from', said: string) =>
         way === 'to' ? `(이 글의 조각이 인용한 다른 자료: “${said}”)` : `(이 글의 조각을 인용한 다른 자료: “${said}”)`,
@@ -886,11 +942,20 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       /** Said only when what a register comes to is among the sources (tables/tally.ts). `list` names them: "S1, S4". */
       tallies: (list: string) => `[집계 안내]
 [원문]에서 "[집계]"로 시작하는 조각(${list})은 긴 표(대장·명단·기록)의 모든 행을 코드로 세고 더한 값이다. 표의 행은 위키에서 하나하나 검색되므로 이 글에 옮기지 않는다. 이 조각을 {{원문:S번호}}로 통째로 싣지도 않는다.
-- 자료는 그 표 자체이고 집계는 위키가 한 것이다. "이 자료는 집계표이다", "집계 결과이다"라고 쓰지 않고, 첫 문장은 "공용 장비 420점을 적은 목록이다"처럼 표가 적고 있는 것으로 시작한다. 표가 무엇을 기록하고 어떤 열로 되어 있는지, 언제부터 언제까지의 것이고 모두 몇 행인지 쓴다.
+- 자료는 그 표 자체이고 집계는 위키가 한 것이다. 제목에도 "집계"를 넣지 않고 그 표가 말하는 것으로 붙인다("부서별 신청 건수"). "이 자료는 집계표이다", "집계 결과이다"라고 쓰지 않고, 첫 문장은 "공용 장비 420점을 적은 목록이다"처럼 표가 적고 있는 것으로 시작한다. 표가 무엇을 기록하고 어떤 열로 되어 있는지, 언제부터 언제까지의 것이고 모두 몇 행인지 쓴다.
 - 집계에서 읽는 사람이 알고 싶을 것을 쓴다: 가장 많은 것과 적은 것, 합계, 다른 것보다 눈에 띄게 높거나 낮은 평균, 달마다의 흐름, 빈칸이 많은 열. 갈래별 값은 표로 옮기고, 그 갈래에서 뜻이 있는 열만 남긴다.
 - 수치는 집계에 적힌 그대로 쓴다. 집계에 없는 차이·비율·순위를 새로 계산하지 않고, 까닭을 짐작해 쓰지 않는다.
 - "행"과 "행 수"는 그 표가 한 줄에 적는 것으로 바꿔 부른다(민원 접수 대장이면 접수 건수, 주문 기록이면 주문 수, 장비 목록이면 등록 항목 수). 수량·인원·금액 열이 따로 있으면 줄의 수를 그것으로 부르지 않는다.
 - "행의 예"는 열이 어떤 것인지 보이려고 앞의 몇 행을 옮긴 것이다. 그 행을 따로 소개하지 않는다. 연도의 평균처럼 뜻이 없는 값은 쓰지 않는다.`,
+      /** Said only when a list of people is among the sources (people/listed.ts). `list` names them: "S1, S2". */
+      people: (list: string) => `[사람 목록 안내]
+[원문]의 ${list}에는 사람이 한 줄에 한 명씩 적혀 있다. 목록이 길면 줄 대신 열의 이름과 인원만 실려 있다. 한 명 한 명은 위키의 "사람"에서 이름·부서·직책·번호로 찾으므로 이 글에 옮기지 않는다. 표로도, 목록으로도, 문장으로도 사람을 차례로 늘어놓지 않고, 이 조각을 {{원문:S번호}}로 통째로 싣지도 않는다.
+- 쓸 것: 어느 조직의 사람을 언제 기준으로 적은 목록인지, 한 사람에 대해 무엇을 적는지(직책, 내선, 맡은 일 등), 모두 몇 명인지, 어떤 부서로 나뉘는지. 부서가 셋 이상이면 부서, 책임자, 인원을 표 하나로 쓴다. 상위 부서 바로 아래에 그 하위 부서를 두고, 부서가 스물이 넘으면 상위 부서만 쓴다. 어느 부서가 어느 부서 아래인지 목록에 없으면 위아래를 말하지 않고 부서마다 한 줄로 쓴다.
+- 책임자는 원문에 적힌 직책으로 알 수 있는 부서에만 쓴다. 하나도 알 수 없으면 그 열을 두지 않는다. 인원은 원문 아래에 적힌 인원을 부서마다 제 것으로 쓰고, "〃" 없이 행마다 다 적는다.
+- 이 안내와 센 방법은 글에 쓰지 않는다. 부서 인원에 책임자나 하위 부서가 들어 있다거나, 누가 세었다거나, 책임자를 직책으로 알았다는 말도 쓰지 않는다.
+- 자료는 사람의 목록이다. "집계표이다"라고 쓰지 않고, 제목에도 "집계"를 넣지 않는다.
+- 전화번호와 메일 주소는 쓰지 않는다. 안내 데스크처럼 사람이 아닌 곳의 번호도 적혀 있으면 번호 없이 어느 곳의 번호가 있는지만 쓴다. 번호의 크기, 이름의 수처럼 뜻이 없는 것은 세거나 비교하지 않는다.
+- 사람을 적은 줄이 아닌 것(알림, 규칙, 바뀐 점)은 빠뜨리지 않고 쓴다.`,
       /** Said only when passages from elsewhere in the document are among the sources. `list` names them: "S7, S9". */
       context: (list: string) => `[자료의 다른 부분]
 [원문]에서 "(같은 자료의 다른 부분)"이 붙은 조각(${list})은 이 글의 주제가 아니다. 이 글의 조각이 기대는 정의·예외·조건·표가 자료의 다른 곳에 있어 함께 보인다.
@@ -912,6 +977,135 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
 [원문]에서 "(정정 자료: …)"가 붙은 조각(${list})은 이 글의 근거 자료 하나를 바로잡는 자료의 내용이다.
 - 근거 자료의 값이나 내용 가운데 정정 자료가 바로잡은 것은 바로잡은 값으로 쓰고, 정정되었다는 것을 같은 문장에 밝히며 두 조각을 모두 근거로 단다. 예: "…는 1,250건이다(정정 전 1,520건)". 정정 전 값만 지금도 맞는 것처럼 쓰지 않는다.
 - 정정 자료의 다른 내용은 이 글의 주제에 필요한 만큼만 쓴다.`,
+    },
+
+    /** Putting what was written from a source that is no longer shown in words that do not name it (compile/unnamed.ts). */
+    unname: {
+      /** What stands in a line where a source was called something. */
+      blank: '〈가림〉',
+      /** Words the examples below are about: none of a text's own. */
+      examples: ['본사', '지점', '정문', '후문', '당직', '교대', '담당자', '08시', '09시', '3월 1일'],
+      /** Whom a source applies to, where nothing says. */
+      everywhere: '전체',
+      /** Which words of a line lead to a source that is not shown. */
+      find: {
+        system: `글에 쓰인 자료 가운데 일부가 출처 비공개다. 글을 읽는 사람이 그 자료가 있다는 것을 알게 되는 말을 찾는다.
+
+[숨길 자료]는 밝히지 않는 자료의 제목, 번호, 낸 곳, 날짜다. [글]의 줄에는 번호가 붙어 있고, [살필 줄]은 그 자료로 쓴 줄의 번호다. [밝혀도 되는 이름]은 다른 자료와 글의 이름이다.
+
+[살필 줄]의 번호마다 하나도 빠짐없이, 그 줄에서 숨길 자료를 부르거나 가리키는 말을 적힌 그대로 calls에 적는다.
+- 제목과 번호, 줄여 부른 말("본사 지침", "당직 규정"), 가리키는 말("이 지침", "그 문서", "두 지침", "새로 바뀐 지침"), 그 자료 안의 자리("제4조제2항", "제1항 외의", "별표 1", "3쪽")가 그런 말이다.
+- "본사 지침은 08시로 정한다"처럼 자료가 주어인 줄에서는 그 주어가 그런 말이다. "본사 기준"처럼 돌려 부른 말도 자료를 가리키면 적는다.
+- [밝혀도 되는 이름]을 부르는 말, 부서·사람·곳·물건의 이름, 내용을 말하는 낱말은 적지 않는다.
+- 그런 말이 없는 줄은 빈 목록으로 답한다.
+
+"글의 주제"라고 적힌 자료는 그 이름이 곧 글의 제목이다. 그 이름과 "이 규정"처럼 주제를 가리키는 말은 적지 않고, 번호와 그 안의 자리만 적는다.
+
+JSON 하나만 출력한다: {"lines":[{"n":3,"calls":["본사 지침","제4조"]},{"n":5,"calls":[]}]}`,
+        user: (t: {
+          hidden: ReadonlyArray<{
+            title: string;
+            rule_no: string | null;
+            issuer: string | null;
+            issued: string | null;
+            subject?: boolean;
+          }>;
+          open: readonly string[];
+          lines: ReadonlyArray<{ n: number; line: string }>;
+          /** The numbers of the lines to go through. */
+          of: readonly number[];
+          /** Words for the kind of thing the sources are, in lines that were found to have none of theirs. */
+          kinds: readonly string[];
+        }) =>
+          [
+            `[숨길 자료]\n${t.hidden.map((d) => `- ${[d.title, d.rule_no, d.issuer, d.issued, d.subject && '글의 주제'].filter(Boolean).join(' · ')}`).join('\n')}`,
+            t.open.length ? `[밝혀도 되는 이름]\n${t.open.map((o) => `- ${o}`).join('\n')}` : '',
+            `[글]\n${t.lines.map((l) => `${l.n}: ${l.line}`).join('\n')}`,
+            `[살필 줄]\n${t.of.join(', ')}${t.kinds.length ? `\n이 줄에는 ${t.kinds.map((k) => `"${k}"`).join(', ')}이라는 말이 있다. 숨길 자료를 말하는 것인지 다시 살피고, 그렇다면 앞에 붙은 말까지 적는다.` : ''}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+      },
+      /** The lines in other words, read beside what they were. */
+      read: {
+        system: `글에서 출처 비공개 자료의 이름을 지우고 줄을 고쳐 썼다. [전]은 그 이름과 조항 번호가 있던 자리를 〈가림〉으로 바꾼 원래 줄이고, [후]는 고쳐 쓴 줄이다. 줄마다 [후]만 읽는 사람의 눈으로 다시 읽고, 잘못이 있으면 wrong에 무엇이 잘못인지 짧게 적는다. 잘못이 없으면 빈 문자열로 둔다.
+
+kind와 함께 적는 잘못은 네 가지다.
+- broken: [후]가 말이 되지 않는다. 주어나 목적어가 없어 무슨 말인지 알 수 없거나("요금은 따른다", "정해진 곳을 말한다"), 사람이나 곳이 문서처럼 쓰였다("본사에 따르면", "본사보다 우선한다", "새로 개정된 본사", "본사를 시행한다").
+- names: 규정이나 문서가 따로 있다는 것이 아직 드러난다("이 규정", "관련 조항", "개정판", "원문을 참고").
+- lost: [전]에 있던 내용이 빠지거나 달라졌다. 장소, 조건, 수치, 대상, 날짜, 견주던 한쪽이 그런 내용이다. "다만", "여기서 중요한 건"처럼 앞줄과 잇는 말도 남아 있어야 한다.
+- tone: 말투가 달라졌다. [전]이 "~해요"로 끝나면 [후]도 그렇다.
+
+〈가림〉과 거기 딸린 말("〈가림〉에 따르면", "〈가림〉에 따라 정해진", "~라고 정하고 있다"), 자료가 제정·개정된 이야기는 빠지는 것이 맞다. 〈가림〉이 있던 자리에 장소나 값 같은 내용이 들어간 것, 둘을 견주는 줄에서 어디에 적용되는지로 가른 것("본사는 08시, 지점은 09시")도 맞게 쓴 것이다. 이런 것은 잘못으로 적지 않는다. [밝혀도 되는 이름]은 남아 있어도 된다.
+
+모든 줄에 답한다. JSON 하나만 출력한다: {"lines":[{"n":3,"wrong":"","kind":""},{"n":5,"wrong":"'후문'이 빠졌다","kind":"lost"}]}`,
+        user: (t: {
+          open: readonly string[];
+          /** The text is about the source, by whose name it is titled. */
+          subject: boolean;
+          lines: ReadonlyArray<{ n: number; was: string; now: string }>;
+        }) =>
+          `${t.open.length ? `[밝혀도 되는 이름]\n${t.open.map((o) => `- ${o}`).join('\n')}\n\n` : ''}${t.subject ? '이 글은 그 규정 자체를 설명하는 글이다. 그 이름과 "이 규정"처럼 주제를 가리키는 말, 제정·개정 이야기는 [후]에 그대로 있는 것이 맞다.\n\n' : ''}[줄]\n${t.lines.map((l) => `${l.n}\n  [전] ${l.was}\n  [후] ${l.now}`).join('\n')}`,
+      },
+      /** The lines that have such words, written without them. */
+      write: {
+        /** `here` is whom the source applies to: the examples are of it, so that one handed back as if meant is right all the same. */
+        system: (
+          here: string,
+        ) => `글에 쓰인 자료 가운데 일부가 출처 비공개다. 그 자료의 이름이 있던 자리에 〈가림〉을 넣었다. 〈가림〉은 규정이나 문서의 이름이지 사람이나 곳의 이름이 아니다. 줄마다 자료 이야기를 빼고, 그 자료가 말하는 내용만 남긴 자연스러운 줄로 고쳐 쓴다. 읽는 사람이 자료가 있었다는 것도 알지 못해야 한다.
+
+줄마다 먼저 fact에 그 줄이 알려 주는 사실만 짧게 적는다. 어디에서, 누구에게, 언제 무엇이 어떻다는 것이고, 어느 문서가 정했다는 말은 뺀다. 그다음 text에 그 사실로 줄을 다시 쓴다.
+
+- 자료가 주어인 문장은 내용을 주어로 바꾼다. "〈가림〉은 교대 시각을 08시로 정한다[S3]." → "교대 시각은 08시이다[S3]." "〈가림〉에 따르면 담당자가 확인한다" → "담당자가 확인한다" "이 일은 〈가림〉에서 정한 순서로 한다" → "이 일은 정해진 순서로 한다"
+- 다른 곳이나 다른 자료와 견주는 줄은 이름 대신 어디에 적용되는지로 가른다. [적용]에 그 대상이 있다. 여기서는 "${here}"이다.
+  "〈가림〉은 08시, 지점 지침은 09시로 정한다" → "${here}에서는 08시, 지점에서는 09시이다"
+  "지점에서는 지점 지침이 〈가림〉보다 우선한다" → "지점에서는 지점 지침을 따른다"
+  "지점 지침은 〈가림〉보다 한 시간 늦다" → "지점은 다른 곳보다 한 시간 늦다"
+  "| 항목 | 〈가림〉 | 지점 지침 |" → "| 항목 | ${here} | 지점 |"
+  "## 〈가림〉과 지점 지침의 교대 시각" → "## ${withParticle(here, '과', '와')} 지점의 교대 시각"
+- 〈가림〉이 있던 자리에 대상 이름만 끼워 넣으면 말이 되지 않는다. "${here}에 따르면", "${here}보다 우선한다", "새로 개정된 ${here}" 같은 줄은 잘못 쓴 것이다.
+- 자료가 바뀐 이야기는 내용이 바뀐 이야기로 쓴다. "〈가림〉이 개정되어 3월 1일부터 08시로 바뀐다" → "3월 1일부터 08시로 바뀐다" "3월 1일 시행 〈가림〉은 08시, 개정 전은 09시이다" → "3월 1일부터 08시이고, 그 전에는 09시였다"
+- 조, 항, 호, 별표, 쪽의 번호로 가리킨 것은 [조항]에서 그 내용을 찾아 번호 대신 쓴다. "제2조제1호의 장소" → "정문과 후문". 줄에 그 내용이 이미 있으면 번호만 뺀다. [조항]에 없는 내용은 지어내지 않는다.
+- 자료를 "기준", "규정", "지침", "문서", "관련 조항" 같은 다른 말로 다시 부르지 않는다. 이름을 뺐다거나 출처를 밝힐 수 없다는 말도 쓰지 않는다.
+- [S번호]는 하나도 빠뜨리지 않고, 붙어 있던 문장의 끝이나 칸에 그대로 둔다.
+- 그 밖의 말은 그대로 옮긴다. 장소, 수치, 조건, 날짜, 대상을 하나도 빠뜨리지 않고, [[링크]], 표의 칸 수, 굵은 글씨, 제목 표시(##), 앞줄과 잇는 말("다만", "여기서 중요한 건")과 말투를 지킨다. "정하고 있어요"로 끝난 줄은 "~해요"로 끝난다. 새 내용을 더하지 않는다.
+- 자료가 무엇인지, 언제 제정·개정·시행되었는지, 어떻게 짜여 있는지만 말하는 줄, "예외는 〈가림〉을 참고한다"처럼 자료를 찾아보라고만 하는 줄은 text를 빈 문자열로 적는다.
+
+모든 줄에 답한다. JSON 하나만 출력한다: {"lines":[{"n":3,"fact":"교대 시각은 08시","text":"…"}]}`,
+        user: (t: {
+          applies: readonly string[];
+          /** The text is about the source, by whose name it is titled. */
+          subject: boolean;
+          places: ReadonlyArray<{ label: string; text: string }>;
+          /** Each line as it was, blanked; the attempt before this, and what was wrong with it. */
+          lines: ReadonlyArray<{ n: number; line: string; now?: string; again?: { why: string; which?: string[] } }>;
+        }) =>
+          [
+            t.applies.length ? `[적용]\n${t.applies.join('\n')}` : '',
+            t.subject
+              ? '이 글은 그 규정 자체를 설명하는 글이다. 그 이름과 "이 규정"처럼 주제를 가리키는 말, 제정·개정 이야기는 그대로 두고, 조항 번호만 그 내용으로 바꾼다.'
+              : '',
+            t.places.length ? `[조항]\n${t.places.map((p) => p.text).join('\n\n')}` : '',
+            `[줄]\n${t.lines
+              .map(
+                (l) =>
+                  `${l.n}: ${l.line}${
+                    l.again?.why === 'figures'
+                      ? `\n   (고쳐 쓴 줄의 수치가 달랐다: ${l.again.which!.join(', ')}. 이 줄의 수치를 그대로 두고 다시 쓴다.)`
+                      : l.again?.why === 'shape'
+                        ? '\n   (고쳐 쓴 줄의 번호, 링크, 표의 칸이 달랐다. 그대로 두고 다시 쓴다.)'
+                        : l.again?.why === 'read'
+                          ? `\n   (앞서 고쳐 쓴 줄: ${l.now}\n   잘못된 점: ${l.again.which![0]}. 이 점을 바로잡아 다시 쓴다.)`
+                          : l.again?.which?.length
+                            ? `\n   (고쳐 쓴 줄에 자료를 가리키는 말이 남았다: ${l.again.which.join(', ')}. 이 말 없이 다시 쓴다.)`
+                            : ''
+                  }`,
+              )
+              .join('\n')}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+      },
     },
 
     /** Lines for what a page left out of its sources. */
@@ -991,6 +1185,9 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
       /** After a line that gives values of different dates as alternatives or as a range (compile/write/dated.ts). */
       ofDifferentDates: (values: string) => `(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 ${values})`,
       numbersNotFound: (numbers: string) => `(코드 대조: 달린 근거에서 찾지 못한 숫자 ${numbers})`,
+      /** After a line that counts what the source does not, and otherwise than code counts it. */
+      countsUnsaid: (numbers: string) =>
+        `(코드 대조: 근거에 없는 개수 ${numbers}. 근거의 항목이나 행을 하나씩 다시 세어, 틀리면 바른 개수로 고치거나 개수를 뺀다)`,
       /** After a line whose numbers stand only in passages whose extraction is in doubt. */
       untrustedNumbers: (numbers: string) => `(코드 대조: 추출이 불완전한 조각에만 있는 숫자 ${numbers})`,
       /** After a line whose computed value does not follow from its formula. */
@@ -1118,8 +1315,10 @@ JSON 하나만 출력한다. 값은 모두 {"v": 값, "c": 확신, "s": [조각 
         cover: string;
         outline: string;
         excerpts: string;
+        /** Whether one of its passages is what its rows come to (tables/tally.ts), and not words of the file. */
+        tallied: boolean;
       }) =>
-        `[파일] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages}쪽` : ''} · 조각 ${o.segments}개\n[파서의 제목 추측] ${o.hints.length ? o.hints.join(' | ') : '(없음)'}\n\n[표지]\n${o.cover || '(없음)'}\n\n[구조]\n${o.outline}\n\n[발췌]\n${o.excerpts}`,
+        `[파일] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages}쪽` : ''} · 조각 ${o.segments}개\n[파서의 제목 추측] ${o.hints.length ? o.hints.join(' | ') : '(없음)'}\n\n[표지]\n${o.cover || '(없음)'}\n\n[구조]\n${o.outline}\n\n[발췌]\n${o.excerpts}${o.tallied ? `\n\n("[집계]"로 시작하는 조각은 행이 많은 표를 위키가 세어 줄인 것이다. 파일에는 그 표의 행이 그대로 있다. 제목과 종류는 표가 무엇의 목록인지로 정한다. 열 이름을 제목에 늘어놓지 않고, 행에 든 이름을 적용 대상이나 주제로 쓰지 않으며, "집계"는 파일에 적힌 말이 아니므로 쓰지 않는다.)` : ''}`,
     },
 
     /** Judging how two documents stand to each other (ingest/relate.ts). */

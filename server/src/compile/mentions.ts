@@ -1,3 +1,4 @@
+import { SHOWN } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { OF_ANY_SPACE, ofSpace } from '../search/acl-filter.ts';
 import { os } from '../search/os.ts';
@@ -400,7 +401,7 @@ export async function otherMentions(
       where te.topic_id = ${topicId} and te.document_id <> all(${writtenFrom})
       group by te.document_id
     ) m join documents d on d.id = m.document_id
-    where d.audience_id = any(${viewer.audiences}) and d.level <= ${viewer.clearance}
+    where d.audience_id = any(${viewer.audiences}) and d.level <= ${viewer.clearance} and ${SHOWN}
     order by m.passages desc, d.title, d.id limit ${limit}`;
   return { documents: rows.map(({ id, title, passages }) => ({ id, title, passages })), total: rows[0]?.total ?? 0 };
 }

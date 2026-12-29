@@ -7,6 +7,7 @@
  * outside when its time is up. SQLite is Node's own.
  */
 import { DatabaseSync } from 'node:sqlite';
+import { yearIn } from '../util/year.ts';
 import { type Leveled, levelRows, withLevel } from './level.ts';
 import type { Cell, Column } from './whole.ts';
 
@@ -36,6 +37,9 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 // A name in double quotes that no column has is an error, and not the text it reads as (SQLite's own default).
 const db = new DatabaseSync(':memory:', { enableDoubleQuotedStringLiterals: false, allowExtension: false });
 db.exec(`pragma hard_heap_limit = ${MEMORY_MB * 1024 * 1024}`);
+
+// SQLite reads a year out of a date alone; "2023년 상반기 채용" is none.
+db.function('year', { deterministic: true }, (v) => yearIn(v));
 
 function load(tables: Extract<ReckonerJob, { op: 'load' }>['tables']): void {
   for (const t of tables) {

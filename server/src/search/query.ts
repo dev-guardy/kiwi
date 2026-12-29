@@ -18,7 +18,7 @@
  * clause must be able to land on it.
  */
 
-import { canSee, fullestOf, isRestricted, type Viewer } from '../auth/acl.ts';
+import { canSee, fullestOf, isRestricted, SHOWN, type Viewer } from '../auth/acl.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
@@ -1101,6 +1101,8 @@ async function retrieveRanked(
           updated_at: Date;
           document_id: string | null;
           doc_title: string | null;
+          /** False: its source is worked from and not shown, and the hit does not say which it is. */
+          doc_shown: boolean | null;
           authority: number | null;
           names: string[] | null;
           other_names: string[] | null;
@@ -1112,7 +1114,7 @@ async function retrieveRanked(
         }[]
       >`
         select a.id, a.topic_id, a.title, a.title_norm, a.summary, a.status, t.kind, a.required_audiences, a.level, a.inlinks, a.updated_at, t.name as topic_name,
-               t.document_id, d.title as doc_title, t.page_kind, a.created_at,
+               t.document_id, d.title as doc_title, ${SHOWN} as doc_shown, t.page_kind, a.created_at,
                -- A post's blogger, named as its blog names it (the search's blog tab shows who wrote each).
                (select r.meta->'post'->>'by' from revisions r where r.id = a.current_revision_id) as post_by,
                (select p.name from revisions r join editor_profiles p on p.id = r.meta->'post'->>'by' where r.id = a.current_revision_id) as post_by_name,
@@ -1485,7 +1487,7 @@ async function retrieveRanked(
               },
             }
           : {}),
-        ...(a.document_id ? { document_id: a.document_id } : {}),
+        ...(a.document_id && a.doc_shown ? { document_id: a.document_id } : {}),
         ...(c.named ? { named: true as const } : {}),
         ...(isRestricted(viewer, a) ? { restricted: true as const } : {}),
       };
@@ -1619,7 +1621,7 @@ async function topPage(a: {
   topic_name: string;
 }): Promise<TopPage | undefined> {
   const [text] = await sql<{ body: string; sources: number }[]>`
-    select r.body, cardinality(r.evidence_document_ids) as sources
+    select r.body, (select count(*)::int from documents d where d.id = any(r.evidence_document_ids) and ${SHOWN}) as sources
     from articles x join revisions r on r.id = x.current_revision_id where x.id = ${a.id}`;
   if (!text) return undefined;
   return {

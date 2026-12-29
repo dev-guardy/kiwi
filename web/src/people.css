@@ -1,0 +1,665 @@
+/* The directory (pages/People.tsx), one person (pages/Person.tsx) and whom a search names (components/people.tsx). */
+
+/* The units on the left, as long as the window; the people of the open one beside them. */
+.people-body {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-12);
+}
+.people-tree {
+  position: sticky;
+  top: calc(var(--header-h) + var(--sp-8));
+  max-height: calc(100dvh - var(--header-h) - var(--sp-16));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Whoever heads the open unit stands among its figures. */
+.people-page .stat-row a {
+  color: inherit;
+}
+
+/* The way down to a unit: each name in grey with a small mark after it. */
+.unit-path {
+  color: var(--text-3);
+}
+.unit-path > span {
+  white-space: nowrap;
+}
+.unit-path svg,
+.people-page .place-sub > svg {
+  margin: 0 var(--sp-2);
+  color: var(--text-4);
+  vertical-align: baseline;
+}
+.unit-path a,
+.people-page .place-sub > a {
+  color: inherit;
+}
+.unit-path a:hover,
+.people-page .place-sub > a:hover {
+  color: var(--text);
+}
+.unit-also {
+  margin-left: var(--sp-6);
+  color: var(--text-3);
+}
+
+/* The units in the open one, or those the words name: a name, how many, and who heads it. */
+.under {
+  display: grid;
+  overflow: hidden;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.under li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 0 var(--sp-4);
+  padding: var(--sp-6) var(--sp-8);
+  /* A line on the right and one below, each cut off by the tile where nothing follows. */
+  box-shadow:
+    1px 0 var(--line),
+    0 1px var(--line);
+  font-size: var(--fs-small);
+}
+/* One alone has the tile to itself. */
+.under li:only-child {
+  grid-column: 1 / -1;
+}
+.under li:hover {
+  background: var(--bg-soft);
+}
+.under-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.under-name::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.under-name:hover {
+  text-decoration: none;
+}
+.under-n {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.under .unit-path {
+  grid-column: 1 / -1;
+}
+.under-head {
+  z-index: 1;
+  grid-column: 1 / -1;
+  justify-self: start;
+  color: var(--text-3);
+}
+.under-head a {
+  color: var(--text-2);
+}
+
+/* Somebody in a list: who, what they are, what they look after, and how they are reached. */
+.folk {
+  container: folk / inline-size;
+}
+.folk-unit {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 2;
+  margin: 0;
+  padding: var(--sp-6) var(--sp-8) var(--sp-3);
+  background: var(--bg-raised);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.folk-unit a {
+  color: var(--text);
+}
+.folk-unit > svg {
+  margin: 0 var(--sp-2);
+  color: var(--text-4);
+}
+.folk-unit .unit-path {
+  font-weight: 400;
+}
+.folk-group + .folk-group,
+.folk-group + .folk-unit,
+.tile-rows + .folk-unit {
+  border-top: 1px solid var(--line);
+}
+.folk-row {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 8.5rem minmax(9rem, 1fr) minmax(0, 1fr) 26rem;
+  align-items: baseline;
+  gap: 0 var(--sp-8);
+  padding: var(--sp-4) var(--sp-8);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.folk-group .tile-rows > .folk-row + .folk-row {
+  border-top-color: transparent;
+}
+.folk-row:not(.skeleton):hover {
+  background: var(--bg-soft);
+}
+.folk-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-row);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folk-name::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.folk-name:hover {
+  text-decoration: none;
+}
+.folk-row[data-when="past"] .folk-name {
+  color: var(--text-2);
+}
+.folk-as {
+  min-width: 0;
+  color: var(--text-2);
+}
+/* With nothing said of what they look after, what they are has the room of both. */
+.folk-as:has(+ .folk-about:empty) {
+  grid-column: 2 / 4;
+}
+.folk-about:empty {
+  display: none;
+}
+.folk-row > .unit-path {
+  grid-row: 2;
+  grid-column: 2 / 4;
+  font-size: var(--fs-small);
+}
+.folk-when:not(:first-child),
+.folk-asof:not(:first-child) {
+  margin-left: var(--sp-4);
+}
+/* What an old source says is no warning: only its day is told. */
+.folk-asof {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.folk-when {
+  color: var(--warn);
+  font-size: var(--fs-small);
+}
+.folk-about {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* By what a search found them, where nothing else in the row shows it. */
+.folk-by {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+/* Two to a line, each number under the one above it; an address too long for its place takes a line. */
+.folk-reach {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  grid-row: 1 / span 2;
+  grid-column: 4;
+  align-self: start;
+  min-width: 0;
+}
+.folk-reach > span {
+  display: grid;
+  flex: 0 0 12rem;
+  grid-template-columns: 3.5rem minmax(0, auto);
+  align-items: baseline;
+  justify-content: start;
+  gap: 0 var(--sp-3);
+  max-width: 100%;
+}
+.folk-reach > .folk-mail {
+  flex-basis: auto;
+}
+.folk-line {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folk-note,
+.folk-more {
+  margin: 0;
+  padding: var(--sp-6) var(--sp-8);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.folk-more {
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.folk-row.skeleton {
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+}
+@container folk (max-width: 58rem) {
+  .folk-row {
+    grid-template-columns: 8.5rem minmax(8rem, 1fr) minmax(0, 1fr) 15.5rem;
+  }
+}
+@container folk (max-width: 44rem) {
+  .folk-row {
+    grid-template-rows: auto auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 18.5rem;
+  }
+  .folk-as,
+  .folk-as:has(+ .folk-about:empty) {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .folk-row > .unit-path {
+    grid-row: 3;
+    grid-column: 1;
+  }
+  .folk-reach {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+  }
+  .folk-by {
+    grid-row: 4;
+    grid-column: 1;
+  }
+  .folk-about {
+    display: none;
+  }
+}
+@container folk (max-width: 30rem) {
+  .folk-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .folk-reach {
+    grid-row: 5;
+    grid-column: 1;
+    margin-top: var(--sp-2);
+  }
+}
+
+/* A number or an address: copied by a press. The mark comes with the pointer and takes no room of its own. */
+.reach {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: copy;
+}
+.reach > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reach > svg {
+  flex: none;
+  color: var(--text-4);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.reach:is(:hover, :focus-visible, [data-copied]) > svg {
+  opacity: 1;
+}
+.reach[data-copied] > svg {
+  color: var(--accent);
+}
+
+/* Whom a search names, over its results; and under the opening of a page that is about them. */
+.folk-named {
+  container: folk / inline-size;
+  margin-bottom: var(--sp-10);
+}
+.lead + .folk-named {
+  margin-top: var(--sp-8);
+}
+.folk-named .tile-bar .unit-path {
+  font-size: var(--fs-small);
+}
+.folk-named .tile-bar a {
+  color: inherit;
+}
+
+/* Where somebody stands: the units they are in, one in another, and those under theirs, each with whoever heads it. */
+.org {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  column-gap: var(--sp-8);
+}
+.org > li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  padding: var(--sp-4) var(--sp-8);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.org-unit {
+  padding-left: calc(var(--depth) * var(--sp-8));
+  color: var(--text-2);
+}
+.org-unit a,
+.org-head a {
+  color: inherit;
+}
+.org-head {
+  color: var(--text);
+}
+.org-head > span {
+  margin-left: var(--sp-4);
+  color: var(--text-3);
+}
+.org-n {
+  color: var(--text-3);
+  text-align: right;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.org > [data-own] .org-unit,
+.org-head strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Several of one name: the list stands from the head as a page's body does. */
+.person-page > .place-head + .tile {
+  margin-top: var(--sp-12);
+}
+/* One person: their numbers are the figures of the page. */
+.person-as {
+  margin-left: var(--sp-6);
+  color: var(--text-2);
+  font-size: var(--fs-h3);
+  font-weight: 400;
+  letter-spacing: var(--ls-1);
+}
+.person-reach .reach {
+  letter-spacing: inherit;
+}
+.reach-full {
+  display: block;
+  margin-top: var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  letter-spacing: var(--ls-0);
+}
+.person-about {
+  max-width: var(--w-measure);
+  margin: 0;
+  padding: var(--sp-8);
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+}
+.person-about + .tile-rows {
+  border-top: 1px solid var(--line);
+}
+.person-roles > li,
+.person-duties > li,
+.person-places > li,
+.person-sources > li {
+  display: grid;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-8);
+  padding: var(--sp-5) var(--sp-8);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.person-roles > li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.person-roles + .person-duties {
+  border-top: 1px solid var(--line);
+}
+.person-roles a {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.person-duties > li {
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
+}
+.duty-on {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.duty-what a {
+  color: var(--text);
+}
+/* One source of what somebody has to do, folded under its name. */
+.duty-group {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: var(--sp-5) var(--sp-8);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.duty-group:hover {
+  background: var(--bg-soft);
+}
+.duty-group svg {
+  align-self: center;
+  color: var(--text-3);
+  transition: transform var(--dur-2) var(--ease-in-out);
+}
+.duty-group[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.duty-group .count {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.person-duties + .duty-groups,
+.duty-groups .person-duties {
+  border-top: 1px solid var(--line);
+}
+.duty-more {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.person-places > li {
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+}
+.place-when,
+.place-told {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.person-places [data-when="now"] .place-when {
+  color: var(--accent);
+}
+.person-places [data-when="next"] .place-when {
+  color: var(--warn);
+}
+.place-as {
+  margin-left: var(--sp-5);
+}
+.person-places [data-when="past"] .place-as {
+  color: var(--text-2);
+}
+.person-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--sp-8);
+  margin: 0;
+  padding: var(--sp-8);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+}
+.person-facts dt {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.person-facts dd {
+  margin: 0;
+}
+.person-sources > li {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sp-4);
+}
+.person-sources svg {
+  align-self: center;
+  color: var(--text-4);
+}
+.person-sources a {
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.person-sources time {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.maybe-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-5) var(--sp-8);
+  font-size: var(--fs-ui);
+}
+.maybe-row .unit-path {
+  display: block;
+  font-size: var(--fs-small);
+}
+.maybe-row a {
+  color: var(--text);
+  font-weight: 500;
+}
+.maybe-ask {
+  display: flex;
+  gap: var(--sp-3);
+}
+.person-settled {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-8) 0 0;
+  padding: 0 var(--sp-8);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  list-style: none;
+}
+.person-settled li {
+  display: flex;
+  gap: var(--sp-5);
+}
+.folk-side {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.folk-side a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: var(--h-2);
+  padding: var(--sp-3) var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.folk-side a:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+.folk-side a > span:last-child {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folk-ways {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-3);
+}
+.folk-ways a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+/* What words go by here, opening between the tiles: the room beside it opens with it. */
+.tile + .folk-other > .reveal-in {
+  padding-top: var(--sp-8);
+}
+.folk-other:not(.tile + *) > .reveal-in {
+  padding-bottom: var(--sp-8);
+}
+.tile-empty > span {
+  display: block;
+  margin-top: var(--sp-2);
+}
+
+@media (max-width: 1100px) {
+  .people-body {
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: var(--sp-8);
+  }
+}
+@media (max-width: 860px) {
+  .people-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .people-tree {
+    position: static;
+    max-height: 15rem;
+  }
+  /* What was found comes right under the words for it. */
+  .people-tree[data-aside] {
+    display: none;
+  }
+}

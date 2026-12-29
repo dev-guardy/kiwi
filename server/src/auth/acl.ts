@@ -21,6 +21,9 @@ import { randomId, shortHash } from '../util/ids.ts';
  *   space itself, and nobody holds it by being who they are, an administrator who reads everything no more than anyone:
  *   a request made inside the space is given a viewer who holds that audience and no other (inSpace). So what is in a
  *   space is never among the wiki's own, and what is in the wiki never among a space's.
+ * - A source may be worked from and not shown (keptAudience): it is given an audience of its own, which whoever brought
+ *   it in and an administrator who reads everything hold, so every place that shows a source keeps it back by the one
+ *   test below. What is written from it is for the readers it would have had (readersOf).
  * - A viewer is reduced to: the set of audience ids they satisfy, and a clearance.
  *   `canSee` is then a subset test plus a level comparison. The same test is pushed
  *   into the search engine as a filter, so results are never fetched and then hidden.
@@ -40,6 +43,30 @@ export const ofSpace = (audience: string): boolean => audience.startsWith(SPACE_
 export const notOfSpace = (column: string) =>
   sql`not exists (select 1 from unnest(${sql(column)}) x where left(x, ${SPACE_AUDIENCE.length}) = ${SPACE_AUDIENCE})`;
 
+/** What the id of the audience of a source that is not shown begins with; the readers of what is written from it stand last. */
+const KEPT = 'kept:';
+export const isKept = (audience: string): boolean => audience.startsWith(KEPT);
+/** Those who may read what is written from a source of this audience (in SQL: readers_of, migrations/071_originals.sql). */
+export const readersOf = (audience: string): string =>
+  isKept(audience) ? audience.slice(audience.lastIndexOf(':') + 1) : audience;
+
+/**
+ * SQL fragment: the sources (alias `d`) that are shown to their readers, and not only worked from. Beside the read rule
+ * wherever something written from a source names it, quotes it or leads to it: that reads the same to all (api/kept.ts).
+ */
+export const SHOWN = sql`(d.audience_id = readers_of(d.audience_id))`;
+
+/** The audience of a source that is worked from and not shown: whoever brought it in, if anyone did, and nobody else. */
+export async function keptAudience(readers: string, by: string | null, tx: Tx | typeof sql = sql): Promise<string> {
+  const id = `${KEPT}${by ?? ''}:${readersOf(readers)}`;
+  await tx`insert into audiences (id, key, name, principals) values (${id}, ${audienceKey([id])}, '', ${by ? [`user:${by}`] : ['nobody']})
+           on conflict do nothing`;
+  return id;
+}
+/** The audience a source has when its readers change: kept back as before, or not. */
+export const withReaders = async (audience: string, readers: string, tx: Tx | typeof sql = sql): Promise<string> =>
+  isKept(audience) ? keptAudience(readers, audience.split(':')[1] || null, tx) : readers;
+
 /** What a member of a space may do in it: all of it and who is in it; add, change and take away; read. */
 export type SpaceRole = 'owner' | 'editor' | 'reader';
 
@@ -54,6 +81,8 @@ export interface Viewer {
   audiences: string[];
   /** An administrator where administrators read everything (settings.ts, adminsRead): holds every audience, at every level. */
   readsAll?: boolean;
+  /** Reads for an assistant (shownOnly): no source that is not shown, whoever it reads for. */
+  shownOnly?: boolean;
   /** Not signed in. Holds only the principal "all", at clearance 0. */
   guest?: boolean;
   /** The request is made inside this space: the viewer holds its audience and no other (inSpace). */
@@ -76,11 +105,21 @@ export interface Guarded {
 export function canSee(viewer: Viewer, item: Guarded): boolean {
   if (item.required_audiences.length === 0) return false; // no rule means no access (fail closed)
   // An audience made since this viewer was looked up is theirs too. What is in a space is read inside it, by them as well.
-  if (viewer.readsAll) return !item.required_audiences.some(ofSpace);
+  if (viewer.readsAll) return !item.required_audiences.some((a) => ofSpace(a) || (viewer.shownOnly && isKept(a)));
   if (item.level > viewer.clearance) return false;
   for (const a of item.required_audiences) if (!viewer.audiences.includes(a)) return false;
   return true;
 }
+
+/**
+ * The same reader without the sources that are not shown. What an assistant is given goes on into its answers, and
+ * those may be read by anyone: the original is opened in the drive, by those who may, and nowhere else.
+ */
+export const shownOnly = (viewer: Viewer): Viewer => ({
+  ...viewer,
+  audiences: viewer.audiences.filter((a) => !isKept(a)),
+  shownOnly: true,
+});
 
 /**
  * Whether what this viewer may read is kept from others: a list says so beside it, so that nobody passes on what they
@@ -130,10 +169,16 @@ export async function loadViewer(userId: string): Promise<Viewer | undefined> {
     isAdmin: u.is_admin,
     clearance: readsAll ? EVERY_LEVEL : u.clearance,
     principals,
-    audiences: auds.map((a) => a.id),
+    audiences: heldOf(auds.map((a) => a.id)),
     ...(readsAll ? { readsAll: true } : {}),
   };
 }
+
+/** Whoever brought a source in reads it while they may read what is made of it. */
+const heldOf = (ids: string[]): string[] => {
+  const own = new Set(ids);
+  return ids.filter((id) => !isKept(id) || own.has(readersOf(id)));
+};
 
 /**
  * The same person inside a space: they read what is in it and nothing else, and those who may change what is in it are
@@ -180,7 +225,7 @@ export async function guestViewer(): Promise<Viewer> {
 export function derivePermission(
   sources: Array<{ audience_id: string; level: number }>,
 ): Guarded & { variant_key: string } {
-  const required = [...new Set(sources.map((s) => s.audience_id))].sort();
+  const required = [...new Set(sources.map((s) => readersOf(s.audience_id)))].sort();
   const level = sources.reduce((m, s) => Math.max(m, s.level), 0);
   return { required_audiences: required, level, variant_key: required.join('+') };
 }
@@ -224,7 +269,9 @@ export function planVariants(
   };
   add(evidenceSources, 0); // the full variant always exists
   for (const vc of viewerClasses) {
-    const readable = evidenceSources.filter((s) => vc.audiences.includes(s.audience_id) && s.level <= vc.clearance);
+    const readable = evidenceSources.filter(
+      (s) => vc.audiences.includes(readersOf(s.audience_id)) && s.level <= vc.clearance,
+    );
     add(readable, vc.users);
   }
   const fullKey = (() => {
@@ -237,7 +284,10 @@ export function planVariants(
   return sorted.slice(0, Math.max(1, maxVariants));
 }
 
-/** Distinct reader classes among enabled users, for variant planning. */
+/**
+ * Distinct reader classes among enabled users, for variant planning and for what the agents read as. A source that is
+ * not shown is worked from like any other, so a class holds it where it may read what is written from it.
+ */
 export async function loadViewerClasses(): Promise<Array<{ audiences: string[]; clearance: number; users: number }>> {
   const rows = await sql<{ audiences: string[]; clearance: number; users: number }[]>`
     with p as (
@@ -247,18 +297,28 @@ export async function loadViewerClasses(): Promise<Array<{ audiences: string[]; 
       where not u.disabled group by u.id
     ), a as (
       select p.id, p.clearance,
-             coalesce((select array_agg(au.id order by au.id) from audiences au where au.principals && p.principals), '{}') as audiences
+             coalesce((select array_agg(au.id order by au.id) from audiences au where au.principals && p.principals and not starts_with(au.id, ${KEPT})), '{}') as audiences
       from p
     )
     select audiences, clearance, count(*)::int as users from a group by audiences, clearance`;
-  if (!config.guestAccess) return rows;
+  const kept = (await sql<{ id: string }[]>`select id from audiences where starts_with(id, ${KEPT}) order by id`).map(
+    (a) => a.id,
+  );
+  const working = (list: typeof rows) =>
+    kept.length
+      ? list.map((r) => ({
+          ...r,
+          audiences: [...r.audiences, ...kept.filter((k) => r.audiences.includes(readersOf(k)))],
+        }))
+      : list;
+  if (!config.guestAccess) return working(rows);
   // Guests are a class of reader too: a page spanning open and members-only material needs a version they can read.
   const guest = await guestViewer();
   const key = [...guest.audiences].sort().join('+');
   const same = rows.find((r) => r.clearance === 0 && [...r.audiences].sort().join('+') === key);
   if (same) same.users += 1;
   else rows.push({ audiences: guest.audiences, clearance: 0, users: 1 });
-  return rows;
+  return working(rows);
 }
 
 /**

@@ -16,10 +16,11 @@ import { canSee, type Viewer } from './acl.ts';
 export async function readableVersions(viewer: Viewer, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const rows = await sql<
-    { id: string; audience_id: string; level: number; marked: string[]; uploaded_by: string | null }[]
+    { id: string; audience_id: string; level: number; marked: string[]; kept: boolean; uploaded_by: string | null }[]
   >`
     select v.id, coalesce(d.audience_id, c.audience_id) as audience_id, coalesce(d.level, c.level) as level,
-           case when d.id is null then v.security else '{}' end as marked, v.uploaded_by
+           case when d.id is null then v.security else '{}' end as marked,
+           d.id is null and not v.original_open as kept, v.uploaded_by
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
     where v.id = any(${[...new Set(ids)]})`;
   return new Set(
@@ -27,10 +28,12 @@ export async function readableVersions(viewer: Viewer, ids: string[]): Promise<S
       .filter(
         (r) =>
           canSee(viewer, { required_audiences: [r.audience_id], level: r.level }) &&
-          (r.marked.length === 0 ||
+          !(r.kept && viewer.shownOnly) &&
+          ((r.marked.length === 0 && !r.kept) ||
             !!viewer.readsAll ||
             (!!viewer.userId && r.uploaded_by === viewer.userId) ||
-            r.marked.some((g) => viewer.principals.includes(`group:${g}`))),
+            // One that will not be shown is its bringer's alone from the start, whatever groups it is marked with.
+            (!r.kept && r.marked.some((g) => viewer.principals.includes(`group:${g}`)))),
       )
       .map((r) => r.id),
   );
@@ -60,7 +63,7 @@ async function readableDocuments(viewer: Viewer, ids: string[]): Promise<Set<str
 
 /** Tasks keyed by an uploaded file, by a source, by a page's topic. */
 const BY_VERSION = new Set(['parse', 'link']);
-const BY_DOCUMENT = new Set(['plan', 'index_document', 'relate', 'profile', 'records']);
+const BY_DOCUMENT = new Set(['plan', 'index_document', 'relate', 'profile', 'records', 'people']);
 /** Rounds over the whole wiki: about nothing in particular, so nothing to hide. */
 const ROUNDS = new Set(['patrol', 'discover', 'organise', 'file', 'post', 'visit']);
 

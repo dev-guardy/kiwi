@@ -97,6 +97,12 @@ export const files = {
   'files.check.policy.write': 'Writing',
   'files.check.policy.publish': 'Publishing',
 
+  'files.shown': 'Show the original',
+  'files.shown.on': 'Citations in what is written from it open the original',
+  'files.shown.off': 'Still written from. Neither the file nor its file name is shown',
+  'files.shown.here':
+    'A file that is here already is not sent again, so it stays as it is. An administrator can change that in Sources',
+
   'files.verdict.unsupported': 'Not readable',
   'files.verdict.unreadable': 'Could not be read',
   'files.verdict.duplicate': 'Already here',

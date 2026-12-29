@@ -5,6 +5,7 @@
  */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
+import { usePresence } from '../motion';
 import { keepTogether } from '../typeset';
 import { fmtDate, fmtDateTime, fmtDay, fmtTime, relTime } from '../util';
 import { Lock } from './icons';
@@ -252,5 +253,19 @@ export function Steady({ text }: { text: string }) {
     <span className="steady" data-label={text}>
       <span>{text}</span>
     </span>
+  );
+}
+
+/**
+ * What folds away under its head: a comment with its answers, the rows of a group. Drawn as it stands, without moving (a
+ * thread that grew into place as it loaded would push the reader's place down the page), and eased shut and open from
+ * then on, its row of the grid going to nothing and back. Shut, what it holds leaves the page.
+ */
+export function Folding({ open, children }: { open: boolean; children: ReactNode }) {
+  const { shown } = usePresence(open, 2);
+  return (
+    <div className="folding" data-open={open || undefined} inert={!open || undefined}>
+      <div className="folding-in">{shown && children}</div>
+    </div>
   );
 }

@@ -425,6 +425,8 @@ export interface AccessChange {
     | 'collection.created'
     | 'collection.changed'
     | 'document.secured'
+    | 'document.shown'
+    | 'document.kept_back'
     | 'space.created'
     | 'space.removed'
     | 'space.restored'

@@ -25,6 +25,7 @@ import {
 import { useSession } from '../app';
 import { KiwiMark, KiwiSearching } from '../components/brand';
 import { CasesNamed } from '../components/CasesNamed';
+import { DatesNamed } from '../components/calendar';
 import {
   Accepted,
   Alert,
@@ -42,6 +43,7 @@ import {
 import { KiwiMotion, QueryMotion } from '../components/KiwiMotion';
 import { Pager } from '../components/Pager';
 import { PlaceCard } from '../components/PlaceCard';
+import { PeopleNamed } from '../components/people';
 import { AgentAvatar } from '../components/social';
 import { Empty, KeepJoined, Restricted, Steady, Time } from '../components/ui';
 import { activeLocale, type Key, Rich, useT } from '../i18n';
@@ -1407,6 +1409,8 @@ export function SearchPage() {
     res && res.total > 0
       ? t.n(res.total <= res.hits.length ? 'search.total.exact' : 'search.total', res.total)
       : t('search.total.none');
+  // A person, a case or a table's row answered it: then the search did find something, if no page or source.
+  const told = !!(res?.people || res?.dates || res?.cases || res?.places?.length);
   // A lookup of a known title needs no summary; a question does, where a model is connected to write it.
   const wantAnswer =
     answers &&
@@ -1558,7 +1562,7 @@ export function SearchPage() {
           <div className="results-top">
             {/* How long the search took is for whoever tunes it (the server's log), not for the reader. */}
             <div className="results-meta" role="status">
-              {loading ? t('common.loading') : total}
+              {loading ? t('common.loading') : res.total === 0 && told ? t('search.total.told') : total}
             </div>
             {res.choices && <Narrowing choices={res.choices} params={params} set={set} />}
             {res.searched_for && (
@@ -1620,6 +1624,8 @@ export function SearchPage() {
             <div className="results results-main" inert={loading || undefined} onKeyDown={stepThroughResults}>
               {/* The results are h3s: without the panel's h2 beside them (a guest, a phone) the outline would skip a level. */}
               <h2 className="sr-only">{t('search.list')}</h2>
+              {res.people && <PeopleNamed of={res.people} q={q} />}
+              {res.dates && <DatesNamed of={res.dates} q={q} />}
               {res.cases && <CasesNamed of={res.cases} />}
               {(res.places ?? []).map((p) => (
                 <PlaceCard key={`${p.document_id ?? p.source} ${p.place}`} place={p} />
@@ -1648,7 +1654,7 @@ export function SearchPage() {
                 </details>
               )}
               {v === 'community' && (res.threads ?? []).map((th) => <ThreadResult key={th.id} th={th} />)}
-              {res.hits.length === 0 && (v !== 'community' || (res.threads ?? []).length === 0) && (
+              {res.hits.length === 0 && !told && (v !== 'community' || (res.threads ?? []).length === 0) && (
                 <NoResults
                   q={q}
                   v={v}

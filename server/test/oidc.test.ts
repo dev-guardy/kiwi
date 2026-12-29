@@ -350,10 +350,10 @@ describe.skipIf(!db)('single sign-on through the routes', () => {
     const r = await signIn({
       sub: 'kc-1001',
       preferred_username: 'kim.minsu',
-      name: '김민수 대위',
+      name: '김민수 과장',
       groups: ['운영과', 'staff'],
     });
-    expect((await me(r.session)).body.user).toMatchObject({ login: 'kim.minsu', name: '김민수 대위' });
+    expect((await me(r.session)).body.user).toMatchObject({ login: 'kim.minsu', name: '김민수 과장' });
     expect(await userCount()).toBe(before);
   });
 

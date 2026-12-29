@@ -9,18 +9,20 @@
  * wiki of ten thousand sources is no heavier than that of ten.
  */
 import { Hono } from 'hono';
-import { fullest, restrictedIn, type Viewer } from '../auth/acl.ts';
+import { fullest, restrictedIn, SHOWN, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { viewerScope } from '../search/acl-filter.ts';
 import { keptByScope } from '../util/scoped.ts';
 import { SOURCE_KINDS } from './app-markup.ts';
 import type { Env } from './context.ts';
+import { served } from './kept.ts';
 import { visible } from './views.ts';
 
 export interface WikiSource {
   id: string;
   title: string;
-  document_id: string;
+  /** Its source, and what is known of it: nothing where the source is worked from and not shown. */
+  document_id: string | null;
   issuer: string | null;
   rule_no: string | null;
   /** The kinds its reading gave it, most likely first ("regulation", "report"): what it is grouped by. */
@@ -150,7 +152,8 @@ async function readContents(viewer: Viewer): Promise<Contents> {
       where t.kind = 'concept' and t.status = 'active' and ${readable(viewer, 'a')}
       order by a.inlinks desc, a.title limit ${CONCEPTS}`,
     sql<WikiFront['across']>`
-      select a.id, a.title, t.page_kind, cardinality(r.evidence_document_ids) as sources, a.updated_at,
+      select a.id, a.title, t.page_kind, 
+             (select count(*)::int from documents d where d.id = any(r.evidence_document_ids) and ${SHOWN}) as sources, a.updated_at,
              ${restrictedIn(viewer, 'a')} as restricted,
              left(nullif(btrim(a.summary), ''), ${SUMMARY_CHARS + 80}) as summary
       from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
@@ -162,11 +165,12 @@ async function readContents(viewer: Viewer): Promise<Contents> {
       where t.kind in ('doc', 'section', 'concept', 'changes', 'synthesis') and t.status = 'active' and ${readable(viewer, 'a')}`,
   ]);
   const { kinds, under } = kindsOf(sources.map((s) => s.own));
+  const leads = await served(across.map((p) => p.summary));
   return {
     sources: sources.map((s) => ({ id: s.id, kind: under.get(kindNamed(s.own)) ?? 'other' })),
     kinds,
     concepts,
-    across: across.map((p) => ({ ...p, summary: clipped(p.summary) })),
+    across: across.map((p, i) => ({ ...p, summary: clipped(leads[i]!) })),
     counts: { sources: sources.length, pages: counts?.pages ?? 0, concepts: counts?.concepts ?? 0 },
   };
 }
@@ -175,7 +179,8 @@ async function readContents(viewer: Viewer): Promise<Contents> {
 async function sourceRows(viewer: Viewer, ids: string[]): Promise<WikiSource[]> {
   if (ids.length === 0) return [];
   const rows = await sql<WikiSource[]>`
-    select a.id, a.title, t.document_id, d.issuer, d.rule_no, coalesce(p.kinds, '{}') as kinds, a.updated_at,
+    select a.id, a.title, case when ${SHOWN} then t.document_id end as document_id,
+           case when ${SHOWN} then d.issuer end as issuer, case when ${SHOWN} then d.rule_no end as rule_no, coalesce(p.kinds, '{}') as kinds, a.updated_at,
            (select count(*)::int from articles x join topics xt on xt.id = x.topic_id
             where xt.document_id = t.document_id and xt.status = 'active' and ${readable(viewer, 'x')}) as pages,
            left(nullif(btrim(a.summary), ''), ${SUMMARY_CHARS + 80}) as summary,
@@ -185,10 +190,11 @@ async function sourceRows(viewer: Viewer, ids: string[]): Promise<WikiSource[]> 
     left join document_profiles p on p.version_id = d.current_version_id
     left join lateral (${lastEditor}) ed on true
     where a.id = any(${ids}) and t.status = 'active' and ${readable(viewer, 'a')}`;
-  const by = new Map(rows.map((r) => [r.id, r]));
+  const leads = await served(rows.map((r) => r.summary));
+  const by = new Map(rows.map((r, i) => [r.id, { ...r, summary: clipped(leads[i]!) }]));
   return ids.flatMap((id) => {
     const r = by.get(id);
-    return r ? [{ ...r, summary: clipped(r.summary) }] : [];
+    return r ? [r] : [];
   });
 }
 

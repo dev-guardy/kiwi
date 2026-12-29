@@ -9,6 +9,7 @@ import { isHollow, mendTables } from '../amend.ts';
 import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, spreadDates } from '../markup.ts';
 import { isLabel } from '../shape.ts';
 import type { Built, Prior } from './types.ts';
+import { type UnitsOf, unitRow } from './unit-rows.ts';
 
 export const CITE = /\[@[a-z0-9_]+\]/g;
 
@@ -111,7 +112,7 @@ const ACROSS_MAX = 8;
  */
 export function inheritCites(
   lines: string[],
-  passages: ReadonlyArray<{ id: string; text: string; document_id?: string }> = [],
+  passages: ReadonlyArray<UnitsOf & { document_id?: string }> = [],
 ): string[] {
   const out = [...lines];
   // Cells compared with spacing, thousands separators and emphasis evened out.
@@ -215,7 +216,7 @@ export function inheritCites(
       // and a spreadsheet's page lost its whole table.
       for (const r of rows) {
         if (citesOf(out[r]).length) continue;
-        const holder = holderOf(out[r]!);
+        const holder = holderOf(out[r]!) ?? unitRow(out[r]!, passages)?.id;
         if (holder) out[r] = setCites(out[r]!, [holder]);
       }
       // A table that sets sources side by side (a column or a row to each) has no passage that holds a whole

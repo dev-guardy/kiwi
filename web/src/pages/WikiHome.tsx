@@ -22,7 +22,8 @@ import '../social.css';
 interface Source {
   id: string;
   title: string;
-  document_id: string;
+  /** Null where the source is not shown: the page is the wiki's own. */
+  document_id: string | null;
   issuer: string | null;
   rule_no: string | null;
   kinds: string[];

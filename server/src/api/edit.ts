@@ -15,6 +15,7 @@ import {
 } from '../compile/markup.ts';
 import { REJECT_CODES, type RejectCode, reasonText } from '../compile/proposals.ts';
 import { followLocks, lockSection, unlockSection } from '../compile/section-locks.ts';
+import { withoutUnshown, withUnshown } from '../compile/unshown.ts';
 import { storeRevision } from '../compile/write/publish.ts';
 import { LOCAL_EMBED, RAW_EMBED, words } from '../content/index.ts';
 import { sql } from '../db.ts';
@@ -24,6 +25,7 @@ import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { pageAi } from './ai-view.ts';
 import { type Ctx, type Env, refuse } from './context.ts';
+import { keptPassages, sayable, unshownIn } from './kept.ts';
 import { segmentsByIds, shortTitle, shortTitles } from './views.ts';
 
 /**
@@ -87,15 +89,20 @@ async function articleFor(viewer: Viewer, id: string): Promise<ArticleRow | unde
   return a && a.status !== 'retired' && a.current_revision_id && canSee(viewer, a) ? a : undefined;
 }
 
-/** A revision of the page by id or number; an older one may rest on sources this viewer cannot read. */
+/**
+ * A revision of the page by id or number; an older one may rest on sources this viewer cannot read, or name one that is
+ * no longer shown. `opened`: the one an edit was begun on, which its writer has before them already.
+ */
 async function revisionFor(
   viewer: Viewer,
   articleId: string,
   by: { id: string } | { seq: number },
+  opened = false,
 ): Promise<RevisionRow | undefined> {
   const [r] = await sql<RevisionRow[]>`
     select id, seq, title, summary, body, meta, evidence_segment_ids, evidence_document_ids, required_audiences, level, input_hash, stats, author_type, author_name
-    from revisions where article_id = ${articleId} and ${'id' in by ? sql`id = ${by.id}` : sql`seq = ${by.seq}`}`;
+    from revisions r where article_id = ${articleId} and ${'id' in by ? sql`id = ${by.id}` : sql`seq = ${by.seq}`}
+      and (${opened} or id = (select current_revision_id from articles where id = ${articleId}) or ${sayable('r')})`;
   return r && canSee(viewer, r) ? r : undefined;
 }
 
@@ -104,14 +111,20 @@ async function revisionFor(
  * the order a reader meets them, then those the page has gained since. Later revisions
  * only ever add to the end, so a number written during the edit keeps its meaning.
  */
-function numbering(...revisions: RevisionRow[]): string[] {
+async function numbering(...revisions: RevisionRow[]): Promise<string[]> {
   // A set keeps the order in which ids were first added.
   const ids = new Set<string>();
   for (const r of revisions) {
     for (const id of [...citedIds(`${r.summary}\n${r.body}`), ...r.evidence_segment_ids]) ids.add(id);
   }
-  return [...ids];
+  // A source that is worked from and not shown (kept.ts) is not on the list. Nobody is told that there is one, and what
+  // cites it is put back when the edit is saved.
+  const kept = await keptPassages([...ids]);
+  return [...ids].filter((id) => !kept.has(id));
 }
+
+/** What of a revision's text this editor is not shown. */
+const unshownOf = (r: RevisionRow) => unshownIn([r.summary, r.body], r.meta?.amendments);
 
 /** "[3]" or "[3, 5]" standing by itself, with the backslash that makes it plain text when there is one. */
 const BRACKETED = /(\\)?(?<!\[)\[(\d+(?:\s*[,，]\s*\d+)*)\](?![(\]])/g;
@@ -183,6 +196,8 @@ async function sourcesOf(ids: string[]) {
 async function editorView(viewer: Viewer, a: ArticleRow, r: RevisionRow, ids: string[]) {
   const numberOf = new Map(ids.map((id, i) => [id, i + 1]));
   const local = (t: string) => toEditor(t, (id) => numberOf.get(id));
+  const unshown = await unshownOf(r);
+  const body = withoutUnshown(r.body, unshown);
   return {
     id: a.id,
     title: a.title,
@@ -192,10 +207,10 @@ async function editorView(viewer: Viewer, a: ArticleRow, r: RevisionRow, ids: st
     is_current: r.id === a.current_revision_id,
     author_name: nameShown(viewer, r.author_name),
     author_type: r.author_type,
-    summary: local(r.summary),
-    body: local(r.body),
+    summary: local(withoutUnshown(r.summary, unshown)),
+    body: local(body),
     sources: await sourcesOf(ids),
-    human: locate(standing(r.meta, r.body), r.meta?.human_stale, r.body).map(({ line, by, seq }) => ({
+    human: locate(standing(r.meta, body), r.meta?.human_stale, body).map(({ line, by, seq }) => ({
       line,
       by: nameShown(viewer, by),
       seq,
@@ -311,7 +326,7 @@ edit.get('/:id/source', async (c) => {
     if (!x) return refuse(c, 404, 'edit.noRevision');
     after.push(x);
   }
-  return c.json(await editorView(viewer, a, r, numbering(...after, r)));
+  return c.json(await editorView(viewer, a, r, await numbering(...after, r)));
 });
 
 /**
@@ -338,7 +353,7 @@ edit.post('/:id/edit', async (c) => {
     return refuse(c, 400, 'edit.tooLong', { label: 'field.lead', max: MAX.summary.toLocaleString(c.get('locale')) });
   if (note.length > MAX.note) return refuse(c, 400, 'edit.tooLong', { label: 'field.editSummary', max: MAX.note });
 
-  const base = await revisionFor(viewer, a.id, { id: b.base_revision_id });
+  const base = await revisionFor(viewer, a.id, { id: b.base_revision_id }, true);
   const current = await revisionFor(viewer, a.id, { id: a.current_revision_id! });
   if (!base || !current) return refuse(c, 404, 'error.notFound');
   // Newer revisions the editor was shown after a conflict, oldest first. Each added its sources to the end of the list.
@@ -347,11 +362,11 @@ edit.post('/:id/edit', async (c) => {
     : [];
   const seen: RevisionRow[] = [];
   for (const id of seenIds) {
-    const r = await revisionFor(viewer, a.id, { id });
+    const r = await revisionFor(viewer, a.id, { id }, true);
     if (!r) return refuse(c, 400, 'error.badRequest');
     seen.push(r);
   }
-  const ids = numbering(base, ...seen);
+  const ids = await numbering(base, ...seen);
   const conflict = async () => {
     const fresh = await articleFor(viewer, a.id);
     const now = fresh ? await revisionFor(viewer, a.id, { id: fresh.current_revision_id! }) : undefined;
@@ -361,7 +376,7 @@ edit.post('/:id/edit', async (c) => {
       409,
       'edit.conflict',
       {},
-      { conflict: await editorView(viewer, fresh, now, numbering(base, ...seen, now)) },
+      { conflict: await editorView(viewer, fresh, now, await numbering(base, ...seen, now)) },
     );
   };
   // The page moved on since the editor opened it, and the editor has not been shown where it is now.
@@ -383,8 +398,14 @@ edit.post('/:id/edit', async (c) => {
   const knownMarks = new Set((current.meta?.amendments ?? []).map((m) => m.id));
   if (markIds(text.text).some((id) => !knownMarks.has(id)) || markIds(lead.text).length > 0)
     return refuse(c, 400, 'edit.unknownMark');
+  // Written over the text without the marks of what this editor is not shown: those go back where they stood.
+  const unshown = await unshownOf(current);
+  if (sentSummary !== null) lead.text = withUnshown(current.summary, unshown, lead.text);
   // Saved exactly as stored where nothing but the spacing of line ends differs.
-  const nextBody = text.text === tidyBody(current.body) ? current.body : text.text;
+  const nextBody =
+    text.text === tidyBody(withoutUnshown(current.body, unshown))
+      ? current.body
+      : withUnshown(current.body, unshown, text.text);
 
   const checked = b.checked === true && (!!current.meta?.human_hold || (current.meta?.human_stale?.length ?? 0) > 0);
   if (nextBody === current.body && lead.text === current.summary && !checked) return refuse(c, 400, 'edit.unchanged');

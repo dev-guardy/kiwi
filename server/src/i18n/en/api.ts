@@ -23,6 +23,17 @@ export const api = {
   'api.cases.open': 'Open',
   'api.cases.done': 'Settled',
 
+  // The head of the table of people (api/people.ts).
+  'api.calendar.name': 'KiWi calendar',
+  'api.calendar.by': 'Due: {what}',
+  'api.people.name': 'Name',
+  'api.people.unit': 'Unit',
+  'api.people.post': 'Post',
+  'api.people.rank': 'Rank',
+  'api.people.phone': 'Phone',
+  'api.people.email': 'Email',
+  'api.people.about': 'Looks after',
+
   'auth.tooMany': 'Too many attempts. Try again in a minute.',
   'auth.wrong': 'The ID or password is incorrect.',
   'auth.forbidden': 'This request is not allowed.',
@@ -39,7 +50,8 @@ export const api = {
   'auth.guest': 'Guest',
   'setup.done': 'This KiWi has an administrator already. Sign in instead.',
 
-  'answer.limited': 'Too many questions in a short time. Try again in a minute, or sign in to ask without a limit.',
+  'answer.limited': 'Too many questions in a short time. Try again in a minute.',
+  'answer.limitedGuest': 'Too many questions in a short time. Try again in a minute, or sign in to ask more.',
   'answer.failed': 'The answer could not be written.',
 
   'note.empty': 'Enter the text of the note.',
@@ -130,6 +142,7 @@ export const api = {
   'field.model': 'Model',
   'field.login': 'ID',
   'field.name': 'Name',
+  'field.person': 'Person',
   'field.clearance': 'Level',
   'field.isAdmin': 'Administrator',
   'field.disabled': 'Suspended',

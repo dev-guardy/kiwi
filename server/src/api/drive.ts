@@ -17,7 +17,7 @@ import { sql } from '../db.ts';
 import { moveToCollection } from '../drive/collections.ts';
 import { filing, filingWaits, queueFiling } from '../drive/librarian.ts';
 import { FOLDER_DEPTH_MAX } from '../drive/plan.ts';
-import { setSecurity } from '../drive/security.ts';
+import { setSecurity, setShown } from '../drive/security.ts';
 import {
   DriveRefusal,
   describeFolder,
@@ -720,6 +720,24 @@ drive.post('/security', async (c) => {
   if (seen?.n !== documents.length) return refuse(c, 404, 'error.notFound');
   const groups = (await knownGroups(ids(b.security))).map((g) => g.id);
   const r = await setSecurity(viewer, documents, groups);
+  readRightsChanged();
+  forgetKept();
+  return c.json(r);
+});
+
+/**
+ * Whether sources are shown, or only worked from: `{"documents": [...], "shown": false}`. The wiki, the blog and the
+ * community are written from one that is not as from any other, and nothing in them names it, quotes it or leads to it.
+ */
+drive.post('/shown', async (c) => {
+  const viewer = c.get('viewer');
+  const b = await body(c);
+  const documents = ids(b.documents);
+  if (documents.length === 0 || typeof b.shown !== 'boolean') return refuse(c, 400, 'error.badRequest');
+  const [seen] = await sql<{ n: number }[]>`
+    select count(*)::int as n from documents d where d.id = any(${documents}) and ${documentVisible(viewer)}`;
+  if (seen?.n !== documents.length) return refuse(c, 404, 'error.notFound');
+  const r = await setShown(viewer, documents, b.shown);
   readRightsChanged();
   forgetKept();
   return c.json(r);

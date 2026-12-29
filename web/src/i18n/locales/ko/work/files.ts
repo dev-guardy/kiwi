@@ -98,6 +98,11 @@ export const files: Record<keyof typeof en, string> = {
   'files.check.policy.write': '글 쓰기',
   'files.check.policy.publish': '게시',
 
+  'files.shown': '원문 공개',
+  'files.shown.on': '이 파일로 쓴 글의 출처에서 원문을 열 수 있음',
+  'files.shown.off': '내용은 글에 그대로 쓰고, 원문과 파일 이름은 나오지 않음',
+  'files.shown.here': '이미 있는 파일은 다시 보내지 않으므로 공개 여부도 그대로. 관리자가 자료 화면에서 바꿀 수 있음',
+
   'files.verdict.unsupported': '읽을 수 없음',
   'files.verdict.unreadable': '읽지 못함',
   'files.verdict.duplicate': '이미 있음',

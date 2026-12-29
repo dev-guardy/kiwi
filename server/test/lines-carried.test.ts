@@ -20,7 +20,71 @@ const rule = [
   '다만 부득이한 사유가 있으면 10일의 범위에서 한 차례 연장할 수 있다.',
 ].join('\n');
 
+describe('a passage that lists people', () => {
+  const ev = (more: object) => ({
+    id: 'seg_a',
+    document_id: 'doc_a',
+    label: 'Directory',
+    path: [],
+    text: [
+      '| Division | Surname | First name | Post |',
+      '|---|---|---|---|',
+      '| Finance | Walsh | Vera | Finance Director |',
+      '| Finance | Novak | Susan | Accounts Payable Manager |',
+      'Between 18:00 and 08:00 the switchboard forwards every call to the duty engineer.',
+    ].join('\n'),
+    shown: '',
+    tokens: 80,
+    role: 'current' as const,
+    ...more,
+  });
+  const page = 'The directory gives the division, surname, first name and post of each.[@seg_a]';
+
+  it('is owed by a page for all but the lines of its people', () => {
+    const missing = (e: ReturnType<typeof ev>) => findGaps(page, '', [e]).flatMap((g) => g.lines);
+    expect(missing(ev({}))).toContain('| Finance | Novak | Susan | Accounts Payable Manager |');
+    expect(missing(ev({ lists: ['Vera Walsh', 'Susan Novak'] }))).toEqual([
+      'Between 18:00 and 08:00 the switchboard forwards every call to the duty engineer.',
+    ]);
+    expect(carriedBy(page, '', [ev({ lists: ['Vera Walsh', 'Susan Novak'] })])).toEqual({ lines: 1, carried: 0 });
+  });
+
+  it('is not asked for at all where it holds nothing but telephone numbers', () => {
+    const bare = ev({ label: 'Telephone', text: 'Telephone\n- 020 7946 1000' });
+    expect(findGaps('The office is open.', '', [bare])).toEqual([]);
+    // Whose they are may be said, and saying it is enough.
+    const useful = ev({ label: 'Useful numbers', text: 'Useful numbers\n- Reception: 020 7946 1000' });
+    expect(findGaps('The office is open.', '', [useful])).toHaveLength(1);
+    expect(findGaps('Useful numbers are listed for Reception.[@seg_a]', '', [useful])).toEqual([]);
+    const post = ev({
+      label: 'Post room',
+      text: 'Post room\nParcels are handed out in the morning. Call 020 7946 1000.',
+    });
+    expect(findGaps('The office is open.', '', [post])).toHaveLength(1);
+  });
+});
+
 describe('the lines of a passage a page carries', () => {
+  it('asks for no telephone number or address, which a page may not hold, and for what stands beside it', () => {
+    const line = 'Chief People Officer: Amara Ito, 020 7946 1240, aito@larkfield.example';
+    expect(linesCarried(line, 'The Chief People Officer is Amara Ito.').missing).toEqual([]);
+    expect(linesCarried(line, 'The department recruits.').missing).toHaveLength(1);
+    expect(linesCarried('020 7946 1240', 'The department recruits.').lines).toBe(0);
+  });
+
+  it('asks for no head of a table told in sentences, and knows a date however it is written', () => {
+    const table =
+      '| 할 일 | 맡은 사람 | 기한 |\n|---|---|---|\n| 매출 자료 정리 | 김민수 사원(해외사업팀) | 2027. 1. 8. |';
+    expect(linesCarried(table, '매출 자료 정리는 해외사업팀 김민수 사원이 2027년 1월 8일까지 한다.').missing).toEqual(
+      [],
+    );
+    expect(linesCarried(table, '매출 자료 정리는 해외사업팀 김민수 사원이 한다.').missing).toHaveLength(1);
+    // Told by the figures under it where the passage has no rule; of a table of words alone, any row may be the first.
+    const bare = '| 맡은 업무의 이름 | 맡은 사람의 이름 | 마치는 날 |\n| 매출 자료 정리 | 김민수 사원 | 2027. 1. 8. |';
+    expect(linesCarried(bare, '매출 자료 정리는 김민수 사원이 2027년 1월 8일까지 한다.').missing).toEqual([]);
+    expect(linesCarried(bare.replace('2027. 1. 8.', '연초'), '자료 정리').missing).toHaveLength(2);
+  });
+
   it('asks for no paper size printed at the foot of a form, and for one that is a rule', () => {
     const lines = (text: string) => linesCarried(text, '없음').missing;
     expect(
@@ -84,9 +148,9 @@ describe('the lines of a passage a page carries', () => {
       table,
       '최저자본금은 시중은행 1,000억원, 지방은행 250억원이고 비금융주력자 한도는 시중은행 4%, 지방은행 15%이다.[@seg_t] 구분별 최저자본금과 비금융주력자 한도는 다음과 같다.[@seg_t]',
     );
-    expect(c.rows).toBe(4);
+    expect(c.rows).toBe(3);
     // The row of the internet banks was left out: its 34% is nowhere.
-    expect(c.rowsCarried).toBe(3);
+    expect(c.rowsCarried).toBe(2);
     expect(c.missing).toEqual(['| 인터넷은행 | 250억원 | 34% |']);
   });
 

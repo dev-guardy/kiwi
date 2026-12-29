@@ -15,7 +15,7 @@ import { type ProfileSegment, readingOf } from '../ingest/profile-reading.ts';
 import { chatJson, TruncatedError } from '../llm/client.ts';
 import type { DocumentHeader } from '../segment/segmenter.ts';
 import { describeColumn } from '../tables/reckon.ts';
-import { type TablePassage, type WholeTable, wholeTables } from '../tables/whole.ts';
+import { SHEETS, type TablePassage, type WholeTable, wholeTables } from '../tables/whole.ts';
 import { mapLimit } from '../util/concurrency.ts';
 import { rowCells } from '../util/table.ts';
 import { normForHash, normName } from '../util/text.ts';
@@ -95,8 +95,10 @@ type Register = z.infer<typeof Register>;
 /** The cases an edition reports. */
 export async function readCases(versionId: string, taskId?: string): Promise<CasesRead | undefined> {
   // Under its own heading: one that an earlier reading named by its case would be read for that case again.
-  const [v] = await sql<{ title: string | null; filename: string; meta: { header?: DocumentHeader } | null }[]>`
-    select coalesce(meta -> 'titles' ->> 'was', title) as title, filename, meta from document_versions where id = ${versionId}`;
+  const [v] = await sql<
+    { title: string | null; filename: string; format: string; meta: { header?: DocumentHeader } | null }[]
+  >`
+    select coalesce(meta -> 'titles' ->> 'was', title) as title, filename, format, meta from document_versions where id = ${versionId}`;
   if (!v) return undefined;
   const all = await sql<Passage[]>`
     select vs.segment_id, vs.ordinal, s.kind, vs.label, vs.path, s.text, s.tokens, vs.page_start, vs.page_end
@@ -107,7 +109,7 @@ export async function readCases(versionId: string, taskId?: string): Promise<Cas
     return { cases: [], unread: 0, anyTitle: false };
   const title = v.title ?? v.filename;
 
-  const { cases: rows, held } = await fromRegisters(title, all, taskId);
+  const { cases: rows, held } = await fromRegisters({ title, sheets: SHEETS.includes(v.format) }, all, taskId);
   const rest = all.filter((p) => p.kind !== 'rows' && !held.has(p.segment_id) && p.text.trim());
   const { shown, unread } = await toRead(title, rest, taskId);
   const windows = windowsOf(shown);
@@ -357,13 +359,19 @@ const both = (a: Case, b: Case): Case => ({
 
 /** The rows of the long tables that are registers of cases; and the passages of every long table, which hold no other case. */
 async function fromRegisters(
-  title: string,
+  source: { title: string; sheets: boolean },
   passages: Passage[],
   taskId?: string,
 ): Promise<{ cases: Case[]; held: Set<string> }> {
   const told: TablePassage[] = passages
     .filter((p) => p.kind !== 'figure')
-    .map((p) => ({ segment_id: p.segment_id, label: p.label, page: p.page_start ?? null, text: p.text }));
+    .map((p) => ({
+      segment_id: p.segment_id,
+      label: p.label,
+      // A page of a document is cut where the paper ends, and a register goes on over it.
+      page: source.sheets ? (p.page_start ?? null) : null,
+      text: p.text,
+    }));
   const tables = wholeTables(told, words.parse.rowsLeftOut).filter((t) => t.rows.length >= REGISTER_ROWS);
   const held = new Set<string>();
   const cases = await mapLimit(tables, AT_ONCE, async (t) => {
@@ -377,7 +385,7 @@ async function fromRegisters(
         purpose: PURPOSE,
         system: u.system,
         user: u.user({
-          title,
+          title: source.title,
           table: [t.sheet, t.title].filter(Boolean).join(' · '),
           total: t.rows.length,
           columns: t.columns

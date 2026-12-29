@@ -22,6 +22,15 @@ export const api: Record<keyof typeof en, string> = {
   'api.cases.source': '원문',
   'api.cases.open': '처리 전',
   'api.cases.done': '처리함',
+  'api.calendar.name': 'KiWi 일정',
+  'api.calendar.by': '{what} 마감',
+  'api.people.name': '이름',
+  'api.people.unit': '소속',
+  'api.people.post': '직책',
+  'api.people.rank': '직급',
+  'api.people.phone': '전화',
+  'api.people.email': '이메일',
+  'api.people.about': '담당 업무',
 
   'auth.tooMany': '시도가 너무 많음. 잠시 후 다시 시도',
   'auth.wrong': '아이디 또는 비밀번호가 올바르지 않음',
@@ -39,7 +48,8 @@ export const api: Record<keyof typeof en, string> = {
   'auth.guest': '손님',
   'setup.done': '이미 관리자가 있는 KiWi. 로그인 필요',
 
-  'answer.limited': '짧은 시간에 질문이 너무 많음. 잠시 후 다시 시도. 로그인하면 제한 없음',
+  'answer.limited': '짧은 시간에 질문이 너무 많음. 잠시 후 다시 시도',
+  'answer.limitedGuest': '짧은 시간에 질문이 너무 많음. 잠시 후 다시 시도. 로그인하면 더 많이 물을 수 있음',
   'answer.failed': '답변을 만들지 못함',
 
   'note.empty': '내용 입력 필요',
@@ -122,6 +132,7 @@ export const api: Record<keyof typeof en, string> = {
   'field.model': '모델',
   'field.login': '아이디',
   'field.name': '이름',
+  'field.person': '사람',
   'field.clearance': '열람 등급',
   'field.isAdmin': '관리자 여부',
   'field.disabled': '사용 중지 여부',

@@ -3,6 +3,7 @@
  * earlier reading or edition left, and their themes named (themes.ts). Queued when a source is linked, and by the patrol
  * for editions read by an older reading or never (`queueDueRecords`).
  */
+import { readersOf } from '../auth/acl.ts';
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { applyDisplay, followRename } from '../ingest/identity.ts';
@@ -53,7 +54,7 @@ export async function recordsTask(payload: Record<string, unknown>, task: { id?:
   await followRename(renamed);
   // Papers on one form look like editions of one source until it is known that each tells a case of its own (apart.ts).
   if (read.cases.length === 1) await enqueue('relate', documentId, { documentId }, { priority: BAND.plan });
-  if (read.cases.length) await queueThemes(d.audience_id, d.level);
+  if (read.cases.length) await queueThemes(readersOf(d.audience_id), d.level);
   return { cases: read.cases.length, unread: read.unread, ...(renamed ? { title: renamed.to } : {}) };
 }
 

@@ -1,0 +1,406 @@
+/* Something with a day (components/calendar.tsx), and the calendar it stands in (pages/Calendar.tsx). */
+
+/* When in the day, what with whose and where under it, and the source that says so. Where no day stands over it
+   (.next), its day comes first and its hour last. */
+.entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) fit-content(14rem);
+  align-items: baseline;
+  gap: 0 var(--sp-6);
+  padding: var(--sp-3) var(--sp-8) var(--sp-3) var(--sp-4);
+  border-radius: var(--r-1);
+}
+.entry:has(> .entry-what > a):hover {
+  background: var(--bg-soft);
+}
+.entry-time {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.entry-time[data-deadline] {
+  color: var(--warn);
+}
+.entry-name {
+  color: var(--text);
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.entry-name:hover {
+  text-decoration: none;
+}
+/* The whole row is the way to the source; a person or a unit in it is a way of its own. */
+.entry-what > a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+/* A dot before each, the first of a line cut off with what is left of the text's edge: none is left hanging at the end of one. */
+.entry-more {
+  --dot: calc(2 * var(--sp-3) + var(--sp-2));
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: calc(-1 * var(--dot));
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  clip-path: inset(calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)) var(--dot));
+}
+.entry-more > ::before {
+  display: inline-block;
+  width: var(--dot);
+  color: var(--text-4);
+  text-align: center;
+  content: "·";
+}
+.entry-more a,
+.entry-turns a {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+}
+.entry-more a:hover,
+.entry-turns a:hover {
+  color: var(--text);
+}
+.entry-turns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-10);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.entry-turns > span > span {
+  display: inline-block;
+  margin-right: var(--sp-2);
+  color: var(--text-3);
+}
+.entry-turns > span > span::first-letter {
+  text-transform: uppercase;
+}
+.entry-source {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entry-source:hover {
+  color: var(--text);
+}
+
+.entry.next {
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
+  padding: var(--sp-5) var(--sp-8);
+  border-radius: 0;
+}
+.next-on {
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  font-variant-numeric: tabular-nums;
+}
+.entry.next.skeleton {
+  min-height: calc(2 * 1.25rem + 2 * var(--sp-5));
+}
+@media (max-width: 40rem) {
+  .entry.next {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .entry.next > .entry-what {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .next-on {
+    font-size: var(--fs-small);
+  }
+}
+
+/* The days: the number and its weekday on the left, all that is on it beside them. */
+.agenda {
+  container: agenda / inline-size;
+}
+.agenda-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.agenda-month {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 2;
+  margin: 0;
+  padding: var(--sp-8) var(--sp-8) var(--sp-4);
+  background: var(--bg-raised);
+  font-size: var(--fs-h3);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-1);
+}
+section + section > .agenda-month,
+.agenda-days + section > .agenda-month {
+  border-top: 1px solid var(--line);
+}
+.agenda-days,
+.agenda-days ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agenda-day {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: start;
+  padding: var(--sp-3) 0;
+}
+.agenda-day + .agenda-day {
+  border-top: 1px solid var(--line);
+}
+.agenda-on {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-3) 0 0 var(--sp-8);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-snug);
+  white-space: nowrap;
+}
+.agenda-on b {
+  min-width: 1.5rem;
+  color: var(--text);
+  font-size: var(--fs-h3);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: var(--ls-1);
+  font-variant-numeric: tabular-nums;
+}
+.agenda-day[data-today] .agenda-on,
+.agenda-day[data-today] b {
+  color: var(--accent);
+}
+.agenda-more {
+  padding: var(--sp-6) var(--sp-8);
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.agenda-day.skeleton {
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
+}
+@container agenda (max-width: 44rem) {
+  .entry {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+  .entry-source {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+  }
+}
+@container agenda (max-width: 30rem) {
+  .agenda-day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .entry {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: var(--sp-8);
+  }
+  .entry-source {
+    grid-column: 1;
+  }
+  /* A roster's days are all of one source, and each row is a way to it. */
+  .entry-turns ~ .entry-more,
+  .entry:has(.entry-turns) > .entry-source {
+    display: none;
+  }
+}
+
+/* The days go on for pages, and what is beside them comes along. */
+@media (min-width: 60.0625rem) {
+  .calendar-page .wiki-side {
+    position: sticky;
+    top: calc(var(--header-h) + var(--sp-8));
+    align-self: start;
+    max-height: calc(100vh - var(--header-h) - var(--sp-16));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
+/* A month at a glance. */
+.month-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-left: var(--sp-5);
+}
+.month-bar h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.month-turn {
+  display: grid;
+  place-items: center;
+  width: var(--h-1);
+  height: var(--h-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.month-turn:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.month-turn[data-back] svg {
+  rotate: 180deg;
+}
+.month table {
+  width: 100%;
+  margin-top: var(--sp-3);
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.month :is(th, td) {
+  padding: 0;
+  text-align: center;
+}
+.month th {
+  height: var(--h-1);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+.month td a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--h-2);
+  height: var(--h-2);
+  margin: 0 auto;
+  border-radius: var(--r-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.month td a:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+.month td a[data-marked] {
+  color: var(--text);
+  font-weight: 500;
+}
+.month td a[data-marked]::after {
+  position: absolute;
+  bottom: var(--sp-2);
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--text-4);
+  content: "";
+}
+.month td a[data-today] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.month td a[aria-current] {
+  background: var(--bg-soft);
+}
+
+/* What comes round every week, and under it what is only known to be done so often. */
+.habits {
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0 var(--sp-5);
+  list-style: none;
+}
+.habits > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+/* The days of the week line up, however long the longest is. */
+.habits[data-weekly] {
+  grid-template-columns: fit-content(5rem) minmax(0, 1fr) auto;
+  column-gap: var(--sp-4);
+}
+.habits[data-weekly] > li {
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+.habit-on {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.habit-what a {
+  color: var(--text);
+}
+.habit-what > span {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+/* A line of its own as the units beside it have, its number under theirs. */
+.often > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  list-style: none;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.often > summary::-webkit-details-marker {
+  display: none;
+}
+.often > summary:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+.often > summary > span + span {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.often > summary > svg {
+  color: var(--text-4);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.often[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.often > .habits {
+  padding-block: var(--sp-3) var(--sp-5);
+}
+.calendar-file {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-5);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}

@@ -9,7 +9,7 @@
  *
  * Pure but for loading the classes.
  */
-import { type Guarded, loadViewerClasses, type Viewer } from '../auth/acl.ts';
+import { type Guarded, isKept, loadViewerClasses, readersOf, type Viewer } from '../auth/acl.ts';
 
 export interface ReaderClass {
   audiences: string[];
@@ -30,12 +30,14 @@ export const lensOf = (c: Pick<ReaderClass, 'audiences' | 'clearance'>): Viewer 
 
 /** The classes widest first: the fewest audiences held (what is open to the most), then the lower clearance, then the most people. */
 export function widestFirst(classes: readonly ReaderClass[]): ReaderClass[] {
+  // What is worked from and not shown opens nothing to anyone: it does not make a class narrower.
+  const held = (c: ReaderClass) => c.audiences.filter((a) => !isKept(a)).length;
   return classes
     .filter((c) => c.audiences.length > 0)
     .slice()
     .sort(
       (a, b) =>
-        a.audiences.length - b.audiences.length ||
+        held(a) - held(b) ||
         a.clearance - b.clearance ||
         b.users - a.users ||
         a.audiences.join('+').localeCompare(b.audiences.join('+')),
@@ -89,7 +91,7 @@ export function permissionOf(
   pages: ReadonlyArray<{ required_audiences: string[]; level: number }> = [],
 ): Guarded & { variant_key: string } {
   const required = [
-    ...new Set([...documents.map((d) => d.audience_id), ...pages.flatMap((p) => p.required_audiences)]),
+    ...new Set([...documents.map((d) => readersOf(d.audience_id)), ...pages.flatMap((p) => p.required_audiences)]),
   ].sort();
   const level = Math.max(0, ...documents.map((d) => d.level), ...pages.map((p) => p.level));
   return { required_audiences: required, level, variant_key: required.join('+') };

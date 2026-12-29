@@ -50,7 +50,7 @@ const token = (digits: string) => `{{그림:${digits}}}`;
 
 /**
  * The rows of a passage's tables that hold pictures, every row of them: a page row is matched against the rows
- * without a picture too, so that a row a post held with another runs on in ("겸 통합방위본부장") is that row, and not
+ * without a picture too, so that a row a post held with another runs on in ("겸 재난안전본부장") is that row, and not
  * the row above it with the photograph.
  */
 export function pictureRows(text: string): PictureRow[] {

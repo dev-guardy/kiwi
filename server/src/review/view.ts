@@ -78,6 +78,8 @@ export async function reviewFor(viewer: Viewer, proposalId: string): Promise<Rev
   const items = visible.flatMap((r) => r.items);
   const refs = await passageRefs(viewer, [...new Set(items.flatMap((i) => [...i.evidence, ...i.counter]))]);
   const pick = (ids: string[]) => ids.map((id) => refs.get(id)).filter((x): x is PassageRef => !!x);
+  /** The words of a source are shown to whoever may open it. */
+  const mayQuote = (i: ReviewItem) => i.counter.length === 0 || i.counter.some((id) => refs.has(id));
   return {
     outcome:
       p.review_stage === 'in_review'
@@ -93,7 +95,7 @@ export async function reviewFor(viewer: Viewer, proposalId: string): Promise<Rev
       id: i.id,
       claim: i.claim,
       evidence: pick(i.evidence),
-      ...(i.quote ? { counter: i.quote } : {}),
+      ...(i.quote && mayQuote(i) ? { counter: i.quote } : {}),
       counter_evidence: pick(i.counter),
       ...(i.missing_condition ? { missing_condition: i.missing_condition } : {}),
       ...(i.fix.text ? { suggestion: i.fix.text.replace(CITE, '').trim() } : {}),

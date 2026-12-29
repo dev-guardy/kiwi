@@ -7,5 +7,7 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     env: { CONTENT_LANG: 'ko' },
+    // Some read real files or put a database together: a second alone, and many times that beside everything else.
+    testTimeout: 20_000,
   },
 });

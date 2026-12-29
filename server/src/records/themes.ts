@@ -9,7 +9,8 @@
  * under a handful of areas as well, which say what somebody mostly asks about.
  *
  * A name says what its cases are about, so it belongs to those who read them: each set of readers has its own, made from
- * the cases of the sources they read, and a source given to other readers takes a name of theirs (`dueThemes`).
+ * the cases of the sources they read (or that the wiki works from for them, auth/acl.ts keptAudience), and a source given
+ * to other readers takes a name of theirs (`queueDueThemes`).
  */
 import { z } from 'zod';
 import { prompts } from '../content/index.ts';
@@ -87,9 +88,9 @@ export async function queueThemes(audienceId: string, level: number): Promise<vo
  */
 export async function queueDueThemes(): Promise<number> {
   const due = await sql<{ audience_id: string; level: number }[]>`
-    select distinct d.audience_id, d.level from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
+    select distinct readers_of(d.audience_id) as audience_id, d.level from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
     left join record_themes t on t.id = r.theme_id
-    where t.id is null or t.audience_id <> d.audience_id or t.level <> d.level
+    where t.id is null or t.audience_id <> readers_of(d.audience_id) or t.level <> d.level
     union
     select t.audience_id, t.level from record_themes t join records r on r.theme_id = t.id
     group by 1, 2 having count(distinct t.id) >= ${AREAS_FROM} and count(t.area) = 0`;
@@ -111,7 +112,7 @@ export async function themesTask(payload: Record<string, unknown>, task: { id?: 
   const cases = await sql<Untold[]>`
     select r.id, r.title, r.asked from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
     left join record_themes t on t.id = r.theme_id
-    where d.audience_id = ${audience} and d.level = ${level} and (t.id is null or t.audience_id <> d.audience_id or t.level <> d.level)
+    where readers_of(d.audience_id) = ${audience} and d.level = ${level} and (t.id is null or t.audience_id <> readers_of(d.audience_id) or t.level <> d.level)
     order by r.raised_on nulls last, r.id`;
   const counts = { made: 0 };
   // Those a reply leaves out are asked about once more, together.
@@ -196,7 +197,7 @@ async function oneWordForEach(audience: string, level: number, taskId?: string):
     select r.kind, count(*)::int as n, (array_agg(r.title || coalesce(' (' || r.raised_by || ')', '') order by r.id))[1:${EXAMPLES}] as examples,
            (array_agg(distinct d.title))[1:${EXAMPLES}] as sources
     from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
-    where d.audience_id = ${audience} and d.level = ${level} and r.kind <> '' group by r.kind order by n desc limit ${KINDS_MOST}`;
+    where readers_of(d.audience_id) = ${audience} and d.level = ${level} and r.kind <> '' group by r.kind order by n desc limit ${KINDS_MOST}`;
   if (kinds.length < 2) return;
   const { groups } = await chatJson(
     {
@@ -215,7 +216,7 @@ async function oneWordForEach(audience: string, level: number, taskId?: string):
     if (!g || !same.length) continue;
     await sql`
       update records r set kind = ${g.keep} from documents d
-      where d.id = r.document_id and d.audience_id = ${audience} and d.level = ${level} and r.kind = any(${same})`;
+      where d.id = r.document_id and readers_of(d.audience_id) = ${audience} and d.level = ${level} and r.kind = any(${same})`;
   }
 }
 

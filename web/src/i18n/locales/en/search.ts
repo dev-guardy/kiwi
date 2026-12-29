@@ -25,6 +25,7 @@ export const search = {
   'search.total.exact_other': '{n} results',
   'search.weak': 'Less relevant results ({n})',
   'search.total.none': 'No results',
+  'search.total.told': 'No other pages or sources',
   'search.retyped':
     'Showing results for <b>{searched}</b>. Nothing matched “{q}”, so it was read as if typed on a Korean keyboard.',
   'search.didYouMean': 'Did you mean <a>{term}</a>?',

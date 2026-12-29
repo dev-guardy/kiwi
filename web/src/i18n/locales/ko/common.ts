@@ -55,6 +55,8 @@ export const common: Record<keyof typeof en, string> = {
   'task.relate': '자료 관계 찾기',
   'task.records': '기록 읽기',
   'task.themes': '기록 주제 묶기',
+  'task.people': '사람과 부서 읽기',
+  'task.unname': '비공개 자료 이름 지우기',
   'task.review': '검토',
   'task.organise': '개념 정리',
   'task.file': '자료 폴더 정리',

@@ -51,7 +51,7 @@ export function sentencesOf(text: string): string[] {
     if (ch === '.' && ABBREVIATION.test(text.slice(Math.max(0, i - 8), i))) continue;
     let j = i + 1;
     while (j < text.length && CLOSING.includes(text[j]!)) j++;
-    const marks = /^(?:\[@[a-z0-9_]+\])+/.exec(text.slice(j));
+    const marks = /^(?:\s*(?:\[@[a-z0-9_]+\]|\{\{(?!원문:)[^{}]*\}\}))+/.exec(text.slice(j));
     if (marks) j += marks[0].length;
     const space = /^\s+/.exec(text.slice(j));
     if (!space || j + space[0].length >= text.length) continue;
@@ -115,4 +115,79 @@ export function unaddressed(text: string, known: readonly string[]): string {
       .replace(/(^|[.!?]\s+|\n)님,?\s*/g, '$1')
       .replace(/,\s*님(?=[.!?])/g, '')
   );
+}
+
+/** A line of general knowledge, as an answer marks it. */
+export const GENERAL = /^\s*(?:[-*]\s+)?\[(?:일반|general)\]\s*/i;
+
+/**
+ * A text's lines with each paragraph broken into its sentences, and how to put them back: the checks then weigh one
+ * sentence at a time, and a sentence its passage does not bear out goes alone, not with the paragraph around it. A
+ * heading, a table, a quotation, a passage shown whole and a line of general knowledge stay whole. Pure.
+ */
+export function bySentence(lines: readonly string[]): {
+  units: string[];
+  groups: Array<{ from: number; to: number; prefix: string }>;
+} {
+  const units: string[] = [];
+  const groups: Array<{ from: number; to: number; prefix: string }> = [];
+  for (const line of lines) {
+    const bare = line.trim();
+    const whole =
+      !bare ||
+      /^#{1,6}\s/.test(bare) ||
+      /^\|/.test(bare) ||
+      /^>/.test(bare) ||
+      /^\{\{/.test(bare) ||
+      GENERAL.test(line) ||
+      /^\*\*[^*]+\*\*\s*[:：]?$/.test(bare);
+    const prefix = whole ? '' : (MARKER.exec(line)?.[1] ?? '');
+    const sentences = whole ? [line] : sentencesOf(line.slice(prefix.length));
+    if (sentences.length <= 1) {
+      groups.push({ from: units.length, to: units.length + 1, prefix: '' });
+      units.push(line);
+    } else {
+      groups.push({ from: units.length, to: units.length + sentences.length, prefix });
+      units.push(...sentences);
+    }
+  }
+  return { units, groups };
+}
+
+/**
+ * The lines again from their checked sentences: a paragraph keeps what stood of it, a passage shown whole in place of a
+ * sentence stands on a line of its own, and a paragraph none of whose sentences stood is gone (null). Pure.
+ */
+export function rejoin(
+  checked: ReadonlyArray<string | null>,
+  groups: ReadonlyArray<{ from: number; to: number; prefix: string }>,
+): Array<string | null> {
+  const out: Array<string | null> = [];
+  for (const g of groups) {
+    if (g.to - g.from === 1 && !g.prefix) {
+      out.push(checked[g.from] ?? null);
+      continue;
+    }
+    const kept = checked.slice(g.from, g.to).filter((s): s is string => !!s?.trim());
+    if (kept.length === 0) {
+      out.push(null);
+      continue;
+    }
+    let run: string[] = [];
+    let first = true;
+    const flush = () => {
+      if (!run.length) return;
+      out.push((first ? g.prefix : '') + run.join(' '));
+      first = false;
+      run = [];
+    };
+    for (const s of kept) {
+      if (/^\{\{원문:[a-z0-9_]+\}\}$/.test(s.trim())) {
+        flush();
+        out.push(s.trim());
+      } else run.push(s.trim());
+    }
+    flush();
+  }
+  return out;
 }

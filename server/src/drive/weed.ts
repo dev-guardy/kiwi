@@ -26,7 +26,7 @@
  * `drive.weeding` ('keep').
  */
 import { z } from 'zod';
-import { loadViewerClasses } from '../auth/acl.ts';
+import { isKept, loadViewerClasses } from '../auth/acl.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
@@ -76,7 +76,8 @@ type Classes = Awaited<ReturnType<typeof loadViewerClasses>>;
 const reads = (c: Classes[number], s: { audience_id: string; level: number }) =>
   c.audiences.includes(s.audience_id) && c.clearance >= s.level;
 export const readBySame = (classes: Classes, mine: Source, other: { audience_id: string; level: number }) =>
-  classes.every((c) => !reads(c, mine) || reads(c, other));
+  // One that is shown is not to go for the sake of one that is not.
+  (isKept(mine.audience_id) || !isKept(other.audience_id)) && classes.every((c) => !reads(c, mine) || reads(c, other));
 
 /** Of these sources, those related to another as news, or (`any`) related to another at all, confirmed. */
 async function related(ids: string[], kinds?: string[]): Promise<Set<string>> {

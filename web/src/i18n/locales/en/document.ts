@@ -52,6 +52,8 @@ export const document = {
   'doc.failed.title': 'The source could not be loaded',
   'doc.failed.body': 'The server did not answer.',
   'doc.restricted': 'Restricted',
+  'doc.notShown': 'Not shown',
+  'doc.notShown.hint': 'Only whoever uploaded it and administrators open it. What is written from it does not cite it',
   'doc.format.audio': 'Recording',
   'doc.format.video': 'Video',
   'doc.format.image': 'Picture',

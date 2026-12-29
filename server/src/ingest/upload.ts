@@ -1,3 +1,4 @@
+import { audienceFor } from '../auth/groups.ts';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
@@ -73,6 +74,8 @@ interface UploadInput {
   filedBy?: 'agent' | 'person';
   /** Security groups the source it starts is marked with (drive/security.ts): from the folder it was dropped in, or kept in the trash. */
   security?: string[];
+  /** The source it starts is worked from and not shown (auth/acl.ts, keptAudience). */
+  keptBack?: boolean;
   /**
    * For a web page whose content went back to that of an earlier version of its source
    * (A → B → A): that version. The bytes are taken in again as an edition of their own, so the
@@ -188,12 +191,14 @@ async function registerOne(input: UploadInput, format: FileFormat): Promise<Uplo
   };
   await sql.begin(async (tx) => {
     await tx`
-      insert into document_versions (id, collection_id, filename, format, bytes, sha256, storage_key, uploaded_by, intake, document_id, folder_id, filed_by, security)
+      insert into document_versions (id, collection_id, filename, format, bytes, sha256, storage_key, uploaded_by, intake, document_id, folder_id, filed_by, security, original_open)
       values (${id}, ${input.collectionId}, ${safeName(input.filename)}, ${format}, ${input.data.byteLength}, ${hash}, ${key}, ${input.userId ?? null}, ${tx.json(intake as never)},
               ${input.documentId ?? null},
               -- A folder of this collection, or none: never one of another collection.
               (select f.id from folders f where f.id = ${input.folderId ?? null} and f.collection_id = ${input.collectionId}),
-              ${input.filedBy ?? (input.folderId && !input.security ? 'person' : null)}, ${input.security ?? []})`;
+              ${input.filedBy ?? (input.folderId && !input.security ? 'person' : null)}, ${input.security ?? []}, ${!input.keptBack})`;
+    // The audience it will have is there before it is a source: whoever hands it in holds it by the time it is one.
+    if (input.keptBack) await audienceFor(tx, input.collectionId, input.security ?? [], { by: input.userId ?? null });
     await enqueue('parse', id, { versionId: id }, { priority: BAND.parse, scope: input.collectionId }, tx);
   });
   return { versionId: id, duplicate: false };

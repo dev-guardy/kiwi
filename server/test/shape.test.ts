@@ -17,6 +17,7 @@ import {
   withoutEmptyHeadings,
   withoutLoneItems,
   withoutRepeatedLines,
+  withoutTitle,
 } from '../src/compile/shape.ts';
 import { verifierMessage, writerMessage } from '../src/compile/write/calls.ts';
 import { leadRepeatsBody, leaveToLead } from '../src/compile/write/lead.ts';
@@ -111,6 +112,41 @@ describe('shapeOf and foldThin', () => {
     expect(f.into).toEqual(['임무']);
   });
 
+  it('puts what several of a team do under the section, and not under the one sub-heading that has more to say', () => {
+    const body = [
+      '## 주요 업무',
+      '',
+      '### 연말정산',
+      '',
+      '차민호 차장이 연말정산을 맡는다.[@seg_duties] 결과는 2월 급여에 넣는다.[@seg_notice]',
+      '',
+      '### 급여',
+      '',
+      '서지안 과장이 급여를 계산한다.[@seg_duties]',
+      '',
+      '### 채용',
+      '',
+      '김민수 대리가 채용을 맡는다.[@seg_duties]',
+      '',
+      '## 대직자',
+      '',
+      '- 차민호 차장: 서지안 과장[@seg_duties]',
+      '- 서지안 과장: 김민수 대리[@seg_duties]',
+    ].join('\n');
+    const f = foldThin(body);
+    expect(f.folded).toEqual(['급여', '채용']);
+    expect(f.into).toEqual(['주요 업무']);
+    expect(f.body.startsWith('## 주요 업무\n\n서지안 과장이 급여를 계산한다.[@seg_duties]\n\n김민수 대리가')).toBe(
+      true,
+    );
+    expect(f.body).toContain('결과는 2월 급여에 넣는다.[@seg_notice]\n\n## 대직자');
+    // With no sub-heading left above it, a sentence stays where it is.
+    const first = foldThin(
+      '## 임무\n\n### 급여\n\n서지안 과장이 계산한다.[@seg_duties]\n\n### 채용\n\n김민수 대리가 맡는다.[@seg_duties]',
+    );
+    expect(first.body).not.toContain('채용\n');
+  });
+
   it('leaves a page without thin headings as it is', () => {
     const body = '## 구분\n\n당직은 일직과 숙직이다.[@seg_a] 일직은 휴일에 선다.[@seg_a]';
     expect(foldThin(body)).toEqual({ body, folded: [], into: [] });
@@ -173,6 +209,16 @@ describe('foldThin keeps a sentence away from a section it has nothing to do wit
     expect(f.body).toBe(
       '## 배차\n\n배차신청서는 2일 전까지 낸다.[@seg_request] 반장에게 낸다.[@seg_request]\n\n## 운행 기록\n\n운전자는 기록을 남긴다.[@seg_log]\n\n기록부에 시각과 거리를 적는다.[@seg_log] 매일 확인한다.[@seg_log]',
     );
+  });
+
+  it('keeps the heading of a line that is no sentence: without it the line says nothing', () => {
+    const above = '## 대기 시간\n\n대기 시간은 90분이다.[@seg_wait] 신고를 알린 때부터 센다.[@seg_wait]\n\n';
+    const fragment = `${above}## 예외: 바로 옮김\n\n- 구청장이 공고로 정한 산책로 구간[@seg_wait]`;
+    expect(foldThin(fragment).body).toBe(fragment);
+    const english = `${above}## Moved at once\n\n- the riverside path the mayor has named[@seg_wait]`;
+    expect(foldThin(english).folded).toEqual([]);
+    const sentence = `${above}## 예외: 바로 옮김\n\n- 산책로에 세운 기기는 바로 옮긴다.[@seg_wait]`;
+    expect(foldThin(sentence).folded).toEqual(['예외: 바로 옮김']);
   });
 
   it('does not move a sub-section sentence into another main section', () => {
@@ -267,6 +313,21 @@ describe('a sentence folded to the top of the page', () => {
   it('leaves a line of a list whole when only one of its sentences repeats the lead', () => {
     const body = `- 당직근무자는 당직책임관, 당직보조관, 근무원으로 편성된다.[@seg_a] 근무 시작 전에 신고한다.[@seg_c]\n\n## 임명\n\n당직근무자는 당직근무일 7일 전까지 임명한다.[@seg_a]`;
     expect(leaveToLead(body, lead)).toEqual({ body, removed: 0 });
+  });
+
+  it('leaves a list whole that the lead names some items of, and a page without headings after its first paragraph', () => {
+    const lead = 'The group has two divisions, Larkfield Energy and Larkfield Retail, under Oscar Jones.[@seg_a]';
+    const chart = [
+      '- Larkfield Energy[@seg_a]',
+      '  - Finance · Vera Walsh[@seg_a]',
+      '- Larkfield Retail[@seg_a]',
+      '  - Marketing · Ravi Hale[@seg_a]',
+    ].join('\n');
+    expect(leaveToLead(chart, lead)).toEqual({ body: chart, removed: 0 });
+    const names = '- Larkfield Energy[@seg_a]\n- Larkfield Retail[@seg_a]\n\n## Offices\n\nThey are in Leeds.[@seg_a]';
+    expect(leaveToLead(names, lead).removed).toBe(2);
+    const page = 'The offices are in Leeds.[@seg_a]\n\nThe group has two divisions under Oscar Jones.[@seg_a]';
+    expect(leaveToLead(page, lead)).toEqual({ body: page, removed: 0 });
   });
 
   it('is looked for only above the first heading', () => {
@@ -479,6 +540,22 @@ describe('a list item that says a row of a table again', () => {
     const theirs = (l: string) => l.startsWith('- 숙직');
     expect(rowsSaidAgain(body, theirs)).toEqual({ body, dropped: [] });
   });
+
+  it('stays where the list tells of something else, however many letters one item shares with a row', () => {
+    const rows = ['| 본부 | 팀 | 팀장 |', '|---|---|---|', '| 전략본부 | 자료팀 | 송은채 팀장 [@s1] |'];
+    const heads = [
+      '- 지원본부: 박채원 본부장[@s1]',
+      '- 전략본부: 최은채 본부장[@s1]',
+      '- 영업본부: 장주원 본부장[@s1]',
+    ];
+    const body = [...heads, '', ...rows].join('\n');
+    expect(rowsSaidAgain(body)).toEqual({ body, dropped: [] });
+    // By itself too: "은채" is in both, and they are two people.
+    const one = ['- 전략본부: 최은채 본부장[@s1]', '', ...rows].join('\n');
+    expect(rowsSaidAgain(one).dropped).toEqual([]);
+    const same = ['- 전략본부 자료팀: 송은채 팀장[@s1]', '', ...rows].join('\n');
+    expect(rowsSaidAgain(same).dropped).toHaveLength(1);
+  });
 });
 
 describe('a line taken apart into sentences', () => {
@@ -492,6 +569,18 @@ describe('a line taken apart into sentences', () => {
     ]);
     // What used to be left behind when the half of a date's sentence that carries the citation was taken out.
     expect(sentencesOf(line).some((s) => /^\d{1,2}\.( \d{1,2}\.)?$/.test(s))).toBe(false);
+  });
+
+  it('ends an English sentence at a number, and cuts no date or numbering', () => {
+    expect(
+      sentencesOf('It is correct as of 1 December 2026.[@seg_a] The switchboard is 020 7946 0000. It lists 52 people.'),
+    ).toEqual([
+      'It is correct as of 1 December 2026.[@seg_a]',
+      'The switchboard is 020 7946 0000.',
+      'It lists 52 people.',
+    ]);
+    for (const one of ['기준일은 2026. 12. 1. IT팀이 정한다', 'Article 3. The scope', 'Version 2.0. Released'])
+      expect(sentencesOf(one)).toEqual([one]);
   });
 
   it('keeps a citation with its sentence wherever it is written, and a mark apart only where asked', () => {
@@ -741,5 +830,23 @@ describe('a list made of the paragraph above it', () => {
       '\n',
     );
     expect(withoutRepeatedLines(body)).toEqual({ body, removed: 0 });
+  });
+});
+
+describe('a first heading that says the title again', () => {
+  it('goes, and its sub-headings are the sections', () => {
+    const body =
+      '## Contacts\n\nIt lists 32 people.[@s]\n\n### Legal\n\nTwo teams.[@s]\n\n## Numbers\n\n- Reception[@s]';
+    expect(withoutTitle(body, 'Contacts')).toBe(
+      'It lists 32 people.[@s]\n\n## Legal\n\nTwo teams.[@s]\n\n## Numbers\n\n- Reception[@s]',
+    );
+    expect(withoutTitle(body, 'Contacts of the office')).toBe(body);
+  });
+
+  it('goes with what the sheet is called only where it is the one section', () => {
+    const one = '## On-call rota: Jan 2027\n\nIt covers January.[@s]';
+    expect(withoutTitle(one, 'On-call rota')).toBe('It covers January.[@s]');
+    const two = `${one}\n\n## On-call rota: Feb 2027\n\nIt covers February.[@s]`;
+    expect(withoutTitle(two, 'On-call rota')).toBe(two);
   });
 });

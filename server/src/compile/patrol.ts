@@ -16,6 +16,7 @@ import { settleSourcePageNames } from '../ingest/identity.ts';
 import { knowledgeRound } from '../knowledge/upkeep.ts';
 import { writerModel } from '../llm/client.ts';
 import { currentPause } from '../pause.ts';
+import { queueDuePeople } from '../people/task.ts';
 import { queueDueRecords } from '../records/task.ts';
 import { queueDueThemes } from '../records/themes.ts';
 import { agentsRound } from '../review/sweep.ts';
@@ -507,6 +508,8 @@ export async function patrolTask(_payload: Record<string, unknown>, task: { id: 
     ['connected', () => connectStale()],
     // Sources never read for the cases they report, or by an older reading; and cases without a name to be counted by (records/).
     ['records', async () => (await queueDueRecords()) + (await queueDueThemes())],
+    // Sources never read for who works where, or by an older reading (people/).
+    ['people', () => queueDuePeople()],
     // Passages indexed while the embedding model did not answer, given their vectors (search/rebuild.ts).
     ['vectors', () => fillVectors()],
     // Pages that rest on nothing but the titles of appendices, for a person to fold into the overview (fold.ts).

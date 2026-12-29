@@ -13,6 +13,7 @@
  * The same counts are what `cli audit` reports for the whole wiki.
  */
 import { isQuoteHeading, words } from '../content/index.ts';
+import { normName } from '../util/text.ts';
 import { support } from './amend.ts';
 import { citedIds, MARK, REPEAT_MIN_CHARS, sentencesOf, units } from './markup.ts';
 
@@ -152,6 +153,9 @@ function heads(lines: string[]): Head[] {
   });
   return out;
 }
+
+/** Whether a line closes as a sentence does. A name, a place or a figure standing alone in a list does not. */
+const isSentence = (text: string): boolean => /[.!?。！？]["'”’」』)\]]*$/.test(wordsOf(text));
 
 /** What a heading has under it: 'thin' is a single sentence and nothing else, 'empty' nothing at all. */
 function weigh(lines: string[], h: Head): 'full' | 'thin' | 'empty' {
@@ -490,16 +494,27 @@ export interface Folded {
  *
  * In order of preference, a thin heading's sentence
  *   1. opens the page, when the heading is the first thing on it;
- *   2. stays where it is, as the end of the text above it, when that text shares a passage with it;
+ *   2. stays where it is, as the end of the text above it, when that text shares a passage with it; a sub-heading's,
+ *      where that text has a sub-heading of its own, goes up to the section both are parts of instead. One passage held
+ *      the duties of a whole team, so that four of its sub-headings shared it with a fifth, and what each of the team
+ *      does was read under "Year-end tax settlement";
  *   3. moves to the start of the next section of the same level, when that one shares a passage
  *      with it and is not itself a single sentence;
  *   4. keeps its heading.
+ *
+ * What is no sentence keeps its heading too. "- the riverside path the mayor has named" says something under
+ * "Exceptions: no waiting time" and nothing at all without it.
  */
 export function foldThin(body: string): Folded {
   const lines = body.split('\n');
   const all = heads(lines);
   // A heading whose one sentence is under a sub-heading is not taken away: the sub-heading would be left without its parent.
-  const thin = all.filter((h) => weigh(lines, h) === 'thin' && !all.some((x) => x.line > h.line && x.line < h.end));
+  const thin = all.filter(
+    (h) =>
+      weigh(lines, h) === 'thin' &&
+      !all.some((x) => x.line > h.line && x.line < h.end) &&
+      isSentence(units(lines.slice(h.line + 1, h.end).join('\n'))[0]!.text),
+  );
   if (thin.length === 0) return { body, folded: [], into: [] };
   const opening = all[0]!.line;
   /** The text under a heading before the next heading of any level; the opening of the page for none. */
@@ -508,31 +523,41 @@ export function foldThin(body: string): Folded {
   /** The main section a line is in; '' for the opening. */
   const mainAt = (line: number): string => all.filter((x) => x.level === 2 && x.line <= line).pop()?.heading ?? '';
 
-  const plans: Array<{ h: Head; to: 'here' | Head }> = [];
+  /** The heading a sub-heading is a part of. */
+  const parentOf = (h: Head): Head | undefined => all.filter((x) => x.line < h.line && x.level < h.level).pop();
+
+  const plans: Array<{ h: Head; to: 'here' | 'up' | Head }> = [];
   for (const h of thin) {
     const said = new Set(citedIds(lines.slice(h.line + 1, h.end).join('\n')));
     const shares = (text: string) => citedIds(text).some((id) => said.has(id));
     const above = all.filter((x) => x.line < h.line).pop();
     const next = all.find((x) => x.line === h.end);
     if (h.line === opening && !ownText(undefined).trim()) plans.push({ h, to: 'here' });
-    else if (shares(ownText(above))) plans.push({ h, to: 'here' });
-    else if (next && next.level === h.level && weigh(lines, next) === 'full' && shares(ownText(next)))
+    else if (shares(ownText(above))) {
+      // The heading its text would be read under, those taken away above it left aside.
+      const over = all.filter((x) => x.line < h.line && !plans.some((p) => p.h === x)).pop();
+      plans.push({ h, to: over && over.level >= h.level && parentOf(h) ? 'up' : 'here' });
+    } else if (next && next.level === h.level && weigh(lines, next) === 'full' && shares(ownText(next)))
       plans.push({ h, to: next });
   }
   if (plans.length === 0) return { body, folded: [], into: [] };
 
-  // From the bottom up, so that the lines of the plans above keep their places.
-  const out = [...lines];
-  for (const { h, to } of [...plans].reverse()) {
-    if (to === 'here') {
-      out.splice(h.line, 1);
-      continue;
-    }
-    const sentence = out.slice(h.line + 1, h.end).filter((l) => l.trim());
-    out.splice(to.line + 1, 0, '', ...sentence, '');
-    out.splice(h.line, h.end - h.line);
+  const gone = new Set<number>();
+  /** What is written before a line, by its place. */
+  const before = new Map<number, string[]>();
+  for (const { h, to } of plans) {
+    gone.add(h.line);
+    if (to === 'here') continue;
+    for (let i = h.line + 1; i < h.end; i++) gone.add(i);
+    const under = to === 'up' ? parentOf(h)! : to;
+    const at = to === 'up' ? all.find((x) => x.line > under.line)!.line : under.line + 1;
+    const sentence = lines.slice(h.line + 1, h.end).filter((l) => l.trim());
+    before.set(at, [...(before.get(at) ?? []), '', ...sentence, '']);
   }
-  const into = new Set(plans.map(({ h, to }) => (to === 'here' ? mainAt(h.line - 1) : mainAt(to.line))));
+  const out = lines.flatMap((l, i) => [...(before.get(i) ?? []), ...(gone.has(i) ? [] : [l])]);
+  const into = new Set(
+    plans.map(({ h, to }) => (to === 'here' ? mainAt(h.line - 1) : mainAt(to === 'up' ? parentOf(h)!.line : to.line))),
+  );
   return {
     body: out
       .join('\n')
@@ -544,6 +569,29 @@ export function foldThin(body: string): Folded {
 }
 
 /**
+ * The page without a first heading that says its title again: "## Contacts of the head office" under the title "Contacts
+ * of the head office", with the whole page below it. What it stood over opens the page, and its sub-headings are the
+ * sections. So does an only section that has the title with something after it ("…: Jan 2027", the sheet the table is
+ * on). A page whose lead or opening stands before that heading is no different: the title is above them both. Pure.
+ */
+export function withoutTitle(body: string, title: string): string {
+  const lines = body.split('\n');
+  const all = heads(lines);
+  const [first] = all;
+  const name = normName(title);
+  if (!first || !name) return body;
+  const only = all.filter((h) => h.level <= first.level).length === 1;
+  if (normName(first.heading) !== name && !(only && normName(first.heading).startsWith(name))) return body;
+  return lines
+    .flatMap((l, i) =>
+      i === first.line ? [] : [i > first.line && i < first.end && /^#{3,}\s/.test(l) ? l.slice(1) : l],
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * How much of a list item a row of a table must say, in its words and numbers (amend.ts, support),
  * for the item to be the row said again. Measured on the 568 pages of the development wiki: of the
  * list items citing only what a row of their section cites, the 49 at 0.75 or more all said the row
@@ -552,11 +600,22 @@ export function foldThin(body: string): Folded {
  */
 export const ROW_SAID_AGAIN = 0.75;
 
+/** Letters of a Latin word from which it says something of its own: "the" and "for" need not be in the row. */
+const OWN_WORD = 4;
+/** Whether the first two letters of each word of `item` stand in `row`, whatever ends it: two names that share the rest are two names. */
+function beginsAlike(item: string, row: string): boolean {
+  const has = row.toLowerCase();
+  const own = item.toLowerCase().match(/\p{L}{2,}/gu) ?? [];
+  return own.every((w) => (/^\p{Script=Latin}+$/u.test(w) && w.length < OWN_WORD) || has.includes(w.slice(0, 2)));
+}
+
 /**
  * List items that say again what a row of a table in the same section says, citing nothing the row
  * does not cite: the reader would read each fact twice (a table of 일직 and 숙직 with their hours,
  * and below it the same hours as two bullets). The table stays; the items go. Lines for which
- * `keep` holds (a person's) stay.
+ * `keep` holds (a person's) stay. A list is said together, so it is judged together: where the rows
+ * say no more than half of its items, it is a list of something else (who heads each division, over a
+ * table of who heads each team), and one item gone from it would be a fact lost.
  */
 export function rowsSaidAgain(
   body: string,
@@ -568,18 +627,30 @@ export function rowsSaidAgain(
   const flush = (end: number) => {
     const rows = lines.slice(start, end).filter((l) => /^\s*\|/.test(l) && citedIds(l).length > 0);
     if (rows.length === 0) return;
-    for (let i = start; i < end; i++) {
-      const line = lines[i]!;
-      if (!LIST_MARKER.test(line) || keep(line)) continue;
+    const said = (line: string): boolean => {
       const cites = citedIds(line);
-      if (cites.length === 0) continue;
       const words = wordsOf(line);
-      if (!words) continue;
-      const row = rows.find(
-        (r) => cites.every((id) => citedIds(r).includes(id)) && support(words, r.replace(CITE, ' ')) >= ROW_SAID_AGAIN,
-      );
-      if (row) drop.add(i);
+      if (cites.length === 0 || !words || keep(line)) return false;
+      return rows.some((r) => {
+        const row = r.replace(CITE, ' ');
+        return (
+          cites.every((id) => citedIds(r).includes(id)) &&
+          support(words, row) >= ROW_SAID_AGAIN &&
+          beginsAlike(words, row)
+        );
+      });
+    };
+    let list: number[] = [];
+    const judge = () => {
+      const again = list.filter((i) => said(lines[i]!));
+      if (again.length * 2 > list.length) for (const i of again) drop.add(i);
+      list = [];
+    };
+    for (let i = start; i < end; i++) {
+      if (LIST_MARKER.test(lines[i]!)) list.push(i);
+      else if (lines[i]!.trim()) judge();
     }
+    judge();
   };
   lines.forEach((l, i) => {
     if (HEADING.test(l)) {

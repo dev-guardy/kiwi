@@ -22,13 +22,14 @@ import {
   useNavigationType,
   useSearchParams,
 } from 'react-router-dom';
-import { ApiError, get, type NotificationView, post, type User } from './api';
+import { ApiError, get, type NotificationView, patch, post, type User } from './api';
 import { setTextSize, TEXT_SIZES, type TextSize, textSize } from './appearance';
 import { KiwiLogo } from './components/brand';
 import {
   ArrowUp,
   Bell,
   Book,
+  Calendar,
   Chat,
   Clock,
   Doc,
@@ -39,6 +40,7 @@ import {
   Moon,
   Rows,
   Sun,
+  User as UserIcon,
   Users,
 } from './components/icons';
 import { LoadingBar } from './components/LoadingBar';
@@ -78,6 +80,10 @@ interface Session {
   canEdit: boolean;
   /** Whether any of their sources reports a case (pages/Cases.tsx). */
   hasCases: boolean;
+  /** Whether they name anybody who works here (pages/People.tsx). */
+  hasPeople: boolean;
+  /** Whether they name a day for anything (pages/Calendar.tsx). */
+  hasDates: boolean;
   /** Whether a model is connected that writes the short answer beside search results. */
   answers: boolean;
   /** Whether the person has spaces, or may make one (pages/Spaces.tsx). */
@@ -143,23 +149,30 @@ const rememberAdmin = (admin: boolean) => {
   }
 };
 
-/** Whether the reader this browser last saw has cases among their sources: the bar has that place for them from the first frame. */
-const CASES_KEY = 'kiwi.cases';
-const LAST_CASES = (() => {
-  try {
-    return localStorage.getItem(CASES_KEY) === '1';
-  } catch {
-    return false;
-  }
-})();
-const rememberCases = (any: boolean) => {
-  try {
-    if (any) localStorage.setItem(CASES_KEY, '1');
-    else localStorage.removeItem(CASES_KEY);
-  } catch {
-    /* storage forbidden: the place comes in when the answer does */
-  }
-};
+/**
+ * Places the bar has only for some readers: whoever has cases among their sources, whoever has people in them. As it was
+ * for the reader this browser last saw, they are there from the first frame.
+ */
+const remembered = (key: string) => ({
+  last: (() => {
+    try {
+      return localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  })(),
+  keep: (any: boolean) => {
+    try {
+      if (any) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    } catch {
+      /* storage forbidden: the place comes in when the answer does */
+    }
+  },
+});
+const CASES = remembered('kiwi.cases');
+const PEOPLE = remembered('kiwi.people');
+const DATES = remembered('kiwi.dates');
 
 type Theme = 'light' | 'dark';
 /**
@@ -222,8 +235,10 @@ export function App() {
   const [canUpload, setCanUpload] = useState(false);
   const [canHandIn, setCanHandIn] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
-  // What the browser remembers of the reader's cases is of the wiki.
-  const [hasCases, setHasCases] = useState(!SPACE && LAST_CASES);
+  // What the browser remembers of the reader's cases and people is of the wiki.
+  const [hasCases, setHasCases] = useState(!SPACE && CASES.last);
+  const [hasPeople, setHasPeople] = useState(!SPACE && PEOPLE.last);
+  const [hasDates, setHasDates] = useState(!SPACE && DATES.last);
   const [hasSpaces, setHasSpaces] = useState(!!SPACE);
   const [space, setSpace] = useState<SpaceAt | null>(null);
   // Signed in, and the space of this address is not theirs to go into, or there is none.
@@ -255,11 +270,14 @@ export function App() {
         can_hand_in?: boolean;
         can_edit?: boolean;
         cases?: boolean;
+        people?: boolean;
+        dates?: boolean;
         answers?: boolean;
         locale?: string;
         setup?: Setup;
         spaces?: boolean;
         space?: SpaceAt;
+        zone_wanted?: boolean;
       }>('/api/me')
         .then((r) => {
           setSetup(r.setup ?? null);
@@ -271,7 +289,16 @@ export function App() {
           setCanHandIn(!!(r.can_hand_in ?? r.can_upload));
           setCanEdit(!!r.can_edit);
           setHasCases(!!r.cases);
-          if (!SPACE) rememberCases(!!r.cases);
+          if (!SPACE) CASES.keep(!!r.cases);
+          setHasPeople(!!r.people);
+          if (!SPACE) PEOPLE.keep(!!r.people);
+          setHasDates(!!r.dates);
+          if (!SPACE) DATES.keep(!!r.dates);
+          // The server is told nothing of where it stands: it goes by this administrator's clock (server: zone.ts).
+          if (r.zone_wanted)
+            void patch('/api/admin/settings', {
+              time_zone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+            }).catch(() => {});
           setAnswers(r.answers !== false);
           setDown(false);
           rememberShell(!!r.user || !!r.guest_access);
@@ -306,7 +333,11 @@ export function App() {
           setCanUpload(false);
           setCanEdit(false);
           setHasCases(false);
-          rememberCases(false);
+          CASES.keep(false);
+          setHasPeople(false);
+          PEOPLE.keep(false);
+          setHasDates(false);
+          DATES.keep(false);
           forgetAll();
           setUser(null);
         }),
@@ -364,6 +395,8 @@ export function App() {
             canHandIn: false,
             canEdit: false,
             hasCases,
+            hasPeople,
+            hasDates,
             hasSpaces,
             space,
             answers: true,
@@ -421,6 +454,8 @@ export function App() {
           canHandIn,
           canEdit,
           hasCases,
+          hasPeople,
+          hasDates,
           hasSpaces,
           space,
           answers,
@@ -485,6 +520,9 @@ export function App() {
                     }
                   />
                   <Route path="/cases" element={<pages.cases.Page />} />
+                  <Route path="/people" element={<pages.people.Page />} />
+                  <Route path="/people/:name" element={<pages.person.Page />} />
+                  <Route path="/calendar" element={<pages.calendar.Page />} />
                   <Route path="/recent" element={<pages.recent.Page />} />
                   <Route path="/spaces" element={user ? <pages.spaces.Page /> : <SignInFirst onSignIn={signIn} />} />
                   <Route path="/office" element={<pages.office.Page />} />
@@ -894,7 +932,7 @@ function AppearanceMenu({ theme, toggleTheme }: { theme: Theme; toggleTheme: () 
  */
 function SectionsMenu({ isAdmin, queued, atWork }: { isAdmin: boolean; queued: number; atWork: number }) {
   const t = useT();
-  const { hasCases } = useSession();
+  const { hasCases, hasPeople, hasDates } = useSession();
   const { open, shown, leaving, close, toggle, box, onKeyDown, onBlur } = useMenu();
   const busy = queued > 0 || atWork > 0;
   const items: Array<{ to: string; label: Key; icon: typeof Book; note?: string }> = SPACE
@@ -917,6 +955,8 @@ function SectionsMenu({ isAdmin, queued, atWork }: { isAdmin: boolean; queued: n
         { to: '/wiki', label: 'nav.wiki', icon: Book },
         { to: '/blog', label: 'nav.blog', icon: Feather },
         { to: '/community', label: 'nav.community', icon: Chat },
+        ...(hasPeople ? [{ to: '/people', label: 'nav.people' as Key, icon: UserIcon }] : []),
+        ...(hasDates ? [{ to: '/calendar', label: 'nav.calendar' as Key, icon: Calendar }] : []),
         ...(hasCases ? [{ to: '/cases', label: 'nav.cases' as Key, icon: Rows }] : []),
         { to: '/recent', label: 'nav.recent', icon: Clock },
         { to: '/office', label: 'nav.office', icon: Users, ...(atWork ? { note: t.n('shell.working', atWork) } : {}) },
@@ -1135,7 +1175,7 @@ function UserMenu({ user, theme, toggleTheme }: { user: User; theme: Theme; togg
 function Places({ queued, atWork }: { queued: number; atWork: number }) {
   const t = useT();
   const location = useLocation();
-  const { user, hasCases } = useSession();
+  const { user, hasCases, hasPeople, hasDates } = useSession();
   return (
     <>
       {/* The drive: where sources are kept, and where files are handed in (pages/drive). The administrators'. */}
@@ -1183,7 +1223,23 @@ function Places({ queued, atWork }: { queued: number; atWork: number }) {
           <Steady text={t('nav.community')} />
         </span>
       </NavLink>
-      {/* What the reader's sources report one by one: only where they report any. */}
+      {/* Who works here, and what the reader's sources report one by one: only where they tell of any. */}
+      {hasPeople && (
+        <NavLink title={t('nav.people')} to="/people" className={({ isActive }) => (isActive ? 'active' : '')}>
+          <UserIcon size={16} />
+          <span className="t">
+            <Steady text={t('nav.people')} />
+          </span>
+        </NavLink>
+      )}
+      {hasDates && (
+        <NavLink title={t('nav.calendar')} to="/calendar" className={({ isActive }) => (isActive ? 'active' : '')}>
+          <Calendar size={16} />
+          <span className="t">
+            <Steady text={t('nav.calendar')} />
+          </span>
+        </NavLink>
+      )}
       {hasCases && (
         <NavLink title={t('nav.cases')} to="/cases" className={({ isActive }) => (isActive ? 'active' : '')}>
           <Rows size={16} />

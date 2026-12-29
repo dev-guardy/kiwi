@@ -53,6 +53,11 @@ export const Filter = (p: P) => (
     <path d="M3 7h9m5 0h4M3 17h3m5 0h10M12 4h5v6h-5zM6 14h5v6H6z" />
   </I>
 );
+export const Calendar = (p: P) => (
+  <I {...p}>
+    <path d="M4 6h16v14H4zM4 10.5h16M8 3.5V8M16 3.5V8" />
+  </I>
+);
 export const Clock = (p: P) => (
   <I {...p}>
     <circle cx="12" cy="12" r="9" />

@@ -4,7 +4,7 @@ Finished wikis that KiWi's agents wrote, for an installation that has no model y
 with `kiwi cli sample load <en|ko>`, look around, and clear it away. How they are made and what is never in them is in
 [docs/DEMO.md](../../docs/DEMO.md#without-a-model-the-sample).
 
-## `en/`: five publications of NIST
+## `en/`: five publications of NIST, and the papers of a company
 
 Written from these, which are in `en/files` as NIST published them:
 
@@ -21,6 +21,10 @@ Institute of Standards and Technology did not take part in this and does not end
 in the sample were written by a language model from these publications.** Where they matter to you, read the original:
 every line links to its passage.
 
+The other sources, which People and the Calendar are made from, are the papers of Larkfield Group
+([examples/company/en](../company/README.md)). It does not exist, and nobody in them does.
+
 ## `ko/`: the demo corpus
 
-Written from [examples/demo](../demo/README.md), a small corpus made for this project. Everything in it is fictional.
+Written from [examples/demo](../demo/README.md), a small corpus made for this project, and from the papers of 가람테크
+(Garam Tech), [examples/company/ko](../company/README.md). Everything in both is fictional.

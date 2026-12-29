@@ -19,7 +19,7 @@ const model = vi.hoisted(() => ({
   review: 'contradicted' as 'contradicted' | 'nothing' | 'bad_quote' | 'own_passage' | 'unsupported',
   reviews: 0,
   /** What the stub verifier says of every line. */
-  verdict: 'ok' as 'ok' | 'fix' | 'drop' | 'fails' | 'silent',
+  verdict: 'ok' as 'ok' | 'fix' | 'names' | 'drop' | 'fails' | 'silent',
 }));
 
 vi.mock('../src/llm/client.ts', async (original) => {
@@ -27,6 +27,9 @@ vi.mock('../src/llm/client.ts', async (original) => {
   return {
     ...real,
     chatJson: vi.fn(async (o: { purpose: string; user: string }, schema: { parse: (x: unknown) => unknown }) => {
+      // A line put in words that do not name the source: only one that is asked to be written again is answered.
+      if (o.purpose === 'compile.unname')
+        return schema.parse({ lines: /\[살필 줄\]|\[전\]/.test(o.user) ? [] : [{ n: 1, text: `${PASSAGE_A}[S1]` }] });
       if (o.purpose !== 'review.check') throw new Error(`unexpected call ${o.purpose}`);
       model.reviews++;
       // A second round reads the fixed sentence, and has nothing more to say about it.
@@ -74,14 +77,26 @@ vi.mock('../src/llm/client.ts', async (original) => {
       const shown = [...o.user.slice(o.user.lastIndexOf('L1')).matchAll(/^L(\d+)/gm)].map((m) => Number(m[1]));
       if (model.verdict === 'silent') shown.length = 0;
       const said =
-        model.verdict === 'fix' ? { text: `${PASSAGE_A} [S1]` } : model.verdict === 'drop' ? { why: '근거 없음' } : {};
+        model.verdict === 'fix'
+          ? { text: `${PASSAGE_A} [S1]` }
+          : model.verdict === 'names'
+            ? { text: `「규정 doc_a」 제1조에 따라 ${PASSAGE_A} [S1]` }
+            : model.verdict === 'drop'
+              ? { why: '근거 없음' }
+              : {};
       const quotes = [
         { s: 1, quote: PASSAGE_A.replace(/\.$/, '') },
         { s: 2, quote: PASSAGE_B.replace(/\.$/, '') },
       ];
       return {
         text: JSON.stringify({
-          lines: shown.map((line) => ({ line, verdict: model.verdict, kind: 'fact', quotes, ...said })),
+          lines: shown.map((line) => ({
+            line,
+            verdict: model.verdict === 'names' ? 'fix' : model.verdict,
+            kind: 'fact',
+            quotes,
+            ...said,
+          })),
         }),
         truncated: false,
         promptTokens: 0,
@@ -303,6 +318,20 @@ describe.skipIf(!db)('a review by another perspective', () => {
       expect(r).toMatchObject({ outcome: 'changes_applied', items: 1 });
       expect(body).toContain('당직 근무자는 매일 보고한다. [@seg_a1]');
       expect(body).not.toContain('않아도 된다');
+    });
+
+    it('and not in words that name a source that is not shown', async () => {
+      const { keptAudience } = await import('../src/auth/acl.ts');
+      const named = await reviewed('당직 근무자는 보고하지 않아도 된다.', 'names', 'own_passage');
+      expect(named.body).toContain('「규정 doc_a」 제1조에 따라');
+      await sql`update documents set audience_id = ${await keptAudience('aud_all', null)} where id = 'doc_a'`;
+      try {
+        const { body } = await reviewed('당직 근무자는 보고하지 않아도 된다.', 'names', 'own_passage');
+        expect(body).toContain('- 당직 근무자는 매일 보고한다.[@seg_a1]');
+        expect(body).not.toContain('제1조');
+      } finally {
+        await sql`update documents set audience_id = 'aud_all' where id = 'doc_a'`;
+      }
     });
 
     it('a sentence neither of them finds goes', async () => {

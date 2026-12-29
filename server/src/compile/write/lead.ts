@@ -8,7 +8,7 @@ import { chat } from '../../llm/client.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { support, withoutQuoteSection } from '../amend.ts';
 import type { LineSupport } from '../claims.ts';
-import { citedIds, localizeCitations, MARK, numberHaystack, resolveCitations, sentencesOf, units } from '../markup.ts';
+import { citedIds, localizeCitations, MARK, numberHaystack, resolveIn, sentencesOf, units } from '../markup.ts';
 import { leadSentencesInBody } from '../shape.ts';
 import { forLaterCheck } from './calls.ts';
 import { CITE, hardNumbers, inText, stripMarksKeepLines, tidy, wordsOf } from './lines.ts';
@@ -19,6 +19,9 @@ import { LEFT_TO_LEAD, verify } from './verify.ts';
 /** An amendment mark (markup.ts, MARK), tested without the state a global pattern keeps between calls. */
 const MARK_ANY = new RegExp(MARK.source);
 
+/** A line of a list or a table. */
+const LISTED = /^\s*(?:[-*+]|\d{1,2}[.)])\s|^\s*\|/;
+
 /**
  * A section folded away at the top leaves its sentence at the opening of the page, right under
  * the lead. Where the lead already says it, from the same passages and with the same numbers,
@@ -26,7 +29,9 @@ const MARK_ANY = new RegExp(MARK.source);
  * above the first heading) is looked at, and nothing the lead does not cite is taken out. Each
  * sentence of a paragraph is judged on its own: one that repeats the lead goes, and the rest of
  * its line stays ("Identity refers to … [@a] The guidelines define … [@b]" keeps the second). A
- * line of a list or a table, or one whose sentences share a citation, goes whole or not at all.
+ * line whose sentences share a citation goes whole or not at all, and so does a list or a table: a
+ * chart without the divisions that its lead names had the finance of one under the finance of another.
+ * Of a page without headings the opening is its first paragraph.
  */
 export function leaveToLead(body: string, lead: string): { body: string; removed: number } {
   const leadCites = new Set(citedIds(lead));
@@ -38,11 +43,23 @@ export function leaveToLead(body: string, lead: string): { body: string; removed
     hardNumbers(text).every((n) => inText(n, leadNumbers));
   const ls = body.split('\n');
   const top = ls.findIndex((l) => /^#{2,}\s/.test(l));
+  const from = ls.findIndex((l) => l.trim());
+  const past = ls.findIndex((l, i) => i > from && !l.trim());
+  const listed = (l: string | undefined) => l !== undefined && LISTED.test(l);
+  const opening = units(ls.slice(0, top >= 0 ? top : past < 0 ? ls.length : past).join('\n'));
+  /** The items of the list or the rows of the table a line is one of. */
+  const together = (line: number) => {
+    let [a, b] = [line, line];
+    while (listed(ls[a - 1])) a--;
+    while (listed(ls[b + 1])) b++;
+    return opening.filter((u) => u.line >= a && u.line <= b);
+  };
   const kept = new Map<number, string>();
   let removed = 0;
-  for (const u of units(ls.slice(0, top < 0 ? ls.length : top).join('\n'))) {
+  for (const u of opening) {
     const raw = ls[u.line]!;
-    const plain = !/^\s*(?:[-*+]|\d{1,2}[.)])\s|^\s*\|/.test(raw) && !MARK_ANY.test(raw);
+    if (listed(raw) && !together(u.line).every((x) => repeats(x.text, x.cites))) continue;
+    const plain = !listed(raw) && !MARK_ANY.test(raw);
     const sentences = plain ? sentencesOf(raw.trim()) : [];
     // Taken apart only where every sentence cites its own passages: one that leans on the citation after the next
     // would be left without any.
@@ -104,10 +121,7 @@ export async function repairLead(
       maxTokens: 600,
       temperature: 0.2,
     });
-    let lead: string | null = rewriteLinks(
-      resolveCitations(unlabel(res.text).replace(/\s+/g, ' '), (n) => ev[n - 1]?.id).text,
-      [],
-    ).trim();
+    let lead: string | null = rewriteLinks(resolveIn(unlabel(res.text).replace(/\s+/g, ' '), ev).text, []).trim();
     if (!lead || citedIds(lead).length === 0) return null;
     let support = new Map<string, LineSupport>();
     if (config.compile.verify) {

@@ -32,7 +32,6 @@ import { canSee, type Guarded, loadViewer, loadViewerClasses, planVariants, type
 import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
-import { profileLines } from '../../ingest/profile.ts';
 import { passagesNow } from '../../ingest/successors.ts';
 import { writerModel } from '../../llm/client.ts';
 import { stopIfPaused } from '../../pause.ts';
@@ -54,9 +53,10 @@ import { detailTargets, placeDetail, withoutDetail } from '../detail.ts';
 import { standing } from '../human.ts';
 import { recountInlinks } from '../links.ts';
 import { citedIds, citingNow } from '../markup.ts';
-import { currentMemo } from '../memo.ts';
+import { currentMemo, memoWithout } from '../memo.ts';
 import { findMentionsOfConcept } from '../mentions.ts';
 import { changeBetween } from '../note.ts';
+import { nameInOwnLanguage } from '../own-name.ts';
 import { promptVersion } from '../prompts.ts';
 import {
   conflicting,
@@ -82,11 +82,15 @@ import {
   chooseConceptDocuments,
   conceptDocuments,
   conceptEvidence,
+  countsPeople,
   docEvidence,
   docInfos,
+  namesNothing,
   PAGE_GROUP,
+  pageTitle,
   type SegRow,
   sectionEvidence,
+  withListings,
 } from './evidence.ts';
 import { sameText, sameWords } from './lines.ts';
 import { conceptNames, linkables } from './linkables.ts';
@@ -98,6 +102,7 @@ import {
   type DocInfo,
   type Ev,
   HumanHold,
+  PEOPLE_WAIT_MS,
   type Prior,
   type Topic,
   type Variant,
@@ -116,20 +121,21 @@ export function describeCause(
   reasons: Topic['dirty_reasons'],
   ev: Pick<Ev, 'id' | 'label' | 'document_id'>[],
   isNew: boolean,
-  docs: Map<string, Pick<DocInfo, 'title' | 'issued' | 'rule_no'>>,
+  docs: Map<string, Pick<DocInfo, 'title' | 'issued' | 'rule_no' | 'kept'>>,
   /** The sources differ only because editions the page already knew were read again; nothing was enacted. */
   reread = false,
 ): { kind: string; note: string } {
   const say = words.note;
   if (isNew) return { kind: 'create', note: say.created };
   if (reread) return { kind: 'update', note: say.reread };
-  // In an article written from several documents "제3조" alone does not say whose.
+  // In an article written from several documents "제3조" alone does not say whose. A source that is not shown has no
+  // place in it to name: that it changed is all that is said.
   const several = docs.size > 1;
   const label = new Map(
-    ev.map((e) => [
-      e.id,
-      several && docs.get(e.document_id) ? `${docs.get(e.document_id)!.title} ${e.label}` : e.label,
-    ]),
+    ev.flatMap((e): Array<[string, string]> => {
+      const d = docs.get(e.document_id);
+      return d?.kept ? [] : [[e.id, several && d ? `${d.title} ${e.label}` : e.label]];
+    }),
   );
   const parts: string[] = [];
   const seen = new Set<string>();
@@ -138,7 +144,7 @@ export function describeCause(
   let source = false;
   const named = (id: unknown) => {
     const d = typeof id === 'string' ? docs.get(id) : undefined;
-    return d ? (d.issued ? say.dated(d.title, d.issued) : d.title) : undefined;
+    return d && !d.kept ? (d.issued ? say.dated(d.title, d.issued) : d.title) : undefined;
   };
   const STATUS: Record<string, 'corrected' | 'retracted' | 'superseded'> = {
     corrected: 'corrected',
@@ -215,6 +221,7 @@ export function whyRewritten(o: {
   // A document these readers may not be told the name of spoke of the page's subject.
   if (has('mention') || has('evidence_added')) return say.sources;
   if (has('access')) return say.access;
+  if (has('kept_back')) return say.wording;
   if (has('demand')) return say.demand;
   if (o.patrol === 'refresh' || o.recipeChanged) return say.refresh;
   if (o.modelChanged) return say.model;
@@ -261,7 +268,7 @@ async function restatedEvidence(
   const access = new Map(
     (
       await sql<{ id: string; audience_id: string; level: number; open: boolean }[]>`
-        select d.id, d.audience_id, d.level, ('all' = any(a.principals)) as open from documents d join audiences a on a.id = d.audience_id
+        select d.id, readers_of(d.audience_id) as audience_id, d.level, ('all' = any(a.principals)) as open from documents d join audiences a on a.id = readers_of(d.audience_id)
         where d.id = any(${[...new Set(found.map((r) => r.clause.document_id))]})`
     ).map((d) => [d.id, d]),
   );
@@ -281,6 +288,7 @@ async function restatedEvidence(
       ).map((r) => asEv(r))
     : [];
   const byPassage = new Map(readable.map((r) => [r.passage, r]));
+  const docs = await docInfos([...new Set(readable.map((r) => r.clause.document_id))]);
   const out: Ev[] = [];
   for (const e of ev) {
     const r = byPassage.get(e.id);
@@ -290,7 +298,9 @@ async function restatedEvidence(
             ...e,
             restates: {
               clause: r.clause.now.id,
-              name: `${r.clause.title} ${r.clause.now.label}`.trim(),
+              name: docs.get(r.clause.document_id)?.kept
+                ? prompts.evidence.unnamed
+                : `${r.clause.title} ${r.clause.now.label}`.trim(),
               date: r.taken[0]!.date,
               taken: r.taken.map((t) => t.quantity),
               brought: r.clause.brought,
@@ -302,7 +312,8 @@ async function restatedEvidence(
     const c = r && clauses.find((x) => x.id === r.clause.now.id && !out.includes(x));
     if (c) out.push(c);
   }
-  return { ev: out, docs: await docInfos([...new Set(clauses.map((c) => c.document_id))]) };
+  const brought = new Set(clauses.map((c) => c.document_id));
+  return { ev: out, docs: new Map([...docs].filter(([id]) => brought.has(id))) };
 }
 
 /**
@@ -391,9 +402,21 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
              or (kind in ('parse', 'link') and key in (select v.id from document_versions v join topic_evidence te on te.document_id = v.document_id where te.topic_id = ${topicId})))`;
     if ((busy?.n ?? 0) > 0) throw new Defer(CONCEPT_WAIT_MS, 'waiting for documents in flight');
     await findMentionsOfConcept(topicId);
+    // Worth a page, it is given the name it has in the wiki's language, and looked for again under that one.
+    const [spoken] = await sql<{ n: number }[]>`
+      select count(distinct document_id)::int as n from topic_evidence where topic_id = ${topicId}`;
+    if ((spoken?.n ?? 0) >= CONCEPT_MIN_DOCUMENTS && (await nameInOwnLanguage(topicId, task.id)))
+      await findMentionsOfConcept(topicId);
     [topic] = await sql<Topic[]>`
       select id, kind, document_id, version_id, name, name_norm, descriptor, status, dirty_reasons from topics where id = ${topicId}`;
     if (!topic) return { skipped: 'topic not found' };
+  }
+
+  // The overview of a source waits for whom it lists: a list of people is told otherwise than a text (people/listed.ts).
+  if (topic.kind === 'doc' && topic.document_id) {
+    const [reading] = await sql`
+      select 1 from tasks where kind = 'people' and key = ${topic.document_id} and status in ('queued', 'running') and attempts < 2`;
+    if (reading) throw new Defer(PEOPLE_WAIT_MS, 'waiting for whom it lists');
   }
 
   // Evidence, before permissions are applied.
@@ -472,6 +495,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
   // So are those a machine wrote down from what was said.
   const heard = await heardOnly(ev.map((e) => e.id));
   if (heard.size) ev = ev.map((e) => (heard.has(e.id) ? { ...e, heard: true } : e));
+  // And those that list people, whose lines no page writes out.
+  const { lists, ...listed } = await withListings(ev);
+  ev = listed.ev;
   const keep = new Set(variants.map((v) => v.variant_key));
   await retire(existing.filter((a) => !keep.has(a.variant_key)).map((a) => a.id));
   // The memo names passages by id; the writer is told their labels.
@@ -480,7 +506,14 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       ? (
           await sql<{ id: string; label: string }[]>`
             select vs.segment_id as id, vs.label from documents d join version_segments vs on vs.version_id = d.current_version_id where d.id = ${topic.document_id}`
-        ).map((r) => [r.id, r.label])
+        ).flatMap((r, _, all) =>
+          namesNothing(
+            r.label,
+            all.map((x) => x.label),
+          )
+            ? []
+            : [[r.id, r.label] as const],
+        )
       : [],
   );
 
@@ -543,20 +576,23 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     let fixedAliases: string[] = [];
     let about = intro;
     if (topic.kind === 'doc') {
-      title = mainDoc?.title ?? topic.name;
-      const profile = topic.document_id ? ((await profileLines([topic.document_id])).get(topic.document_id) ?? '') : '';
+      title = pageTitle(mainDoc) || topic.name;
+      const profile = mainDoc?.profile ?? '';
+      const counts = new Set(vEv.filter(countsPeople).map((e) => e.label));
+      const named = (labels: string[]) => labels.filter((l) => !counts.has(l));
       const listed = (list: Array<{ title: string; labels: string[] }>) =>
-        list.map((b) => prompts.writer.about.block(b.title, b.labels)).join('\n');
-      const held = [listed(docBlocks), docFull && docLoose.length ? prompts.writer.about.loose(docLoose) : '']
+        list.map((b) => prompts.writer.about.block(b.title, named(b.labels))).join('\n');
+      const loose = named(docLoose);
+      const held = [listed(docBlocks), docFull && loose.length ? prompts.writer.about.loose(loose) : '']
         .filter(Boolean)
         .join('\n');
       about += prompts.writer.about.doc(vEv.length, docParts, docRead, profile, held, listed(docPages), docFull);
     } else if (topic.kind === 'section') {
-      title = `${mainDoc?.title ?? ''}/${topic.name}`;
-      about += prompts.writer.about.section(mainDoc?.title ?? '', topic.descriptor || topic.name);
+      title = `${pageTitle(mainDoc)}/${topic.name}`;
+      about += prompts.writer.about.section(pageTitle(mainDoc), topic.descriptor || topic.name);
     } else if (topic.kind === 'changes') {
-      title = `${mainDoc?.title ?? ''}/${topic.name}`;
-      about += prompts.writer.about.changes(mainDoc?.title ?? '', omitted);
+      title = `${pageTitle(mainDoc)}/${topic.name}`;
+      about += prompts.writer.about.changes(pageTitle(mainDoc), omitted);
     } else if (topic.kind === 'synthesis') {
       title = asPageTitle(topic.name);
       about += await synthesisAbout(topic.id, from);
@@ -602,6 +638,10 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     const readings = vEv.filter((e) => isFigureText(e.text)).map((e) => sha256(e.text).slice(0, 12));
     // Likewise a passage found to have been read poorly: the page is written again with the warning. (Left out when none is.)
     const poor = vEv.filter((e) => e.untrusted).map((e) => e.id);
+    // And a passage found to list people, whose lines the page no longer owes. (Left out when none does.)
+    const listing = vEv.flatMap((e) => (e.lists ? [`${e.id}:${lists.get(e.id)?.total}`] : []));
+    // And a source that is not shown, or was not and now is: its name comes off the page, or may go on it. (Left out when all are.)
+    const kept = [...vDocs.values()].filter((d) => d.kept).map((d) => d.id);
     // How the page is written: kept with the page (its revision's stats), so that a later pass by another
     // agent keeps its form; a page written anew takes the form of the agent writing it. (Left out of the
     // inputs when it is the middle form, so pages written before agents had profiles keep their hash.)
@@ -623,6 +663,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
         config.compile.verify,
         ...(readings.length ? [readings] : []),
         ...(poor.length ? [{ poor }] : []),
+        ...(listing.length ? [{ listing }] : []),
+        ...(kept.length ? [{ kept: kept.sort() }] : []),
         ...(style ? [{ style: styleKey(style) }] : []),
       ]),
     );
@@ -725,7 +767,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       !!prior?.body &&
       (!!human ||
         (!newCorrection &&
-          !vReasons.some((r) => ['instruction', 'figure_read', 'table_read', 'corrected'].includes(String(r.type)))));
+          !vReasons.some((r) =>
+            ['instruction', 'figure_read', 'table_read', 'corrected', 'kept_back'].includes(String(r.type)),
+          )));
     const anew = amendable && !human && topic.kind === 'section' ? await anewFor(prior!, readBefore, vEv) : undefined;
     const amendCtx = amendable && !anew ? await loadAmendContext(prior!, vEv, from) : undefined;
     if (amendCtx && rejections.length) amendCtx.notes = rejections;
@@ -734,7 +778,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       // `fresh` asks for a page written from nothing: no section is carried over from the revision before.
       // The lines leading to the detail are not the writer's: it neither sees nor amends them; they are written again below.
       const base = prior?.body && !human ? { ...prior, body: withoutDetail(prior.body) } : prior;
-      const background = memo ? memoBackground(memo, (id) => labels.get(id), topic.kind === 'doc') : '';
+      // What was noted of a list of people counts its columns and names its people: such a page is told by neither.
+      const told = memo && memoWithout(memo, new Set(lists.keys()));
+      const background = told ? memoBackground(told, (id) => labels.get(id), topic.kind === 'doc') : '';
       built = await build(
         topic,
         title,

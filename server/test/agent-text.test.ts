@@ -156,7 +156,7 @@ describe('a search as the text a model reads', () => {
       found([passage], {
         searches: ['who was accused of fraud', 'who ran Alameda'],
         searched_for: 'app store for AI',
-        degraded: ['order', 'reading'],
+        degraded: ['lists', 'order', 'reading'],
       }),
       '',
     );
@@ -165,7 +165,7 @@ describe('a search as the text a model reads', () => {
     );
     expect(text).toContain('No passage has the quoted words as written. Searched for: app store for AI');
     expect(text).toContain(
-      'A server was late, so some passages come in an order nobody judged, and the question was searched as it stands. Asking again in a moment gets the whole search.',
+      'A server was late, so what the lists of the sources and of the cases say is not among it: no count and no newest one below comes from them, and some passages come in an order nobody judged, and the question was searched as it stands. Asking again in a moment gets the whole search.',
     );
   });
 
@@ -182,5 +182,8 @@ describe('a search as the text a model reads', () => {
       'Search: Who was accused of fraud?\nThe wiki does not hold 공공시설 이용법 itself, so the text of its 제18조 is not here.\nNo passage was found.',
     );
     expect(textFound(found([]), '')).toBeUndefined();
+    // Neither does a search say that there is nothing while the lists are still being read, or when they alone say something.
+    expect(textFound(found([], { degraded: ['lists'] }), '')).toContain('no count and no newest one');
+    expect(textFound(found([], { catalogue: 'Of the 3 sources, none is newer.' }), '')).toContain('none is newer');
   });
 });

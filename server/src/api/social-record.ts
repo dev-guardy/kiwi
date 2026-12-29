@@ -16,7 +16,7 @@ import { searchPosts, searchThreads } from '../social/search.ts';
 import type { CommentRow, ThreadRow } from '../social/threads.ts';
 import { RESTRICTED } from './page-record.ts';
 import { postPath, threadPath } from './seo.ts';
-import { commentViews } from './social.ts';
+import { commentViews, originHrefs } from './social.ts';
 
 /** A highlight without its marks: the words alone. */
 const unmark = (html: string) =>
@@ -186,7 +186,10 @@ export async function threadRecord(viewer: Viewer, id: string, base: string): Pr
     asked: day(t.created_at),
     ...([t, ...rows].some((x) => canSee(viewer, x) && isRestricted(viewer, x)) ? { restricted: true } : {}),
     body: t.body,
-    raised_from: t.origin?.title ? { title: placeOf(t.origin.title), quote: t.origin.quote ?? '' } : null,
+    raised_from:
+      t.origin?.title && (await originHrefs(viewer, [t])).has(t.id)
+        ? { title: placeOf(t.origin.title), quote: t.origin.quote ?? '' }
+        : null,
     answers: views.map((v) => ({
       by: v.author.name ?? PERSON,
       who: v.author.type === 'agent' ? 'agent' : 'person',

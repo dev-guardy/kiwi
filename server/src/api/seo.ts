@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { fullest, guestViewer, type Viewer } from '../auth/acl.ts';
+import { fullest, guestViewer, SHOWN, type Viewer } from '../auth/acl.ts';
 import { SESSION_COOKIE } from '../auth/session.ts';
 import { stripMarks } from '../compile/markup.ts';
 import { headingText, sectionKey } from '../compile/section-locks.ts';
@@ -88,6 +88,7 @@ export const indexable = (): boolean => config.guestAccess && config.indexing !=
 
 /* ───────────────────────── addresses ───────────────────────── */
 
+import { served } from './kept.ts';
 import { articlePath, idOfRef, postPath, slugOf, threadPath } from './paths.ts';
 
 export { articlePath, idOfRef, postPath, slugOf, threadPath };
@@ -579,6 +580,15 @@ function blogRead(params: URLSearchParams): string {
 const wikiRead = (params: URLSearchParams): string =>
   `/api/wiki/front${params.get('kind') ? `?${new URLSearchParams({ kind: params.get('kind')! })}` : ''}`;
 
+/** The directory and one person of it, as the app asks for them (web/src/routes.tsx, peopleRead and personRead). */
+function peopleRead(params: URLSearchParams): string {
+  const ask = new URLSearchParams();
+  for (const k of ['q', 'unit'] as const) if (params.get(k)) ask.set(k, params.get(k)!);
+  return `/api/people${ask.size ? `?${ask}` : ''}`;
+}
+const personRead = (name: string, params: URLSearchParams): string =>
+  `/api/people/${encodeURIComponent(name)}${params.get('id') ? `?${new URLSearchParams({ id: params.get('id')! })}` : ''}`;
+
 /**
  * Which of the app's pages draws an address (web/src/routes.tsx): the name of its file under web/src/pages, as the
  * shell's table of pages names it (web/vite.config.ts, pagesAhead).
@@ -593,6 +603,9 @@ export function pageModuleFor(pathname: string): string | null {
   if (/^\/community\/[^/]+\/[^/]+$/.test(path)) return 'Thread';
   if (/^\/d\/[^/]+$/.test(path)) return 'Document';
   if (path === '/cases') return 'Cases';
+  if (path === '/people') return 'People';
+  if (/^\/people\/[^/]+$/.test(path)) return 'Person';
+  if (path === '/calendar') return 'Calendar';
   if (path === '/recent') return 'Recent';
   if (path === '/office') return 'Office';
   if (path === '/search') return 'Search';
@@ -621,6 +634,11 @@ export function readsFor(pathname: string, params: URLSearchParams): string[] {
     if (m) return [`/api/articles/${idOfRef(decode(m[1]!))}${params.get('seq') ? `?seq=${params.get('seq')}` : ''}`];
     if (path === '/wiki')
       return [wikiRead(params), '/api/events?show=changes&limit=8&distinct=1', '/api/popular?limit=8&of=wiki'];
+    if (path === '/people') return [peopleRead(params), '/api/units'];
+    // Its days begin at the reader's own today, which only their browser knows.
+    if (path === '/calendar') return [];
+    m = /^\/people\/([^/]+)$/.exec(path);
+    if (m) return [personRead(decode(m[1]!), params)];
     m = /^\/blog\/([^/]+)$/.exec(path);
     if (m) return [`/api/articles/${idOfRef(decode(m[1]!))}`];
     if (path === '/blog') return [blogRead(params), '/api/blog/authors'];
@@ -883,7 +901,7 @@ function articlePage(t: Translate, base: string, a: ArticleRow, head?: ArticleHe
   const name = shortTitle(a.title, a.kind, a.topic_name, a.doc_title);
   const description = describe(a.summary || a.body);
   const parent =
-    a.doc_title && a.kind !== 'doc'
+    a.doc_title && a.kind !== 'doc' && (a.doc_page_id || a.document_id)
       ? { name: a.doc_title, path: a.doc_page_id ? articlePath(a.doc_page_id, a.doc_title) : `/d/${a.document_id}` }
       : undefined;
   const trail = [{ name: t('page.crumb.home'), path: '/' }, ...(parent ? [parent] : []), { name, path }];
@@ -1374,22 +1392,26 @@ pages.get('/a/:ref', async (c) => {
   if (decodeURIComponent(c.req.path) !== path) return moved(c, path);
   const sources = await sql<{ id: string; title: string }[]>`
     select d.id, d.title from articles x join revisions r on r.id = x.current_revision_id join documents d on d.id = any(r.evidence_document_ids)
-    where x.id = ${a.id} and d.audience_id = any(${guest.audiences}) and d.level <= ${guest.clearance} order by d.title, d.id`;
+    where x.id = ${a.id} and d.audience_id = any(${guest.audiences}) and d.level <= ${guest.clearance} and ${SHOWN} order by d.title, d.id`;
   // The page as the app will draw it for a guest: the same read, so the same head (with how it stands, as the app's has).
   const read = await loadArticle(guest, a.id);
-  const head = read ? { ...read, knowledge: (await statusOf(guest, 'page', [read.id])).get(read.id) ?? null } : read;
+  if (!read) return send(c, missing(t, c.req.path));
+  const head = { ...read, knowledge: (await statusOf(guest, 'page', [read.id])).get(read.id) ?? null };
   return send(
     c,
     articlePage(
       t,
       baseUrl(c),
-      // The body as the app reads it: a table's pictures put back (compile/table-pictures.ts).
+      // The text as the app reads it: a table's pictures put back (compile/table-pictures.ts), nothing of a source that
+      // is not shown (kept.ts).
       {
         ...a,
-        body: head?.body ?? a.body,
+        summary: head.summary,
+        body: head.body,
+        document_id: head.document?.id ?? null,
         sources,
-        as_of: head?.as_of ?? null,
-        content_changed: head?.content_revision?.created_at ?? null,
+        as_of: head.as_of,
+        content_changed: head.content_revision?.created_at ?? null,
       },
       head,
     ),
@@ -1473,6 +1495,8 @@ pages.get('/documents', (c) => moved(c, '/docs'));
 const APP_PAGES: Array<[RegExp, Parameters<Translate>[0]?]> = [
   [/^\/search\/?$/, 'page.search.title'],
   [/^\/cases\/?$/, 'page.cases.title'],
+  [/^\/people(?:\/[^/]+)?\/?$/, 'page.people.title'],
+  [/^\/calendar\/?$/, 'page.calendar.title'],
   [/^\/recent\/?$/, 'page.recent.title'],
   [/^\/office\/?$/, 'page.office.title'],
   [/^\/a\/[^/]+\/history\/?$/, 'page.history.title'],
@@ -1667,15 +1691,16 @@ pages.get('/blog/:ref', async (c) => {
   if (decodeURIComponent(c.req.path) !== path) return moved(c, path);
   const base = baseUrl(c);
   const read = await loadArticle(guest, a.id);
-  const head = read ? { ...read, knowledge: (await statusOf(guest, 'post', [read.id])).get(read.id) ?? null } : read;
+  if (!read) return send(c, missing(t, c.req.path));
+  const head = { ...read, knowledge: (await statusOf(guest, 'post', [read.id])).get(read.id) ?? null };
   const page = articlePage(
     t,
     base,
-    { ...a, body: head?.body ?? a.body, content_changed: head?.content_revision?.created_at ?? null },
+    { ...a, summary: head.summary, body: head.body, content_changed: head.content_revision?.created_at ?? null },
     head,
   );
-  const post = a.meta.post ?? {};
-  const description = describe(a.summary || a.body);
+  const post = { ...a.meta.post, cover: head.post?.cover ?? null };
+  const description = describe(head.summary || head.body);
   return send(c, {
     ...page,
     title: title(a.title),
@@ -1691,7 +1716,7 @@ pages.get('/blog/:ref', async (c) => {
         description,
         inLanguage: config.contentLang,
         datePublished: a.created_at.toISOString(),
-        dateModified: (head?.content_revision?.created_at ?? a.updated_at).toISOString(),
+        dateModified: (head.content_revision?.created_at ?? a.updated_at).toISOString(),
         mainEntityOfPage: base + encodeURI(path),
         author: agentAuthor(base, a.author, `/blog?by=${post.by ?? ''}`),
         publisher: publisherOf(base),
@@ -1833,6 +1858,12 @@ pages.get('/community/:board/:ref', async (c) => {
            case when k.author_type = 'agent' then (select name from editor_profiles where id = k.author_id) end as name
     from comments k where k.target_type = 'thread' and k.target_id = ${x.id} and k.removed_at is null and ${visible(guest, 'k')}
     order by k.accepted desc, k.score desc, k.created_at limit 40`;
+  // As it is served in the app: nothing of a source that is not shown (kept.ts).
+  const [question, ...bodies] = await served([x.body, ...said.map((k) => k.body)]);
+  x.body = question!;
+  said.forEach((k, i) => {
+    k.body = bodies[i]!;
+  });
   const url = base + encodeURI(path);
   const who = (name: string | null) =>
     name ? agentAuthor(base, name, '/community') : { '@type': 'Person', name: t('auth.guest') };

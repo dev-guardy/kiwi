@@ -113,6 +113,18 @@ const rounded = (n: number) => String(Math.round(n * 1000) / 1000);
 /** A year of two figures: '99 is 1999, '26 is 2026. */
 const century = (yy: string) => `${Number(yy) >= 50 ? 19 : 20}${yy}`;
 
+/** The text without its days, hours and telephone numbers: a number left in it is of something else. */
+export const withoutTimes = (text: string): string =>
+  [DAY, DAY_SHORT, DAY_EN, DAY_EN_FIRST, DAY_LAST_YEAR, DAY_OF_YEAR, MONTH, MONTH_EN, PHONE, PHONE_SHORT, HOUR, CLOCK]
+    .reduce(
+      (t, re) => t.replace(re, ' '),
+      withoutRaised(text)
+        .normalize('NFKC')
+        .replace(/[‐‑‒–—−]/g, '-'),
+    )
+    // What is left of one whose beginning went: the last day of "4. 5.(월)~5. 28.", the month of "매년 3월".
+    .replace(/(?<![\d.])\d{1,2}\.\s?\d{1,2}\.(?!\d)|(?<!\d)\d{1,2}\s?[월일](?![가-힣])/g, ' ');
+
 /** The values a text states, the most telling first: whole dates and telephone numbers, then the rest. */
 export function valuesIn(text: string, most = MOST): string[] {
   const t = withoutRaised(text)

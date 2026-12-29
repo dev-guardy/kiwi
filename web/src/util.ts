@@ -87,6 +87,30 @@ export function fmtDay(d: Date): string {
   ).format(d);
 }
 
+/** The day it is where the reader is, as an address and a source have it: 2026-12-07. */
+export const localDay = (d = new Date()): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const plusDays = (day: string, n: number): string =>
+  new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+
+const long = (name: string, options: Intl.DateTimeFormatOptions) =>
+  cached(name, (l) => new Intl.DateTimeFormat(l === 'ko' ? 'ko' : 'en-GB', { ...options, timeZone: 'UTC' }));
+/** A month spelled out, for headings: 2027년 1월 / January 2027. */
+export const fmtMonth = (day: string): string =>
+  long('month.long', { month: 'long', year: 'numeric' }).format(Date.parse(`${day.slice(0, 7)}-01`));
+/** A day of a year that is told beside it: 1월 20일 / 20 January. */
+export const fmtMonthDay = (day: string): string =>
+  long('monthday', { month: 'long', day: 'numeric' }).format(Date.parse(day));
+/** Days from one to another, of a year that is told beside them: 1월 18일~22일 / 18–22 January. */
+export const fmtDays = (from: string, to: string): string =>
+  long('monthday', { month: 'long', day: 'numeric' }).formatRange(Date.parse(from), Date.parse(to));
+/** A day soon to come, with its weekday, and its year where it is a season off or more: 1월 5일 (화) / Tue 5 January. */
+const NEAR_DAYS = 90;
+export const fmtNear = (day: string, today: string): string =>
+  Date.parse(day) - Date.parse(today) < NEAR_DAYS * 86_400_000
+    ? long('monthday.week', { month: 'long', day: 'numeric', weekday: 'short' }).format(Date.parse(day))
+    : long('day.week', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(Date.parse(day));
+export const fmtWeekday = (day: string): string => long('weekday.of', { weekday: 'short' }).format(Date.parse(day));
+
 /** Within a day, how long ago ("26분 전", "3 hours ago"); past that, the date. */
 export function relTime(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -105,6 +129,10 @@ export const fmtNum = (n: number, digits?: number): string =>
         `number.${digits}`,
         (l) => new Intl.NumberFormat(l, { minimumFractionDigits: digits, maximumFractionDigits: digits }),
       ).format(n);
+
+/** A length of time in words: "3년", "2 weeks". */
+export const fmtSpan = (n: number, unit: 'week' | 'month' | 'year'): string =>
+  cached(`span.${unit}`, (l) => new Intl.NumberFormat(l, { style: 'unit', unit, unitDisplay: 'long' })).format(n);
 
 /** A signed change in size: +1,067 / −954 / 0 (a true minus sign, so the column lines up). */
 export const fmtDelta = (n: number): string => (n > 0 ? `+${fmtNum(n)}` : n < 0 ? `\u2212${fmtNum(-n)}` : '0');

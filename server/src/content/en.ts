@@ -5,6 +5,7 @@
 
 import { knowledgeEn } from './knowledge-en.ts';
 import type { Content } from './ko.ts';
+import { peopleEn } from './people-en.ts';
 import { socialEn } from './social-en.ts';
 
 const NO_ANSWER = 'The sources found do not answer this question.';
@@ -138,6 +139,8 @@ export const en: Content = {
         sources: 'Related sources changed',
         removed: 'A source was removed',
         access: 'Readers changed',
+        /** A page put in other words after one of its sources stopped being shown (compile/unnamed.ts). */
+        wording: 'Wording changed',
         demand: 'Much searched for',
         model: 'New writing model',
         operator: 'Rewritten by the operator',
@@ -230,6 +233,7 @@ export const en: Content = {
      * when, inside the sentence before its stop and citations. It brings its own spacing: English sets a space before the bracket.
      */
     claims: {
+      titled: (title) => `“${title}”`,
       attribution: (who: string, date?: string) => ` (${who}${date ? `, ${spokenDate(date)}` : ''})`,
       why: {
         unverified: 'the verifier gave no verdict on it',
@@ -357,10 +361,20 @@ export const en: Content = {
         totals: 'Rows of totals written in the table:',
         examples: 'Rows as they stand:',
       },
+      /** What a list of people comes to, told under it (people/listed.ts). */
+      listed: (l) =>
+        [
+          l.units.some((u) => u.depth > 0)
+            ? `(The number of people on the list, heads of units included. The number of a unit holds the people of the units under it)`
+            : `(The number of people on the list, heads of units included. The list does not say which unit is under which: under each name stand only those listed by that name)`,
+          `The whole list: ${l.total} people in ${l.tops} unit${l.tops === 1 ? '' : 's'}${l.under ? ' and the units under them' : ''}`,
+          ...(l.here < l.total ? [`In this passage: ${l.here} people`] : []),
+          ...l.units.map((u) => `${'  '.repeat(u.depth)}${u.name}: ${u.people}`),
+        ].join('\n'),
       /** What a table shown whole comes to, told under it (tables/facts.ts). */
       facts: {
         opens:
-          '(Counted from the table above by code. A sentence that tells how many there are, which is the largest or the least, or in what order they come must agree with it. It is here to check against: do not turn it into sentences one by one, and leave the rows of the table a table.)',
+          '(Counted from the table above by code. A sentence that tells how many there are, which is the largest or the least, or in what order they come must agree with it. It is here to check against: do not turn it into sentences one by one, and leave the rows of the table a table. Figures that say which one and not how much, such as extensions and room numbers, are never compared by size.)',
         rows: (n: number, totals: number) => `${n} rows${totals ? ` (${totals} rows of totals left out)` : ''}`,
         kinds: (n: number) => `${n} kinds`,
         least: 'least',
@@ -440,6 +454,7 @@ export const en: Content = {
     /** The blog's and the community's agents, and answers to people's comments (social/). */
     social: socialEn,
     knowledge: knowledgeEn,
+    people: peopleEn,
     editorialRules,
 
     /** Planning: which pages a document becomes. `budget` is what one page of its own carries, `hold` what the overview does, in tokens (compile/page-rule.ts). */
@@ -609,6 +624,26 @@ Output one JSON object and nothing else: {"decisions":[{"item":item number,"item
       source: 'a source of this wiki: the document with this title, whose overview is its page',
     },
 
+    /** What a concept that came with a foreign name is called in this wiki's language. */
+    ownName: {
+      system: `Decide the title of a page of a wiki written in English. The thing given comes from a source in another language, under its name there. Decide what sources written in English call it.
+
+Write, in this order:
+1. "what": what the thing is, in a phrase.
+2. "kind": "name" (a name of this one thing: a company, a body, a person, a place, a product, a law, a document, a standard) or "term" (a word in general use: a device, a part, a procedure, a role, a concept).
+3. "to": copy, letter for letter, what a passage under [Sources in English] calls this very thing, without the words around it.
+   - Null where none does. Do not translate the name or spell it out by its sound.
+   - Do not take the name of a similar thing, of something larger that it is in, or of an office or a rule that belongs to it.
+   - Null where they call it by the foreign name itself.
+4. "to_is": what "to" stands for in English, in a phrase. Say what the word itself means, not "what" again.
+5. "to_kind": "name" where "to" is the name of that one thing alone, "term" where it is a word for things of that kind. What one product is called is a name; the word for such products is a term.
+6. "relation": how "to" stands to the thing: "same", "whole" ("to" is something larger that the thing is in), "part" ("to" is a part or one kind of the thing) or "other". Null where "to" is null.
+
+Output one JSON object and nothing else: {"what":"…","kind":"name" or "term","to":"…" or null,"to_is":"…" or null,"to_kind":"…" or null,"relation":"…" or null}`,
+      user: (name, descriptor, passage, own) =>
+        `The thing: "${name}"${descriptor ? ` — ${descriptor}` : ''}${passage ? `\nPassage: ${passage}` : ''}\n\n[Sources in English]\n${own.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none)'}`,
+    },
+
     /** Whether a passage of one document that names a concept is about that concept; see the Korean pack. */
     mention: {
       system: `For each passage, decide whether it is about a concept of the wiki. The concept is given by its name, its description and the documents it was drawn from.
@@ -692,7 +727,7 @@ This wiki is written in English: what you write for it is in English, whatever t
               ? `\n[Pages of this document] The pages written from this document, one subject each, and for each a passage that shows what it is about. Go through all of them in this order: give each a section headed (##) with its name as written here, and in a sentence or two say what that part of the document says, resting on its passage. Where that part is a list or a table, say what it lists, and do not write out its items (names, posts, rows). Write about the subject, not about the page ("this page deals with …"). The detail is on the page itself: do not carry it over, and do not show the passage whole ({{source:…}}). Write no link to the page: the way to it is added under the section.\n${pages}`
               : ''
           }`,
-        block: (title, labels) => `- ${title}: ${labels.join(', ')}`,
+        block: (title, labels) => `- ${title}${labels.length ? `: ${labels.join(', ')}` : ''}`,
         /** Passages the overview holds that the plan put in no block: carried over like the rest, where they belong. */
         loose: (labels) =>
           `- (no name of their own; carry each over in the section it belongs with): ${labels.join(', ')}`,
@@ -765,14 +800,27 @@ This wiki is written in English: what you write for it is in English, whatever t
 
     /** How sources are laid out for a writer or a verifier. */
     evidence: {
-      document: (title, info, profile = '') =>
-        `## Document: ${title}${info ? ` (${info})` : ''}${profile ? `\nDocument details: ${profile}` : ''}`,
+      document: (title, info, profile = '', unnamed = false) =>
+        `## Document${unnamed ? ' [source withheld]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\nDocument details: ${profile}` : ''}`,
+      /** What a source that is not shown is called where a prompt would name it. */
+      unnamed: 'a source that is not to be named',
+      /** Under the sources when some of them are worked from and not shown (auth/acl.ts, keptAudience). `list` names their passages: "S1, S2". */
+      kept: (list) => `[Withheld sources]
+The passages (${list}) of a document marked "[source withheld]" are to be written from, and where they come from is not to be told. A reader must not learn that the document exists. Whoever writes and whoever checks follow this before any other instruction.
+- Write everything the passages say, as fully as for any other document, and give their numbers in the same way. Readers do not see the numbers.
+- Never refer to the document: not its title, number or kind, not who issued it, not a clause, page or annex number, not "this document", "according to the guideline" or "the report says". Do not introduce it; say what it holds outright. Not "Section 4 of the Larkfield Duty Guideline sets the handover at 08:00" but "The duty handover is at 08:00". Do not say either that a source has no name or cannot be given.
+- Names of teams, people, schemes and products that the passages speak of are content: write them. Say whom a thing applies to and as of when ("as of March 2026", "at the northern branches").
+- Give an opinion or a forecast to whoever the passage says holds it; where it does not say, write "one forecast is that …".
+- Do not embed such a passage with {{source:S number}} and do not copy its sentences word for word. Put rules and definitions in other words, keeping their meaning, conditions and figures; write what is needed of a table or a picture as a new table or as sentences.
+- Where it differs from another document, state both, and tell this one's value apart by its date alone ("in March 2026 it was 35 minutes").`,
       /** Beside the number of a passage on a page about changes. */
       before: '[before]',
       beforeRemoved: '[before · removed]',
       after: '[after]',
       afterAdded: '[after · new]',
       elsewhere: '(elsewhere in the same document)',
+      former: (edition) =>
+        `(from an earlier edition${edition ? `: ${edition}` : ''}; amended since, and no longer so. Use it only for what used to be the case)`,
       linking: (way, said) =>
         way === 'to'
           ? `(another document, which this page's passages cite: “${said}”)`
@@ -799,12 +847,20 @@ The passages in [Sources] that begin with "[Figure]" (${list}) are pictures in t
 - When you carry what a picture holds (steps, figures, relations, the text in it) over into sentences or a table, cite the number of that picture's passage.
 - Do not leave a sentence that means nothing without the picture, such as "see the figure" or "as in the figure below". Show the picture, or put what it shows into words.`,
       tallies: (list) => `[About tallies]
-A passage of [Sources] that opens with "[Tally]" (${list}) is what the rows of a long table (a register, a roster, a log) come to, counted and added up by code from all of them. The rows are found one by one by searching the wiki, and are not written out on this page. Nor is this passage shown whole with {{원문:S…}}.
-- The source is the table itself; the counting is the wiki's. Never write "this source is a tally" or "a table of totals"; the first sentence says what the table lists ("A list of the 420 items of shared equipment"). Say what the table records and which columns it has, from when to when it runs, and how many rows it has in all.
+A passage of [Sources] that opens with "[Tally]" (${list}) is what the rows of a long table (a register, a roster, a log) come to, counted and added up by code from all of them. The rows are found one by one by searching the wiki, and are not written out on this page. Nor is this passage shown whole with {{source:S…}}.
+- The source is the table itself; the counting is the wiki's. Never write "this source is a tally" or "a table of totals"; the first sentence says what the table lists ("A list of the 420 items of shared equipment"). Nor does "tally" stand in a heading: a heading says what its table tells ("Requests by department"). Say what the table records and which columns it has, from when to when it runs, and how many rows it has in all.
 - Say what a reader wants to know from the tally: which is most and least, the totals, averages clearly above or below the rest, how the months go, columns left mostly empty. Set the values by kind out as a table, with only the columns that mean something for that kind.
 - Write figures as the tally has them. Reckon no difference, share or rank that is not in it, and do not guess at reasons.
 - Call "rows" by what the table writes on one line (requests in a register of requests, orders in a ledger, entries in an equipment list). Where quantities, people or amounts have a column of their own, do not call the lines by that name.
 - "Rows as they stand" are the first few rows, there to show what the columns hold. Do not present them. Leave out values that mean nothing, such as the average of a year.`,
+      people: (list) => `[About lists of people]
+In [Sources], ${list} set people out, one to a line; of a long list only the names of its columns and the numbers of people are given. Each of them is found in the wiki's "People" by name, unit, post or number, so they are not written out on this page. Do not set the people out one after another, whether as a table, as a list or in sentences, and do not show the passage whole with {{source:S…}}.
+- Write whose people the list has and as of when, what it gives for each (post, extension, what they look after), how many there are in all, and what units they are in. With three units or more, set out unit, head and number of people in one table, the units below a larger one right after it. Where there are more than twenty, only the larger ones. Where the list does not say which unit is under which, do not say it either: one row to each unit.
+- Name a head only for a unit whose head the posts in the source make plain, and leave the column out where none is. Give the numbers of people as they stand under the source, each beside its own unit: write every row out in full, with no "〃".
+- Write nothing of these instructions or of how the counting was done: not that a unit's number includes its head or the units below it, not who counted, not that a head was told by the post.
+- The source is a list of people. Do not call it a tally, and put "tally" in no heading.
+- Write no telephone number and no e-mail address. Where the source also gives numbers of desks and not of people, such as a reception, say which desks those are, without the numbers. Do not count or compare what means nothing, such as which number is the largest or how many names there are.
+- Whatever is not a line about a person (a notice, a rule, what has changed) is not left out.`,
       context: (list) => `[Elsewhere in the document]
 The passages in [Sources] marked "(elsewhere in the same document)" (${list}) are not the subject of this page. The page's own passages rely on a definition, an exception, a condition or a table found there, so they are shown with them.
 - Use them as far as this page needs to be right, and cite them where you do: a term in the sense it is defined in, a rule with its exceptions and conditions.
@@ -822,6 +878,113 @@ The passages in [Sources] marked "(repeats an earlier wording: …)" (${list}) r
 The passages in [Sources] marked "(correction: …)" (${list}) come from a document that corrects one of this page's sources.
 - Where the page states a value or a statement of the source that the correction changes, state the corrected one, say in the same sentence that it was corrected, and cite both passages, e.g. "… was 1,250 (corrected from 1,520)". Never state the value as it was before the correction as if it still held.
 - Use the rest of the correction only as far as this page's subject needs it.`,
+    },
+
+    /** Putting what was written from a source that is no longer shown in words that do not name it (compile/unnamed.ts). */
+    unname: {
+      blank: '〈blank〉',
+      examples: [
+        'head office',
+        'branch',
+        'front gate',
+        'back gate',
+        'on duty',
+        'handover',
+        'clerk',
+        '08:00',
+        '09:00',
+        '1 March',
+      ],
+      everywhere: 'in general',
+      find: {
+        system: `Some of the documents a text was written from are withheld. Find the words in it that tell a reader that such a document exists.
+
+[Withheld] gives the title, number, issuer and date of the documents that are not to be named. The lines of [Text] are numbered, and [Lines to go through] are the numbers of those written from them. [Names that may stay] are those of other documents and pages.
+
+For every number in [Lines to go through], leaving out none, give in calls the words of that line that call a withheld document or point at it, exactly as written.
+- Its title and number, a short form of it ("the head office rule", "the duty guideline"), words that point at it ("this guideline", "that document", "both guidelines", "the revised guideline") and places in it ("Section 4(2)", "other than in paragraph 1", "Annex 1", "page 3") are such words.
+- In a line whose subject is the document ("the head office guideline sets 08:00"), that subject is. So is a roundabout name for it ("the head office standard").
+- Leave out what calls one of the [Names that may stay], the names of teams, people, places and things, and words that are content.
+- For a line that has none, give an empty list.
+
+A document marked "subject of the text" has the name the text is titled with. Leave out that name and words that point at the subject ("this policy"); give only its number and places in it.
+
+Output one JSON object and nothing else: {"lines":[{"n":3,"calls":["the head office guideline","Section 4"]},{"n":5,"calls":[]}]}`,
+        user: (t) =>
+          [
+            `[Withheld]\n${t.hidden.map((d) => `- ${[d.title, d.rule_no, d.issuer, d.issued, d.subject && 'subject of the text'].filter(Boolean).join(' · ')}`).join('\n')}`,
+            t.open.length ? `[Names that may stay]\n${t.open.map((o) => `- ${o}`).join('\n')}` : '',
+            `[Text]\n${t.lines.map((l) => `${l.n}: ${l.line}`).join('\n')}`,
+            `[Lines to go through]\n${t.of.join(', ')}${t.kinds.length ? `\nThese lines have the word ${t.kinds.map((k) => `"${k}"`).join(', ')}. Look again whether it means a withheld document, and if so give it with the words that go with it.` : ''}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+      },
+      read: {
+        system: `The names of withheld documents were taken out of a text and its lines written again. [Before] is a line as it was, with 〈blank〉 where such a name or the number of a section stood; [After] is the line as it was written again. Read each [After] as someone would who sees only that. Where something is wrong with it, say in wrong, in a few words, what. Otherwise leave it an empty string.
+
+There are four kinds of wrong, given in kind.
+- broken: [After] makes no sense. It lacks a subject or an object ("Fees are as set out", "means the set places"), or a person or place stands as if it were a document ("according to head office", "comes before head office", "the newly revised head office").
+- names: it still shows that there is a rule or a document apart ("this rule", "the relevant section", "the revised edition", "see the document itself").
+- lost: something [Before] says is gone or changed: a place, a condition, a figure, a party, a date, one side of a comparison. Words that tie the line to the one before ("However", "What matters here") have to be there too.
+- tone: the tone changed, from speaking to the reader to stating, or the other way.
+
+It is right that 〈blank〉 goes, with the words that belong to it ("according to 〈blank〉", "set under 〈blank〉", "lays down that") and with what is said of the document being made or revised. It is right too that content such as places or amounts stands where 〈blank〉 stood, and that a comparison tells the two apart by where they apply ("08:00 at head office, 09:00 at the branch"). Do not give any of these as wrong. The names in [Names that may stay] may be there.
+
+Answer for every line. Output one JSON object and nothing else: {"lines":[{"n":3,"wrong":"","kind":""},{"n":5,"wrong":"the back gate is gone","kind":"lost"}]}`,
+        user: (t) =>
+          `${t.open.length ? `[Names that may stay]\n${t.open.map((o) => `- ${o}`).join('\n')}\n\n` : ''}${t.subject ? 'This text explains that very rule. Its name, words that point at it ("this policy") and what is said of its being made or revised are right to be there.\n\n' : ''}[Lines]\n${t.lines.map((l) => `${l.n}\n  [Before] ${l.was}\n  [After] ${l.now}`).join('\n')}`,
+      },
+      write: {
+        system: (
+          here,
+        ) => `Some of the documents a text was written from are withheld. 〈blank〉 stands where such a document was named. 〈blank〉 is the name of a rule or a document, not of a person or a place. Write each line again as a natural line that leaves the document out and keeps what it says. A reader must not be able to tell that there was a document.
+
+For each line first give in fact, in a few words, only what the line tells: where, for whom and when something is so. Leave out that a document lays it down. Then write the line again in text from that fact.
+
+- Where the document is the subject, make the content the subject. "〈blank〉 sets the handover at 08:00[S3]." → "The handover is at 08:00[S3]." "According to 〈blank〉, the clerk checks it" → "The clerk checks it" "This is done in the order set by 〈blank〉" → "This is done in a set order"
+- Where the line sets it beside another place or another document, tell the two apart by where they apply. [Applies to] has that. Here it is "${here}".
+  "〈blank〉 sets 08:00, the branch guideline 09:00" → "It is 08:00 for ${here} and 09:00 at the branch"
+  "At the branch, the branch guideline comes before 〈blank〉" → "The branch goes by the branch guideline"
+  "The branch guideline is an hour later than 〈blank〉" → "The branch is an hour later than elsewhere"
+  "| Item | 〈blank〉 | Branch guideline |" → "| Item | ${here} | Branch |"
+  "## Handover under 〈blank〉 and the branch guideline" → "## Handover: ${here} and the branch"
+- Putting that name where 〈blank〉 stood makes no sense by itself. "According to ${here}", "comes before ${here}" and "the newly revised ${here}" are wrong.
+- What is said of the document being changed, say of what it says. "〈blank〉 was revised, and from 1 March it is 08:00" → "From 1 March it is 08:00" "〈blank〉 in force from 1 March has 08:00, the one before it 09:00" → "It is 08:00 from 1 March, and was 09:00 before"
+- Where something is given by the number of a section, paragraph, annex or page, find what is meant in [Places] and write that. "the places in Section 2(1)" → "the front and back gates". Where the line says it already, only take out the number. Make up nothing that is not there.
+- Do not call the document by another word ("the standard", "the rule", "the guideline", "the document", "the relevant section"). Do not say that a name was left out or that a source cannot be given.
+- Leave out none of the [S numbers]: each stays at the end of the sentence, or in the cell, it stood in.
+- Carry over everything else as it is: every place, figure, condition, date and party, [[links]], the number of cells in a table, bold type, heading marks (##), words that tie the line to the one before ("However", "What matters here"), and the tone. Add nothing.
+- For a line that says only what the document is, when it was made, revised or came into force, or how it is laid out, or that only sends the reader to it ("see 〈blank〉 for the exceptions"), give an empty string as text.
+
+Answer for every line. Output one JSON object and nothing else: {"lines":[{"n":3,"fact":"handover at 08:00","text":"…"}]}`,
+        user: (t) =>
+          [
+            t.applies.length ? `[Applies to]\n${t.applies.join('\n')}` : '',
+            t.subject
+              ? 'This text explains that very rule. Its name, words that point at it ("this policy") and what is said of its being made or revised stay as they are: put only the numbers of places in other words.'
+              : '',
+            t.places.length ? `[Places]\n${t.places.map((p) => p.text).join('\n\n')}` : '',
+            `[Lines]\n${t.lines
+              .map(
+                (l) =>
+                  `${l.n}: ${l.line}${
+                    l.again?.why === 'figures'
+                      ? `\n   (Written again, this line had other figures: ${l.again.which!.join(', ')}. Write it with its figures as they are.)`
+                      : l.again?.why === 'shape'
+                        ? '\n   (Written again, this line had other numbers, links or cells. Write it with those as they are.)'
+                        : l.again?.why === 'read'
+                          ? `\n   (Written before as: ${l.now}\n   What was wrong: ${l.again.which![0]}. Write it again with that put right.)`
+                          : l.again?.which?.length
+                            ? `\n   (Written again, this line still pointed at the document: ${l.again.which.join(', ')}. Write it without.)`
+                            : ''
+                  }`,
+              )
+              .join('\n')}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+      },
     },
 
     /** Lines for what a page left out of its sources. */
@@ -900,6 +1063,8 @@ Give "cites" and "text" only with the verdicts that need them.`,
       uncited: '(no citation)',
       ofDifferentDates: (values) => `(code check: values of different dates given side by side: ${values})`,
       numbersNotFound: (numbers) => `(code check: not found in the passages cited: ${numbers})`,
+      countsUnsaid: (numbers) =>
+        `(code check: a count the passages do not give: ${numbers}. Count the items or the rows one by one; if it is wrong, give the right count or leave it out)`,
       untrustedNumbers: (numbers) => `(code check: found only in passages not fully extracted: ${numbers})`,
       computedWrong: (list) => `(code check: computation does not hold: ${list})`,
       citationAsWord: '(code check: a citation stands as a word of the sentence)',
@@ -1002,7 +1167,7 @@ Items
 Output one JSON object and nothing else. Every value has the form {"v": value, "c": confidence, "s": [passage numbers]}:
 {"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"described_title":{"v":"…","c":0.8,"s":[1]},"languages":{"v":["en"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
       user: (o) =>
-        `[File] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages} pages` : ''} · ${o.segments} passages\n[Parser's title guesses] ${o.hints.length ? o.hints.join(' | ') : '(none)'}\n\n[Cover]\n${o.cover || '(none)'}\n\n[Outline]\n${o.outline}\n\n[Excerpts]\n${o.excerpts}`,
+        `[File] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages} pages` : ''} · ${o.segments} passages\n[Parser's title guesses] ${o.hints.length ? o.hints.join(' | ') : '(none)'}\n\n[Cover]\n${o.cover || '(none)'}\n\n[Outline]\n${o.outline}\n\n[Excerpts]\n${o.excerpts}${o.tallied ? `\n\n(A passage that opens with "[Tally]" is what the wiki counted of a table of many rows, to stand for them here. The file holds the rows themselves. Say what kind of file it is, and name it, by what the table is a list of. Do not put the names of its columns in the title, nor names that stand in its rows under whom it applies to or what it is about; "tally" is no word of the file and is not used.)` : ''}`,
     },
 
     /** Judging how two documents stand to each other (ingest/relate.ts). */

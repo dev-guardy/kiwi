@@ -10,7 +10,7 @@ import { writerModel } from '../../llm/client.ts';
 import { indexArticle, plainText } from '../../search/indexer.ts';
 import { randomId } from '../../util/ids.ts';
 import { normName } from '../../util/text.ts';
-import type { ClaimStats } from '../claims.ts';
+import { type ClaimStats, hasContact, withoutContactLines } from '../claims.ts';
 import { type HumanRecord, lineKey, standing } from '../human.ts';
 import { relink } from '../links.ts';
 import { keepLocked } from '../section-locks.ts';
@@ -67,8 +67,10 @@ export async function madeWhole(d: {
   const passages = await sql<
     { id: string; text: string }[]
   >`select id, text from segments where id = any(${[...asked]})`;
-  const texts = new Map(passages.map((p) => [p.id, p.text]));
-  const { body } = withWhole(d.body, { textOf: (id) => texts.get(id), theirs });
+  // A list the gate took a telephone number out of is not given it back.
+  const texts = new Map(passages.map((p) => [p.id, withoutContactLines(p.text)]));
+  const withNumbers = new Set(passages.filter((p) => hasContact(p.text)).map((p) => p.id));
+  const { body } = withWhole(d.body, { textOf: (id) => texts.get(id), shows: (id) => !withNumbers.has(id), theirs });
   if (body === d.body) return body;
   const [page] = await sql<{ id: string }[]>`
     select id from articles where topic_id = ${d.topic.id} and variant_key = ${d.variant.variant_key}`;

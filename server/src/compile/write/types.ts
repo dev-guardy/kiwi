@@ -3,6 +3,7 @@
  * to the writer (DocInfo, Ev), the page as it stood (Prior) and as one of its versions is built (Built).
  */
 
+import type { Listing } from '../../people/listed.ts';
 import type { SourcedName } from '../aliases.ts';
 import type { Amendment } from '../amend.ts';
 import type { LineSupport } from '../claims.ts';
@@ -12,6 +13,8 @@ export type Kind = 'doc' | 'section' | 'concept' | 'changes' | 'synthesis';
 
 /** How long a page across documents stands aside while one of its documents is still being read or written up. */
 export const CONCEPT_WAIT_MS = 20_000;
+/** How long the overview of a source does, while the source is read for whom it lists: that takes some seconds. */
+export const PEOPLE_WAIT_MS = 4_000;
 
 export interface Topic {
   id: string;
@@ -27,7 +30,10 @@ export interface Topic {
 
 export interface DocInfo {
   id: string;
+  /** Empty for a source that is not shown (`kept`), as its number and issuer are: nothing written from it may name it. */
   title: string;
+  /** A source worked from and not shown (auth/acl.ts, keptAudience): its title, for the name of its own page and nothing else. */
+  kept?: string;
   audience_id: string;
   level: number;
   rule_no: string | null;
@@ -65,6 +71,8 @@ export interface Ev {
   corrects?: string;
   /** It repeats what a clause of another document said before an amendment (compile/restated.ts): that clause as it now reads, by id, its name and the date of the amendment. */
   restates?: { clause: string; name: string; date: string | null; taken: string[]; brought: string[] };
+  /** It stands in an earlier edition of its document and not in the one in force: that edition's number and date, as far as they are known. */
+  former?: string;
   /** Its numbers or table structure were not read reliably (compile/trust.ts): the writer is told not to restate them. */
   untrusted?: boolean;
   /** Written down by a machine from a recording (compile/trust.ts): the writer is told that it may be misheard. */
@@ -73,6 +81,10 @@ export interface Ev {
   differs?: string[];
   /** What its tables come to, counted by code (tables/facts.ts): shown under it, and no part of its text. */
   counted?: string;
+  /** Whom it lists, where its source is a list of people (people/listed.ts): they are looked up, and no line of theirs is owed. */
+  lists?: string[];
+  /** And how many people are in each of its units, which its tables are checked against (unit-rows.ts). */
+  units?: Listing['units'];
   /** The passage's kind as the segmenter gave it (a clause, a paragraph, a table, a picture …). */
   kind?: string;
 }
@@ -111,7 +123,7 @@ export interface Prior {
   evidence_document_ids: string[] | null;
   created_at: Date | null;
   input_hash: string | null;
-  stats: { prompt_version?: string; model?: string; folded_into?: string[] } | null;
+  stats: { prompt_version?: string; model?: string; folded_into?: string[]; lists?: string[] } | null;
   status: string;
 }
 

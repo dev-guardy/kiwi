@@ -36,9 +36,10 @@ import { baseRevision, loadProposal, type ProposalRow } from '../compile/approve
 import { type Claim, claimChange, claimKey } from '../compile/change.ts';
 import { brokenAtQuote } from '../compile/claims.ts';
 import { indexNearness } from '../compile/discover.ts';
-import { citedIds, resolveCitations } from '../compile/markup.ts';
+import { citedIds, resolveIn } from '../compile/markup.ts';
 import { fingerprint } from '../compile/proposals.ts';
 import { leadFromBody, withoutEmptyHeadings } from '../compile/shape.ts';
+import { unspoken } from '../compile/unspoken.ts';
 import { passagesAsEvidence, renderEvidence } from '../compile/write/evidence.ts';
 import { placeShown } from '../compile/write/place.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
@@ -155,7 +156,7 @@ const normal = (s: string) => s.replace(/\s+/g, ' ').trim();
 async function searchable(p: Pick<ProposalRow, 'required_audiences' | 'level'>, reviewer: Profile): Promise<string[]> {
   const rows = await sql<{ id: string }[]>`
     select d.id from documents d
-    where d.current_version_id is not null and d.audience_id = any(${p.required_audiences}) and d.level <= ${p.level} ${inScope(reviewer.scope)}`;
+    where d.current_version_id is not null and readers_of(d.audience_id) = any(${p.required_audiences}) and d.level <= ${p.level} ${inScope(reviewer.scope)}`;
   return rows.map((r) => r.id);
 }
 
@@ -211,6 +212,7 @@ async function weigh(
   items: Array<ReviewItem & { claimObj: Claim }>,
   text: { summary: string; body: string },
   shown: Shown,
+  title: string,
   taskId: string,
 ): Promise<Weighed | null> {
   const out: Weighed = { sound: new Set(), unfounded: new Set(), unanswered: new Set(), wording: new Map() };
@@ -229,7 +231,7 @@ async function weigh(
     .filter((i) => !out.sound.has(i.id) && (i.fix.action === 'replace' || i.fix.action === 'both') && i.fix.text)
     .map((i) => ({
       id: i.id,
-      line: resolveCitations(i.fix.text!, (k) => shown.ev[k - 1]?.id).text.trim(),
+      line: resolveIn(i.fix.text!, shown.ev).text.trim(),
       before: i.claim,
       place: placeIn(text, i.claimObj),
     }))
@@ -267,6 +269,19 @@ async function weigh(
     const now = stands(doubted.length + k);
     if (now && !out.sound.has(id)) out.wording.set(id, now);
   });
+  // A reviewer reads the passages, and mends a line in their words: "the places in section 3(1)".
+  const mended = [...out.wording.keys()];
+  if (mended.length && [...shown.docs.values()].some((d) => d.kept)) {
+    const said = await unspoken(
+      mended.map((id) => out.wording.get(id)!),
+      { documents: [...shown.docs.keys()], name: title },
+      taskId,
+    );
+    mended.forEach((id, k) => {
+      if (said.texts[k]) out.wording.set(id, said.texts[k]);
+      else out.wording.delete(id);
+    });
+  }
   return out;
 }
 
@@ -277,7 +292,7 @@ function renderShown(s: Shown): string {
   // Numbered in one sequence: cited first, then found, as the reviewer's [S] numbers.
   const parts = [renderEvidence(cited, s.docs)];
   found.forEach((e, k) => {
-    const title = s.docs.get(e.document_id)?.title ?? '';
+    const title = s.docs.get(e.document_id)?.title || prompts.evidence.unnamed;
     parts.push(`[S${cited.length + k + 1}] (${prompts.review.found}) ${title} — ${e.label}\n${e.shown}`);
   });
   return parts.filter(Boolean).join('\n\n');
@@ -607,7 +622,7 @@ export async function runReview(
       });
     }
 
-    const weighed = await weigh(items, reading, shown, task.id);
+    const weighed = await weigh(items, reading, shown, p.title, task.id);
     if (!weighed) {
       log.warn('review: what the reviewer said could not be checked', { proposal: id, round });
       complete = false;

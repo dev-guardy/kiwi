@@ -452,17 +452,20 @@ function CaseRow({ of: c, params, again }: { of: Case; params: URLSearchParams; 
               ))}
             </dl>
           )}
-          <div className="case-told">
-            <h3>{t('cases.sources')}</h3>
-            <ul className="case-links">
-              {c.sources.map((s) => (
-                <li key={s.document_id}>
-                  <Doc size={14} />
-                  <Link to={inSource(s)}>{s.title}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {/* None where the source it is from is worked from and not shown. */}
+          {c.sources.length > 0 && (
+            <div className="case-told">
+              <h3>{t('cases.sources')}</h3>
+              <ul className="case-links">
+                {c.sources.map((s) => (
+                  <li key={s.document_id}>
+                    <Doc size={14} />
+                    <Link to={inSource(s)}>{s.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {((c.theme && again) || c.area || c.who) && (
             <div className="case-same">
               {c.who && c.raised_by && params.get('who') !== c.who && (

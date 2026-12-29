@@ -24,6 +24,32 @@ export const { words, prompts } = content;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The content languages, that of this wiki first. */
+export const LANGUAGES = [config.contentLang, ...Object.keys(PACKS).filter((l) => l !== config.contentLang)];
+const told = [content, ...Object.values(PACKS).filter((p) => p !== content)].map((p) => p.prompts.people.told);
+type Told = (typeof told)[number];
+const ofAll = (pick: (t: Told) => readonly string[]): string[] => [...new Set(told.flatMap(pick))];
+/**
+ * What people say as they ask for somebody or for a day, in all of the languages: a wiki whose pages are in English is
+ * given Korean files as well, and is asked about them in Korean.
+ */
+export const asked = {
+  fields: ofAll((t) => t.fields),
+  inCharge: ofAll((t) => t.inCharge),
+  head: ofAll((t) => t.asksHead),
+  when: ofAll((t) => t.asksWhen),
+  due: ofAll((t) => t.asksDue),
+  lightVerbs: ofAll((t) => t.lightVerbs),
+  lightWords: ofAll((t) => t.lightWords),
+  level: (grade: string) => Object.values(PACKS).flatMap((p) => p.prompts.people.level(grade)),
+  spans: {
+    quarter: (n: number) => ofAll((t) => t.spans.quarter(n)),
+    next: (weekday: string) => ofAll((t) => t.spans.next(weekday)),
+    half: [0, 1].map((h) => ofAll((t) => t.spans.half[h] ?? [])),
+    parts: [0, 1, 2].map((p) => ofAll((t) => t.spans.parts[p] ?? [])),
+  },
+};
+
 /** A pattern for one entry as any pack words it. */
 const either = (pick: (pack: Content) => string): string =>
   Object.values(PACKS)
@@ -63,6 +89,8 @@ export const LOCAL_CALC = new RegExp(`\\{\\{(?:${either((p) => p.words.calc)})\\
 export const RAW_EMBED = new RegExp(`\\{\\{(?:${either((p) => p.words.embed)})\\s*[:：]\\s*[a-z_]`, 'i');
 
 const LEAD_LABEL = either((p) => p.prompts.verify.lead);
+/** What code tells the verifier after a line (verify.numbersNotFound and its like), which a reply may copy with the line. */
+const CHECK_NOTE = /\s*\((?:코드 대조|code check):(?:[^()]|\([^()]*\))*\)/g;
 const LABELLED = new RegExp(`^L\\d+\\s*(?:\\((?:${LEAD_LABEL})\\))?\\s*[:：]\\s*`, 'i');
 const LEAD_ONLY = new RegExp(`^\\((?:${LEAD_LABEL})\\)\\s*[:：]?\\s*`, 'i');
 
@@ -70,7 +98,8 @@ const LEAD_ONLY = new RegExp(`^\\((?:${LEAD_LABEL})\\)\\s*[:：]?\\s*`, 'i');
  * A line as a model returned it, without the label it was shown under: lines are presented
  * as "L3: …" and the lead as "L0 (요약): …", and models echo that.
  */
-export const unlabel = (text: string): string => text.trim().replace(LABELLED, '').replace(LEAD_ONLY, '');
+export const unlabel = (text: string): string =>
+  text.replace(CHECK_NOTE, '').trim().replace(LABELLED, '').replace(LEAD_ONLY, '');
 
 /** "없음", "none", "-": what a model writes for a list that has nothing. */
 const NOTHING = new RegExp(`^(?:${either((p) => p.words.none)}|-)$`, 'i');

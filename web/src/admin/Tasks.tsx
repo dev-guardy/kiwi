@@ -279,6 +279,7 @@ const PURPOSE: Array<[prefix: string, label: Key]> = [
   ['compile.attach', 'admin.purpose.plan'],
   ['compile.memo', 'admin.purpose.plan'],
   ['compile.resolve', 'admin.purpose.concepts'],
+  ['compile.own_name', 'admin.purpose.concepts'],
   ['ingest.profile', 'admin.purpose.profile'],
   ['ingest.relate', 'admin.purpose.relate'],
   ['ingest.records', 'admin.purpose.records'],

@@ -55,6 +55,7 @@ import {
   outlineOf,
   useFolds,
 } from '../components/Outline';
+import { PeopleNamed } from '../components/people';
 import { SectionLockProvider, useLocks } from '../components/SectionLocks';
 import { Sheet } from '../components/Sheet';
 import {
@@ -1091,6 +1092,7 @@ export function ArticlePage() {
                 <Inline text={article.summary} article={article} api={api} />
               </p>
             )}
+            {article.people && <PeopleNamed of={article.people} q={article.title} />}
             {article.cases && <CasesNamed of={article.cases} />}
             {/* The facts of a source beside its overview, and the box of contents: where the text starts. */}
             {(headings.length > 1 || (article.kind === 'doc' && article.document)) && (

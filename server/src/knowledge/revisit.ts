@@ -10,6 +10,7 @@ import { logDone, report, type Subject } from '../agents/activity.ts';
 import { workingAs } from '../agents/current.ts';
 import { communityParams, speechFor } from '../agents/params.ts';
 import { articlePath, postPath, threadPath } from '../api/paths.ts';
+import { isKept } from '../auth/acl.ts';
 import { renderEvidence } from '../compile/write/evidence.ts';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
@@ -49,9 +50,10 @@ export async function revisitTask(payload: Record<string, unknown>, task: { id: 
   const id = String(payload.id);
   const passages = Array.isArray(payload.passages) ? (payload.passages as string[]) : [];
   const [doc] = await sql<
-    { title: string }[]
-  >`select title from documents where id = ${String(payload.document ?? '')}`;
-  const material = doc?.title ?? '';
+    { title: string; audience_id: string }[]
+  >`select title, audience_id from documents where id = ${String(payload.document ?? '')}`;
+  // What answers it now may be a source that is not shown: that something came in is said, and not what.
+  const material = doc && !isKept(doc.audience_id) ? doc.title : undefined;
 
   // The question, where it is asked, who may read it and when it was asked.
   let question: string;
@@ -101,7 +103,11 @@ export async function revisitTask(payload: Record<string, unknown>, task: { id: 
       maxTokens: params.maxTokens,
       temperature: params.voice.temperature,
       system: say.system({ name: agent.name, voice: speechFor(agent), days }),
-      user: say.user({ question, material, passages: renderEvidence(shown.ev, shown.docs) }),
+      user: say.user({
+        question,
+        material: material ?? prompts.evidence.unnamed,
+        passages: renderEvidence(shown.ev, shown.docs),
+      }),
     },
     Revisit,
   );
@@ -136,7 +142,7 @@ export async function revisitTask(payload: Record<string, unknown>, task: { id: 
       subjectType: where.type,
       subjectId: where.id,
       title: place.title,
-      facts: { path: `${place.path}#${commentId}`, days, source: material, by: agent.name },
+      facts: { path: `${place.path}#${commentId}`, days, ...(material ? { source: material } : {}), by: agent.name },
       guard: perm,
     });
   logDone('revisited', { subject });

@@ -22,6 +22,8 @@ const SUMS_MOST = 6;
 /** Kinds counted, and how many entries share one on average at least. */
 const KINDS_MOST = 8;
 const KINDS_SHARE = 0.5;
+/** Rows from which on kinds are counted where there are no amounts: of nine dates with an office each, a page said how many each office has. */
+const KINDS_ROWS = 12;
 /** The values of figures that say which, or that many rows share: told by how many rows have each. */
 const VALUES_MOST = 12;
 /** Rows named for one value; where more have it, how many. */
@@ -161,9 +163,16 @@ function calls(t: WholeTable, columns: Read[]): ((row: number) => string) | unde
   return undefined;
 }
 
-function factsOf(t: WholeTable, w: FactWords): string[] {
+/** Whether what a column holds is numbers that call somebody, by those read from the source: an extension is no amount. */
+const callsSomebody = (c: Read, calls: ReadonlySet<string>): boolean => {
+  const held = c.counts.map(([v]) => v.replace(/\D/g, '')).filter(Boolean);
+  return held.length > 0 && held.filter((v) => calls.has(v)).length * 2 > held.length;
+};
+
+function factsOf(t: WholeTable, w: FactWords, numbers?: ReadonlySet<string>): string[] {
   if (t.rows.length < ROWS_LEAST || t.missing || hasHeads(t)) return [];
-  const columns = readColumns(t);
+  const read = readColumns(t);
+  const columns = numbers?.size ? read.filter((c) => !callsSomebody(c, numbers)) : read;
   if (!headed(t, columns)) return [];
   const call = calls(t, columns);
   const filled = columns.filter((c) => c.is === 'amount' && c.empty * 5 <= t.rows.length);
@@ -183,6 +192,7 @@ function factsOf(t: WholeTable, w: FactWords): string[] {
     const counts = [...c.counts].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]));
     return `${c.name}: ${w.kinds(counts.length)} — ${counts.map(([v, n]) => `${asWritten(c, v)} (${w.rowsOf(n)})`).join(', ')}`;
   };
+  const few = !amounts.length && t.rows.length < KINDS_ROWS;
   for (const c of columns.slice(0, COLUMNS_MOST * 2)) {
     if (out.length > COLUMNS_MOST) break;
     const unit = c.column.unit ?? '';
@@ -213,12 +223,13 @@ function factsOf(t: WholeTable, w: FactWords): string[] {
       out.push(told);
       continue;
     }
-    if ((c.column.type !== 'text' && c.is !== 'kind') || UNNAMED.test(c.name) || ANYTHING.test(c.name)) continue;
+    if (few || (c.column.type !== 'text' && c.is !== 'kind') || UNNAMED.test(c.name) || ANYTHING.test(c.name)) continue;
     if (c.empty * 5 > t.rows.length || UNITS.test(c.name)) continue;
     if (c.counts.length < 2 || c.counts.length > KINDS_MOST || c.counts.length > t.rows.length * KINDS_SHARE) continue;
     if (c.counts.some(([v]) => FIGURE.test(v) || [...v].length > 40)) continue;
     out.push(`${c.name}: ${w.kinds(c.counts.length)} — ${c.counts.map(([v, n]) => `${cellOf(v)} ${n}`).join(', ')}`);
   }
+  if (few && out.length === 1) return [];
   return [...out, ...(call ? byKind(t, columns, amounts, w) : [])];
 }
 
@@ -291,13 +302,19 @@ const names = (asked: string, name: string): boolean => {
 
 /**
  * What the tables of a passage come to, a line to each fact, for a passage that has them whole. `asked`: the question they
- * are told for, which of a table of many rows over the years is told the rows it names.
+ * are told for, which of a table of many rows over the years is told the rows it names. `numbers`: the telephone numbers
+ * its source gives (people/listed.ts), of which none is the largest.
  */
-export function factLines(p: { label: string; text: string }, w: FactWords, asked?: string): string[] {
+export function factLines(
+  p: { label: string; text: string },
+  w: FactWords,
+  asked?: string,
+  numbers?: ReadonlySet<string>,
+): string[] {
   if (!p.text.includes('\n|') || PART.test(p.label) || p.text.split('\n').some((l) => GAP.test(l.trim()))) return [];
   const tables = wholeTables([{ segment_id: '', label: p.label, page: null, text: p.text }]);
   return tables.flatMap((t) => {
-    const facts = factsOf(t, w);
+    const facts = factsOf(t, w, numbers);
     const across = acrossTimes(t, w, asked);
     // How many rows there are is not worth a line alone.
     if (!across.length && facts.length < 2) return [];
@@ -306,7 +323,11 @@ export function factLines(p: { label: string; text: string }, w: FactWords, aske
 }
 
 /** The same for whoever writes a page from the passage and whoever checks it; undefined where nothing is to be told. */
-export function tableFacts(p: { label: string; text: string }, w: FactWords): string | undefined {
-  const told = factLines(p, w);
+export function tableFacts(
+  p: { label: string; text: string },
+  w: FactWords,
+  numbers?: ReadonlySet<string>,
+): string | undefined {
+  const told = factLines(p, w, undefined, numbers);
   return told.length ? [w.opens, ...told].join('\n- ') : undefined;
 }

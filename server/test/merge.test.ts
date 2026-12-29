@@ -140,6 +140,25 @@ describe.skipIf(!db)('one thing under two names', () => {
   });
 
   /** The duty example from the development corpus: two concepts made from one document's outline, sharing its passages. */
+  /** As if the embedding model had been asked for these names before: nothing is asked of it while `work` is done. */
+  const withVectors = async (vectors: Record<string, number[]>, work: () => Promise<void>) => {
+    const { config } = await import('../src/config.ts');
+    const { sha256 } = await import('../src/util/ids.ts');
+    const before = { ...config.embedding };
+    Object.assign(config.embedding, { baseUrl: 'http://127.0.0.1:1', model: 'names' });
+    try {
+      for (const [name, vector] of Object.entries(vectors))
+        await sql`insert into embedding_cache ${sql({ hash: sha256(`names\n${name}`), model: 'names', vec: Buffer.from(new Float32Array(vector).buffer) })} on conflict do nothing`;
+      await work();
+    } finally {
+      Object.assign(config.embedding, before);
+    }
+  };
+  const inTwoScripts = {
+    'Larkfield Mobility Co., Ltd.': [1, 0],
+    라크필드모빌리티: [0.71, 0.704],
+    '주차 금지구역': [0.5, -0.866],
+  };
   const duty = async () => {
     for (const d of ['d1', 'd2', 'd3', 'd4']) await doc(d);
     for (const s of ['s1', 's2', 's3']) await seg(s, 'd1');
@@ -178,6 +197,30 @@ describe.skipIf(!db)('one thing under two names', () => {
       expect(out.created).toBe(0);
       const [named] = await sql<{ topic_id: string }[]>`select topic_id from topic_names where norm = '당직제도'`;
       expect(['t_duty', 't_dutywork']).toContain(named?.topic_id);
+    });
+
+    it('asks about a concept that may be the proposal under its name in another script', async () => {
+      await doc('d1');
+      await doc('d2');
+      await seg('s1', 'd1', 'Larkfield Mobility Co., Ltd. runs the scooters.');
+      await seg('s2', 'd2', '라크필드모빌리티는 킥보드를 운영한다.');
+      await seg('s3', 'd2', '주차 금지구역을 정한다.');
+      await concept('t_latin', 'Larkfield Mobility Co., Ltd.', [['s1', 'd1']]);
+      model.match = 1;
+      await withVectors(inTwoScripts, async () => {
+        const out = await resolve.resolveConcepts('d2', [
+          { name: '라크필드모빌리티', aliases: [], summary: '킥보드 운영사', segmentIds: ['s2'] },
+          { name: '주차 금지구역', aliases: [], summary: '세우지 못하는 곳', segmentIds: ['s3'] },
+        ]);
+        expect(model.asked).toHaveLength(1);
+        expect(model.asked[0]).toContain('Larkfield');
+        expect(model.asked[0]).not.toContain('주차');
+        expect(out.created).toBe(1);
+        const names = await sql<
+          { name: string }[]
+        >`select name from topic_names where topic_id = 't_latin' order by name`;
+        expect(names.map((n) => n.name)).toEqual(['Larkfield Mobility Co., Ltd.', '라크필드모빌리티']);
+      });
     });
 
     it('asks about a concept whose name the proposal shortens, though the two share hardly a letter in a row', async () => {
@@ -423,14 +466,40 @@ describe.skipIf(!db)('one thing under two names', () => {
       expect(merged).toHaveLength(1);
     });
 
+    it('asks about a name and what may be the same name in another script, and keeps the one in the language of the wiki', async () => {
+      await doc('d1');
+      await doc('d2');
+      await doc('d3');
+      await seg('s1', 'd1', 'Larkfield Mobility Co., Ltd. runs the scooters.');
+      await seg('s2', 'd2', 'Larkfield Mobility Co., Ltd. was founded in the spring.');
+      await seg('s3', 'd3', '라크필드모빌리티는 킥보드를 운영한다.');
+      await seg('s4', 'd3', '주차 금지구역을 정한다.');
+      await concept('t_latin', 'Larkfield Mobility Co., Ltd.', [
+        ['s1', 'd1'],
+        ['s2', 'd2'],
+      ]);
+      await concept('t_hangul', '라크필드모빌리티', [['s3', 'd3']]);
+      await concept('t_other', '주차 금지구역', [['s4', 'd3']]);
+      model.match = 1;
+      await withVectors(inTwoScripts, async () => {
+        const twins = await resolve.findTwins(true);
+        expect(twins.map((t) => [t.a.id, t.b.id].sort())).toEqual([['t_hangul', 't_latin']]);
+        expect(model.asked.join()).not.toContain('주차 금지구역을');
+        // Two documents speak of the other, but this wiki is written in Korean.
+        expect(await sql`select id, merged_into from topics where status = 'merged'`).toEqual([
+          { id: 't_latin', merged_into: 't_hangul' },
+        ]);
+      });
+    });
+
     it('finds a pair by any of their names, not by their titles alone', async () => {
       await doc('d1');
       await doc('d2');
       await seg('s1', 'd1');
       await seg('s2', 'd2');
-      await concept('t_full', '합동지휘망', [['s1', 'd1']]);
-      await sql`insert into topic_names (topic_id, name, norm, document_id) values ('t_full', 'JCN2', 'jcn2', 'd1')`;
-      await concept('t_short', 'JCN2 개념', [['s2', 'd2']]);
+      await concept('t_full', '공동작업망', [['s1', 'd1']]);
+      await sql`insert into topic_names (topic_id, name, norm, document_id) values ('t_full', 'JWN2', 'jwn2', 'd1')`;
+      await concept('t_short', 'JWN2 개념', [['s2', 'd2']]);
       model.match = 1;
       const twins = await resolve.findTwins(false);
       expect(twins.map((t) => [t.a.id, t.b.id].sort())).toEqual([['t_full', 't_short']]);

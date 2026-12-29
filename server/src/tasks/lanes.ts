@@ -23,7 +23,7 @@ export type Lane = 'control' | 'light' | 'intake' | 'web' | 'model';
 /** Every lane, in the order a free agent looks at lanes that are otherwise equal. */
 export const LANES: readonly Lane[] = ['control', 'light', 'intake', 'web', 'model'];
 
-/** The kinds that are not light work. The same table is in the migrations as the column `tasks.lane` (022, restated in 027, 028, 030, 033, 043, 046, 047, 050 and 061); a test holds them together. */
+/** The kinds that are not light work. The same table is in the migrations as the column `tasks.lane` (022, restated in 027, 028, 030, 033, 043, 046, 047, 050, 061, 070 and 071); a test holds them together. */
 const LANE_OF: Record<string, Lane> = {
   parse: 'intake',
   plan: 'model',
@@ -32,6 +32,8 @@ const LANE_OF: Record<string, Lane> = {
   relate: 'model',
   // The cases a source reports, and the names they are counted by (records/).
   records: 'model',
+  // Who works where and who does what, by a source (people/).
+  people: 'model',
   themes: 'model',
   discover: 'model',
   review: 'model',
@@ -47,6 +49,8 @@ const LANE_OF: Record<string, Lane> = {
   reconsider: 'model',
   challenge: 'model',
   revisit: 'model',
+  // What was written from a source that is no longer shown, put in words that do not name it (compile/unnamed.ts).
+  unname: 'model',
   trial: 'model',
   patrol: 'control',
   fetch: 'web',

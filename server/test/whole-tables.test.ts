@@ -56,6 +56,43 @@ describe('a long sheet, cut into passages', () => {
   });
 });
 
+describe('the tables of a document', () => {
+  const HEAD = '| 접수번호 | 접수일 | 내용 |';
+  const rows = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => `| ${from + i} | 2027-01-0${1 + (i % 9)} | 안내판 수리 ${from + i} |`).join(
+      '\n',
+    );
+  const read = (...of: Array<[label: string, text: string]>) =>
+    wholeTables(passages(...of)).map((t) => [t.title || t.sheet, t.rows.map((r) => r[0]).join()]);
+
+  it('are one where it goes on over the pages, its head printed again on each', () => {
+    const pages: Array<[string, string]> = [
+      ['접수 대장 (1/3)', `접수 대장\n${HEAD}\n${rows(1, 3)}`],
+      ['접수 대장 (2/3)', `접수 대장 (계속)\n${HEAD}\n${rows(4, 3)}`],
+      ['접수 대장 (3/3)', `접수 대장 (계속)\n${HEAD}\n${rows(7, 2)}`],
+    ];
+    expect(read(...pages)).toEqual([['접수 대장', '1,2,3,4,5,6,7,8']]);
+    expect(read(['1. 개요', '1. 개요\n접수와 처리를 적는다.'], ...pages)).toEqual([['접수 대장', '1,2,3,4,5,6,7,8']]);
+  });
+
+  it('are one where nothing stands over the rows of a new page', () => {
+    expect(read(['본문 1', `${HEAD}\n${rows(1, 3)}`], ['본문 2', `${HEAD}\n${rows(4, 3)}`])).toEqual([
+      ['', '1,2,3,4,5,6'],
+    ]);
+  });
+
+  it('are as many as the headings they stand under, though their columns are the same', () => {
+    const [first, second] = [`${HEAD}\n${rows(1, 2)}`, `${HEAD}\n${rows(1, 3)}`];
+    expect(read(['가. 본사', `가. 본사\n${first}`], ['나. 공장', `나. 공장\n${second}`])).toEqual([
+      ['가. 본사', '1,2'],
+      ['나. 공장', '1,2,3'],
+    ]);
+    // Under the same line too: what is over a table on a form says nothing of whose it is.
+    const lined = (heading: string, t: string): [string, string] => [heading, `${heading}\n[펼치기]\n${t}`];
+    expect(read(lined('가. 본사', first), lined('나. 공장', second)).map((t) => t[1])).toEqual(['1,2', '1,2,3']);
+  });
+});
+
 describe('what a table is', () => {
   it('names its columns by every row of its head, and sets its totals apart', () => {
     const [t] = wholeTables(

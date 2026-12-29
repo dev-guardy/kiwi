@@ -21,6 +21,7 @@ import { prompts, words } from '../content/index.ts';
 import { sql, type Tx } from '../db.ts';
 import { chat, extractJson, modelFor, stageOf } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
+import { isTallyText } from '../tables/tally.ts';
 import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import type { CoverLine } from './cover.ts';
@@ -211,20 +212,24 @@ export function contentDate(
  *
  *   "증권사 리포트 · Firm X · 2026-05-11 기준 · Firm X의 의견·전망 · 대상: Company Y"
  *   "regulation · Org Z · effective 2025-03-01 · applies to: northern branches only"
+ *
+ * `unnamed`: of a source that is not shown, what a writer has to know to write no more than holds (when it is from,
+ * whom it applies to, whether it states or judges), and not what it is or whose.
  */
 export function profileLine(
   p: Pick<DocumentProfile, 'kinds' | 'issuer' | 'dates' | 'stance' | 'applies_to' | 'excludes'>,
+  unnamed = false,
 ): string {
   const w = words.profile;
   const parts: string[] = [];
-  if (p.kinds.length)
+  if (p.kinds.length && !unnamed)
     parts.push(
       p.kinds
         .slice(0, 2)
         .map((k) => w.kinds[k] ?? k)
         .join(' / '),
     );
-  if (p.issuer) parts.push(p.issuer.value);
+  if (p.issuer && !unnamed) parts.push(p.issuer.value);
   const date = contentDate(p);
   if (date)
     parts.push(
@@ -236,7 +241,7 @@ export function profileLine(
     );
   if (p.dates.valid_until) parts.push(w.validUntil(p.dates.valid_until.value));
   const opinions = p.stance.find((s) => s.kind === 'opinions');
-  if (opinions) parts.push(w.opinions(opinions.whose));
+  if (opinions) parts.push(w.opinions(unnamed ? null : opinions.whose));
   const rules = p.stance.some((s) => s.kind === 'rules');
   if (p.applies_to) {
     const what = p.applies_to.value.entities.length ? p.applies_to.value.entities.join(', ') : p.applies_to.value.text;
@@ -249,11 +254,14 @@ export function profileLine(
   return parts.join(' · ');
 }
 
-/** One line for each of these documents that has a profile. */
-export async function profileLines(documentIds: string[]): Promise<Map<string, string>> {
+/** One line for each of these documents that has a profile; `unnamed` are those that are not shown. */
+export async function profileLines(
+  documentIds: string[],
+  unnamed: ReadonlySet<string> = new Set(),
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const [id, p] of await profilesOf(documentIds)) {
-    const line = profileLine(p);
+    const line = profileLine(p, unnamed.has(id));
     if (line) out.set(id, line);
   }
   return out;
@@ -297,6 +305,7 @@ export function profileRequest(input: Omit<ProfileInput, 'versionId' | 'taskId' 
     cover: reading.cover,
     outline: reading.outline,
     excerpts: reading.excerpts,
+    tallied: input.segments.some((s) => isTallyText(s.text)),
   });
   return { system: prompts.profile.system, user };
 }

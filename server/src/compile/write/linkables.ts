@@ -6,6 +6,7 @@
 import { sql } from '../../db.ts';
 import { normName } from '../../util/text.ts';
 import { acrossDocuments } from '../synthesis.ts';
+import { pageTitle } from './evidence.ts';
 import type { DocInfo, Linkable, Topic } from './types.ts';
 
 export async function linkables(
@@ -19,8 +20,8 @@ export async function linkables(
     select id, document_id from topics where kind = 'doc' and status = 'active' and document_id = any(${docIds})`;
   for (const t of docTopics)
     out.push({
-      title: docs.get(t.document_id)?.title ?? '',
-      offer: docs.get(t.document_id)?.title ?? '',
+      title: pageTitle(docs.get(t.document_id)),
+      offer: pageTitle(docs.get(t.document_id)),
       topicId: t.id,
     });
   const sectionTopics = acrossDocuments(topic.kind)
@@ -34,7 +35,7 @@ export async function linkables(
   const shortCount = new Map<string, number>();
   for (const s of sectionTopics) shortCount.set(normName(s.name), (shortCount.get(normName(s.name)) ?? 0) + 1);
   for (const s of sectionTopics) {
-    const title = `${docs.get(s.document_id)?.title ?? ''}/${s.name}`;
+    const title = `${pageTitle(docs.get(s.document_id))}/${s.name}`;
     // Within one document the short name is enough for the writer.
     const short = !acrossDocuments(topic.kind) && shortCount.get(normName(s.name)) === 1;
     out.push({ title, offer: short ? s.name : title, topicId: s.id });

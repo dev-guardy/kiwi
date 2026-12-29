@@ -16,6 +16,7 @@
  * A source stays in the trash for `drive.trashDays` days (30 unless set), then its files are
  * dropped for good, by the patrol (`expireTrash`).
  */
+import { isKept } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { takeOutEdition } from '../ingest/placement.ts';
 import { dropStored, removeDocument } from '../ingest/remove.ts';
@@ -193,6 +194,7 @@ export async function restoreSource(trashId: string, by: string): Promise<Restor
         ...(t.filed_by === 'none' ? {} : { filedBy: whose }),
         // Read by the same groups as before it went.
         ...(t.security.length ? { security: t.security } : {}),
+        ...(isKept(t.audience_id) ? { keptBack: true } : {}),
         // Taken back by a person: theirs to keep, not the agents' to weed again (drive/weed.ts).
         restoredFrom: trashId,
       });

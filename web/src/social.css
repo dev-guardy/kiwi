@@ -1759,6 +1759,29 @@
 :is(.wiki-home, .blog-front) > .place-head + :is(.wiki-body, .blog-body) {
   margin-top: var(--sp-12);
 }
+/* The field a place's list is found in as it is typed (components/find.tsx). */
+.place-find {
+  display: block;
+  margin: var(--sp-12) 0 var(--sp-8);
+}
+.place-find .field {
+  position: relative;
+  margin: 0;
+}
+.place-find .field > svg {
+  position: absolute;
+  top: 50%;
+  left: var(--sp-6);
+  translate: 0 -50%;
+  color: var(--text-4);
+  pointer-events: none;
+}
+.place-find .field input {
+  height: var(--h-3);
+  padding-left: var(--sp-20);
+  border-radius: var(--r-3);
+  font-size: var(--fs-body);
+}
 /* A page across sources: what kind of page it is, its name, what it says, and from how many sources, when. */
 /* Names start on one line across the row, and feet stand on one, however long the words between them are. */
 .across-card {

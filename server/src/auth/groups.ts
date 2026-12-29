@@ -5,7 +5,7 @@
  * linked) does not depend on all that.
  */
 import { sql, type Tx } from '../db.ts';
-import { ensureAudience } from './acl.ts';
+import { ensureAudience, keptAudience } from './acl.ts';
 
 /** Groups that exist, by id, in the order given, without repeats. */
 export async function knownGroups(
@@ -24,6 +24,8 @@ export async function audienceFor(
   tx: Tx | typeof sql,
   collectionId: string,
   security: string[],
+  /** Worked from and not shown (acl.ts, keptAudience), and whose it is. */
+  kept?: { by: string | null },
 ): Promise<{ audience: string; level: number; security: string[] }> {
   const [col] = await tx<
     { audience_id: string; level: number; kind: string }[]
@@ -31,11 +33,12 @@ export async function audienceFor(
   if (!col) throw new Error('collection not found');
   // What is in a space is its members' and nobody else's: a group is asked into the space, not onto one file of it.
   const groups = col.kind === 'space' ? [] : await knownGroups(security, tx);
-  if (groups.length === 0) return { audience: col.audience_id, level: col.level, security: [] };
+  const own = (audience: string) => (kept && col.kind !== 'space' ? keptAudience(audience, kept.by, tx) : audience);
+  if (groups.length === 0) return { audience: await own(col.audience_id), level: col.level, security: [] };
   const audience = await ensureAudience(
     groups.map((g) => `group:${g.id}`),
     groups.map((g) => g.name).join(' · '),
     tx,
   );
-  return { audience, level: col.level, security: groups.map((g) => g.id) };
+  return { audience: await own(audience), level: col.level, security: groups.map((g) => g.id) };
 }

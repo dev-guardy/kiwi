@@ -69,6 +69,8 @@ export interface TallyWords {
 /** How a tally opens, in either language of the content: what a passage is known by where its text is all there is of it. */
 const MARK = /^\[(?:집계|Tally)\]/;
 export const isTallyText = (text: string): boolean => MARK.test(text);
+/** What a tally says before it goes through its columns: what stands around the table, and what the columns are. */
+export const columnsOfTally = (text: string): string => text.split('\n\n', 1)[0]!.split('\n').slice(1).join('\n');
 
 const lengthOf = (c: Cell) => (typeof c === 'string' ? [...c].length : 0);
 
@@ -121,16 +123,51 @@ const COUNTED = /^(?:명|인|개|건|회|대|원|권|부|매|장|점|세|일|분
 const BAND_FROM = 100;
 /**
  * Whether the figures of a column say which and not how many, though its name does not tell: a column named by what stands
- * behind its figures ("동": 101동, "반": 3반), or a few numbers from a hundred up that follow one another. Taken for an
- * amount, the building of a complaint had a sum, and its "largest, 106" was told as where most complaints came from.
+ * behind its figures ("동": 101동, "반": 3반), a few numbers from a hundred up that follow one another, or numbers given out one
+ * to an entry. Taken for an amount, the building of a complaint had a sum, and its "largest, 106" was told as where most
+ * complaints came from.
  */
 function saysWhich(column: Column, values: number[], rows: number): boolean {
   if (!values.every((v) => Number.isInteger(v) && v > 0)) return false;
   const unit = column.unit ?? '';
   if (unit) return !COUNTED.test(unit) && column.name.split(/\s+/).at(-1) === unit;
   const [least, most] = [Math.min(...values), Math.max(...values)];
-  const band = values.length > 2 && least >= BAND_FROM && most - least < values.length * 2;
-  return band && values.length * 2 <= rows && !RATED.test(column.name);
+  if (values.length < 3 || least < BAND_FROM || RATED.test(column.name)) return false;
+  const band = most - least < values.length * 2 && values.length * 2 <= rows;
+  return band || (values.length >= rows * ONE_EACH && handedOut(values));
+}
+
+/** Numbers given out one to an entry are hardly ever given twice: a desk that two people share has one extension. */
+const ONE_EACH = 0.95;
+/** So many of the numbers have the next one, or the one before, among them where they were given out in runs. */
+const IN_RUNS = 0.8;
+/** How much likelier an even spread has to be than a gathering before figures are taken for numbers given out (3 nats: twenty times). */
+const EVEN_BY = 3;
+/**
+ * Whether different figures were given out rather than measured: telephone extensions, lockers, tickets. The extensions of a
+ * company had a sum and an average in each division, and its page told of them.
+ *
+ * They were given out in runs (201 to 215, 301 to 320), or are spread evenly over all the numbers of their length, which a
+ * quantity is not: it gathers about some value, and thins out away from it. So the figures are weighed as either, by how likely each
+ * makes them: an even spread over the numbers of that many digits, against the normal and the lognormal that fit them best, and
+ * against the spread of quantities over a power of ten, three in ten of which begin with a 1 (Benford 1938).
+ */
+function handedOut(values: number[]): boolean {
+  const has = new Set(values);
+  const beside = values.filter((v) => has.has(v - 1) || has.has(v + 1)).length;
+  if (beside >= values.length * IN_RUNS) return true;
+  const digits = String(values[0]).length;
+  if (values.some((v) => String(v).length !== digits)) return false;
+  const even = -values.length * Math.log(9 * 10 ** (digits - 1));
+  const gathered = (of: number[]) => {
+    const mean = of.reduce((n, v) => n + v, 0) / of.length;
+    const variance = of.reduce((n, v) => n + (v - mean) ** 2, 0) / of.length;
+    return (-of.length / 2) * (Math.log(2 * Math.PI * variance) + 1);
+  };
+  const logs = values.map((v) => Math.log(v));
+  const logged = logs.reduce((n, v) => n + v, 0);
+  const amount = Math.max(gathered(values), gathered(logs) - logged, -logged - values.length * Math.log(Math.log(10)));
+  return even - amount > EVEN_BY;
 }
 
 /** An amount with no more values than this is told by them as well: a month, a grade, a floor is written as a number too. */

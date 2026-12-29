@@ -13,6 +13,7 @@ import { work } from './i18n';
 import { type Loader, onDemand as page } from './on-demand';
 import { peek, prefetch } from './reads';
 import { SPACE, within } from './space';
+import { localDay, plusDays } from './util';
 
 /** The orders the list of sources can be put in, and the direction each starts in. ("issued" is the content date: ingest/timeline.ts.) */
 export const DOCUMENT_ORDER = { name: 'asc', issued: 'desc', cited: 'desc' } as const;
@@ -117,6 +118,9 @@ export const documentPage = page(() => import('./pages/Document').then((m) => m.
 export const compare = page(() => import('./pages/Compare').then((m) => m.ComparePage));
 export const files = page(() => work(import('./pages/Files')).then((m) => m.FilesPage));
 export const cases = page(() => import('./pages/Cases').then((m) => m.CasesPage));
+export const people = page(() => import('./pages/People').then((m) => m.PeoplePage));
+export const person = page(() => import('./pages/Person').then((m) => m.PersonPage));
+export const calendar = page(() => import('./pages/Calendar').then((m) => m.CalendarPage));
 export const recent = page(() => import('./pages/Recent').then((m) => m.RecentPage));
 export const office = page(() => work(import('./pages/Office')).then((m) => m.OfficePage));
 export const admin = page(() => work(import('./pages/Admin')).then((m) => m.AdminPage));
@@ -163,9 +167,38 @@ export function casesRead(params: URLSearchParams): string {
 /** A person's spaces, and one of them with its files and members (server: api/spaces.ts). */
 export const SPACES_READ = '/api/spaces';
 export const spaceRead = (id: string): string => `/api/spaces/${id}`;
+/** The people a list asks for: of a unit, or whoever the words are about (pages/People.tsx; server: api/people.ts). */
+export function peopleRead(params: URLSearchParams): string {
+  const ask = new URLSearchParams();
+  for (const k of ['q', 'unit']) if (params.get(k)) ask.set(k, params.get(k)!);
+  return `/api/people${ask.size ? `?${ask}` : ''}`;
+}
+/** Every unit, for the tree beside them. */
+export const UNITS_READ = '/api/units';
+/** One person, by name; and by an id, where several go by it. */
+export const personRead = (name: string, params: URLSearchParams): string =>
+  `/api/people/${encodeURIComponent(name)}${params.get('id') ? `?${new URLSearchParams({ id: params.get('id')! })}` : ''}`;
+
+/** Days a calendar shows at first (server: api/calendar.ts, USUAL_DAYS), and as many more each time more is asked for. */
+const CALENDAR_DAYS = 61;
+export const calendarEnd = (from: string, times: number): string => plusDays(from, CALENDAR_DAYS * times);
+/**
+ * The days a calendar asks for: from the one in the address, or today where the reader is, for as long as it is shown
+ * (pages/Calendar.tsx; server: api/calendar.ts).
+ */
+export function calendarRead(params: URLSearchParams, times = 1): string {
+  const from = params.get('from') ?? localDay();
+  // Until when is left open at first: what the words name is then looked for farther on, where it is not in these days.
+  const ask = new URLSearchParams({ from, ...(times > 1 ? { to: calendarEnd(from, times) } : {}) });
+  for (const k of ['q', 'unit']) if (params.get(k)) ask.set(k, params.get(k)!);
+  return `/api/calendar?${ask}`;
+}
 
 /** What changed in what the wiki knows, as the first page lists it (pages/Home.tsx). Spelled here so that asking ahead asks for the same. */
 export const KNOWLEDGE_READ = '/api/knowledge/feed?limit=8';
+
+/** What comes next of what has a day, on the same page. */
+export const COMING_READ = '/api/calendar/next';
 
 /** The threads a board asks for at an address, in its order. */
 export function threadsRead(board: string, params: URLSearchParams): string {
@@ -254,6 +287,9 @@ const AHEAD: Array<[RegExp, Loader, ((m: RegExpExecArray, url: URL) => string[])
   [/^\/d\/[^/]+\/compare\/[^/]+$/, compare.load],
   [/^\/files$/, files.load],
   [/^\/cases$/, cases.load, (_, url) => [casesRead(url.searchParams)]],
+  [/^\/people$/, people.load, (_, url) => [peopleRead(url.searchParams), UNITS_READ]],
+  [/^\/people\/([^/]+)$/, person.load, (m, url) => [personRead(decodeURIComponent(m[1]!), url.searchParams)]],
+  [/^\/calendar$/, calendar.load, (_, url) => [calendarRead(url.searchParams)]],
   [/^\/recent$/, recent.load, (_, url) => (url.search ? [] : ['/api/events?show=changes&limit=100'])],
   // The office draws its room at once from this, then its live stream takes over (office/useOffice.ts).
   [/^\/office$/, office.load, () => ['/api/agents']],

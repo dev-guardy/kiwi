@@ -6,7 +6,7 @@
  */
 
 import { Hono } from 'hono';
-import { canSee, fullest, isRestricted, restrictedIn, type Viewer } from '../auth/acl.ts';
+import { canSee, fullest, isRestricted, restrictedIn, SHOWN, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { statusOf } from '../knowledge/status.ts';
 import { viewerScope } from '../search/acl-filter.ts';
@@ -19,8 +19,10 @@ import { HOT_SQL, likesOf, VOTE_TARGETS, type VoteTarget, vote, votesOf } from '
 import { keptByScope } from '../util/scoped.ts';
 import { truncate } from '../util/text.ts';
 import { type Env, refuse } from './context.ts';
+import { keptPassages, sayable, served } from './kept.ts';
 import { passageRefs } from './page-record.ts';
 import { articlePath, postPath, threadPath } from './paths.ts';
+import { documentVisible } from './views.ts';
 
 export const social = new Hono<Env>();
 
@@ -54,7 +56,8 @@ async function postCards(viewer: Viewer, rows: PostRow[]) {
     wanted.length
       ? (
           await sql<{ id: string }[]>`
-            select id from segments where id = any(${wanted}) and kind = 'figure' and media_id is not null`
+            select s.id from segments s join documents d on d.id = s.document_id
+            where s.id = any(${wanted}) and s.kind = 'figure' and s.media_id is not null and ${documentVisible(viewer)} and ${SHOWN}`
         ).map((x) => x.id)
       : [],
   );
@@ -63,12 +66,13 @@ async function postCards(viewer: Viewer, rows: PostRow[]) {
     rows.map((r) => r.topic_id),
     voterOf(viewer),
   );
-  return rows.map((r) => ({
+  const summaries = await served(rows.map((r) => r.summary));
+  return rows.map((r, i) => ({
     article_id: r.article_id,
     topic_id: r.topic_id,
     path: postPath(r.article_id, r.title),
     title: r.title,
-    dek: dekOf(r.title, r.summary),
+    dek: dekOf(r.title, summaries[i]!),
     form: r.meta.post?.form ?? null,
     tags: r.meta.post?.tags ?? [],
     cover: r.meta.post?.cover && pictures.has(r.meta.post.cover) ? `/api/media/${r.meta.post.cover}` : null,
@@ -256,7 +260,7 @@ type ThreadCardRow = ThreadRow & { slug: string; board: string; author: string; 
  * Where each thread was raised, as an address the reader may open: the page or post, the passage of a file, or the
  * thread it grew out of. Absent where the reader may not see it, so that a card names nothing it cannot lead to.
  */
-async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Map<string, string>> {
+export async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Map<string, string>> {
   const raised = rows.filter((r) => r.origin?.title);
   const ids = (key: 'article_id' | 'document_id' | 'thread_id') => [
     ...new Set(raised.flatMap((r) => (typeof r.origin[key] === 'string' ? [r.origin[key] as string] : []))),
@@ -269,7 +273,7 @@ async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Map<strin
       : [],
     ids('document_id').length
       ? sql<{ id: string; audience_id: string; level: number }[]>`
-          select id, audience_id, level from documents where id = any(${ids('document_id')})`
+          select d.id, d.audience_id, d.level from documents d where d.id = any(${ids('document_id')}) and ${SHOWN}`
       : [],
     ids('thread_id').length
       ? sql<{ id: string; title: string; slug: string; required_audiences: string[]; level: number }[]>`
@@ -385,7 +389,13 @@ export async function commentViews(viewer: Viewer, rows: CommentRow[], base: str
   ]);
   const personBy = new Map(people.map((p) => [p.id, p]));
   const agentBy = new Map(profiles.map((p) => [p.id, p]));
-  const refs = await passageRefs(viewer, [...new Set(shown.flatMap((r) => r.evidence_segment_ids))], base);
+  const cited = [...new Set(shown.flatMap((r) => r.evidence_segment_ids))];
+  const closed = await keptPassages(cited);
+  const refs = await passageRefs(
+    viewer,
+    cited.filter((id) => !closed.has(id)),
+    base,
+  );
   const mine = await votesOf(
     'comment',
     shown.map((r) => r.id),
@@ -397,7 +407,7 @@ export async function commentViews(viewer: Viewer, rows: CommentRow[], base: str
   );
   const revRows = revs.length
     ? await sql<{ id: string; article_id: string; seq: number; required_audiences: string[]; level: number }[]>`
-        select id, article_id, seq, required_audiences, level from revisions where id = any(${revs})`
+        select id, article_id, seq, required_audiences, level from revisions r where id = any(${revs}) and ${sayable('r')}`
     : [];
   const revBy = new Map(revRows.filter((r) => canSee(viewer, r)).map((r) => [r.id, r]));
   // A comment of a challenge (knowledge/debate.ts) says which, at what turn, and how it stands now.
@@ -411,8 +421,9 @@ export async function commentViews(viewer: Viewer, rows: CommentRow[], base: str
   const challengeBy = new Map(challengeRows.map((r) => [r.id, r]));
   // How each answer stands against the sources in force.
   const answers = shown.filter((r) => r.role === 'answer' && r.author_type === 'agent').map((r) => r.id);
+  const bodies = await served(shown.map((r) => (r.removed_at ? '' : r.body)));
   const standing = answers.length ? await statusOf(viewer, 'answer', answers) : new Map();
-  return shown.map((r) => {
+  return shown.map((r, i) => {
     const person = r.author_type === 'user' ? personBy.get(r.author_id) : undefined;
     const agent = r.author_type === 'agent' ? agentBy.get(r.author_id) : undefined;
     const rev = typeof r.outcome?.revision_id === 'string' ? revBy.get(r.outcome.revision_id as string) : undefined;
@@ -422,7 +433,7 @@ export async function commentViews(viewer: Viewer, rows: CommentRow[], base: str
       author: agent
         ? { type: 'agent' as const, id: agent.id, name: agent.name, icon: agent.icon, kind: agent.kind }
         : { type: 'user' as const, id: r.author_id, name: viewer.guest ? null : (person?.name ?? null) },
-      body: r.removed_at ? '' : r.body,
+      body: bodies[i]!,
       role: r.role,
       state: r.state,
       outcome: r.outcome
@@ -466,6 +477,21 @@ export async function commentViews(viewer: Viewer, rows: CommentRow[], base: str
   });
 }
 
+/**
+ * The words that raised a thread. Of a page written from a source that is not shown, only while the page still says
+ * them: they were taken from it as it was, and may speak of the source where the page no longer does.
+ */
+async function raisedBy(t: ThreadRow): Promise<string> {
+  const quote = plainOf(t.origin?.quote ?? '');
+  if (!quote || !t.origin.article_id) return quote;
+  const [page] = await sql<{ body: string }[]>`
+    select r.body from articles a join revisions r on r.id = a.current_revision_id
+    where a.id = ${t.origin.article_id}
+      and exists (select 1 from documents d where d.id = any(r.evidence_document_ids) and not ${SHOWN})`;
+  const flat = (s: string) => plainOf(s).replace(/\s+/g, ' ');
+  return !page || flat(page.body).includes(flat(quote)) ? quote : '';
+}
+
 social.get('/community/threads/:id', async (c) => {
   const viewer = c.get('viewer');
   const [t] = await sql<ThreadCardRow[]>`
@@ -476,12 +502,12 @@ social.get('/community/threads/:id', async (c) => {
   // Read is not seen: a thread fetched ahead of a click is counted only once it is on screen (POST /api/seen).
   const rows = await sql<CommentRow[]>`
     select * from comments where target_type = 'thread' and target_id = ${t.id} order by accepted desc, created_at`;
-  const [card] = await threadCards(viewer, [t]);
+  const [[card], [body]] = await Promise.all([threadCards(viewer, [t]), served([t.body])]);
   // Where it was raised, with the words that raised it: the page, post, passage or thread, named only to a reader who
   // may open it.
-  const origin = card!.origin ? { ...card!.origin, quote: plainOf(t.origin?.quote ?? '') } : null;
+  const origin = card!.origin ? { ...card!.origin, quote: await raisedBy(t) } : null;
   return c.json({
-    thread: { ...card!, body: t.body, views: t.views, accepted_comment_id: t.accepted_comment_id, origin },
+    thread: { ...card!, body, views: t.views, accepted_comment_id: t.accepted_comment_id, origin },
     comments: await commentViews(viewer, rows, ''),
     can_comment: !viewer.guest,
   });

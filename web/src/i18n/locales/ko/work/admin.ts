@@ -689,6 +689,8 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.audit.action.collection.created': '{name} 자료 묶음을 만듦',
   'admin.audit.action.collection.changed': '{name} 자료 묶음을 바꿈',
   'admin.audit.action.document.secured': '{name} 파일을 볼 그룹을 바꿈',
+  'admin.audit.action.document.shown': '{name} 파일의 원문을 공개함',
+  'admin.audit.action.document.kept_back': '{name} 파일의 원문을 비공개로 바꿈',
 
   // ───────── 자료 ─────────
   'admin.col.title': '자료 묶음',
@@ -1023,6 +1025,7 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.settings.key.access.admins': '관리자가 읽는 범위',
   'admin.settings.key.edit.by': '글을 편집할 수 있는 사람',
   'admin.settings.key.spaces': '공간',
+  'admin.settings.key.time.zone': '시간대',
   'admin.settings.key.agents.count': '실행기 수',
   'admin.settings.key.sample': '샘플 위키',
   'admin.settings.key.models.chat': '글쓰기 모델',

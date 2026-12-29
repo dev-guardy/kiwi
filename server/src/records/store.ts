@@ -6,10 +6,10 @@
  * sources see different counts, and neither is told that there are others. A theme is a name made from the cases of one
  * set of readers and is given only with those.
  */
-import type { Viewer } from '../auth/acl.ts';
+import { SHOWN, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { viewerScope } from '../search/acl-filter.ts';
-import { mayRead } from '../search/linked.ts';
+import { mayKnow } from '../search/linked.ts';
 import { keptByScope } from '../util/scoped.ts';
 import { normName } from '../util/text.ts';
 import type { Field, Material } from './check.ts';
@@ -55,6 +55,8 @@ export interface KnownCase {
 interface Row extends Omit<KnownCase, 'also' | 'materials' | 'sources'> {
   document_id: string;
   document_title: string;
+  /** Whether its source is shown: one that is only worked from is told of by nothing here. */
+  shown: boolean;
   printed: string | null;
   materials: Material[];
   passages: number[];
@@ -72,21 +74,21 @@ export const casesFor = (viewer: Viewer): Promise<KnownCase[]> =>
 export async function hasCases(viewer: Viewer): Promise<boolean> {
   const [any] = await sql`
     select 1 from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
-    where ${mayRead(viewer)} limit 1`;
+    where ${mayKnow(viewer)} limit 1`;
   return !!any;
 }
 
 async function readCases(viewer: Viewer): Promise<KnownCase[]> {
   const rows = await sql<Row[]>`
     select r.id, r.kind, r.title, r.raised_by, r.raised_norm, r.role, r.raised_on, r.asked, r.outcome, r.outcome_on, r.handled_by,
-           r.state, t.name as theme, t.area, r.fields, r.materials, r.passages, r.listed, d.id as document_id, d.title as document_title,
+           r.state, t.name as theme, t.area, r.fields, r.materials, r.passages, r.listed, d.id as document_id, d.title as document_title, ${SHOWN} as shown,
            -- The heading printed on its form, where its case has given the source a name of its own (task.ts, titleByCase).
            v.meta -> 'titles' ->> 'was' as printed,
            count(*) over (partition by r.version_id)::int as among
     from records r join documents d on d.id = r.document_id and d.current_version_id = r.version_id
     join document_versions v on v.id = r.version_id
-    left join record_themes t on t.id = r.theme_id and t.audience_id = d.audience_id and t.level = d.level
-    where ${mayRead(viewer)} order by r.raised_on desc nulls last, r.id limit ${RECORDS_MOST}`;
+    left join record_themes t on t.id = r.theme_id and t.audience_id = readers_of(d.audience_id) and t.level = d.level
+    where ${mayKnow(viewer)} order by r.raised_on desc nulls last, r.id limit ${RECORDS_MOST}`;
   const rank = (names: Array<string | null>) => new Map(tallied(names).map(({ name }, n) => [name, n]));
   const usual = {
     kind: rank(rows.map((r) => r.kind)),
@@ -163,6 +165,7 @@ export function withRoles<T extends Pick<KnownCase, 'raised_norm' | 'role'>>(cas
 }
 
 function oneOf(rows: Row[], usual: Record<'kind' | 'theme' | 'handler', ReadonlyMap<string, number>>): KnownCase {
+  const open = rows.filter((r) => r.shown);
   const [kind = '', ...also] = kindsOf(
     rows.map((r) => r.kind),
     usual.kind,
@@ -190,8 +193,8 @@ function oneOf(rows: Row[], usual: Record<'kind' | 'theme' | 'handler', Readonly
     fields: rows
       .flatMap((r) => boxesKept(r, handler))
       .filter((f, i, all) => all.findIndex((x) => x.name === f.name && x.value === f.value) === i),
-    materials: rows.flatMap((r) => r.materials.map((m) => ({ ...m, document_id: r.document_id }))),
-    sources: rows.map((r) => ({
+    materials: open.flatMap((r) => r.materials.map((m) => ({ ...m, document_id: r.document_id }))),
+    sources: open.map((r) => ({
       record_id: r.id,
       document_id: r.document_id,
       title: r.document_title,

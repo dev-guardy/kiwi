@@ -1168,12 +1168,24 @@
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
+/* Whether the originals may be shown is asked in the bar itself, before what is sent and the buttons. */
+.up-sendbar > .shown-choice {
+  flex: 1 1 20rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.up-shown-here {
+  order: -1;
+  flex: 1 0 100%;
+  margin: 0;
+}
 /* Reached by Tab, a control in the check stays clear of the header above and of the send bar, which stands over the list below. */
 .up-check :is(a, button, summary, select, input) {
-  scroll-margin: calc(var(--header-h) + var(--sp-8)) 0 calc(var(--sp-48) + var(--sp-16));
+  scroll-margin: calc(var(--header-h) + var(--sp-8)) 0 calc(var(--sp-48) + var(--sp-24));
 }
 .up-sendbar-what {
-  margin-right: auto;
+  margin-right: var(--sp-4);
   font-size: var(--fs-small);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;

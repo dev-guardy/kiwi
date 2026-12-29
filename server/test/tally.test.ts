@@ -67,6 +67,36 @@ describe('what is counted of a column', () => {
     expect(line('인원')).toMatch(/합계/);
   });
 
+  it('adds up no telephone extensions, whether given out in runs or at random, and still adds up amounts as long as they are', () => {
+    // A small generator of its own, so that the figures are the same each time.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed / 2_147_483_647;
+    };
+    const different = (n: number, make: () => number) => {
+      const made = new Set<number>();
+      while (made.size < n) made.add(make());
+      return [...made];
+    };
+    const normal = () => Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
+    const n = 200;
+    const spread = different(n, () => 1000 + Math.floor(next() * 9000));
+    const sold = different(n, () => Math.min(9999, Math.max(1000, Math.round(4800 + normal() * 1300))));
+    const used = different(n, () => Math.min(9999, Math.max(1000, Math.round(Math.exp(7.9 + normal() * 0.45)))));
+    const rows = Array.from({ length: n }, (_, i) => [
+      `직원 ${i + 1}`,
+      `${spread[i]}`,
+      `${(2 + (i % 6)) * 100 + 1 + Math.floor(i / 6)}`,
+      `${sold[i]}`,
+      `${used[i]}`,
+    ]);
+    const text = tallyIn(['이름', '내선', '자리', '판매', '사용'], rows);
+    const line = (name: string) => text.split('\n').find((l) => l.startsWith(`- ${name}:`)) ?? '';
+    for (const which of ['내선', '자리']) expect(line(which), which).toMatch(/서로 다른 값 200개/);
+    for (const much of ['판매', '사용']) expect(line(much), much).toMatch(/합계/);
+  });
+
   it('adds up no rate, no price and no number that says which', () => {
     const rows = Array.from({ length: 200 }, (_, i) => [
       `${7000 + i * 3}`,

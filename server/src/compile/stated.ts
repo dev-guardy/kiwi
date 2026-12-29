@@ -226,12 +226,61 @@ function inWords(text: string): number[] {
   return out;
 }
 
+const ONES_SAID = new RegExp(
+  `(?<![가-힣])(${words(ONES, /[가-힣]/)})(?=\\s?[명개번건시살권대장가곳척]|\\s)|\\b(${words(ONES, /[a-z]/)})\\b`,
+  'gi',
+);
+/** Every number a text writes out in words, "six" and "네 개" among them. */
+export const wordNumbers = (text: string): number[] => [
+  ...inWords(text),
+  ...[...text.matchAll(ONES_SAID)].map((m) => ONES[(m[1] ?? m[2]!).toLowerCase()]!),
+];
+
 /** What names no count of things: money, time, measures, shares. */
-const MEASURE =
+export const MEASURE =
   /^(?:%|[원불엔년월일시분초배도]|달|유|위|k?m|cm|mm|kg|g|t|tons?|tonnes?|hours?|days?|weeks?|months?|years?|minutes?|dollars?|won|usd|krw|times|x)$/;
 
-/** How many there are of each thing a text sets one beside or under the other: rows, rows of one kind, items of a list, names in a row. */
-function countsIn(text: string): Set<number> {
+/** The items of a list, by the sign they begin with: those of one level are counted together, and each run of them by itself. */
+const ITEM = /^(\s*)([-*•▪◦○ㅇ□∙·]|\d{1,2}[.)]|[가나다라마바사아자차카타파하][.)]|[①-⑳])\s*\S/;
+const SIGN = /^\s*(?:\d|[가-하]|[①-⑳])/;
+function itemsIn(lines: readonly string[]): number[] {
+  const out: number[] = [];
+  /** The runs that are open, the outer ones first. */
+  let open: Array<{ level: string; n: number }> = [];
+  const all = new Map<string, number>();
+  for (const l of [...lines, '\u0000']) {
+    const m = ITEM.exec(l);
+    if (!m) {
+      if (l.trim() && l !== '\u0000' && open.length && /^\s/.test(l)) continue;
+      out.push(...open.map((x) => x.n));
+      open = [];
+      continue;
+    }
+    const level = `${m[1]!.length} ${
+      SIGN.test(l)
+        ? m[2]!
+            .replace(/\d+/, '1')
+            .replace(/[가-하]/, '가')
+            .replace(/[①-⑳]/, '①')
+        : m[2]
+    }`;
+    all.set(level, (all.get(level) ?? 0) + 1);
+    const at = open.findIndex((x) => x.level === level);
+    if (at < 0) open.push({ level, n: 1 });
+    else {
+      out.push(...open.slice(at + 1).map((x) => x.n));
+      open = open.slice(0, at + 1);
+      open[at]!.n++;
+    }
+  }
+  return [...out, ...all.values()];
+}
+
+/**
+ * How many there are of each thing a text sets one beside or under the other: rows, rows of one kind, items of a list,
+ * names in a row. `headed`: the first row of a table is taken for its head, and not for one more of what it lists.
+ */
+export function countsIn(text: string, headed = false): Set<number> {
   const out = new Set<number>();
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; ) {
@@ -240,8 +289,8 @@ function countsIn(text: string): Set<number> {
     const rows = lines.slice(from, i).filter((l) => !/^[|\s:-]+$/.test(l));
     if (rows.length > 1) {
       // With its head or without, and without a line of the total.
-      for (const less of [0, 1, 2]) out.add(rows.length - less);
-      const cells = rows.map((r) =>
+      for (const less of headed ? [1, 2] : [0, 1, 2]) out.add(rows.length - less);
+      const cells = rows.slice(headed ? 1 : 0).map((r) =>
         r
           .split('|')
           .slice(1, -1)
@@ -251,7 +300,8 @@ function countsIn(text: string): Set<number> {
         const kinds = new Map<string, number>();
         for (const c of cells) if (c[x]) kinds.set(c[x]!, (kinds.get(c[x]!) ?? 0) + 1);
         for (const n of kinds.values()) out.add(n);
-        out.add(kinds.size).add(kinds.size - 1);
+        out.add(kinds.size);
+        if (!headed) out.add(kinds.size - 1);
       }
     }
     if (i === from) i++;
@@ -262,6 +312,7 @@ function countsIn(text: string): Set<number> {
     /^\s*[가나다라마바사아자차카타파하][.)]\s*\S/,
   ])
     out.add(lines.filter((l) => list.test(l)).length);
+  for (const n of itemsIn(lines)) out.add(n);
   for (const l of lines)
     for (const said of [l, ...l.split(/[.:;。](?=\s|$)|\s[-–]\s/)]) {
       const named = said.split(/\s*[,、·ㆍ]\s*|\s+(?:및|and)\s+|(?<=[가-힣])[와과]\s+/).filter(Boolean).length;

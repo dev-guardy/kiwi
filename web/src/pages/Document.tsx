@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import type { DocumentView } from '../api';
 import { useSession } from '../app';
-import { Book, Clock, Contents, Doc, Download, History, KindIcon, Link2, Lock } from '../components/icons';
+import { Book, Clock, Contents, Doc, Download, Eye, History, KindIcon, Link2, Lock } from '../components/icons';
 import { KeepJoined } from '../components/ui';
 import { type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
@@ -198,6 +198,11 @@ export function DocumentPage() {
           {doc.restricted && (
             <span className="chip">
               <Lock size={11} /> {t('doc.restricted')}
+            </span>
+          )}
+          {doc.shown === false && (
+            <span className="chip" title={t('doc.notShown.hint')}>
+              <Eye closed size={12} /> {t('doc.notShown')}
             </span>
           )}
         </div>

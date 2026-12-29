@@ -54,6 +54,7 @@ export function reasonHead(t: Translate, r: ReasonView): string {
     case 'access':
     case 'ordered':
     case 'section_locked':
+    case 'kept_back':
       return t(`ai.reason.${r.type}` as Key);
     case 'editorial':
       return t(r.dated ? 'ai.reason.editorial.dated' : 'ai.reason.editorial');

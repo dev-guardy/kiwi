@@ -26,7 +26,7 @@ const cite = '[@seg_roster]';
 describe('a table a page copied from a passage with pictures', () => {
   it('gets back the column the writer left out, where the passage had it, with each row’s picture', () => {
     const body = [
-      '## 현역 대장',
+      '## 재직자 명단',
       '',
       '| 직책 | 이름 | 출신 |',
       '|---|---|---|',
@@ -38,7 +38,7 @@ describe('a table a page copied from a passage with pictures', () => {
     ].join('\n');
     expect(placeCellPictures(body, [roster])).toBe(
       [
-        '## 현역 대장',
+        '## 재직자 명단',
         '',
         '| 직책 | 사진 | 이름 | 출신 |',
         '| --- | --- | --- | --- |',
@@ -69,9 +69,9 @@ describe('a table a page copied from a passage with pictures', () => {
   it('gives no picture to a row two passage rows say equally well, to a table citing elsewhere, or by a shared rank', () => {
     const twins = {
       id: 'seg_twins',
-      text: ['| 직책 | 사진 | 이름 |', `| 참모장 | ${P1} | 갑 |`, `| 참모장 | ${P2} | 갑 |`].join('\n'),
+      text: ['| 직책 | 사진 | 이름 |', `| 기획실장 | ${P1} | 갑 |`, `| 기획실장 | ${P2} | 갑 |`].join('\n'),
     };
-    const same = ['| 직책 | 이름 |', '|---|---|', '| 참모장 | 갑 [@seg_twins] |'].join('\n');
+    const same = ['| 직책 | 이름 |', '|---|---|', '| 기획실장 | 갑 [@seg_twins] |'].join('\n');
     expect(placeCellPictures(same, [twins])).toBe(same);
     const elsewhere = [
       '| 직책 | 이름 | 출신 |',
@@ -79,8 +79,8 @@ describe('a table a page copied from a passage with pictures', () => {
       '| 행정국장 | 서기관 서지안 | 공채 30기 [@seg_other] |',
     ].join('\n');
     expect(placeCellPictures(elsewhere, [roster])).toBe(elsewhere);
-    // Only the rank and the school are shared: another row, not this one.
-    const other = ['| 직책 | 이름 | 출신 |', '|---|---|---|', `| 군수사령관 | 대장 | 공채 47기 ${cite} |`].join('\n');
+    // Only the school is shared: another row, not this one.
+    const other = ['| 직책 | 이름 | 출신 |', '|---|---|---|', `| 교통국장 | 관리관 | 공채 47기 ${cite} |`].join('\n');
     expect(placeCellPictures(other, [roster])).toBe(other);
   });
 

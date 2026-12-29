@@ -1,13 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { get, type Suggestion } from '../api';
+import { type DateSuggested, get, type NameSuggested, type Suggestion } from '../api';
 import { useSearchTransfer } from '../handover';
-import { useT } from '../i18n';
+import { type Translate, useT } from '../i18n';
 import { usePresence } from '../motion';
 import { ahead } from '../routes';
 import { SPACE } from '../space';
 import { kindLabel } from '../util';
-import { KindIcon, Search, X } from './icons';
+import { nextDay } from './calendar';
+import { Calendar, KindIcon, Search, User, Users, X } from './icons';
 
 /**
  * The search field with completions.
@@ -30,8 +31,58 @@ const SCOPE_KEY = 'kiwi.scope';
 /** A pause in typing this long, in milliseconds, and the names that fit are asked for. */
 const SUGGEST_AFTER = 60;
 
+/** A line of the list: a page, somebody or a unit of the directory, or something with a day. */
+interface Line {
+  text: string;
+  to: string;
+  icon: React.ReactNode;
+  /** Beside the name: what somebody is and where. */
+  as?: string | undefined;
+  /** At the end: the kind of page, how somebody is reached, or the day. */
+  what: string;
+}
+/** Lines shown at once, all of them together. */
+const LINES_MOST = 8;
+
+/** People who are typed out come before pages; a unit whose name only begins so comes after them, and then what has a day. */
+function linesOf(
+  t: Translate,
+  r: { suggestions: Suggestion[]; people?: NameSuggested[]; dates?: DateSuggested[] },
+): Line[] {
+  const line = (p: NameSuggested): Line => ({
+    text: p.text,
+    to: p.to,
+    icon: <span className="kind-dot">{p.unit ? <Users size={16} /> : <User size={16} />}</span>,
+    as: [p.as, p.at, p.n === null ? null : t.n('people.n', p.n)].filter(Boolean).join(', '),
+    what: p.reach ?? '',
+  });
+  const folk = r.people ?? [];
+  const pages = r.suggestions.map(
+    (s): Line => ({
+      text: s.text,
+      to: `/a/${s.article_id}`,
+      icon: <KindIcon kind={s.article_kind} />,
+      what: s.context ?? kindLabel(t, s.article_kind),
+    }),
+  );
+  const [first, after] = [folk.filter((p) => p.first).map(line), folk.filter((p) => !p.first).map(line)];
+  const dates = (r.dates ?? []).map(
+    (d): Line => ({
+      text: d.what,
+      to: `/calendar?${new URLSearchParams({ q: d.what })}`,
+      icon: (
+        <span className="kind-dot">
+          <Calendar size={16} />
+        </span>
+      ),
+      what: [nextDay(t, d), !d.only && d.time].filter(Boolean).join(' '),
+    }),
+  );
+  return [...first, ...pages.slice(0, LINES_MOST - folk.length - dates.length), ...after, ...dates];
+}
+
 /** Of the names shown, those that have what is typed now; all of them where none does, until the next are here. */
-function stillFitting(shown: Suggestion[], typed: string): Suggestion[] {
+function stillFitting(shown: Line[], typed: string): Line[] {
   const text = typed.trim().toLowerCase();
   if (!text) return [];
   const fitting = shown.filter((s) => s.text.toLowerCase().includes(text));
@@ -77,12 +128,12 @@ export function SearchBox({
   const [focused, setFocused] = useState(false);
   const listId = useId();
   const [q, setQ] = useState(initial);
-  const [items, setItems] = useState<Suggestion[]>([]);
+  const [items, setItems] = useState<Line[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
   /** Completions given since the field was entered, by what was typed. */
-  const lately = useRef(new Map<string, Suggestion[]>());
+  const lately = useRef(new Map<string, Line[]>());
   const navigate = useNavigate();
   const location = useLocation();
   const [typed, setTyped] = useState(initial);
@@ -139,10 +190,11 @@ export function SearchBox({
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      get<{ suggestions: Suggestion[] }>(`/api/suggest?q=${encodeURIComponent(text)}`, ctrl.signal)
+      get<Parameters<typeof linesOf>[1]>(`/api/suggest?q=${encodeURIComponent(text)}`, ctrl.signal)
         .then((r) => {
-          lately.current.set(text, r.suggestions);
-          if (!ctrl.signal.aborted) setItems(r.suggestions);
+          const lines = linesOf(t, r);
+          lately.current.set(text, lines);
+          if (!ctrl.signal.aborted) setItems(lines);
         })
         .catch(() => {});
     }, SUGGEST_AFTER);
@@ -150,7 +202,7 @@ export function SearchBox({
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [typed, open]);
+  }, [typed, open, t]);
 
   const go = (text: string) => {
     const t = text.trim();
@@ -197,7 +249,7 @@ export function SearchBox({
       if (open && active >= 0 && items[active]) {
         dismiss();
         input.current?.blur();
-        navigate(`/a/${items[active]!.article_id}`);
+        navigate(items[active]!.to);
       } else go(q);
     } else if (e.key === 'Escape') {
       if (open && items.length) {
@@ -302,7 +354,7 @@ export function SearchBox({
             return (
               // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard focus stays on the combobox, which handles Enter and the arrows via aria-activedescendant.
               <div
-                key={`${s.article_id}:${s.text}`}
+                key={`${s.to}:${s.text}`}
                 id={`${listId}-${i}`}
                 role="option"
                 tabIndex={-1}
@@ -312,10 +364,10 @@ export function SearchBox({
                 onClick={() => {
                   dismiss();
                   input.current?.blur();
-                  navigate(`/a/${s.article_id}`);
+                  navigate(s.to);
                 }}
               >
-                <KindIcon kind={s.article_kind} />
+                {s.icon}
                 <span className="text">
                   {at >= 0 ? (
                     <>
@@ -327,7 +379,8 @@ export function SearchBox({
                     s.text
                   )}
                 </span>
-                <span className="what">{s.context ?? kindLabel(t, s.article_kind)}</span>
+                {s.as && <span className="as">{s.as}</span>}
+                <span className="what">{s.what}</span>
               </div>
             );
           })}

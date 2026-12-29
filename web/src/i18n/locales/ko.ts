@@ -3,6 +3,7 @@ import { account } from './ko/account';
 import { admin } from './ko/admin';
 import { agents } from './ko/agents';
 import { article } from './ko/article';
+import { calendar } from './ko/calendar';
 import { cases } from './ko/cases';
 import { common } from './ko/common';
 import { document } from './ko/document';
@@ -13,6 +14,7 @@ import { home } from './ko/home';
 import { knowledge } from './ko/knowledge';
 import { login } from './ko/login';
 import { office } from './ko/office';
+import { people } from './ko/people';
 import { recent } from './ko/recent';
 import { review } from './ko/review';
 import { search } from './ko/search';
@@ -29,6 +31,8 @@ export const ko: ReaderWords = {
   ...search,
   ...login,
   ...cases,
+  ...calendar,
+  ...people,
   ...recent,
   ...document,
   ...drive,

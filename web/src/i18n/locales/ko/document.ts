@@ -54,6 +54,8 @@ export const document: Record<keyof typeof en, string> = {
   'doc.failed.title': '자료를 불러오지 못함',
   'doc.failed.body': '서버가 응답하지 않음',
   'doc.restricted': '열람 제한',
+  'doc.notShown': '원문 비공개',
+  'doc.notShown.hint': '올린 사람과 관리자만 열람. 이 자료로 쓴 글에는 출처가 나오지 않음',
   'doc.format.audio': '녹음',
   'doc.format.video': '영상',
   'doc.format.image': '그림',

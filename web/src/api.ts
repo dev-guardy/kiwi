@@ -308,6 +308,10 @@ export interface SearchResult {
   /** Beside the first page of everything: what the blog and the community said of it, never ranked among the results. */
   /** The cases of a person or a matter the words name (server: api/cases.ts). */
   cases?: CasesNamed;
+  /** The people or the unit the words name (server: api/people.ts). */
+  people?: PeopleNamed;
+  /** The dated things the words are about (server: api/calendar.ts). */
+  dates?: DatesNamed;
   social?: {
     posts: Array<{
       id: string;
@@ -601,6 +605,18 @@ export interface Suggestion {
   context?: string;
 }
 
+/** Somebody or a unit that the letters typed so far may be about (server: people/view.ts, suggested). */
+export interface NameSuggested {
+  text: string;
+  to: string;
+  unit: boolean;
+  as: string | null;
+  at: string | null;
+  reach: string | null;
+  n: number | null;
+  first: boolean;
+}
+
 export interface Segment {
   id: string;
   /** The passage it is shown as, where it is another: a passage of an earlier reading of its file, read again since, is shown where it went. */
@@ -633,6 +649,8 @@ export interface SourceDoc {
   versions: number;
   /** Not open to everyone. An article written from it is seen only by those who can see it. */
   restricted?: boolean;
+  /** False: worked from, and shown to nobody but whoever handed it in and administrators. */
+  shown?: boolean;
   /** The version in force (to open its file at a passage's page), its number, and the file's format. */
   version_id?: string | null;
   version_seq?: number | null;
@@ -659,6 +677,110 @@ export interface CasesNamed {
   most: Array<{ key: string; by: 'who' | 'theme' | 'area'; name: string; count: number }>;
 }
 
+/** Somebody who works here, or a desk with a number of its own, as a line of a list (server: people/view.ts). */
+export interface PersonRow {
+  id: string;
+  name: string;
+  to: string;
+  desk: boolean;
+  post: string | null;
+  rank: string | null;
+  path: UnitAt[];
+  about: string | null;
+  phones: Phone[];
+  email: string | null;
+  when: When;
+  /** The day of the newest source that has them there now, where that is more than a year ago. */
+  as_of: string | null;
+  /** What the words of a search are met by, where the rest of the line does not show it: a trait, a role, another name. */
+  by?: Array<{ name: string | null; value: string }>;
+}
+export type When = 'now' | 'past' | 'next';
+export interface UnitAt {
+  /** What `/people?unit=` takes for it; none where the sources do not say which of several units is meant. */
+  id: string | null;
+  name: string;
+}
+export interface Phone {
+  name: string | null;
+  number: string;
+  /** The whole of an extension. */
+  full?: string[];
+  /** The one to dial, where the entry is of several. */
+  dial?: string;
+}
+export interface UnitRow {
+  id: string;
+  name: string;
+  up: string | null;
+  n: number;
+  names: string[];
+}
+export interface UnitHeaded extends UnitRow {
+  head: PersonRow | null;
+}
+export interface UnitNamed extends UnitHeaded {
+  path: UnitAt[];
+}
+/** Something a source names a day for (server: people/calendar.ts). */
+export interface CalendarEntry {
+  id: string;
+  what: string;
+  who: string | null;
+  by: Array<{ name: string; to: string }>;
+  when: string | null;
+  time: string | null;
+  place: string | null;
+  to: string | null;
+  form: string | null;
+  /** The day, or the last of a stretch that begins on `from`; `only` where it is known by its month or week alone. */
+  on: string;
+  from?: string;
+  only?: 'month' | 'week';
+  deadline: boolean;
+  round: boolean;
+  sources: Array<{ document_id: string; title: string; segment_id: string | null }>;
+  turns: Array<{ what: string; who: string | null; to: string | null }> | null;
+}
+/** What comes round on no one day: every week, by the days it comes on; or only so often. */
+interface Undated extends Omit<CalendarEntry, 'on' | 'from' | 'only' | 'round' | 'sources' | 'turns'> {
+  source: CalendarEntry['sources'][number] | null;
+}
+export interface CalendarHabit extends Undated {
+  weekdays: number[];
+}
+export interface CalendarOften extends Undated {
+  every: { every: 'week' | 'month' | 'quarter' | 'half' | 'year'; n?: number };
+}
+export interface CalendarPage {
+  from: string;
+  to: string;
+  unit: { id: string; name: string; path: UnitAt[] } | null;
+  entries: CalendarEntry[];
+  weekly: CalendarHabit[];
+  often: CalendarOften[];
+  units: Array<{ id: string; name: string; n: number }>;
+  /** The words asked for name a time of their own, and the days are of that. */
+  period: boolean;
+  any: boolean;
+}
+
+/** What a search is about that has a day: the next of each, or all of it in the time the search names. */
+export interface DatesNamed {
+  entries: CalendarEntry[];
+  total: number;
+}
+/** A dated thing the letters typed so far are of (server: people/ask-when.ts, datesBegun). */
+export type DateSuggested = Pick<CalendarEntry, 'what' | 'on' | 'from' | 'only' | 'time' | 'deadline'>;
+
+/** Whom or what units a search names (server: api/people.ts, peopleNamedIn). */
+export interface PeopleNamed {
+  people: PersonRow[];
+  total: number;
+  units: UnitNamed[];
+  desks: PersonRow[];
+}
+
 export interface Article {
   id: string;
   kind: Kind;
@@ -668,6 +790,8 @@ export interface Article {
   comments: number;
   /** How the page stands against the sources in force (server: knowledge/status.ts); null for an old revision. */
   knowledge?: ContentStatus | null;
+  /** Whoever or whatever unit the page is about, as the directory has them. */
+  people?: PeopleNamed | null;
   /** The cases of the person or the matter the page is about. */
   cases?: CasesNamed | null;
   /** A post of the blog: its blogger, form, tags, cover and likes. */
@@ -885,6 +1009,8 @@ export interface DocumentRow {
   filed_by?: 'none' | 'agent' | 'person';
   /** The security groups it is marked with (pages/drive): read by their members alone. Empty: by its collection's readers. */
   security?: string[];
+  /** False: worked from, and shown to nobody but whoever handed it in and administrators (pages/upload/shown.tsx). */
+  shown?: boolean;
   /** Its edition in force: the file's id, its format ('pdf', 'hwp', 'docx'…) and size in bytes. */
   version_id?: string | null;
   format?: string | null;
@@ -900,6 +1026,8 @@ export interface UploadRow {
   bytes: number | null;
   uploaded_at: string;
   state: ProcessingState;
+  /** False: to be worked from and not shown. */
+  shown?: boolean;
 }
 
 export interface DocumentList {
@@ -1118,6 +1246,8 @@ export interface DocumentView {
   current_version_id: string | null;
   shown_version_id: string | null;
   restricted: boolean;
+  /** False: worked from, and shown to nobody but whoever handed it in and administrators. */
+  shown?: boolean;
   /** Whether the reader may remove this document (its uploader, or an administrator). */
   can_remove: boolean;
   /** The folders of its collection down to where it lies, and who put it there ('none': it waits to be filed). */
@@ -1222,6 +1352,8 @@ export interface Pipeline {
     document_id: string | null;
     title: string | null;
     collection: string;
+    /** Shown to its readers, or only worked from (pages/upload/shown.tsx). */
+    shown: boolean;
     is_current: boolean;
     topics: number;
     dirty: number;

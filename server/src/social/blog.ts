@@ -15,7 +15,9 @@ import { logDone, report } from '../agents/activity.ts';
 import { workingAs } from '../agents/current.ts';
 import { blogParams, speechFor } from '../agents/params.ts';
 import type { Profile } from '../agents/profiles.ts';
+import { SHOWN } from '../auth/acl.ts';
 import { citedIds, citingNow } from '../compile/markup.ts';
+import { unspokenUnder } from '../compile/unspoken.ts';
 import { renderEvidence } from '../compile/write/evidence.ts';
 import { storeRevision } from '../compile/write/publish.ts';
 import { config } from '../config.ts';
@@ -26,6 +28,7 @@ import { chatJson, writerModel } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { indexArticle } from '../search/indexer.ts';
 import { readState, writeState } from '../tasks/state.ts';
+import { localDay } from '../util/day.ts';
 import { randomId, sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normForHash, normName, truncate } from '../util/text.ts';
@@ -183,7 +186,10 @@ export function pick<T>(
   return [...out].sort(() => random() - 0.5);
 }
 
-/** What a blogger reading as `lens` is offered: pages, files and settled threads, in its mix. */
+/**
+ * What a blogger reading as `lens` is offered: pages, files and settled threads, in its mix. A file that is worked from
+ * and not shown is offered by its pages alone: under its own name, a post would be about the file.
+ */
 async function offersFor(
   lens: Parameters<typeof pagesFor>[0],
   reading: ReturnType<typeof blogParams>['reading'],
@@ -193,7 +199,7 @@ async function offersFor(
   const docRows = await sql<{ id: string; title: string; issuer: string | null; updated_at: Date; uses: number }[]>`
     select d.id, d.title, d.issuer, d.updated_at, coalesce(u.total, 0)::int as uses
     from documents d left join document_usage u on u.document_id = d.id and u.days = 30
-    where d.current_version_id is not null and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}`;
+    where d.current_version_id is not null and ${SHOWN} and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}`;
   const threads = await sql<
     {
       id: string;
@@ -440,24 +446,33 @@ async function writePost(
     [...grounded.text.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)]
       .map((x) => x[1]!)
       .find((id) => m.shown.ev.find((e) => e.id === id)?.kind === 'figure') ?? null;
-  const cover = coverEv?.kind === 'figure' ? coverEv.id : firstFigure;
+  const cover = coverEv?.kind === 'figure' && !m.shown.docs.get(coverEv.document_id)?.kept ? coverEv.id : firstFigure;
   const perm = permissionOf([...m.shown.docs.values()], m.pages);
   const topicId = randomId('top');
   const shownIds = m.shown.ev.map((e) => e.id);
-  const dek = dekOf(choice.title, reply.dek, choice.dek);
+  const { title, text: dek } = await unspokenUnder(
+    choice.title,
+    dekOf(choice.title, reply.dek, choice.dek),
+    { documents: [...m.shown.docs.keys()] },
+    taskId,
+  );
+  if (!title) {
+    log.info('blog: nothing to say without its sources', { agent: agent.id });
+    return null;
+  }
   await sql.begin(async (tx) => {
     await tx`
       insert into topics (id, kind, name, name_norm, descriptor, page_kind, dirty, dirty_reasons)
-      values (${topicId}, 'post', ${choice.title}, ${normName(choice.title)}, ${dek}, ${choice.form}, false, '[]')`;
+      values (${topicId}, 'post', ${title}, ${normName(title)}, ${dek}, ${choice.form}, false, '[]')`;
     if (shownIds.length)
       await tx`insert into topic_evidence ${tx(
         m.shown.ev.map((e) => ({ topic_id: topicId, segment_id: e.id, document_id: e.document_id, origin: 'post' })),
       )} on conflict do nothing`;
   });
   const stored = await storeRevision({
-    topic: { id: topicId, kind: 'post', name: choice.title },
+    topic: { id: topicId, kind: 'post', name: title },
     variant: perm,
-    title: choice.title,
+    title,
     summary: dek,
     body: grounded.text,
     meta: {
@@ -489,17 +504,13 @@ async function writePost(
     subject: {
       type: 'article',
       id: stored.articleId,
-      title: choice.title,
+      title,
       required: perm.required_audiences,
       level: perm.level,
     },
   });
   return { topicId, articleId: stored.articleId };
 }
-
-/** Today in the server's time zone (TZ), as a post's update line dates it: 2026-12-16. */
-const localDay = (d = new Date()) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** The line at the head of a post that says when and why it was brought up to date, as any pack writes it. */
 const UPDATE_LINE = /^>\s*(?:업데이트|updated?)\s*[(（]/i;
@@ -587,7 +598,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   const why =
     payload.revise === 'comment'
       ? String(payload.claim ?? '')
-      : `${new Date().toISOString().slice(0, 10)}: ${String(payload.claim ?? '자료가 개정되었다')}`;
+      : `${localDay()}: ${String(payload.claim ?? '자료가 개정되었다')}`;
   const pagesLinked = await sql<{ title: string }[]>`
     select distinct target_text as title from links where from_article_id = ${post.article_id} and not named`;
   await stopIfPaused();

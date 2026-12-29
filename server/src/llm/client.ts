@@ -91,11 +91,13 @@ export function stageOf(purpose: string): Stage {
     purpose === 'compile.outline' ||
     purpose === 'compile.attach' ||
     purpose === 'compile.resolve' ||
+    purpose === 'compile.own_name' ||
     purpose === 'compile.memo' ||
     purpose === 'compile.mention' ||
     purpose === 'ingest.profile' ||
     purpose === 'ingest.relate' ||
     purpose === 'ingest.records' ||
+    purpose === 'ingest.people' ||
     purpose === 'drive.file' ||
     purpose === 'drive.arrange'
   )

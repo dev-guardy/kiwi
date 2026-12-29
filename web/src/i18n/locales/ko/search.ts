@@ -27,6 +27,7 @@ export const search: Record<keyof typeof en, string> = {
   'search.total.exact_other': '{n}건',
   'search.weak': '관련도 낮은 결과 {n}건',
   'search.total.none': '결과 없음',
+  'search.total.told': '그 밖의 글과 자료 없음',
   'search.retyped': '<b>{searched}</b> 검색 결과. 입력한 「{q}」에 맞는 결과가 없어 한글 자판으로 바꿔 찾음',
   'search.didYouMean': '검색어 제안: <a>{term}</a>',
 

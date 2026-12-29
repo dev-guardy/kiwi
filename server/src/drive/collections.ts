@@ -12,6 +12,7 @@
  * for (a person's placement), or waits there to be filed (drive/librarian.ts). A source whose bytes
  * the other collection already holds is left where it is: one file is one source in a collection.
  */
+import { withReaders } from '../auth/acl.ts';
 import { rederive } from '../auth/reaccess.ts';
 import { withLock } from '../db.ts';
 import { forgetSearchResults } from '../search/cache.ts';
@@ -68,8 +69,9 @@ export async function moveToCollection(
         skipped.push({ id: d.id, title: d.title, why: 'duplicate' });
         continue;
       }
+      const audience = await withReaders(d.audience_id, col.audience_id, tx);
       await tx`
-        update documents set collection_id = ${to}, audience_id = ${col.audience_id}, level = ${col.level},
+        update documents set collection_id = ${to}, audience_id = ${audience}, level = ${col.level},
           folder_id = ${folder}, filed_by = ${folder ? 'person' : 'none'}, filed_at = ${folder ? new Date() : null}, updated_at = now()
         where id = ${d.id}`;
       await tx`update document_versions set collection_id = ${to}, folder_id = null where document_id = ${d.id}`;
@@ -94,13 +96,13 @@ export async function moveToCollection(
           document: d.id,
           title: d.title,
           to: folder,
-          readers: { audience: col.audience_id, level: col.level },
+          readers: { audience, level: col.level },
         },
       ]);
+      await tx`update events set required_audiences = ${[audience]}, level = ${col.level} where subject_type = 'document' and subject_id = ${d.id}`;
       moved.push(d.id);
     }
     if (moved.length === 0) return { moved, skipped, articles: [] as string[], concepts: [] as string[] };
-    await tx`update events set required_audiences = ${[col.audience_id]}, level = ${col.level} where subject_type = 'document' and subject_id = any(${moved})`;
     const articles = await rederive(tx, moved);
     // A page across sources exists once per class of reader; who can read which of its sources has changed.
     const concepts = (

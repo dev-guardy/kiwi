@@ -52,10 +52,11 @@ export function tidied(text: string, theirs: ReadonlySet<string> = new Set()): s
   return out === text ? text : withoutEmptyHeadings(out.replace(/\n{3,}/g, '\n\n'));
 }
 
-interface Row {
+/** A page as it stands, with what storing it again needs. */
+export interface PageRow {
   id: string;
   topic_id: string;
-  kind: Topic['kind'];
+  kind: Topic['kind'] | 'post';
   topic_name: string;
   variant_key: string;
   revision_id: string;
@@ -83,7 +84,7 @@ async function saidOnce(body: string, summary: string): Promise<string> {
 }
 
 /** Store one page again without the notes. False when nothing changed or the page moved on meanwhile. */
-async function tidyPage(r: Row): Promise<boolean> {
+async function tidyPage(r: PageRow): Promise<boolean> {
   const human = standing(r.meta as never, r.body);
   const lead = human?.summary ? r.summary : tidied(r.summary);
   const noted = tidied(r.body, new Set((human?.lines ?? []).map((l) => l.h)));
@@ -98,8 +99,25 @@ async function tidyPage(r: Row): Promise<boolean> {
   });
   const body = whole === r.body ? r.body : await keepLocked(r.id, r.body, whole);
   if (body === r.body && summary === r.summary) return false;
+  const note =
+    whole !== cleaned
+      ? words.note.madeWhole
+      : noted === r.body && lead === r.summary
+        ? words.note.saidOnce
+        : words.note.tidied;
+  return storeAgain(r, { title: r.title, summary, body, note, stats: r.stats ?? {} });
+}
 
-  // Only words went: the links are those the page had, less any that only the notes made.
+/**
+ * Store a page again in the system's name with some of its words changed or gone, its sources and standing as they
+ * were. False when the page moved on meanwhile.
+ */
+export async function storeAgain(
+  r: PageRow,
+  next: { title: string; summary: string; body: string; note: string; stats: Record<string, unknown> },
+): Promise<boolean> {
+  const { title, summary, body } = next;
+  // No link is new: those the page had, less any that only the words taken out made.
   const names = (text: string) => new Set(extractLinks(text).map((l) => normName(l.target)));
   const after = names(`${summary}\n${body}`);
   const gone = [...names(`${r.summary}\n${r.body}`)].filter((n) => !after.has(n));
@@ -112,7 +130,7 @@ async function tidyPage(r: Row): Promise<boolean> {
   const stored = await storeRevision({
     topic: { id: r.topic_id, kind: r.kind, name: r.topic_name },
     variant: { variant_key: r.variant_key, required_audiences: r.required_audiences, level: r.level },
-    title: r.title,
+    title,
     summary,
     body,
     meta: r.meta ?? {},
@@ -120,15 +138,10 @@ async function tidyPage(r: Row): Promise<boolean> {
     documentIds: r.evidence_document_ids,
     inputHash: r.input_hash,
     changeKind: 'repair',
-    note:
-      whole !== cleaned
-        ? words.note.madeWhole
-        : noted === r.body && lead === r.summary
-          ? words.note.saidOnce
-          : words.note.tidied,
+    note: next.note,
     author: { type: 'system', id: null, name: null },
     model: r.model,
-    stats: r.stats ?? {},
+    stats: next.stats,
     links: had
       .filter((l) => !gone.includes(l.target_norm))
       .map((l) => ({ target: l.target_text, topicId: l.to_topic_id })),
@@ -140,27 +153,33 @@ async function tidyPage(r: Row): Promise<boolean> {
   if (lost.length) await recountInlinks(lost.filter((id): id is string => !!id));
   // The revision stands without the index; a page the index missed is found by the next reindex.
   await indexArticle(r.id).catch((e) =>
-    log.warn('indexing a page after tidying it failed', { article: r.id, error: errorMessage(e) }),
+    log.warn('indexing a page stored again failed', { article: r.id, error: errorMessage(e) }),
   );
   return true;
 }
+
+/** Current pages as they stand, in the order of their ids: those `where` holds for (aliases: a, t, r). */
+export const pageRows = (where: ReturnType<typeof sql>, limit = 1): Promise<PageRow[]> => sql<PageRow[]>`
+  select a.id, a.topic_id, t.kind, t.name as topic_name, a.variant_key, r.id as revision_id, r.title, r.summary,
+         r.body, r.meta, r.stats, r.evidence_segment_ids, r.evidence_document_ids, r.input_hash, r.model,
+         a.required_audiences, a.level
+  from articles a
+  join topics t on t.id = a.topic_id
+  join revisions r on r.id = a.current_revision_id
+  where a.status <> 'retired' and ${where}
+  order by a.id
+  limit ${limit}`;
 
 /** Every current page the rules change, or those published after `since`, stored again as they leave it. Returns how many were. */
 export async function tidyPages(since?: Date): Promise<number> {
   let stored = 0;
   let after = '';
   for (;;) {
-    const rows = await sql<Row[]>`
-      select a.id, a.topic_id, t.kind, t.name as topic_name, a.variant_key, r.id as revision_id, r.title, r.summary,
-             r.body, r.meta, r.stats, r.evidence_segment_ids, r.evidence_document_ids, r.input_hash, r.model,
-             a.required_audiences, a.level
-      from articles a
-      join topics t on t.id = a.topic_id
-      join revisions r on r.id = a.current_revision_id
-      where a.status <> 'retired' and r.author_type <> 'user' and a.ai_mode is distinct from 'locked' and a.id > ${after}
-        and (${since ?? null}::timestamptz is null or r.created_at > ${since ?? null}::timestamptz)
-      order by a.id
-      limit ${BATCH}`;
+    const rows = await pageRows(
+      sql`r.author_type <> 'user' and a.ai_mode is distinct from 'locked' and a.id > ${after}
+        and (${since ?? null}::timestamptz is null or r.created_at > ${since ?? null}::timestamptz)`,
+      BATCH,
+    );
     for (const r of rows) {
       try {
         if (await tidyPage(r)) stored++;

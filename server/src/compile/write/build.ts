@@ -31,10 +31,12 @@ import {
   finalSupport,
   gateClaims,
   type Held,
+  hasContact,
   type LineSupport,
   rekey,
   titleOnly,
   withoutContactEmbeds,
+  withoutContactLines,
 } from '../claims.ts';
 import { type HumanMeta, lineKey, type StaleLine, standing, standingStale } from '../human.ts';
 import { leadOnce } from '../lead-once.ts';
@@ -47,11 +49,11 @@ import {
   MARK,
   markIds,
   numberHaystack,
-  resolveCitations,
+  resolveIn,
   sections,
   units,
 } from '../markup.ts';
-import { asInputs, type CitedPassage, missingFigures } from '../numbers.ts';
+import { asInputs, type CitedPassage, countedIn, missingFigures } from '../numbers.ts';
 import { AMEND_VERSION, promptVersion } from '../prompts.ts';
 import { outdatedRestatements } from '../restated.ts';
 import {
@@ -63,7 +65,9 @@ import {
   shapeOf,
   withoutEmptyHeadings,
   withoutRepeatedLines,
+  withoutTitle,
 } from '../shape.ts';
+import { unspoken } from '../unspoken.ts';
 import { withWhole } from '../whole.ts';
 import { type AmendContext, amendDraft } from './amend.ts';
 import { callWriter, forLaterCheck, type Gap } from './calls.ts';
@@ -94,6 +98,7 @@ import {
 } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
 import { type Built, type DocInfo, type Ev, HumanHold, type Linkable, type Prior, type Topic } from './types.ts';
+import { settleCounts } from './unit-rows.ts';
 import { type VerifyNote, verify } from './verify.ts';
 
 /** A line that shows a passage whole. */
@@ -195,12 +200,13 @@ export async function build(
   if (human && !amended) throw new HumanHold(changes.length > 0 || !amendCtx);
   const mode = amended ? 'amend' : 'write';
 
-  const idOf = (n: number) => ev[n - 1]?.id;
   const numberOf = new Map(ev.map((e, i) => [e.id, i + 1]));
   // What is known of each document beside its passages: its title, number and date, and who issued it when (compile/claims.ts).
+  // Of a source that is not shown, its date alone: nothing on the page is held to say whose it is.
   const attributions = await attributionsOf(
-    new Map([...docs].map(([id, d]) => [id, { issuer: d.issuer, issued: d.issued }])),
+    new Map([...docs].flatMap(([id, d]) => (d.kept ? [] : [[id, { issuer: d.issuer, issued: d.issued }]]))),
   );
+  const isKept = (e: Pick<Ev, 'document_id'>) => !!docs.get(e.document_id)?.kept;
   const facts = new Map(
     [...docs].map(([id, d]) => [id, [...docFacts(d), attributions.get(id)?.date ?? ''].filter(Boolean)]),
   );
@@ -236,8 +242,11 @@ export async function build(
     const figures = ev.flatMap((e, i) => (e.role !== 'old' && isFigureText(e.text) ? [`S${i + 1}`] : []));
     if (figures.length) parts.push(prompts.evidence.figures(figures.join(', ')));
     // Likewise what a register comes to, whose rows are not written out.
-    const tallies = ev.flatMap((e, i) => (e.role !== 'old' && isTallyText(e.text) ? [`S${i + 1}`] : []));
+    const tallies = ev.flatMap((e, i) => (e.role !== 'old' && !e.lists && isTallyText(e.text) ? [`S${i + 1}`] : []));
     if (tallies.length) parts.push(prompts.evidence.tallies(tallies.join(', ')));
+    // Likewise a list of people, who are looked up one by one.
+    const lists = ev.flatMap((e, i) => (e.role !== 'old' && e.lists ? [`S${i + 1}`] : []));
+    if (lists.length) parts.push(prompts.evidence.people(lists.join(', ')));
     // Likewise passages from elsewhere in the same document.
     const elsewhere = ev.flatMap((e, i) => (e.context ? [`S${i + 1}`] : []));
     if (elsewhere.length) parts.push(prompts.evidence.context(elsewhere.join(', ')));
@@ -264,7 +273,14 @@ export async function build(
           ].filter(Boolean),
         ),
       );
-    const asItStood = prior?.body && topic.kind !== 'changes' ? standingOf(prior.body, (id) => numberOf.has(id)) : '';
+    // What was written of a source before it was found to list people tells them one after another, or counts its columns
+    // (people/listed.ts): it is neither shown to the writer nor kept.
+    const listedThen = new Set(prior?.stats?.lists ?? []);
+    const newlyListed = new Set(ev.flatMap((e) => (e.lists && !listedThen.has(e.id) ? [e.id] : [])));
+    const asItStood =
+      prior?.body && topic.kind !== 'changes'
+        ? standingOf(prior.body, (id) => numberOf.has(id) && !newlyListed.has(id))
+        : '';
     if (asItStood) {
       const changed = ev.filter((e) => changedIds.has(e.id)).map((e) => `S${numberOf.get(e.id)}`);
       parts.push(
@@ -277,8 +293,8 @@ export async function build(
 
     report('writing');
     const draft = await callWriter(topic.kind, renderEvidence(ev, docs), parts, taskId, config.compile.verify ? 1 : 0);
-    body = resolveCitations(draft.body.replace(/^#\s+.*\n/, '').replace(MARK, ''), idOf).text;
-    summary = resolveCitations(draft.summary, idOf).text;
+    body = resolveIn(draft.body.replace(/^#\s+.*\n/, '').replace(MARK, ''), ev).text;
+    summary = resolveIn(draft.summary, ev).text;
     body = rewriteLinks(body, offered);
     summary = rewriteLinks(summary, []);
     meta = { aliases: draft.aliases, questions: draft.questions, categories: draft.categories };
@@ -296,6 +312,7 @@ export async function build(
         const b = citedIds(old.text).sort();
         if (a.length === 0 || a.join() !== b.join() || a.some((id) => changedIds.has(id) || !numberOf.has(id)))
           continue;
+        if (a.some((id) => newlyListed.has(id))) continue;
         s.text = old.text;
         carried.add(s.heading);
       }
@@ -317,20 +334,26 @@ export async function build(
   // header is no table yet, and its rows could not be found to give them their passage.
   let lines = amended
     ? body.split('\n')
-    : inheritCites(mendTables(placeEmbeds(body.split('\n'), (id) => labelOf.get(id))), ev);
+    : settleCounts(
+        inheritCites(settleCounts(mendTables(placeEmbeds(body.split('\n'), (id) => labelOf.get(id))), ev), ev),
+        ev,
+      );
   // A passage the writer showed whole where it was to write it (writtenOut) is taken out, and is then owed as any
   // passage left out is: what the page still does not say is asked for (gapsOf, patchCoverage), and only what it
   // will not say is shown whole, under the page, as left out (toQuote). An overview's passage standing for one of
   // its document's pages is taken out the same way: showing it tells a reader nothing the page does not, and leaves
   // the page unintroduced.
   const standsFor = new Set(ev.filter((e) => e.group?.startsWith(PAGE_GROUP)).map((e) => e.id));
-  if (!amended && topic.kind !== 'changes') {
+  // A passage of a source that is not shown is never shown whole, whatever it is: its rules and tables are written.
+  if (!amended || ev.some(isKept)) {
     const byIdEv = new Map(ev.map((e) => [e.id, e]));
+    const rewritten = (e: Ev) =>
+      !amended && topic.kind !== 'changes' && (standsFor.has(e.id) || (e.role !== 'old' && writtenOut(e)));
     lines = lines.filter((l) => {
       const shown = EMBEDDED.exec(l);
       if (!shown || isHuman(l)) return true;
       const e = byIdEv.get(shown[1]!);
-      return !(e && (standsFor.has(e.id) || (e.role !== 'old' && writtenOut(e))));
+      return !(e && (isKept(e) || rewritten(e)));
     });
   }
   // The passages the writer chose to show; the others on the finished page were put there by a check.
@@ -544,6 +567,9 @@ export async function build(
   const droppedLines: Array<{ why: 'uncited' | 'number' | 'picture'; numbers?: string[]; line: string }> = [];
   let offPicture = 0;
   const figureText = new Map(ev.filter((e) => isFigureText(e.text)).map((e) => [e.id, `${e.label} ${e.text}`]));
+  const counted = countedIn(ev.map((e) => e.text));
+  const inventedIn = (text: string): string[] =>
+    hardNumbers(asInputs(text)).filter((n) => !inText(n, allText) && !counted(text, n));
   const drop = new Set<number>();
   for (const u of units(body)) {
     if (carriedLines.has(u.line)) continue;
@@ -556,7 +582,7 @@ export async function build(
       continue;
     }
     // A number with a unit that occurs nowhere in the sources was invented.
-    const invented = hardNumbers(asInputs(u.text)).filter((n) => !inText(n, allText));
+    const invented = inventedIn(u.text);
     if (invented.length) {
       drop.add(u.line);
       badNumbers++;
@@ -590,6 +616,7 @@ export async function build(
   // A heading over a single sentence is taken away, after every check that can take a line out
   // (compile/shape.ts). Not on a page people edited, and not on an amended one: their headings
   // are the ones readers and editors already know.
+  if (!human && !amended) body = withoutTitle(body, title);
   const drafted = shapeOf(body);
   let folded: ReturnType<typeof foldThin> = { body, folded: [], into: [] };
   if (!human && !amended) {
@@ -600,11 +627,11 @@ export async function build(
   // A segment that is still missing, or mostly missing, is quoted instead of paraphrased.
   let quoted = 0;
   // Figures the page speaks of are shown where it speaks of them, whether or not the writer thought to.
-  const figureIds = new Set(ev.filter((e) => e.role !== 'old' && isFigureText(e.text)).map((e) => e.id));
+  const figureIds = new Set(ev.filter((e) => e.role !== 'old' && isFigureText(e.text) && !isKept(e)).map((e) => e.id));
   if (figureIds.size && topic.kind !== 'changes') body = embedFigures(body.split('\n'), figureIds).join('\n');
 
   if (topic.kind === 'changes') {
-    const missing = uncovered(body);
+    const missing = uncovered(body).filter((g) => !g.some(isKept));
     quoted = missing.length;
     if (missing.length) {
       const rows = missing.map((g) => {
@@ -620,7 +647,12 @@ export async function build(
     // Nor is an index or a table of contents: it says where things are, not what they say, and read out of its columns
     // it is scraps of words and page numbers.
     const toQuote = gaps.filter(
-      (g) => g.covered < SHOWN_BELOW && !g.ev.group?.startsWith(PAGE_GROUP) && !listingLike(g.ev.text),
+      (g) =>
+        g.covered < SHOWN_BELOW &&
+        !g.ev.group?.startsWith(PAGE_GROUP) &&
+        !listingLike(g.ev.text) &&
+        // Shown whole or named, a passage would lead to a source that is not shown: what the page could not say stays unsaid.
+        !isKept(g.ev),
     );
     quoted = toQuote.length;
     if (toQuote.length) {
@@ -650,16 +682,14 @@ export async function build(
 
   // The summary is held to the same standard as the body.
   if (human?.summary) checkedSummary = summary;
-  else if (
-    checkedSummary &&
-    (citedIds(checkedSummary).length === 0 || hardNumbers(asInputs(checkedSummary)).some((n) => !inText(n, allText)))
-  )
+  else if (checkedSummary && (citedIds(checkedSummary).length === 0 || inventedIn(checkedSummary).length > 0))
     checkedSummary = null;
   if (!checkedSummary) checkedSummary = leadFromBody(body);
   // A lead that is a line of the body (the writer copied one, or the fallback above took one) is
-  // written once more, for the page as a whole. Never a lead a person wrote.
+  // written once more, for the page as a whole; and so is one of which nothing is left, over a page
+  // that is a table and has no line to take. Never a lead a person wrote.
   let leadRepaired = false;
-  if (!human?.summary && checkedSummary && leadRepeatsBody(checkedSummary, body)) {
+  if (!human?.summary && (!checkedSummary || leadRepeatsBody(checkedSummary, body))) {
     const better = await repairLead(title, body, ev, docs, uncitedFigures, taskId);
     // Held to what the lead it replaces was held to (gateClaims): an opinion or a forecast in it says who and when.
     if (better) for (const [k, x] of better.support) claimed.set(k, x);
@@ -711,7 +741,11 @@ export async function build(
 
   // A table or a list the checks took away, and the line that leads to it left (compile/whole.ts). What is put in its
   // place is the passage's own words, and stands on them.
-  const whole = withWhole(body, { textOf: (id) => textOf.get(id), theirs: isHuman });
+  const whole = withWhole(body, {
+    textOf: (id) => (textOf.has(id) ? withoutContactLines(textOf.get(id)!) : undefined),
+    shows: (id) => !hasContact(textOf.get(id) ?? ''),
+    theirs: isHuman,
+  });
   body = whole.body;
   for (const { line, id, quote } of whole.added) {
     const key = lineKey(line);
@@ -743,6 +777,19 @@ export async function build(
   body = tidy(showOnce(placed).join('\n'));
   // Whatever took lines out above, no heading is left standing over nothing.
   if (!human) body = withoutEmptyHeadings(body);
+  // A source that is not shown is not spoken of, whatever its passages say of themselves (compile/unnamed.ts).
+  if ([...docs.values()].some((d) => d.kept)) {
+    const said = await unspoken(
+      [checkedSummary ?? '', body, meta.questions.join('\n')],
+      { documents: [...docs.keys()], name: title },
+      taskId,
+      isHuman,
+    );
+    checkedSummary = said.texts[0] || checkedSummary;
+    body = said.texts[1];
+    meta.questions = said.texts[2].split('\n').filter(Boolean);
+    rekey(claimed, said.reworded);
+  }
   const remaining = units(body);
   if (!human && remaining.filter((u) => u.cites.length > 0).length < 1 && citedIds(body).length === 0)
     throw new Error('nothing verifiable left after checks');
@@ -869,6 +916,7 @@ export async function build(
         ? Number((required.filter((g) => g.some((e) => cited.has(e.id))).length / required.length).toFixed(3))
         : 1,
       carried_sections: carried.size,
+      ...(ev.some((e) => e.lists) ? { lists: ev.flatMap((e) => (e.lists ? [e.id] : [])) } : {}),
       // Of the lines of the passages this page owes, those it carries (a section's own, an overview's held).
       ...(topic.kind === 'section' || topic.kind === 'doc'
         ? { carried: carriedBy(body, checkedSummary ?? '', ev.filter(ownLines)) }

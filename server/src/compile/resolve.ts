@@ -8,6 +8,7 @@ import { enqueueWrite, MORE_REASONS_KEPT } from '../tasks/schedule.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
+import { acrossScripts, keptOf } from './across.ts';
 import { relink } from './links.ts';
 import { subjectsApart } from './mention-gate.ts';
 
@@ -153,6 +154,14 @@ const namedIn = (t: ReturnType<typeof sql>) => sql`
 /** A concept's descriptor, as SQL over the concept `t`: where it has none, the words around where it is named. */
 const described = (t: ReturnType<typeof sql>) => sql`coalesce(nullif(${t}.descriptor, ''), (${namedIn(t)}), '')`;
 
+/** Every name of every concept of the wiki, or of a space, the newest concepts first. */
+const namesOfConcepts = (space: string | null) => sql<{ id: string; name: string }[]>`
+  select t.id, n.name from topics t
+  cross join lateral (select t.name union select tn.name from topic_names tn where tn.topic_id = t.id) n
+  where t.kind = 'concept' and t.status = 'active' and t.space_id is not distinct from ${space} order by t.created_at desc, t.id`;
+/** Before the number of a proposal, where it is held against concepts: below every id of a concept. */
+const PROPOSED = '#';
+
 export async function resolveConcepts(
   documentId: string,
   proposals: ConceptProposal[],
@@ -194,7 +203,14 @@ export async function resolveConcepts(
     where t.kind = 'concept' and t.status = 'active' and t.space_id is not distinct from ${space}
       and left(tn.norm, 1) = any(${firsts}) and char_length(tn.norm) >= ${SHORTENED_MIN}`;
 
-  for (const p of proposals) {
+  // And those that may be a proposal under its name in another script.
+  const names = await namesOfConcepts(space);
+  const across = await acrossScripts(
+    proposals.flatMap((p, i) => [p.name, ...p.aliases].map((name) => ({ id: `${PROPOSED}${i}`, name }))),
+    names,
+  );
+
+  for (const [i, p] of proposals.entries()) {
     const norms = [...new Set([p.name, ...p.aliases].map(normName).filter((n) => n.length >= 2))];
     if (norms.length === 0) continue;
     const sameTitle = titled.get(normName(p.name)) ?? [];
@@ -237,6 +253,7 @@ export async function resolveConcepts(
     const shortened = new Set(
       begunAlike.filter((n) => said.some((x) => mayShorten(x, n.name) || mayShorten(n.name, x))).map((n) => n.topic_id),
     );
+    for (const pair of across) if (pair[0] === `${PROPOSED}${i}`) shortened.add(pair[1]);
     const known = new Set(near.map((c) => c.id));
     const more = [...shortened].filter((id) => !known.has(id));
     if (more.length)
@@ -564,11 +581,11 @@ export interface Twin {
 
 /**
  * Concepts that stand twice: pairs that already exist as two concepts although they rest on
- * the same passages or go by similar names, each put to the model as a new proposal would be.
- * For a wiki built before proposals were compared by their passages, and after an adjudication
- * that failed. `merge` joins the pairs found to be the same, the one fewer documents speak of
- * into the other. Read by `cli twins`, and by an organising agent (review/organise.ts), which
- * may ask for pairs more or less alike than these defaults, fewer of them, and none it has decided.
+ * the same passages, or go by similar names or by one name in two scripts, each put to the model
+ * as a new proposal would be. For a wiki built before proposals were compared by their passages,
+ * and after an adjudication that failed. `merge` joins the pairs found to be the same (`keptOf`).
+ * Read by `cli twins`, and by an organising agent (review/organise.ts), which may ask for pairs
+ * more or less alike than these defaults, fewer of them, and none it has decided.
  */
 export async function findTwins(
   merge: boolean,
@@ -581,13 +598,10 @@ export async function findTwins(
     taskId?: string;
   } = {},
 ): Promise<Twin[]> {
-  // Names one of which may be a shortening of the other: trigrams do not bring those together.
-  const shortened = shortenedPairs(
-    await sql<{ id: string; name: string }[]>`
-      select t.id, n.name from topics t
-      cross join lateral (select t.name union select tn.name from topic_names tn where tn.topic_id = t.id) n
-      where t.kind = 'concept' and t.status = 'active' and t.space_id is null`,
-  );
+  // Names one of which may be a shortening of the other, or the other in another script: trigrams do not bring those
+  // together.
+  const names = await namesOfConcepts(null);
+  const shortened = [...shortenedPairs(names), ...(await acrossScripts(names))];
   const pairs = await sql<
     {
       a: string;
@@ -691,8 +705,7 @@ export async function findTwins(
   if (merge) {
     const gone = new Set<string>();
     for (const t of out.filter((x) => x.same)) {
-      // The one more documents speak of keeps its name; the older one when they are level.
-      const [into, from] = t.b.documents > t.a.documents ? [t.b, t.a] : [t.a, t.b];
+      const [into, from] = keptOf(t.a, t.b);
       if (gone.has(into.id) || gone.has(from.id)) continue;
       if (await mergeConcepts(from.id, into.id)) gone.add(from.id);
     }
