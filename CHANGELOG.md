@@ -450,6 +450,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   of a screen is copied for what it shows, without the screen's buttons, counts ("2 comments") and side boxes, and a
   raised note number is written apart (`[1,2]`) instead of being run into the word before it. Readings of such
   pictures made before are made again when their files are read again (`cli reparse`).
+- A table set as a small picture is read with every row it prints. The vision model ran two rows that read alike together,
+  and every figure below them then stood beside the wrong name, in the passage, on the page written from it and in the
+  answers. The lines a picture prints are now counted from its pixels, and a table read with fewer rows is copied out
+  again, whole and then in halves; pictures kept without loss are drawn larger and their edges sharpened. Of 21 tables
+  drawn 9 pixels high, 0.6% of the letters came out wrong where 8.8% did, and no row was lost. What a table is said to
+  show no longer says its cells over again, which it could get wrong above a table that had them right.
+- Pictures read before are read again in place, a few with each round of the patrol, or all at once with `cli figures`:
+  their passages take the new words, the pages that cite one are looked at again where it now says something else, and no
+  file is parsed. What people corrected in a reading stays corrected.
 - Note numbers in a source's text ("…이다[1,2]", "[12]" after a sentence of a printed encyclopedia page, a Markdown
   note's mark) are set small and raised where the source shows the text, as the original set them.
 - Search has tabs for what people look for: all, wiki, blog, community, images and files. A file opens as the file

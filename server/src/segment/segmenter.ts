@@ -985,6 +985,23 @@ export function figureText(f: Figure): string {
 
 export const isFigureText = (text: string): boolean => text.startsWith(FIGURE_MARK);
 
+/**
+ * A stored figure text with a new reading of its picture in place of the one it was made with: the caption and the words
+ * its document gives stay. Null when the reading it was made with is not found in it, which leaves it to the next
+ * reading of its file. Pure.
+ */
+export function figureTextReread(
+  text: string,
+  was: { description?: string; text?: string },
+  now: NonNullable<Figure['reading']>,
+): string | null {
+  if (!isFigureText(text)) return null;
+  const from = was.description ? `\n${was.description}` : was.text ? `\n${FIGURE_LETTERS}` : '';
+  const at = from ? text.indexOf(from) : text.length;
+  if (at < 0) return null;
+  return [text.slice(0, at), now.description, now.text && `${FIGURE_LETTERS}\n${now.text}`].filter(Boolean).join('\n');
+}
+
 export const withoutFigureMark = (text: string): string =>
   isFigureText(text) ? text.slice(FIGURE_MARK.length).trimStart() : text;
 

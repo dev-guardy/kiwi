@@ -455,15 +455,15 @@ async function main() {
       break;
     }
     case 'figures': {
-      // Pictures read with older instructions, read again in place: figures [--dry] [--again]. One now read as decoration is
-      // no longer offered (ingest/reread-figures.ts). Files are not parsed again; passages keep their words.
+      // Pictures read with older instructions, read again in place: figures [--dry] [--again]. Their passages take the new
+      // words, and one now read as decoration is no longer offered (ingest/reread-figures.ts). No file is parsed again.
       const { rereadFigures } = await import('./ingest/reread-figures.ts');
       const dry = args.includes('--dry');
       const r = await rereadFigures({ dry, again: args.includes('--again'), say: (line) => console.log(line) });
       console.log(
         dry
           ? `${r.due} picture(s) read with older instructions`
-          : `${r.read} of ${r.due} picture(s) read again: ${r.decoration} decoration (no longer offered, ${r.documents} document(s) indexed again)${r.failed ? `, ${r.failed} not read` : ''}`,
+          : `${r.read} of ${r.due} picture(s) read again: ${r.changed} passage(s) changed, ${r.decoration} decoration (no longer offered), ${r.documents} document(s) indexed again${r.failed ? `, ${r.failed} not read` : ''}`,
       );
       break;
     }

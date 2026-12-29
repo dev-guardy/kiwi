@@ -31,10 +31,12 @@ import { fixedReading, fixesFor, type ReadingFix } from './reading-fixes.ts';
 /** Raise when the instructions for reading a drawn slide change in a way that should redo the readings kept. */
 const SLIDE_READING = 3;
 /**
- * The same for a figure. 2: covers, stamps, watermarks and a heading set as a picture are decoration. Readings
- * kept from before are made again at the next reading of their file, or in place (ingest/reread-figures.ts).
+ * The same for a figure. 2: covers, stamps, watermarks and a heading set as a picture are decoration. 3: drawn large
+ * enough for its letters to be read, and a table read with fewer rows than it prints copied once more (llm/legible.ts,
+ * llm/vision.ts). Readings kept from before are made again at the next reading of their file, or in place, a few at a
+ * time (ingest/reread-figures.ts).
  */
-export const FIGURE_READING = 2;
+export const FIGURE_READING = 3;
 /**
  * The same for a page that is a picture (a scan, a screenshot, a photographed notice). 2: drawn large enough for its
  * letters to be read, a tall one in bands (llm/legible.ts); a screenshot read at its own size had names wrong. 3: drawn

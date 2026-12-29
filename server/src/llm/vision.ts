@@ -10,10 +10,11 @@
  * always shown the picture itself next to it.
  */
 import { z } from 'zod';
+import { sentencesOf } from '../compile/markup.ts';
 import { config } from '../config.ts';
 import { prompts, transcriptFigure } from '../content/index.ts';
 import { chat, chatJson } from './client.ts';
-import { legible } from './legible.ts';
+import { legible, linesIn } from './legible.ts';
 
 export const visionEnabled = () => !!config.vision.model;
 
@@ -96,7 +97,88 @@ export async function readFigure(
     },
     Reading,
   );
-  return { ...r, description: ownWords(r.description, `${r.text} ${context.caption ?? ''} ${context.near ?? ''}`) };
+  const text = await wholeTable(image, r.text, taskId);
+  const said = r.kind === 'table' ? withoutCells(r.description, rowsRead(text)) : r.description;
+  return {
+    ...r,
+    text,
+    description: ownWords(said, `${text} ${context.caption ?? ''} ${context.near ?? ''}`),
+  };
+}
+
+const FIGURE = /\d+(?:[.,]\d+)*/g;
+/**
+ * What a table is said to show, less the sentences that say its cells over again: two figures or more, every one of
+ * them in its rows (`rows`). The rows stand under the description, and a description that ran them together gave a
+ * size to the wrong rank above a table that had it right. One sentence at least is kept. Pure.
+ */
+export function withoutCells(description: string, rows: readonly string[]): string {
+  if (rows.length < 2) return description;
+  const cells = new Set(rows.join('\n').match(FIGURE) ?? []);
+  const kept = sentencesOf(description).filter((sentence) => {
+    const figures = sentence.match(FIGURE) ?? [];
+    return figures.length < 2 || figures.some((n) => !cells.has(n));
+  });
+  return kept.length ? kept.join(' ') : description;
+}
+
+const RULE_ROW = /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$/;
+/** The rows of the table a picture was read as, the line under its head left out. Pure. */
+export const rowsRead = (text: string): string[] =>
+  text.split('\n').filter((l) => l.trim().startsWith('|') && !RULE_ROW.test(l.trim()));
+
+/**
+ * A table a model wrote without the bars at its rows' ends ("항목 | 금액 | 비고"), each row given them: three lines or
+ * more, one after another, with the same number of cells. Pure.
+ */
+export function pipedRows(text: string): string {
+  const lines = text.split('\n');
+  if (lines.some((l) => l.trim().startsWith('|'))) return text;
+  const cells = lines.map((l) => l.split(' | ').length);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    let end = i + 1;
+    while (end < lines.length && cells[end] === cells[i]) end++;
+    if (cells[i]! < 2 || end - i < 3) out.push(...lines.slice(i, end));
+    else {
+      const rows = lines.slice(i, end).map((l) => `| ${l.trim()} |`);
+      out.push(rows[0]!, `|${' --- |'.repeat(cells[i]!)}`, ...rows.slice(1));
+    }
+    i = end;
+  }
+  return out.join('\n');
+}
+
+/**
+ * The table of a picture with every row it prints. What a vision model gets wrong in a table is less its letters than
+ * its rows: it runs two that read alike together, and every figure below them stands beside the wrong name. The lines a
+ * picture prints are counted from its pixels (llm/legible.ts, linesIn); a table read with fewer rows is copied out once
+ * more as a page is, whole and then in halves, and the first copy that has more rows, and no more than are printed, is
+ * taken. Fewer rows than lines may also be cells set in several lines: then neither has more, and the first stays.
+ */
+async function wholeTable(image: { mime: string; data: Uint8Array }, read: string, taskId?: string): Promise<string> {
+  const text = pipedRows(read);
+  const rows = rowsRead(text);
+  if (rows.length < 2) return text;
+  const printed = await linesIn(image);
+  const better = async (halves: boolean) => {
+    const copy = await readPage(image, taskId, { halves }).catch(() => null);
+    const again = copy?.lines.filter((l) => l.startsWith('|')) ?? [];
+    return again.length > rows.length && again.length <= printed ? again : null;
+  };
+  const again = rows.length < printed ? ((await better(false)) ?? (await better(true))) : null;
+  if (!again) return text;
+  const [head, ...body] = again;
+  const lines = text.split('\n');
+  const isRow = (l: string) => l.trim().startsWith('|');
+  // What stands above and below the table in the first copy (its title, a note) stays.
+  return [
+    ...lines.slice(0, lines.findIndex(isRow)),
+    head,
+    `|${' --- |'.repeat(head!.split('|').length - 2)}`,
+    ...body,
+    ...lines.slice(lines.findLastIndex(isRow) + 1),
+  ].join('\n');
 }
 
 const Recheck = z.object({
@@ -274,9 +356,10 @@ export async function readSlide(
 export async function readPage(
   image: { mime: string; data: Uint8Array },
   taskId?: string,
+  opts: { halves?: boolean } = {},
 ): Promise<{ lines: string[]; figures: string[] }> {
   // Drawn large enough to read its letters, and a long page in bands from the top (llm/legible.ts).
-  const bands = await legible(image, { bands: true });
+  const bands = await legible(image, { bands: true, ...opts });
   const read = await Promise.all(
     bands.map((band) =>
       chat({

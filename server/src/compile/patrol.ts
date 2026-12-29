@@ -13,8 +13,10 @@ import { releaseStranded } from '../agents/cast.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { settleSourcePageNames } from '../ingest/identity.ts';
+import { rereadFigures } from '../ingest/reread-figures.ts';
 import { knowledgeRound } from '../knowledge/upkeep.ts';
 import { writerModel } from '../llm/client.ts';
+import { visionEnabled } from '../llm/vision.ts';
 import { currentPause } from '../pause.ts';
 import { queueDuePeople } from '../people/task.ts';
 import { queueDueRecords } from '../records/task.ts';
@@ -58,6 +60,8 @@ const LIMITS = {
   demandPerRound: 3,
   demandSearches: 3,
   demandDays: 14,
+  /** Pictures read again per round after the way they are read changed. */
+  pictures: 6,
 };
 
 /**
@@ -510,6 +514,8 @@ export async function patrolTask(_payload: Record<string, unknown>, task: { id: 
     ['records', async () => (await queueDueRecords()) + (await queueDueThemes())],
     // Sources never read for who works where, or by an older reading (people/).
     ['people', () => queueDuePeople()],
+    // Pictures read before the way they are read changed, read again a few at a time (ingest/reread-figures.ts).
+    ['pictures', async () => (visionEnabled() ? (await rereadFigures({ most: LIMITS.pictures })).read : 0)],
     // Passages indexed while the embedding model did not answer, given their vectors (search/rebuild.ts).
     ['vectors', () => fillVectors()],
     // Pages that rest on nothing but the titles of appendices, for a person to fold into the overview (fold.ts).
