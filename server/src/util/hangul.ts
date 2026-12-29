@@ -1,6 +1,6 @@
 /** Hangul helpers for autocomplete: jamo keys, initial-consonant keys, keyboard-layout recovery. */
 
-import { MIDDLE_DOTS, withinEditsInside } from './text.ts';
+import { MIDDLE_DOTS, unmarked, withinEditsInside } from './text.ts';
 
 const CHO = [
   'ㄱ',
@@ -107,7 +107,7 @@ const split = (j: string) => SPLIT[j] ?? j;
 function base(s: string): string {
   return s
     .replace(MIDDLE_DOTS, '')
-    .replace(/[^\u3131-\u318e]+/g, (run) => run.normalize('NFKC'))
+    .replace(/[^\u3131-\u318e]+/g, (run) => unmarked(run.normalize('NFKC')))
     .toLowerCase()
     .replace(/[\s_]+/g, '');
 }

@@ -7,6 +7,23 @@
 const MATH_LETTERS = /[\u{1d400}-\u{1d7ff}\u210e]+/gu;
 export const plainLetters = (s: string): string => s.replace(MATH_LETTERS, (run) => run.normalize('NFKC'));
 
+/** Letters whose mark is a part of them to Unicode, as they are typed without a key for them. */
+const BARE: Readonly<Record<string, string>> = {
+  ...{ ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ð: 'd', þ: 'th', ł: 'l', ħ: 'h', ŧ: 't', ı: 'i', ё: 'е' },
+  ...{ ẞ: 'SS', Æ: 'AE', Œ: 'OE', Ø: 'O', Đ: 'D', Ð: 'D', Þ: 'TH', Ł: 'L', Ħ: 'H', Ŧ: 'T', Ё: 'Е' },
+};
+const BARED = new RegExp(`[${Object.keys(BARE).join('')}]`, 'gu');
+/**
+ * Latin and Greek letters without their marks, as a person types them on a keyboard that has none: "Müller" as "Muller",
+ * "Đà Nẵng" as "Da Nang". For comparing what was typed with what is written, never for showing.
+ */
+export const unmarked = (s: string): string =>
+  s
+    .normalize('NFD')
+    .replace(/(?<=[\p{Script=Latin}\p{Script=Greek}])\p{M}+/gu, '')
+    .normalize('NFC')
+    .replace(BARED, (c) => BARE[c]!);
+
 /** Unicode-normalise and collapse whitespace; keeps line breaks. */
 export function cleanText(s: string): string {
   return plainLetters(s.normalize('NFC'))
@@ -113,7 +130,13 @@ export function estimateTokens(s: string): number {
   let other = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    if ((c >= 0xac00 && c <= 0xd7a3) || (c >= 0x3130 && c <= 0x318f) || (c >= 0x4e00 && c <= 0x9fff)) hangul++;
+    if (
+      (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0x3040 && c <= 0x318f) ||
+      (c >= 0x4e00 && c <= 0x9fff) ||
+      (c >= 0x0e00 && c <= 0x0e7f)
+    )
+      hangul++;
     else other++;
   }
   return Math.ceil(hangul * 0.75 + other / 3.6);

@@ -1,7 +1,9 @@
 /**
  * Pages set in three columns or more, as a tax guide, a newsletter or a leaflet is.
  *
- * A page of two columns is known by the empty band between them (pdf.ts, readingBlocks). Where there are more, no band
+ * A page of two columns is known by the empty band between them (pdf.ts, readingBlocks), which in small print may be no
+ * wider than the space between two words: there too the lines' edges tell where the second column begins
+ * (pairedColumns). Where there are more, no band
  * in the middle of the page is empty, and in small print the space between two columns is no wider than the space some
  * lines leave between two words: read across, each line of the one ran on into the line beside it, "er of the lamps. If
  * the oil runs low in- tions; ask the harbour office for the forms". What such a page does show is where lines start:
@@ -29,8 +31,9 @@ const WORDS_APART = 0.7;
 /** Lines that start at a column's edge, at the least, and their share of the page's lines. */
 const STARTS_LEAST = 8;
 const STARTS_SHARE = 0.1;
-/** The columns of a page of text, at the most. */
-const COLUMNS_MOST = 5;
+/** The columns of a page of text read down its columns' edges, at the least and at the most. */
+const MANY: readonly [number, number] = [3, 5];
+const TWO: readonly [number, number] = [2, 2];
 /** From one column's edge to the next, in heights of the letters: a column of text holds a few words to a line. */
 const PITCH_LEAST = 12;
 /** The space between two columns, at the most, in page units, and how far short of its last column's edge a page may end. */
@@ -56,8 +59,14 @@ const lettersWide = (t: string): number =>
           : 0),
     0,
   );
+/** How far in under its first line an entry goes on, at the most, in heights of the letters. */
+const HANGS_MOST = 5;
 /** A stretch of lines is read down its columns when it has this many lines. */
 const STRETCH_LEAST = 4;
+/** As many lines one after another with room at a column's edge are no chance: lines of words seldom end in one place. */
+const PARTED_LEAST = 5;
+/** By this much more lines have to part at another page's edge than at the page's own. */
+const CLEARLY = 1.1;
 
 /** A page's lines, each with its runs from left to right. */
 function linesOf(runs: readonly SetRun[]): SetRun[][] {
@@ -71,12 +80,14 @@ function linesOf(runs: readonly SetRun[]): SetRun[][] {
 }
 
 /**
- * Where a page's columns begin, three of them or more; undefined for a page that is not set so. `known`: the columns
- * other pages of the document are set in, which fewer lines show here (a last page, one half taken by a table).
+ * Where a page's columns begin, three of them or more (or as many as `counts` says, from the least to the most);
+ * undefined for a page that is not set so. `known`: the columns other pages of the document are set in, which fewer
+ * lines show here (a last page, one half taken by a table).
  */
 export function columnStarts(
   runs: readonly SetRun[],
   known: ReadonlyArray<readonly number[]> = [],
+  counts = MANY,
 ): number[] | undefined {
   const lines = linesOf(runs);
   if (lines.length < STRETCH_LEAST) return undefined;
@@ -116,7 +127,7 @@ export function columnStarts(
       const pitch = second - first;
       if (pitch < height * PITCH_LEAST) continue;
       const count = Math.round((edge - first) / pitch);
-      if (count < 3 || count > COLUMNS_MOST) continue;
+      if (count < counts[0] || count > counts[1]) continue;
       const short = first + count * pitch - edge;
       if (short < 2 || short > GAP_MOST) continue;
       const cols = Array.from({ length: count }, (_, k) => first + k * pitch);
@@ -126,19 +137,87 @@ export function columnStarts(
       const n = own.reduce((sum, x) => sum + at(x), 0);
       if ((!best || n > best.n) && filled(lines, own, pitch - short)) best = { cols: own, n };
     }
-  return best?.cols;
+  if (!best || counts !== TWO) return best?.cols;
+  // Entries that go on under their first word ("[12] The Harbour Board," over "Notes on lamps") have most lines in from the
+  // column's edge: the edge is as far to the left as both columns have lines start, one pitch apart.
+  const [first, second] = best.cols as [number, number];
+  const further = starts
+    .filter((x) => x < first - SAME * 2 && x > first - height * HANGS_MOST)
+    .sort((a, b) => a - b)
+    .find((x) => at(x) >= STRETCH_LEAST && at(x + second - first) >= STRETCH_LEAST);
+  return further === undefined ? best.cols : [further, further + second - first];
 }
 
 /** The columns of each page of a document: those it shows itself, or those of the pages like it. */
 export function columnsOfPages(pages: ReadonlyArray<readonly SetRun[]>): Array<number[] | undefined> {
   const own = pages.map((runs) => columnStarts(runs));
-  const like = (a: readonly number[], b: readonly number[]) =>
-    a.length === b.length && a.every((x, k) => Math.abs(x - b[k]!) <= SAME * 2);
+  const known = shared(own);
+  return known.length ? pages.map((runs, i) => own[i] ?? columnStarts(runs, known)) : own;
+}
+
+const like = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((x, k) => Math.abs(x - b[k]!) <= SAME * 2);
+
+/** The columns several pages of a document are set in. */
+function shared(own: ReadonlyArray<number[] | undefined>): number[][] {
   const known: number[][] = [];
   for (const cols of own)
     if (cols && !known.some((k) => like(k, cols)) && own.filter((o) => o && like(o, cols)).length >= KNOWN_PAGES)
       known.push(cols);
-  return known.length ? pages.map((runs, i) => own[i] ?? columnStarts(runs, known)) : own;
+  return known;
+}
+
+/**
+ * Where the two columns of each page begin, for the pages whose lines show two. A page that shows none, or a pair of its
+ * own (a list of works, most of whose lines go on in from the edge), is asked for the pairs the other pages have.
+ */
+export function pairedColumns(pages: ReadonlyArray<readonly SetRun[]>): Array<[number, number] | undefined> {
+  const own = pages.map((runs) => columnStarts(runs, [], TWO));
+  const known = shared(own);
+  return pages.map((runs, i) => {
+    const mine = own[i];
+    let cols = mine;
+    if (!mine || !known.some((k) => like(k, mine))) {
+      const lines = linesOf(runs);
+      let most = mine ? partedAt(lines, mine[1]!).all * CLEARLY : 0;
+      for (const k of known) {
+        const { all, together } = partedAt(lines, k[1]!);
+        if (together >= PARTED_LEAST && all > most) [cols, most] = [k, all];
+      }
+    }
+    return cols && [cols[0]!, cols[1]!];
+  });
+}
+
+/** Whether a line has room for another column to begin at `edge`: what is set before it ends short of it. */
+export const beginsColumn = (run: SetRun, before: { end: number; h: number }, edge: number): boolean =>
+  before.end < edge && run.x >= edge - SAME * 2 && run.x - before.end > Math.max(before.h, run.h) * WORDS_APART;
+
+/**
+ * How many lines have room at a column's edge for it to begin there, less those set over it, and how many of them stand
+ * one after another. A line in one column only says nothing of the other.
+ */
+function partedAt(lines: readonly SetRun[][], edge: number): { all: number; together: number } {
+  let all = 0;
+  let run = 0;
+  let together = 0;
+  for (const line of lines) {
+    const k = line.findIndex((r) => r.x >= edge - SAME * 2);
+    const before = line[k === -1 ? line.length - 1 : k - 1];
+    const over = !!before && before.x + before.w > edge;
+    if (k <= 0 && !over) continue;
+    const next = line[k];
+    const begins =
+      !over &&
+      !!before &&
+      !!next &&
+      next.x - edge <= next.h * HANGS_MOST &&
+      beginsColumn(next, { end: before.x + before.w, h: before.h }, edge);
+    all += begins ? 1 : -1;
+    run = begins ? run + 1 : 0;
+    together = Math.max(together, run);
+  }
+  return { all, together };
 }
 
 /**

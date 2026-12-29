@@ -63,7 +63,7 @@ export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<
         select r.segment_id, r.n, r.said, r.place || ${tag} as place, r.document_id, coalesce(dn.document_id, r.document_id) as of_document,
                count(*) over (partition by r.segment_id, r.n)::int as sources
         from passage_refs r left join document_names dn on dn.name = r.name
-        where r.place like '제%조%' and (r.name is null or dn.document_id is not null)
+        where r.place ~ '^제[0-9]+조' and (r.name is null or dn.document_id is not null)
           ${ids ? sql`and r.segment_id = any(${ids as string[]})` : sql``}
       )
       select n.segment_id, n.said, n.place, d.id as document_id, d.title, d.audience_id, d.level, vs.label,

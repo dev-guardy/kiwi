@@ -48,6 +48,36 @@ describe('a book in two columns', () => {
     expect(flat(lines)).toMatch(/lamp 3 +21/);
   });
 
+  /** A line of letters all as wide as one another in Helvetica, so that every line of a column ends in one place. */
+  const even = (at: string) => `${at} a heap had begun and no one had hung up a hood`;
+  const wide = [...even('begun')].reduce((n, c) => n + (c === ' ' ? 2.78 : 5.56), 0);
+  /** A number in two of those letters. */
+  const word = (n: number) => `${'abdeghnopqu'[n % 11]}${'abdeghnopqu'[Math.floor(n / 11)]}`;
+  /** The second column of a page in small print begins no further off than a word of a justified line. */
+  const NEAR = LEFT + wide + 11;
+  const narrow = (n: number, from = 640, lines = 26): Run[] =>
+    [LEFT, NEAR].flatMap((x, k) =>
+      Array.from({ length: lines }, (_, i) => ({ x, y: from - i * 12, text: even(`${'ab'[k]}${word(n)}${word(i)}`) })),
+    );
+
+  it('reads down two columns with no more room between them than between two words', async () => {
+    const { lines } = await parseFile(makeTextPdf([1, 2, 3].map((n) => narrow(n))), 'pdf');
+    expect(lines.filter((l) => l.text.includes('hood')).length).toBe(3 * 52);
+    expect(flat(lines)).not.toMatch(/hood +b/);
+    expect(lines[0]!.text).toMatch(/^abaaa /);
+    expect(lines[26]!.text).toMatch(/^bbaaa /);
+  });
+
+  it('takes the head off a page smaller than its sheet, printed over both columns', async () => {
+    const headed = (n: number): Run[] => [
+      { x: LEFT, y: 660, text: 'Harbour Rules' },
+      { x: NEAR + 120, y: 660, text: `Rule ${n}.${n * 3}` },
+      ...narrow(n),
+    ];
+    const { lines } = await parseFile(makeTextPdf([1, 2, 3, 4, 5, 6].map(headed)), 'pdf');
+    expect(flat(lines)).not.toMatch(/Harbour Rules|Rule \d/);
+  });
+
   it('takes the head of a chapter off its pages, and keeps it as the part they belong to', async () => {
     const chapter = (name: string, from: number): Run[][] =>
       Array.from({ length: 8 }, (_, i) => [

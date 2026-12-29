@@ -29,6 +29,26 @@ describe('a list of a page', () => {
   });
 });
 
+describe('a heading of a page', () => {
+  it('keeps its number apart from its name, each in an element of its own', async () => {
+    const rule = (name: string) => `<h3><span class="no">Rule 6<span class="where">N.H.</span></span>${name}</h3>`;
+    expect(await text(rule('<span class="name">Late returns</span>'))).toEqual(['Rule 6 N.H. Late returns']);
+    expect(await text('<h2><span>제3장</span><span>유리 보관</span></h2>')).toEqual(['제3장 유리 보관']);
+    expect(await text('<h2><span>2.</span><span>Oil</span></h2>')).toEqual(['2. Oil']);
+    expect(await text('<h2><span>PART IV</span><span>Lamps</span></h2>')).toEqual(['PART IV Lamps']);
+    expect(await text('<h2><a href="#n4">F4</a>Rule 6B<span>Lamps</span></h2>')).toEqual(['F4 Rule 6B Lamps']);
+  });
+
+  it('is left as it is written where a word goes on', async () => {
+    expect(await text('<h2><span class="a">Lamp</span><span class="b">Light</span> 3<b>rd</b></h2>')).toEqual([
+      'LampLight 3rd',
+    ]);
+    expect(await text('<h2>CO<sub>2</sub>Meter, 10<sup>4</sup>번</h2>')).toEqual(['CO2Meter, 10⁴번']);
+    expect(await text('<h2><a href="#r"><span>제6조</span></a>에 따른 일</h2>')).toEqual(['제6조에 따른 일']);
+    expect(await text('<h2>One<br>two</h2>')).toEqual(['One two']);
+  });
+});
+
 describe('figures set high', () => {
   it('are written as such, by the element, the class or the style', async () => {
     expect(await text('<p>유리 35.2<sup>1)</sup>장, 10<sup>4</sup>번</p>')).toEqual(['유리 35.2¹⁾장, 10⁴번']);

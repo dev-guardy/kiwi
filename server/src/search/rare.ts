@@ -12,6 +12,7 @@
  * script is as often how somebody puts it (리포트, 대금), and passages that write it push out what answers: measured,
  * four questions in a hundred lost theirs.
  */
+import { unmarked } from '../util/text.ts';
 
 /** Words of a query looked at, at the most. */
 const WORDS_MOST = 10;
@@ -55,7 +56,7 @@ export function rarestOf(words: string[], counts: number[]): string | undefined 
   return best === undefined ? undefined : words[best];
 }
 
-const plain = (text: string) => text.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+const plain = (text: string) => unmarked(text.normalize('NFKC')).replace(/\s+/g, '').toLowerCase();
 
 /** Whether a text writes the word, however it is spaced. Pure. */
 export const holds = (word: string, texts: Array<string | undefined>): boolean =>

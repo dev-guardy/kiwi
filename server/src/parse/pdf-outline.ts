@@ -117,6 +117,9 @@ const NUMBERED =
   /^(?:제\s*\d+\s*[편장절관]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\s*[.)]?|[IVX]{1,4}\.|\d{1,2}(?:[.\-–]\d{1,2})*[.)]?\s|[가-하][.)]\s|[A-Z][.)]\s|Q\s*\d{1,3}\b)/u;
 const SENTENCE = /(?:[.。!;,:]|[가-힣]다)["'”’)]?[⁰¹²³⁴-⁹⁺⁻⁽⁾,]*$/u;
 
+/** Where someone is reached: "keeper@harbour.example", "https://harbour.example/lamps". */
+const ADDRESS = /[\w.+-]@[\w-]+\.\w|https?:\/\//i;
+
 /** The names of several people or places, one after another: who wrote a paper. */
 const several = (t: string): boolean => (t.match(/[,，、]/g)?.length ?? 0) >= 3;
 const letters = (t: string): number => t.match(/\p{L}/gu)?.length ?? 0;
@@ -242,6 +245,7 @@ export function printedOutline(
     !/^\p{Ll}/u.test(u.text) &&
     !RUN_IN.test(u.text.replace(NUMBERED, '')) &&
     !several(u.text) &&
+    !ADDRESS.test(u.text) &&
     !field(u.text) &&
     !(paragraphs && IN_ROUND.test(u.text)) &&
     !BESIDE.test(u.text.replace(NUMBERED, '')) &&

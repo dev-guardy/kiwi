@@ -3,14 +3,16 @@ import { words } from '../content/index.ts';
 import { opensItem } from '../segment/grammar.ts';
 import { opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
 import { errorMessage } from '../util/log.ts';
+import { bothUnspaced, closedToWidth, closedUp, UNSPACED_GAP } from '../util/unspaced.ts';
 import { joinWrapped } from '../util/wrapped.ts';
 import { picturesIn } from './cell-pictures.ts';
 import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
 import { marginsOf, wrapped } from './margins.ts';
+import { accentsOnLetters } from './pdf-accents.ts';
 import { alignedTables } from './pdf-aligned.ts';
 import { chartsIn } from './pdf-chart.ts';
-import { type Across, columnsOfPages, readDown } from './pdf-columns.ts';
+import { type Across, beginsColumn, columnsOfPages, pairedColumns, readDown } from './pdf-columns.ts';
 import { withoutCrowding } from './pdf-crowded.ts';
 import { printedOnce } from './pdf-doubled.ts';
 import {
@@ -78,6 +80,8 @@ interface RawPage {
   /** Pictures cut from the page, with where they were. */
   /** `named`: the picture has its caption already, and none is looked for beside it. */
   figures: Array<{ line: Line; box: Box; named?: { top: number } }>;
+  /** Where its two columns of text begin, as its lines' edges show (pdf-columns.ts). */
+  pair?: [number, number];
 }
 
 /** `m` applied first, then `outer`: a point of `m`'s space in `outer`'s. */
@@ -341,7 +345,13 @@ function buildLines(items: Item[], pageHeight: number): PageLine[] {
         const unit = Math.max(prev.h, it.h, 1);
         // A visible gap between runs is a space; table cells get a wider separator.
         if (gap > unit * 1.5) text += '  ';
-        else if (gap > unit * 0.18 && !text.endsWith(' ') && !it.str.startsWith(' ')) text += ' ';
+        // Between two letters of Chinese or Japanese a narrow one only fills the line: a space is as wide as a letter there.
+        else if (
+          gap > unit * (bothUnspaced(text, it.str) ? UNSPACED_GAP : 0.18) &&
+          !text.endsWith(' ') &&
+          !it.str.startsWith(' ')
+        )
+          text += ' ';
       }
       text += it.str;
       prev = it;
@@ -368,8 +378,14 @@ function buildLines(items: Item[], pageHeight: number): PageLine[] {
   return lines;
 }
 
-/** The lines of a page by height, each with the stretches of text it covers: words closer together than a wide gap are one. */
-function spansByLine(items: Item[]): Array<{ y: number; items: Item[]; spans: Array<[number, number]> }> {
+/**
+ * The lines of a page by height, each with the stretches of text it covers: words closer together than a wide gap are
+ * one, but for a line of the second column, which begins at `edge` however near the first one's line ends.
+ */
+function spansByLine(
+  items: Item[],
+  edge?: number,
+): Array<{ y: number; items: Item[]; spans: Array<[number, number]> }> {
   const rows: Array<{ y: number; items: Item[]; spans: Array<[number, number]> }> = [];
   for (const it of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
     const row = rows[rows.length - 1];
@@ -381,7 +397,9 @@ function spansByLine(items: Item[]): Array<{ y: number; items: Item[]; spans: Ar
     let prev: Item | undefined;
     for (const it of row.items.filter((x) => x.str.trim()).sort((a, b) => a.x - b.x)) {
       const last = row.spans[row.spans.length - 1];
-      if (last && prev && it.x - last[1] <= Math.max(prev.h, it.h, 1) * 1.5) last[1] = Math.max(last[1], it.x + it.w);
+      const near = last && prev && it.x - last[1] <= Math.max(prev.h, it.h, 1) * 1.5;
+      if (near && !(edge !== undefined && beginsColumn(it, { end: last[1], h: prev!.h }, edge)))
+        last[1] = Math.max(last[1], it.x + it.w);
       else row.spans.push([it.x, it.x + it.w]);
       prev = it;
     }
@@ -627,7 +645,7 @@ function readingBlocks(page: RawPage, grid?: Grid): { blocks: Block[]; uncertain
     table?: PdfTable;
     figure?: RawPage['figures'][number];
   }
-  const rows: Row[] = spansByLine(page.items);
+  const rows: Row[] = spansByLine(page.items, page.pair?.[1]);
   const text = rows.filter((r) => r.spans.length);
 
   // The band crossed by the fewest lines, between 30% and 70% of the width; the middle of the widest such band.
@@ -729,19 +747,20 @@ function readingBlocks(page: RawPage, grid?: Grid): { blocks: Block[]; uncertain
       kind(right) !== 'numbers'
     )
       return 'columns';
-    if (
-      left.length < 5 ||
-      right.length < 5 ||
-      Math.min(left.length, right.length) / Math.max(left.length, right.length) < 0.3
-    )
-      return 'across';
+    if (left.length < 5 || right.length < 5) return 'across';
+    // Two columns the lines' edges have shown: neither has to be as long or as wide as the text of most pages is. The
+    // lines of a list of contents are short, and go on further in.
+    const within = (side: Array<{ start: number }>, x: number) =>
+      side.filter((l) => l.start >= x / W - AT_START && l.start <= x / W + INDENT).length >= side.length * 0.8;
+    const shown = !!page.pair && within(left, page.pair[0]) && within(right, page.pair[1]);
+    if (!shown && Math.min(left.length, right.length) / Math.max(left.length, right.length) < 0.3) return 'across';
     const median = (w: number[]) => w.sort((a, b) => a - b)[Math.floor(w.length / 2)]!;
     const widths = [median(left.map((l) => l.width)), median(right.map((l) => l.width))] as const;
     const narrow = Math.min(...widths);
     /** The share of a side's lines that start where most of them do. */
     const edge = (side: Array<{ start: number }>) =>
       Math.max(...side.map((l) => side.filter((o) => Math.abs(o.start - l.start) <= 0.015).length)) / side.length;
-    if (narrow < 0.25) {
+    if (narrow < 0.25 && !shown) {
       if (narrow < 0.12) return 'across';
       const paired = stretch.filter((r) => r.spans.some(([, b]) => b <= cut) && r.spans.some(([a]) => a >= cut)).length;
       const few = Math.min(left.length, right.length);
@@ -749,7 +768,7 @@ function readingBlocks(page: RawPage, grid?: Grid): { blocks: Block[]; uncertain
       if (few < 10 || paired >= few * 0.8 || Math.max(...widths) < 0.35 || edge(text) < 0.85) return 'across';
     }
     if (kind(left) === 'numbers' || kind(right) === 'numbers') return 'uncertain';
-    if (narrow >= 0.25)
+    if (narrow >= 0.25 || shown)
       grids.push({
         left: startOf(left),
         right: startOf(right),
@@ -816,8 +835,10 @@ function readingBlocks(page: RawPage, grid?: Grid): { blocks: Block[]; uncertain
         .slice(1)
         .map((y, k) => ys[k]! - y)
         .sort((a, b) => a - b)[Math.floor((ys.length - 1) / 2)] ?? 0;
-    const apart = (k: number) => spacing > 0 && ys[k]! - ys[k + 1]! > spacing * 2;
+    const apart = (k: number, by = 2) => spacing > 0 && ys[k]! - ys[k + 1]! > spacing * by;
     let head = 0;
+    // A page smaller than the sheet it is printed on has its header further in: the first line of all, over two columns.
+    if (page.pair && i === 0 && 1 - ys[0]! / page.height <= SMALL_PAGE && apart(0, 1.6)) head = 1;
     for (let k = 0; k + 1 < ys.length && 1 - ys[k]! / page.height <= 0.09; k++) if (apart(k)) head = k + 1;
     let tail = ys.length;
     for (let k = ys.length - 2; k >= 0 && 1 - ys[k + 1]! / page.height >= 0.91; k--) if (apart(k)) tail = k + 1;
@@ -869,7 +890,7 @@ function readingColumns(page: RawPage, cols: readonly number[]): ReturnType<type
 function onGrid(page: RawPage, idx: number, alone: ReturnType<typeof readingBlocks>, grids: readonly Grid[]) {
   // The lines read across that a grid would part: something starts where its second column's lines do, with nothing over
   // the space between the columns.
-  const across = alone.blocks.filter((b) => !b.column).flatMap((b) => spansByLine(b.items));
+  const across = alone.blocks.filter((b) => !b.column).flatMap((b) => spansByLine(b.items, page.pair?.[1]));
   const parted = (g: Grid) =>
     across.filter(
       ({ spans }) =>
@@ -941,6 +962,8 @@ const COVER_PAGES = 5;
 const TOP_BAND = 0.09;
 /** As far as a head or a foot stands into the page, in a book with deep margins. */
 const DEEP_BAND = 0.16;
+/** And on a page smaller than the sheet it is printed on: a pocket edition's page in the middle of a letter sheet. */
+const SMALL_PAGE = 0.25;
 /** A number at either end of a line: a page's own beside the name of its chapter. */
 const BESIDE_NUMBER = /^\d{1,4}(?=\s+\D)|(?<=\D\s+)\d{1,4}$/g;
 
@@ -1314,18 +1337,20 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     for (const it of unreadable ? [] : texts) {
       if (garbled.fonts.has(it.fontName)) continue;
       const t = upright ? along(upright, it.transform as Matrix) : (it.transform as number[]);
+      const w = it.width ?? 0;
+      const h = (upright ? Math.hypot(t[2] ?? 0, t[3] ?? 0) : it.height) || Math.abs(t[3] ?? 0) || 10;
       drawn.push({
-        str: it.str,
+        str: closedToWidth(it.str, w, h),
         x: t[4] ?? 0,
         y: t[5] ?? 0,
-        w: it.width ?? 0,
-        h: (upright ? Math.hypot(t[2] ?? 0, t[3] ?? 0) : it.height) || Math.abs(t[3] ?? 0) || 10,
+        w,
+        h,
         font: it.fontName,
       });
     }
     // Words drawn twice in one place (a heading printed again over itself to look bold, a page drawn over its template)
     // are read once: read twice they come out letter by letter in turn ("목목 차차").
-    const items = printedOnce(drawn);
+    const items = printedOnce(accentsOnLetters(drawn));
     // Tables are found from the lines drawn on the page; their text leaves the normal flow.
     let tables: PdfTable[] = [];
     const inTable = new Set<Item>();
@@ -1590,6 +1615,11 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   // A page of one sheet is read in the order its columns of text give (readingBlocks).
   const cutsOf = raw.map((page) => layout.cuts(page));
   const several = columnsOfPages(raw.map((page, idx) => (cutsOf[idx]!.length ? [] : page.items)));
+  pairedColumns(raw.map((page, idx) => (cutsOf[idx]!.length || several[idx] ? [] : page.items))).forEach(
+    (pair, idx) => {
+      if (pair) raw[idx]!.pair = pair;
+    },
+  );
   const alone = raw.map((page, idx) =>
     cutsOf[idx]!.length ? undefined : several[idx] ? readingColumns(page, several[idx]) : readingBlocks(page),
   );
@@ -1886,14 +1916,14 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     }
     for (const l of kept) {
       if (l.figure) {
-        out.push({ ...l.figure, page });
+        out.push({ ...l.figure, text: closedUp(l.figure.text), page });
         continue;
       }
       if (l.table) {
         // A table that goes on over the page is one table: under one of as many columns that ended the page before.
         const goesOn = l.begins === columnsAbove && !!out.at(-1)?.table && out.at(-1)!.page !== page;
         if (l.begins) columnsAbove = l.begins;
-        out.push({ text: l.text, page, table: true, ...(l.begins && !goesOn ? { begins: true } : {}) });
+        out.push({ text: closedUp(l.text), page, table: true, ...(l.begins && !goesOn ? { begins: true } : {}) });
         continue;
       }
       if (restOfHeading.has(l)) continue;
@@ -1910,7 +1940,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       // A heading's room left on its line, in its own letters: what decides whether its next line is its rest.
       const room = scale >= 1.2 && l.size ? Math.max(0, Math.round(((edge - l.right) / l.size) * 10) / 10) : undefined;
       out.push({
-        text: head?.text ?? l.text,
+        text: closedUp(head?.text ?? l.text),
         page,
         full: full && !head,
         ...(head ? { printed: head.level } : {}),

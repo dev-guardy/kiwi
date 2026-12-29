@@ -215,8 +215,11 @@ function wordsClause(fit: { q: string; fields: string[]; every: string[] }, alon
   return { dis_max: { queries: [inOne, across] } };
 }
 
-/** Hangul from one end to the other. */
-const HANGUL = /^\p{Script=Hangul}+$/u;
+/** Letters of Korean, spaced as one likes, and of scripts written without spaces. */
+const LOOSELY_SPACED = '[\\p{Script=Hangul}\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー]';
+/** Such letters from one end to the other. */
+const LOOSE = new RegExp(`^${LOOSELY_SPACED}+$`, 'u');
+const LOOSE_WORD = new RegExp(`^${LOOSELY_SPACED}{3,}$`, 'u');
 
 /** At most this many characters, spaces aside, of a query are asked for as one unbroken run of letters. */
 const RUN_MOST = 40;
@@ -230,12 +233,12 @@ const RUN_MOST = 40;
  */
 function runClauses(key: string, fields: Array<[string, number]>): Record<string, unknown>[] {
   const whole = key.replace(/\s+/g, '');
-  if (!/\p{Script=Hangul}/u.test(whole) || whole.length < 2 || whole.length > RUN_MOST) return [];
-  const words = key.split(/\s+/).filter((w) => /^\p{Script=Hangul}{3,}$/u.test(w));
+  if (!new RegExp(LOOSELY_SPACED, 'u').test(whole) || whole.length < 2 || whole.length > RUN_MOST) return [];
+  const words = key.split(/\s+/).filter((w) => LOOSE_WORD.test(w));
   const said = key.split(/\s+/);
   // Two words are the whole query, which counts as it is.
   const beside =
-    said.length > 2 ? said.slice(1).flatMap((w, i) => (HANGUL.test(said[i]! + w) ? [`${said[i]} ${w}`] : [])) : [];
+    said.length > 2 ? said.slice(1).flatMap((w, i) => (LOOSE.test(said[i]! + w) ? [`${said[i]} ${w}`] : [])) : [];
   const phrase = (query: string, field: string, boost: number) => ({ match_phrase: { [field]: { query, boost } } });
   return [
     ...fields.map(([f, b]) => phrase(key, f, b)),

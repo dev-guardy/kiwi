@@ -5,7 +5,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { marginsOf, wrapped } from '../src/parse/margins.ts';
-import { columnStarts, columnsOfPages, readDown, type SetRun } from '../src/parse/pdf-columns.ts';
+import { accentsOnLetters } from '../src/parse/pdf-accents.ts';
+import {
+  beginsColumn,
+  columnStarts,
+  columnsOfPages,
+  pairedColumns,
+  readDown,
+  type SetRun,
+} from '../src/parse/pdf-columns.ts';
 import { printedOnce } from '../src/parse/pdf-doubled.ts';
 import { withoutLineNumbers } from '../src/parse/pdf-numbered.ts';
 import { hungAtTheirFirstLine, type RowItem, withRaised } from '../src/parse/pdf-rows.ts';
@@ -68,6 +76,71 @@ describe('a page of three columns and more', () => {
     expect(read.filter((s) => s.column).length).toBeGreaterThan(3);
     // Lines that take the whole width are no columns.
     expect(readDown([three('x')], COLS, 595)).toHaveLength(1);
+  });
+});
+
+describe('a page of two columns with little room between them', () => {
+  const WORDS = 'the keeper of the lamp writes down the hour';
+  const [A, B] = [40, 220];
+  /** Two columns 168 wide, 12 between them: no more than a justified line of print this small leaves between words. */
+  const page = (lines: number) =>
+    Array.from({ length: lines }, (_, i) => [A, B].map((x) => run(WORDS, x, 700 - i * 10, 168))).flat();
+
+  it('is known by where its lines start', () => {
+    expect(pairedColumns([page(30)])[0]).toEqual([A, B]);
+    // Lines over the whole width show no second column.
+    const whole = Array.from({ length: 30 }, (_, i) => run(WORDS, A, 700 - i * 10, 348));
+    expect(pairedColumns([whole])[0]).toBeUndefined();
+  });
+
+  it('has its edge where entries begin, not where they go on', () => {
+    /** Works listed with their numbers out in the margin: a line in three begins at the edge. */
+    const works = Array.from({ length: 30 }, (_, i) =>
+      [A, B].map((x) => (i % 3 ? run(WORDS, x + 20, 700 - i * 10, 148) : run(`[${i}] ${WORDS}`, x, 700 - i * 10, 168))),
+    ).flat();
+    expect(pairedColumns([works])[0]).toEqual([A, B]);
+    // Few of them on the page: the edge is that of the pages before.
+    const few = works.filter((r) => r.x > B || r.x === A + 20 || r.y > 680);
+    expect(pairedColumns([page(30), page(30), few])[2]).toEqual([A, B]);
+  });
+
+  it('parts a line there, however near what is before it ends', () => {
+    expect(beginsColumn(run('the hour', B, 700), { end: 208, h: 8 }, B)).toBe(true);
+    expect(beginsColumn(run('the hour', B + 12, 700), { end: 208, h: 8 }, B)).toBe(true);
+    // A word of a line that runs on over the edge, and one a space away.
+    expect(beginsColumn(run('the hour', B + 12, 700), { end: 226, h: 8 }, B)).toBe(false);
+    expect(beginsColumn(run('the hour', B, 700), { end: 217, h: 8 }, B)).toBe(false);
+  });
+});
+
+describe('an accent printed as a sign of its own', () => {
+  const said = (...runs: Array<[string, number, number]>) =>
+    accentsOnLetters(runs.map(([str, x, w]) => run(str, x, 700, w))).map((r) => r.str);
+
+  it('is put on the letter it stands over, the one after it or the one before', () => {
+    // As TeX sets it: the sign, then the letter under it.
+    expect(said(['Marie Du\u00b4', 40, 50], ['eclair', 86, 30])).toEqual(['Marie Du', '\u00e9clair']);
+    // As others do: the letter, then the sign over it, a space after it now and then.
+    expect(said(['Lu', 40, 12], ['\u00a8 bke', 47, 20])).toEqual(['L\u00fc', 'bke']);
+    expect(said(['Mart\u00b4', 40, 24], ['\u0131nez', 60, 20]).join('')).toBe('Mart\u00ednez');
+  });
+
+  it('is left where it is a sign: a prime, an angle, a hat in a formula, an accent beside its word', () => {
+    for (const runs of [
+      [
+        ['5\u00b4', 40, 10],
+        ['20', 48, 10],
+      ],
+      [
+        ['x\u02c6', 40, 10],
+        ['\u03c1', 46, 6],
+      ],
+      [
+        ['don\u00b4', 40, 20],
+        ['a', 64, 5],
+      ],
+    ] as Array<Array<[string, number, number]>>)
+      expect(said(...runs)).toEqual(runs.map(([s]) => s));
   });
 });
 

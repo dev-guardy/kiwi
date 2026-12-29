@@ -493,6 +493,43 @@ const textOfNode = (node: HtmlNode | string, line = ' '): string => {
   const breaks = BLOCK.has(node.name) || node.name === 'br' || /^h[1-6]$/.test(node.name) || node.name === 'li';
   return `${breaks ? line : ''}${inside.join('')}${breaks ? line : ''}`;
 };
+/** A number that ends what one element of a heading says, and a name that opens the next. */
+const NUMBER_ENDS = /\d[A-Z]{0,2}$|[.)\]]$|\s[IVXLC]+$/;
+const NAME_FOLLOWS = /^\p{Lu}[\p{L}.]/u;
+const NUMBER_ENDS_KO = /제\s?\d+(?:편|장|절|관|조)(?:의\s?\d+)?$/;
+/**
+ * The words of a heading. Pages set its number and its name in elements of their own and leave the space between them to
+ * the style, so that read on they stand as one word ("Rule 6Late returns").
+ */
+const headingText = (heading: HtmlNode): string => {
+  let said = '';
+  let edge: 'none' | 'left' | 'entered' = 'none';
+  const read = (node: HtmlNode | string): void => {
+    if (typeof node === 'string') {
+      if (!node) return;
+      const apart =
+        (edge !== 'none' && NUMBER_ENDS.test(said) && NAME_FOLLOWS.test(node)) ||
+        (edge === 'entered' && NUMBER_ENDS_KO.test(said) && /^\p{L}/u.test(node));
+      said += apart ? ` ${node}` : node;
+      edge = 'none';
+    } else if (SKIP.has(node.name) || isHigh(node)) {
+      said += textOfNode(node);
+      edge = 'none';
+    } else if (node.name === 'span' || node.name === 'a') {
+      // A link says what it leads to in the middle of a phrase; only a span is given to a part of its own.
+      if (node.name === 'span') edge = 'entered';
+      node.children.forEach(read);
+      edge = 'left';
+    } else {
+      const breaks = BLOCK.has(node.name) || node.name === 'br' ? ' ' : '';
+      said += breaks;
+      node.children.forEach(read);
+      said += breaks;
+    }
+  };
+  heading.children.forEach(read);
+  return said;
+};
 /** The lines of a cell, its own pictures at the head of the first. */
 const parasOf = ([...pictures]: string[], lines: string[]): string[] =>
   pictures.length ? [[...pictures, ...lines.slice(0, 1)].join(' '), ...lines.slice(1)] : lines;
@@ -678,7 +715,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
       const h = /^h([1-6])$/.exec(c.name);
       if (h) {
         flush();
-        const t = collapse(textOfNode(c));
+        const t = collapse(headingText(c));
         if (t) lines.push({ text: t, heading: Number(h[1]) });
         mark = '';
         for (const x of elementsOf(c)) if (x.name === 'img') picture(x);

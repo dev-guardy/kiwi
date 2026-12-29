@@ -120,6 +120,21 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- PDFs in two columns with little room between them are read down each column: papers in the form of the IEEE, the US
+  Code of Federal Regulations, pocket editions. Where the space between the columns was no wider than one between two
+  words of a justified line, each line ran on into the one beside it. Against the order `pdftotext` reads, 54% and 61% of
+  the lines of two such papers were whole, and 64% of a part of the CFR; now 96%, 98% and 99.9% are. A list of works is
+  read by its entries' edge, and a head printed over both columns of a page smaller than its sheet is off the text.
+- Letters that a PDF builds from two signs are one: "M¨uller" and "Ko¨ln" are Müller and Köln, and are found so.
+- Japanese and Chinese in a PDF are read without the spaces a file has where a line wraps and between letters set apart to
+  fill it ("跨 科 学 学 科 开 展"), which parted the letters of words: 2,631 in the Chinese edition of a report of 230
+  pages, now 720, nearly all of them between names in a row. A label set wide ("总 则") is found as 总则.
+- Letters with marks are found without them: "Muller" finds Müller, "cafe" café, "Da Nang" Đà Nẵng, in the results and
+  among the names suggested while typing.
+- A section headed as "§ 164.508 Uses for which an authorization is required." whose heading fills its line keeps that
+  name, where it had run on into the text under it. A note that is an address on the web heads nothing.
+- A heading of a web page whose number and name stand in elements of their own no longer runs them together ("Article
+  6Lawfulness of processing").
 - Questions that count cases come out right more often. A site, a priority or a building that many of them have in a
   field of their own is a column to count by; a case is found by the title or the kind of file of its source as well as
   by its own words; what an inspection says once at its head (the site, the office) is told of each of its findings; and

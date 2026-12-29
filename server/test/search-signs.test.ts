@@ -3,12 +3,14 @@
  * the letters of an equation kept as the plain ones they are (util/text.ts). Pure.
  */
 import { describe, expect, it } from 'vitest';
-import { PLAIN_SIGNS } from '../src/search/schema.ts';
-import { cleanText } from '../src/util/text.ts';
+import { holds } from '../src/search/rare.ts';
+import { BARE_LETTERS, PLAIN_SIGNS } from '../src/search/schema.ts';
+import { syllableKey } from '../src/util/hangul.ts';
+import { cleanText, unmarked } from '../src/util/text.ts';
 
 /** The rules as the search engine reads them. */
 const rules = new Map(
-  PLAIN_SIGNS.map((rule) => {
+  [...PLAIN_SIGNS, ...BARE_LETTERS].map((rule) => {
     const [from, to] = rule.split(' => ').map((s) => JSON.parse(`"${s}"`) as string);
     return [from!, to!] as const;
   }),
@@ -25,6 +27,23 @@ describe('a sign that stands for letters or figures', () => {
   it('is left alone where it numbers a clause, and so is every plain letter', () => {
     expect(read('제1항① ㉠ 가. a) 3·1절')).toBe('제1항① ㉠ 가. a) 3·1절');
     for (const [from] of rules) expect(from).not.toMatch(/^[\x20-\x7e가-힣]$/);
+  });
+});
+
+describe('a letter with a mark', () => {
+  it('is read as the bare one, which is what a keyboard without it types', () => {
+    const typed = 'Muller Kobenhavn Strasse cafe Da Nang Lodz Istanbul Αθηνα Елка';
+    expect(read('Müller København Straße café Đà Nẵng Łódź İstanbul Αθήνα Ёлка')).toBe(typed);
+    expect(unmarked('Müller København Straße café Đà Nẵng Łódź İstanbul Αθήνα Ёлка')).toBe(typed);
+  });
+
+  it('is so in the names suggested, and where a word is looked for in a passage', () => {
+    expect(syllableKey('Zürich Öl')).toBe(syllableKey('zurich ol'));
+    expect(holds('Muller', ['Lampen von Müller & Söhne'])).toBe(true);
+  });
+
+  it('is left alone in scripts whose marks make another letter', () => {
+    for (const s of ['가나다', 'がぎぐ', 'йога', 'हिन्दी', '灯台']) expect([unmarked(s), read(s)]).toEqual([s, s]);
   });
 });
 

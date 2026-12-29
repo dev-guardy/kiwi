@@ -1,4 +1,5 @@
 import { config } from '../config.ts';
+import { unmarked } from '../util/text.ts';
 import { LOANWORDS } from './loanwords.ts';
 import { os, SearchError } from './os.ts';
 
@@ -65,9 +66,23 @@ export const PLAIN_SIGNS: string[] = [
   }),
 );
 
+/** Letters with marks read as the bare ones, in the index and in the question: "cafe" finds "café", "Muller" "Müller". */
+export const BARE_LETTERS: string[] = [
+  [0x00c0, 0x024f],
+  [0x0370, 0x03ff],
+  [0x0401, 0x0401],
+  [0x0451, 0x0451],
+  [0x1e00, 0x1fff],
+].flatMap(([from, to]) =>
+  Array.from({ length: to! - from! + 1 }, (_, i) => String.fromCodePoint(from! + i)).flatMap((letter) => {
+    const bare = /\p{L}/u.test(letter) ? unmarked(letter) : letter;
+    return bare === letter ? [] : [`${escaped(letter)} => ${escaped(bare)}`];
+  }),
+);
+
 const analysis = {
   char_filter: {
-    plain_signs: { type: 'mapping', mappings: PLAIN_SIGNS },
+    plain_signs: { type: 'mapping', mappings: [...PLAIN_SIGNS, ...BARE_LETTERS] },
     // A loan word spelled another way is read as the spelling the index has for it (search/loanwords.ts).
     loanwords: { type: 'mapping', mappings: LOANWORDS.map(([as, readAs]) => `${escaped(as)} => ${escaped(readAs)}`) },
     code_join: { type: 'pattern_replace', pattern: '([A-Za-z]+)-(\\d+)', replacement: '$1$2' },
@@ -78,10 +93,12 @@ const analysis = {
       pattern: '[\\u318d\\u119e\\u00b7\\u2027\\uff65\\u2024\\u30fb\\u2219\\u2022\\u22c5]',
       replacement: ' ',
     },
-    // The spaces between two Hangul letters, for the pairs read regardless of spacing (`joined`).
+    // The spaces between two Hangul letters, for the pairs read regardless of spacing (`joined`), and between two of the
+    // scripts written without any, which a file has where a line wrapped or a label is set wide ("总 则").
     hangul_join: {
       type: 'pattern_replace',
-      pattern: '(?<=[\\uac00-\\ud7a3])\\s+(?=[\\uac00-\\ud7a3])',
+      pattern:
+        '(?<=[\\uac00-\\ud7a3])\\s+(?=[\\uac00-\\ud7a3])|(?<=[\\u0e00-\\u0e7f\\u3040-\\u30ff\\u4e00-\\u9fff])\\s+(?=[\\u0e00-\\u0e7f\\u3040-\\u30ff\\u4e00-\\u9fff])',
       replacement: '',
     },
   },
