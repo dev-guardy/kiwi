@@ -118,7 +118,37 @@ function drawnAsBars(grid: string[][]): string[][] | undefined {
 export function tableRows(cells: TableCell[][]): string[][] {
   const bars = drawnAsBars(expandCells(cells));
   if (bars) return bars;
-  const rows = layOut(sideBySide(cells)).map((row) => ({ row, once: cellsOnce(row) }));
+  const grid = layOut(sideBySide(cells));
+  const whole = asWritten(grid);
+  return whole.form ? whole.rows : apartByColumns(grid).flatMap((part) => asWritten(part).rows);
+}
+
+/** A row that has this many places where one cell ends and the next begins says where its columns are. */
+const EDGES_TOLD = 2;
+
+/**
+ * The rows of a grid taken apart where the columns over a line are nothing to the ones under it: no cell reaches over the
+ * line, and none of the cells under it begins where one over it does. The boxes at the top of a form ("Form no. | Checked
+ * on | By") and the head of the list under them share a frame and nothing else, and laid out together the first said
+ * "Form no." in each column of the list. A form keeps its rows together: each is laid out on its own as it is.
+ */
+function apartByColumns(grid: Array<Array<Place | undefined>>): Array<Array<Array<Place | undefined>>> {
+  const out: Array<Array<Array<Place | undefined>>> = [[]];
+  let over: number[] | undefined;
+  grid.forEach((row, r) => {
+    const edges = endsIn(row);
+    const told = edges.length >= EDGES_TOLD;
+    const reachedInto = row.some((p, i) => p && r > 0 && grid[r - 1]![i]?.cell === p.cell);
+    if (told && over && !reachedInto && !edges.some((at) => over!.includes(at))) out.push([]);
+    if (told) over = edges;
+    out.at(-1)!.push(row);
+  });
+  return out;
+}
+
+/** Rows of a grid as they are written (tableRows), and whether they are a form's. */
+function asWritten(grid: Array<Array<Place | undefined>>): { rows: string[][]; form: boolean } {
+  const rows = grid.map((row) => ({ row, once: cellsOnce(row) }));
   const across = rows.filter(({ once }) => once.length > 1);
   const begins = new Map<number, number>();
   for (const { row } of across) for (const at of endsIn(row)) begins.set(at, (begins.get(at) ?? 0) + 1);
@@ -163,15 +193,16 @@ export function tableRows(cells: TableCell[][]): string[][] {
   const heads = first?.once.slice(1).map((p) => !!p && !!valueOfCell(p.cell).trim()) ?? [];
   const unnamed = heads.slice(0, heads.length > HEADS_NAMED ? -1 : undefined).includes(false);
   const form = crowded * ONE_IN > across.length || (!!unnamed && columns.length * across.length > FORM_WIDTH * cellsIn);
-  return rows
+  const written = rows
     .map(({ row, once }) => {
       if (once.length > 1 && !form) return inColumns(row).map(together);
-      const written = once.map((p) => said(p && { ...p, left: true }));
+      const fields = once.map((p) => said(p && { ...p, left: true }));
       // Fields left to be filled in at the end of a form's row are one.
-      while (written.length > 2 && !written.at(-1) && !written.at(-2)) written.pop();
-      return written;
+      while (fields.length > 2 && !fields.at(-1) && !fields.at(-2)) fields.pop();
+      return fields;
     })
     .filter((row) => row.some((c) => c && c !== '〃'));
+  return { rows: written, form };
 }
 
 /** What stands in one column of a row: a label drawn in two boxes is one, and two figures are kept from running together ("12 / 18"). */
@@ -299,16 +330,9 @@ export function titleInRow<C>(rows: C[][], said: (cell: C) => string): { text: s
 export const boxedLines = (rows: string[][]): string[] =>
   rows.flatMap((row) => row.map((c) => c.trim()).find((c) => c && c !== '〃') ?? []);
 
-/**
- * A table taken apart at the rows that are one cell across it holding a table of their own: that cell is a box drawn
- * round what it holds, which is read as it stands, and not a row of the table round it. The rows between such boxes stay
- * tables. `holds` says whether a cell holds a table.
- */
-export function apartAtBoxes<C extends { rowSpan: number; colSpan: number }>(
-  rows: C[][],
-  holds: (cell: C) => boolean,
-): C[][][] {
-  const width = rows.reduce(
+/** How wide a grid of cells is: its widest row. */
+const widthOf = (rows: Spanning[][]): number =>
+  rows.reduce(
     (n, row) =>
       Math.max(
         n,
@@ -316,6 +340,14 @@ export function apartAtBoxes<C extends { rowSpan: number; colSpan: number }>(
       ),
     0,
   );
+
+/**
+ * A table taken apart at the rows that are one cell across it holding a table of their own: that cell is a box drawn
+ * round what it holds, which is read as it stands, and not a row of the table round it. The rows between such boxes stay
+ * tables. `holds` says whether a cell holds a table.
+ */
+export function apartAtBoxes<C extends Spanning>(rows: C[][], holds: (cell: C) => boolean): C[][][] {
+  const width = widthOf(rows);
   const box = (row: C[]) => row.length === 1 && row[0]!.colSpan >= width && row[0]!.rowSpan === 1 && holds(row[0]!);
   const out: C[][][] = [];
   let open = false;
@@ -331,6 +363,37 @@ export function apartAtBoxes<C extends { rowSpan: number; colSpan: number }>(
   }
   return out;
 }
+
+/** The rows of cells, as far as their widths and heights go. */
+type Spanning = { rowSpan: number; colSpan: number };
+
+/**
+ * Tables set one under another in one grid, each under a title as wide as the grid and with a head of its own ("1. Main
+ * library | Room | Paper | Film", "2. Branches | Room | Paper"): where their columns end is nothing to one another, and told by
+ * the columns of all, each said its cells two and three times. A head is known by its first cell, which stands first in
+ * the first row that is not a title and again in a row under a later title. One that has the same columns goes on.
+ */
+export function apartAtHeads<C extends Spanning>(rows: C[][], said: (cell: C) => string): C[][][] {
+  const width = widthOf(rows);
+  const isTitle = (row: C[] | undefined) => row?.length === 1 && row[0]!.colSpan >= width && row[0]!.rowSpan === 1;
+  const columns = (row: C[]) => row.map((c) => c.colSpan).join(' ');
+  let head = rows.find((row) => row.length > 0 && !isTitle(row));
+  const name = head && said(head[0]!).trim();
+  if (!head || !name) return [rows];
+  const out: C[][][] = [[]];
+  rows.forEach((row, r) => {
+    const isHead = row !== head && isTitle(rows[r - 1]) && row.length > 1 && said(row[0]!).trim() === name;
+    if (isHead && columns(row) !== columns(head!)) {
+      head = row;
+      out.push([out.at(-1)!.pop()!]);
+    }
+    out.at(-1)!.push(row);
+  });
+  return out.filter((part) => part.length > 0);
+}
+
+/** The tables a grid of cells holds (apartAtHeads), each by its rows as they are written (tableRows). */
+export const tablesOf = (cells: TableCell[][]): string[][][] => apartAtHeads(cells, valueOfCell).map(tableRows);
 
 /** A table set inside a cell of another, in its cell's text: its rows, one after another. */
 export const inCell = (cells: TableCell[][]): string =>

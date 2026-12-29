@@ -30,7 +30,7 @@ import { collectRulings, findTables, type Matrix, type PdfTable, type TextRun, t
 import { PDF_OPENING } from './pdfjs.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
 import { wingdingsText } from './symbols.ts';
-import { boxedLines, expandCells, oneThingEach, rowLine, rowLines, tableRows, titleInRow } from './table.ts';
+import { boxedLines, expandCells, oneThingEach, rowLine, rowLines, tablesOf, titleInRow } from './table.ts';
 import { textSize, titleInBox } from './title-box.ts';
 import { damagedFile, type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
 
@@ -293,14 +293,16 @@ export function tableLines(table: PdfTable, pageHeight: number, written: Set<str
       const cell = cells.flat().find((c) => said(c) === text);
       return { text, rel, endsWithSpace: false, right: 0, ...(cell && printOf(cell)), framed: true };
     });
-  return tableRows(cells).map((row, i) => ({
-    text: rowLine(row),
-    rel,
-    endsWithSpace: false,
-    right: 0,
-    table: true,
-    ...(i === 0 ? { begins: grid[0]!.length } : {}),
-  }));
+  return tablesOf(cells).flatMap((rows) =>
+    rows.map((row, i) => ({
+      text: rowLine(row),
+      rel,
+      endsWithSpace: false,
+      right: 0,
+      table: true,
+      ...(i === 0 ? { begins: grid[0]!.length } : {}),
+    })),
+  );
 }
 
 /** The glyph size that carries the most characters: the size of the body text. */

@@ -31,6 +31,7 @@ import { type Look, lookOf, markPrinted, type Print, printOf } from './print.ts'
 import { symbolText } from './symbols.ts';
 import {
   apartAtBoxes,
+  apartAtHeads,
   expandCells,
   inCell,
   oneThingEach,
@@ -186,8 +187,9 @@ function captionOf(blocks: Block[], data: Uint8Array): string | undefined {
 
 async function tableLines(whole: TableBlock, sink: FigureSink, prints: Map<Line, Print>): Promise<Line[]> {
   const out: Line[] = [];
-  for (const rows of apartAtBoxes(whole.rows, (c) => c.blocks.some(isTable)))
-    out.push(...(await linesOf({ rows }, sink, prints)));
+  for (const part of apartAtBoxes(whole.rows, (c) => c.blocks.some(isTable)))
+    for (const rows of apartAtHeads(part, (c) => wordsIn(c.blocks)))
+      out.push(...(await linesOf({ rows }, sink, prints)));
   return out;
 }
 

@@ -217,6 +217,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - An HWP or Word file whose headings are only set large or in bold is cut at them, and so is one whose parts are titled in a
   table of one row ("Ⅰ | 추진 근거", "붙임 2 | …"), as most plans and notices of Korean offices are. Of the passages of 566
   such files 6.8% go by a page number alone where 13.7% did, and a plan's chapters, parts and items lie in one another.
+- Tables that share a frame are read each by its own columns: several set under one another, each with its title and its
+  head, and the boxes at the top of a form over the list they belong to. Laid out on one grid, a cell was said once for
+  every column of the others, up to seven times on a line. Of 820 files tried none lost a word by it.
 - A table or a form of a rule in a file of its own, as the national law database gives them out, is called by its number,
   its title and the rule it is of, in every part of it. It was "1쪽 (3/11)".
 - Characters only the Korean word processor has are read as what they are drawn as: the brackets of a book's name, numbers

@@ -4,7 +4,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { exportedCells } from '../src/parse/hwp.ts';
-import { apartAtBoxes, inCell, rowLine, rowLines, type TableCell, tableRows } from '../src/parse/table.ts';
+import {
+  apartAtBoxes,
+  apartAtHeads,
+  inCell,
+  rowLine,
+  rowLines,
+  type TableCell,
+  tableRows,
+  tablesOf,
+} from '../src/parse/table.ts';
 import type { Line } from '../src/parse/types.ts';
 import { bestLines, unitsOf } from '../src/search/lines.ts';
 import { partsOf } from '../src/search/parts.ts';
@@ -176,6 +185,41 @@ describe('a table set in a cell of a Hangul table', () => {
   });
 });
 
+describe('tables set one under another in one grid', () => {
+  const rows = [
+    [c('1. 본관', 7)],
+    [c('구분', 3), c('책', 2), c('필름', 2)],
+    [c('서고'), c('고정식', 2), c('99m²', 2), c('30m²', 2)],
+    [c('서고'), c('이동식', 2), c('60m²', 2), c('20m²', 2)],
+    [c('비고: 필름은 따로 둔다.', 7)],
+    [c('2. 분관', 7)],
+    [c('구분', 4), c('책', 1), c('필름', 2)],
+    [c('서고', 2), c('고정식', 2), c('50m²', 1), c('10m²', 2)],
+  ];
+
+  it('are tables of their own, each with its title and its columns', () => {
+    expect(tablesOf(rows)).toEqual([
+      [
+        ['1. 본관'],
+        ['구분', '구분', '책', '필름'],
+        ['서고', '고정식', '99m²', '30m²'],
+        ['서고', '이동식', '60m²', '20m²'],
+        ['비고: 필름은 따로 둔다.'],
+      ],
+      [['2. 분관'], ['구분', '구분', '책', '필름'], ['서고', '고정식', '50m²', '10m²']],
+    ]);
+  });
+
+  it('stay one where the head said again has the same columns, or no title stands over it', () => {
+    const said = (cell: TableCell) => cell.paras.join(' ');
+    const again = [rows[0]!, rows[1]!, rows[2]!, rows[5]!, rows[1]!, rows[3]!];
+    expect(apartAtHeads(again, said)).toEqual([again]);
+    const bare = [rows[1]!, rows[2]!, rows[6]!, rows[7]!];
+    expect(apartAtHeads(bare, said)).toEqual([bare]);
+    expect(apartAtHeads([rows[0]!], said)).toEqual([[rows[0]!]]);
+  });
+});
+
 describe('what a row is read under', () => {
   const rows = [
     '| 가람시 도서관 현황 |',
@@ -272,6 +316,29 @@ describe('the columns of a table whose rows are drawn unevenly', () => {
       [c('전체 남녀'), c('32'), c('14'), c('18')],
     ]);
     expect(rows.at(-2)).toBe('합계 남녀 | 30 | 12 / 18');
+  });
+});
+
+describe('the boxes at the top of a form', () => {
+  const list = [
+    ['번호', '서가', '자리', '제목', '저자', '상태', '조치'].map((t) => c(t)),
+    ...Array.from({ length: 9 }, (_, i) =>
+      [String(i + 1), 'A', String(i), `책 ${i}`, `저자 ${i}`, '양호', '없음'].map((t) => c(t)),
+    ),
+  ];
+
+  it('are said once where they share no column with the list under them', () => {
+    // The boxes end in the middle of the columns of the list.
+    const wide = list.map((row) => row.map((cell) => ({ ...cell, colSpan: 2 })));
+    const rows = written([[c('점검 번호', 5), c('점검일', 4), c('담당', 5)], ...wide]);
+    expect(rows[0]).toBe('점검 번호 | 점검일 | 담당');
+    expect(rows[1]).toBe('번호 | 서가 | 자리 | 제목 | 저자 | 상태 | 조치');
+    expect(rows.at(-1)).toBe('9 | A | 8 | 책 8 | 저자 8 | 양호 | 없음');
+  });
+
+  it('stay over the columns they are the head of', () => {
+    const rows = written([[c('자리', 3), c('책', 2), c('점검', 2)], ...list]);
+    expect(rows[0]).toBe('자리 | 자리 | 자리 | 책 | 책 | 점검 | 점검');
   });
 });
 

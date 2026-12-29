@@ -28,7 +28,7 @@ import {
 } from './deck.ts';
 import { type Branch, type Drawn, drawnTrees, type Link, type Point } from './drawn-tree.ts';
 import { FigureSink } from './figures.ts';
-import { expandCells, rowLine, rowLines, type TableCell, tableRows } from './table.ts';
+import { expandCells, rowLine, rowLines, type TableCell, tablesOf } from './table.ts';
 import type { Line, ParsedFile, ParseStats } from './types.ts';
 import { at, child, childrenOf, descendants, parseXml, type XmlElement } from './xml.ts';
 import { openZip, type Zip } from './zip.ts';
@@ -399,7 +399,7 @@ function tableLines(tbl: XmlElement, page: number): Line[] {
   );
   const grid = expandCells(rows);
   if ((grid[0]?.length ?? 0) <= 1) return rows.flat().flatMap((cell) => cell.paras.map((text) => ({ text, page })));
-  return rowLines(tableRows(rows).map(rowLine), page);
+  return tablesOf(rows).flatMap((table) => rowLines(table.map(rowLine), page));
 }
 
 /**

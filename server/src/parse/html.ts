@@ -19,7 +19,7 @@ import { raised } from '../util/raised.ts';
 import { CellStandIns } from './cell-pictures.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
-import { oneThingEach, rowLine, rowLines, type TableCell, tableRows } from './table.ts';
+import { oneThingEach, rowLine, rowLines, type TableCell, tablesOf } from './table.ts';
 import { type Line, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
 
 export interface HtmlNode {
@@ -651,7 +651,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
         };
       });
     });
-    lines.push(...rowLines(tableRows(grid).map(rowLine)));
+    for (const table of tablesOf(grid)) lines.push(...rowLines(table.map(rowLine)));
     // Pictures in rows of nothing else follow the table, as figures.
     for (const tr of rows)
       for (const td of cellsOf(tr))

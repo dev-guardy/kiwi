@@ -10,6 +10,7 @@ import { putBack } from './put-back.ts';
 import { loadRhwp, type Rhwp } from './rhwp.ts';
 import {
   apartAtBoxes,
+  apartAtHeads,
   expandCells,
   inCell,
   oneThingEach,
@@ -653,7 +654,8 @@ export async function parseHwp(data: Uint8Array, format: 'hwp' | 'hwpx'): Promis
         }
       };
       const write = async (all: Cell[][]): Promise<void> => {
-        for (const cells of apartAtBoxes(all, (c) => !!c.tables)) await writeOne(cells);
+        for (const part of apartAtBoxes(all, (c) => !!c.tables))
+          for (const cells of apartAtHeads(part, (c) => c.paras.join(' '))) await writeOne(cells);
       };
       const writeOne = async (cells: Cell[][]): Promise<void> => {
         const title = titleInRow(cells, (c) => (c.tables ? '' : c.paras.join(' ')));
