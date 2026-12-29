@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { namesNothing, renderEvidence } from '../src/compile/write/evidence.ts';
+import { namesNothing, renderEvidence, yearOf } from '../src/compile/write/evidence.ts';
 import type { Ev } from '../src/compile/write/types.ts';
 import { prompts, words } from '../src/content/index.ts';
 import { saidIn } from '../src/ingest/profile.ts';
@@ -38,5 +38,23 @@ describe('a source that says what was so years ago', () => {
     expect(shown('2018')).toContain(prompts.evidence.saidIn('2018'));
     expect(shown('2018')).toContain(prompts.evidence.past([{ mark: 'S1', year: '2018' }]));
     expect(shown()).not.toContain('2018');
+  });
+
+  it('gives a passage the year of the case it tells before that of the book it is bound in', () => {
+    const passage = { document_id: 'd', path: [], text: 'Ten days.', shown: 'Ten days.' };
+    const ev = [
+      { ...passage, id: 'seg_a', label: 'Leave', said_in: '2018' },
+      { ...passage, id: 'seg_b', label: 'Travel' },
+      { ...passage, id: 'seg_c', label: 'Meals', said_in: null },
+    ] as unknown as Ev[];
+    const doc = { id: 'd', title: 'Replies', audience_id: 'a', level: 0, rule_no: null, issuer: null, said_in: '2020' };
+    const docs = new Map([['d', { ...doc, issued: null, revision_kind: null }]]);
+    expect(ev.map((e) => yearOf(e, docs))).toEqual(['2018', '2020', undefined]);
+    expect(renderEvidence(ev, docs)).toContain(
+      prompts.evidence.past([
+        { mark: 'S1', year: '2018' },
+        { mark: 'S2', year: '2020' },
+      ]),
+    );
   });
 });

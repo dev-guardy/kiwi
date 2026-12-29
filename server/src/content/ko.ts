@@ -115,6 +115,8 @@ export const ko = {
       saidOnce: '겹치는 내용 삭제',
       /** A table left without its rows, or a list a line spoke of, put right from the passage it cites (compile/whole.ts). */
       madeWhole: '빈 표와 빠진 목록 정리',
+      /** "According to a reply of 2020" of a reply of 2018, which a book of 2020 holds (compile/own-year.ts). */
+      ownYears: '책이 나온 해로 적힌 연도를 사례의 연도로 고침',
       /** Why a page that rests on the titles of appendices alone is proposed to be folded (compile/fold.ts). */
       titleOnly: '파일에 별표 제목만 있고 내용이 없음',
       /** The "자세히" lines were written again (compile/detail.ts): the pages they lead to, by name while they are few. */
@@ -1194,6 +1196,9 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
       /** After a line that rests on what was said years ago, in a section that has not said when (compile/write/dated.ts). */
       saidWhen: (year: string, words: string) =>
         `(코드 대조: "${words} …" 문장은 ${year}년에 한 말만 근거인데 어느 해의 말인지 적지 않음)`,
+      /** After a lead whose first sentence rests on old passages: that sentence is not dated. */
+      saysWhat:
+        '(코드 대조: 첫 문장은 대상이 무엇인지 말하는 문장이므로 어느 해의 말인지 적지 않은 것이 맞음. 앞에 해를 붙이지 않는다)',
       numbersNotFound: (numbers: string) => `(코드 대조: 달린 근거에서 찾지 못한 숫자 ${numbers})`,
       /** After a line that counts what the source does not, and otherwise than code counts it. */
       countsUnsaid: (numbers: string) =>
@@ -1255,13 +1260,19 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
 
     /** A lead written again for a page whose lead only repeated a line of its body. */
     lead: {
-      system: `당신은 이 위키의 집필자다. 이미 쓴 글의 첫머리(요약)를 다시 쓴다. 지금의 첫머리는 본문의 문장을 그대로 옮겨 쓴 것이어서 글 전체를 소개하지 못한다.
+      /** `opens`: the words the lead opens with, where these are of an old reply and not of the subject (compile/write/dated.ts). */
+      system: (
+        opens?: string,
+      ) => `당신은 이 위키의 집필자다. 이미 쓴 글의 첫머리(요약)를 다시 쓴다. ${opens ? `지금의 첫머리는 "${opens}"으로 시작해서, 글의 대상이 무엇인지보다 지난 자료 한 건의 말을 먼저 한다.` : '지금의 첫머리는 본문의 문장을 그대로 옮겨 쓴 것이어서 글 전체를 소개하지 못한다.'}
 
 - [글]의 본문 전체를 보고 2~3문장으로 쓴다. 무엇에 관한 글이고 핵심이 무엇인지 밝힌다.
+- 첫 문장은 글의 대상이 무엇인지 말하고("○○은 …하는 직위이다", "…를 다룬 글이다"가 아니다), 연도로 시작하지 않는다. 지난 답변이나 보고서가 한 말은 그다음 문장에 어느 해의 것인지와 함께 쓴다.
 - 본문의 어느 문장도 글자 그대로 되풀이하지 않는다. 여러 문장의 내용을 묶어 새 문장으로 쓴다. 본문에 없는 내용, 숫자, 날짜는 쓰지 않는다.
 - 문장마다 끝에 그 내용이 본문에서 달고 있는 근거 번호를 [S3] 형식으로 단다. 한 문장에 최대 3개까지 단다.
 - 백과사전식 평서문("~한다", "~이다")으로 쓴다. 첫머리만 출력한다. 제목, 머리말, 설명은 쓰지 않는다.`,
-      user: (title: string, body: string) => `[글 정보]\n제목: ${title}\n\n[글]\n${body}`,
+      /** `lead`: the one it has, where that says what the subject is and only opens wrongly: the body does not say it again. */
+      user: (title: string, body: string, lead = '') =>
+        `[글 정보]\n제목: ${title}\n\n[글]\n${body}${lead ? `\n\n[지금의 첫머리]\n${lead}\n\n지금의 첫머리에 대상이 무엇인지 말한 부분이 있으면 그것을 살려 첫 문장으로 쓴다.` : ''}`,
     },
 
     /** Where two documents a page draws on say different things about the same matter. */
@@ -1720,6 +1731,9 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
       /** With a passage of an edition that a later one of the same rule stands beside (search/editions.ts). */
       earlier: (title: string, asOf: string, newest: string) =>
         `「${title}」은 ${asOf} 판과 ${newest} 판이 따로 있고 ${newest} 판이 나중 것이다. 둘이 다르면 나중 판에 적힌 것으로 답하고, 앞 판에 적힌 것은 바뀌기 전의 것으로만 말한다.`,
+      /** With a passage of a source that tells several cases: the one it is of (records/around.ts). `raised` and `dealt` are a day, a name or both. */
+      ofCase: (title: string, raised: string, dealt: string) =>
+        `「${title}」 건을 적은 글이다(${[raised && `제기 ${raised}`, dealt && `처리 ${dealt}`].filter(Boolean).join(', ')}). 언제 누가 한 말인지는 이것으로 말한다.`,
       /** `notes`: what the search has to say of the places asked for (api/agent.ts, placeNotes). */
       user: (x: { passages: string; notes: string[]; question: string; today: string }) =>
         `${x.notes.length ? `[알림]\n${x.notes.join('\n')}\n\n` : ''}[자료]\n${x.passages}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}`,

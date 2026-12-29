@@ -75,7 +75,7 @@ describe('the content packs', () => {
         }),
       ).not.toContain(amended.match(/\[[^\]\d]+\]/g)!.at(-1)!);
       expect(prompts.writer.role.changes).toContain(prompts.evidence.differs(['…']).split('…')[0]!.slice(1));
-      expect(prompts.lead.system).toContain(prompts.lead.user('', '').match(/\[[^\]]+\]/g)![1]!);
+      expect(prompts.lead.system()).toContain(prompts.lead.user('', '').match(/\[[^\]]+\]/g)![1]!);
       expect(prompts.vision.figure.system).toContain(firstLine(prompts.vision.figure.user('x')));
       expect(prompts.vision.slide.system).toContain(firstLine(prompts.vision.slide.user('x')));
       expect(prompts.vision.page.system).toContain(`[${prompts.vision.page.figure}:`);

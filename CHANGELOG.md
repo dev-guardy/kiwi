@@ -41,6 +41,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   rule such a source repeats may have changed since, and a page used to give it as the rule today. The passages of a source
   that tells what was so at a time more than three years ago carry the year when a page is written, and the check that
   follows points out a sentence that rests on them alone and gives none. A rule itself is written as it stands, however old.
+- What a source of many cases says is told as of the case, not of the book. A year's enquiries bound in one volume have the
+  day it was printed, and a reply given in 2018 was told as one of 2020, by whoever issued the volume. Passages now go to
+  the assistants with who raised their case, who dealt with it and when, and to the writer with its year. Once the cases
+  of a source are read, the pages that cite them are looked at again, and in the pages already there the year is put
+  right without a model.
+- A page on a subject opens with what the subject is. One written from old replies could open with "According to a reply of
+  2018, …"; such an opening is now written again, and the reply comes after it.
+- A sentence that began with the number a passage or a line had in a model's instructions ("S2 (a reply of 2018) says …",
+  "L1: …") is written without it.
 - The days of an installation turn over at its own midnight. Where the server does not say in which time zone it is, the
   one of the first administrator's browser is kept; `TZ` sets another.
 - Originals that are not to be shown. A box at every upload, **Show the original**, says whether the file may be opened by
@@ -217,6 +226,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - An HWP or Word file whose headings are only set large or in bold is cut at them, and so is one whose parts are titled in a
   table of one row ("Ⅰ | 추진 근거", "붙임 2 | …"), as most plans and notices of Korean offices are. Of the passages of 566
   such files 6.8% go by a page number alone where 13.7% did, and a plan's chapters, parts and items lie in one another.
+- A case that ends where the next stretch of a long source begins is counted once: its last passage, read again there, had
+  been taken for a case of its own.
 - A word for a kind of thing is no page's name. Where a source shortened "the Harbour Safety Committee" to "the
   Committee", the page answered to that word for everybody: a search for "committee" opened it, a question on another
   committee was also searched under its name, and pages of other sources led to it wherever they said the word. A word that

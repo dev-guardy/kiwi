@@ -8,11 +8,12 @@ import { isKept } from '../../auth/acl.ts';
 import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
-import { profileLine, profilesOf, saidIn } from '../../ingest/profile.ts';
+import { profileLine, profilesOf, saidIn, tellsItsTime, yearGoneBy } from '../../ingest/profile.ts';
 import { blankPictures } from '../../parse/cell-pictures.ts';
 import { looseSlideText } from '../../parse/office.ts';
 import { formatSpec } from '../../parse/registry.ts';
 import { type Listing, listedIn, numbersIn } from '../../people/listed.ts';
+import { casesAround } from '../../records/around.ts';
 import { rewordings } from '../../segment/reworded.ts';
 import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
 import { tableFacts } from '../../tables/facts.ts';
@@ -21,6 +22,7 @@ import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
 import { localDay } from '../../util/day.ts';
 import { normName } from '../../util/text.ts';
 import { overviewEvidence, pagePassage } from '../context.ts';
+import { citedIds } from '../markup.ts';
 import type { Memo } from '../memo.ts';
 import { asideSegments, heldBlocks } from '../page-rule.ts';
 import { OVERSIZED } from '../plan.ts';
@@ -73,10 +75,42 @@ export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
           ...(kept.has(r.id) ? { title: '', rule_no: null, issuer: null, kept: r.title } : {}),
           ...(profile ? { profile } : {}),
           ...(year ? { said_in: year } : {}),
+          ...(read && !kept.has(r.id) && tellsItsTime(read) ? { tells_its_time: true as const } : {}),
         },
       ];
     }),
   );
+}
+
+/**
+ * The passages with the year of the case each tells. A year's replies bound in one book have the day of the book: pages
+ * told a reply of 2018 as one of 2020, when the book came out.
+ */
+export async function withCaseYears(ev: Ev[], docs: Map<string, DocInfo>): Promise<Ev[]> {
+  const cases = await casesAround(ev.filter((e) => docs.get(e.document_id)?.tells_its_time).map((e) => e.id));
+  if (!cases.size) return ev;
+  const today = localDay();
+  return ev.map((e) => {
+    const c = cases.get(e.id);
+    const said = c?.outcome_on ?? c?.raised_on;
+    return said ? { ...e, said_in: yearGoneBy(said, today) ?? null } : e;
+  });
+}
+
+/** The year a passage is from, where that is years ago: its case's own, or else its source's. */
+export const yearOf = (e: Ev | undefined, docs: Map<string, DocInfo>): string | undefined =>
+  e && (e.said_in === undefined ? docs.get(e.document_id)?.said_in : (e.said_in ?? undefined));
+
+/** The year of the passages a sentence rests on, where all of them are from years ago; of more than one, the latest. */
+export function yearOfSentence(
+  ev: readonly Ev[],
+  docs: Map<string, DocInfo>,
+): (sentence: string) => string | undefined {
+  const byId = new Map(ev.map((e) => [e.id, e]));
+  return (sentence) => {
+    const years = citedIds(sentence).map((id) => yearOf(byId.get(id), docs));
+    return years.length && years.every((y) => y !== undefined) ? years.sort().at(-1) : undefined;
+  };
 }
 
 export interface SegRow {
@@ -215,7 +249,7 @@ export async function passagesAsEvidence(ids: string[]): Promise<{ ev: Ev[]; doc
     }),
   );
   const { ev } = await withListings(ids.flatMap((id) => byId.get(id) ?? []));
-  return { ev, docs };
+  return { ev: await withCaseYears(ev, docs), docs };
 }
 
 /**
@@ -523,7 +557,7 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
     const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
-    const year = docs.get(e.document_id)?.said_in;
+    const year = yearOf(e, docs);
     const notes = [
       year ? prompts.evidence.saidIn(year) : '',
       loose ? looseNote : '',
@@ -541,7 +575,7 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
   const unnamed = ev.flatMap((e, i) => (docs.get(e.document_id)?.kept ? [`S${i + 1}`] : []));
   if (unnamed.length) out.push(prompts.evidence.kept(unnamed.join(', ')));
   const past = ev.flatMap((e, i) => {
-    const year = docs.get(e.document_id)?.said_in;
+    const year = yearOf(e, docs);
     return year ? [{ mark: `S${i + 1}`, year }] : [];
   });
   if (past.length) out.push(prompts.evidence.past(past));

@@ -88,6 +88,46 @@ export function yearsUnsaid(
   return out;
 }
 
+/**
+ * How a lead opens that gives an old reply before it says what its subject is: "According to a reply of 2018", with the
+ * words up to the comma. The reader came for what the thing is, and learns first who once said something of it. One that
+ * names the subject before the year ("Tide tables were first printed in 2018") opens as it should.
+ */
+export function opensWithYear(
+  lead: string,
+  subject: string,
+  saidIn: (sentence: string) => string | undefined,
+): string | undefined {
+  const [first = ''] = sentencesOf(lead);
+  const [opening, before = ''] =
+    /^([^\d,.(]{0,40}?)(?:19|20)\d{2}(?!\d)[^,.[]{0,24}/u.exec(first.replace(CITE, '').trim()) ?? [];
+  if (!opening || namesSubject(before, subject)) return undefined;
+  // One without a citation of its own says itself whose word it is.
+  return saidIn(first) || !first.match(CITE) ? opening.trim() : undefined;
+}
+
+/** Whether these words have the first word of the subject's name. */
+const namesSubject = (words: string, subject: string): boolean => {
+  const [name = ''] = subject.trim().toLowerCase().split(/\s+/);
+  return name.length > 1 && words.toLowerCase().includes(name);
+};
+
+/** How far into a sentence its subject is looked for behind an old source put before it. */
+const BEFORE_SUBJECT = 80;
+
+/**
+ * A lead as a check gave it back, without the old source the check put before what the subject is: "Leave is time off"
+ * was made "According to a reply of 2018, leave is time off", for resting on passages of 2018. The sentence begins again
+ * where the one it was given began; the rest of what the check changed stands. Pure.
+ */
+export function withoutYearBefore(fixed: string, was: string, saidIn: (s: string) => string | undefined): string {
+  const [subject = ''] = was.trim().split(/\s+/);
+  if (!opensWithYear(fixed, subject, saidIn) || opensWithYear(was, '', saidIn)) return fixed;
+  const at = fixed.toLowerCase().indexOf(subject.toLowerCase());
+  if (subject.length < 2 || at < 1 || at > BEFORE_SUBJECT) return fixed;
+  return fixed.charAt(at).toUpperCase() + fixed.slice(at + 1);
+}
+
 /** The same of a lead. Its first sentence says what the thing is, and is let be: "According to a reply of 2018, leave is …" defines nothing. */
 export function leadUndated(lead: string, saidIn: (sentence: string) => string | undefined): Undated | undefined {
   const found = undatedIn(sentencesOf(lead).slice(1), saidIn);

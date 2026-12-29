@@ -356,6 +356,14 @@ const LABEL_AS_WORD = new RegExp(
   'gmu',
 );
 
+/** A label with what it stands for in brackets after it, as a verifier is asked to say whose passage it is: "S2(2020년 답변)는 …". */
+const LABEL_WITH_NAME = new RegExp(
+  String.raw`(?<![\p{L}\p{N}[(@{:/_.-])(S\d{1,3})\s?\(([^()\n]{2,80})\)(${KO_PARTICLE})?`,
+  'gu',
+);
+/** The label of a line a verifier was shown, at the head of the line it gave back. */
+const LINE_LABEL = /^(\s*(?:[-*+]\s+)?)(L\d{1,3}):\s+/gm;
+
 /**
  * What a model wrote from passages shown to it as S1, S2 …, with its citations resolved. A label it wrote without its
  * brackets ("S1은 대상을 정하고, S2는 절차를 정한다") is a citation all the same, and is made one: the verifier then has it said
@@ -366,12 +374,18 @@ export function resolveIn(
   written: string,
   ev: ReadonlyArray<{ id: string; text: string }>,
 ): ReturnType<typeof resolveCitations> {
-  const isLabel = (l: string) => {
-    const e = ev[Number(l.slice(1)) - 1];
-    return !!e && !ev.some((x) => new RegExp(`(?<![\\p{L}\\p{N}])${l}(?![\\p{Script=Latin}\\p{N}])`, 'u').test(x.text));
-  };
+  const inPassages = (l: string) =>
+    ev.some((x) => new RegExp(`(?<![\\p{L}\\p{N}])${l}(?![\\p{Script=Latin}\\p{N}])`, 'u').test(x.text));
+  const isLabel = (l: string) => !!ev[Number(l.slice(1)) - 1] && !inPassages(l);
   const own = dropProcessTalk(written);
-  const cited = own.text.replace(LABEL_AS_WORD, (whole, round: string | undefined, bare: string | undefined) => {
+  const named = own.text
+    .replace(LINE_LABEL, (whole, before: string, label: string) => (inPassages(label) ? whole : before))
+    .replace(LABEL_WITH_NAME, (whole, label: string, name: string, particle = '') => {
+      if (!isLabel(label)) return whole;
+      const pair = PAIRED.find((p) => p.some((x) => x === particle));
+      return `${pair ? withParticle(name, pair[0], pair[1]) : `${name}${particle}`}[${label}]`;
+    });
+  const cited = named.replace(LABEL_AS_WORD, (whole, round: string | undefined, bare: string | undefined) => {
     const labels = (round ?? bare)!.match(/S\d+/g)!;
     return labels.every(isLabel) ? labels.map((l) => `[${l}]`).join('') : whole;
   });

@@ -58,6 +58,7 @@ import { currentMemo, memoWithout } from '../memo.ts';
 import { findMentionsOfConcept } from '../mentions.ts';
 import { changeBetween } from '../note.ts';
 import { nameInOwnLanguage } from '../own-name.ts';
+import { passageYears, withOwnYears } from '../own-year.ts';
 import { promptVersion } from '../prompts.ts';
 import {
   conflicting,
@@ -91,6 +92,7 @@ import {
   pageTitle,
   type SegRow,
   sectionEvidence,
+  withCaseYears,
   withListings,
 } from './evidence.ts';
 import { sameText, sameWords } from './lines.ts';
@@ -490,7 +492,10 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     }
     docs = await docInfos([...new Set(ev.map((e) => e.document_id))]);
     // The page bears the name of its one source and is about it: when that source spoke needs no saying line by line.
-    for (const d of docs.values()) delete d.said_in;
+    for (const d of docs.values()) {
+      delete d.said_in;
+      delete d.tells_its_time;
+    }
     const sources = [...docs.values()].map((d) => ({ document_id: d.id, audience_id: d.audience_id, level: d.level }));
     if (ev.length) variants = planVariants(sources, [], 1);
   }
@@ -500,6 +505,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
   // So are those a machine wrote down from what was said.
   const heard = await heardOnly(ev.map((e) => e.id));
   if (heard.size) ev = ev.map((e) => (heard.has(e.id) ? { ...e, heard: true } : e));
+  // And of a source that tells many cases, each is from the year of its own.
+  ev = await withCaseYears(ev, docs);
   // And those that list people, whose lines no page writes out.
   const { lists, ...listed } = await withListings(ev);
   ev = listed.ev;
@@ -645,6 +652,12 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     const poor = vEv.filter((e) => e.untrusted).map((e) => e.id);
     // And a passage found to list people, whose lines the page no longer owes. (Left out when none does.)
     const listing = vEv.flatMap((e) => (e.lists ? [`${e.id}:${lists.get(e.id)?.total}`] : []));
+    // And what is from another year than its source is: the cases of a source are read after the first pages from it. (Left out when none is.)
+    const years = vEv.flatMap((e) =>
+      e.said_in !== undefined && e.said_in !== (vDocs.get(e.document_id)?.said_in ?? null)
+        ? [`${e.id}:${e.said_in}`]
+        : [],
+    );
     // And a source that is not shown, or was not and now is: its name comes off the page, or may go on it. (Left out when all are.)
     const kept = [...vDocs.values()].filter((d) => d.kept).map((d) => d.id);
     // How the page is written: kept with the page (its revision's stats), so that a later pass by another
@@ -669,6 +682,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
         ...(readings.length ? [readings] : []),
         ...(poor.length ? [{ poor }] : []),
         ...(listing.length ? [{ listing }] : []),
+        ...(years.length ? [{ years }] : []),
         ...(kept.length ? [{ kept: kept.sort() }] : []),
         ...(style ? [{ style: styleKey(style) }] : []),
       ]),
@@ -821,6 +835,12 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       continue;
     }
     built.aliases = await namesNotTaken(built.aliases, topic.id, variant);
+    // The sections carried over have the year their passages were taken to be from when they were written.
+    if (acrossDocuments(topic.kind)) {
+      const years = await passageYears([...new Set(citedIds(`${built.summary}\n${built.body}`))]);
+      if (!built.human?.summary) built.summary = withOwnYears(built.summary, years);
+      built.body = withOwnYears(built.body, years, new Set(built.human?.lines.map((l) => l.h)));
+    }
     // A patrol's maintenance pass (refresh, review) is one run in recent changes, not a line per page (api/views.ts).
     if (typeof payload.patrol === 'string') built.stats.run = payload.patrol;
     // What a summary page leaves out stays one click away (compile/detail.ts).

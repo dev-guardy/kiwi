@@ -13,7 +13,7 @@
 import { sql } from '../../db.ts';
 import { bareOf, ruleIn, tag } from '../../search/linked.ts';
 import { readableWith } from '../corrections.ts';
-import { asEv, docInfos, type SegRow } from './evidence.ts';
+import { asEv, docInfos, type SegRow, withCaseYears } from './evidence.ts';
 import type { DocInfo, Ev } from './types.ts';
 
 /** Passages of other sources read with a page, their tokens in all, and how many of one source. */
@@ -109,8 +109,12 @@ export async function linkedEvidence(
       and d.id not in (select document_id from mine) and not (s.id = any(${ev.map((e) => e.id)}))
     order by d.id, vs.ordinal, j.at`;
   const chosen = chooseLinked(rows.filter((r) => readableWith(r, readers)));
+  const docs = await docInfos([...new Set(chosen.map((r) => r.document_id))]);
   return {
-    ev: chosen.map((r) => ({ ...asEv(r), linked: { way: r.way, said: r.said } })),
-    docs: await docInfos([...new Set(chosen.map((r) => r.document_id))]),
+    ev: await withCaseYears(
+      chosen.map((r) => ({ ...asEv(r), linked: { way: r.way, said: r.said } })),
+      docs,
+    ),
+    docs,
   };
 }

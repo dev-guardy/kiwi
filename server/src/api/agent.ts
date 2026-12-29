@@ -17,6 +17,7 @@ import { prompts, withoutPlace, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import type { Locale } from '../i18n/index.ts';
 import { rerankEnabled } from '../llm/client.ts';
+import { casesAround } from '../records/around.ts';
 import { askOf } from '../search/asked.ts';
 import { itemAsked } from '../search/asked-item.ts';
 import { brokenOff, holeIn, type Picture, picturesIn } from '../search/beside.ts';
@@ -678,7 +679,9 @@ export async function passagesFor(
   ]);
   const { found: catalogue, late } = (await listed?.()) ?? {};
   const given = withItems(
-    await withCounts(withReckoned(all, catalogue?.overall ? { ...tables, reckoned: [] } : tables), asked),
+    await withCases(
+      await withCounts(withReckoned(all, catalogue?.overall ? { ...tables, reckoned: [] } : tables), asked),
+    ),
     asked,
   );
   return {
@@ -776,6 +779,23 @@ async function withCounts(list: Given[], asked: string): Promise<Given[]> {
       ...(named.length ? [prompts.table.row(x.h.title, x.p.heading, named)] : []),
     ];
     return told.length ? { ...x, note: [x.note, ...told].filter(Boolean).join('\n') } : x;
+  });
+}
+
+/** Each passage of a source that tells several cases with the one it is of, and so each section of a page written from one of them (records/around.ts). */
+async function withCases(list: Given[]): Promise<Given[]> {
+  const around = await casesAround(list.flatMap((x) => (x.p.figure ? [] : citedBy(x))));
+  if (around.size === 0) return list;
+  return list.map((x) => {
+    const cites = x.p.figure ? [] : citedBy(x);
+    const told = cites.flatMap((id) => around.get(id) ?? []);
+    const [c] = told;
+    // A section drawn from two of them, or mostly from elsewhere, is of none.
+    if (!c || told.length * 2 <= cites.length || told.some((o) => o.id !== c.id)) return x;
+    const raised = [c.raised_on, c.raised_by].filter(Boolean).join(' ');
+    const dealt = [c.outcome_on, c.handled_by].filter(Boolean).join(' ');
+    if (!raised && !dealt) return x;
+    return { ...x, note: [x.note, prompts.answer.ofCase(c.title, raised, dealt)].filter(Boolean).join('\n') };
   });
 }
 

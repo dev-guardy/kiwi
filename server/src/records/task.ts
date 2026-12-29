@@ -8,11 +8,12 @@ import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { applyDisplay, followRename } from '../ingest/identity.ts';
 import { enqueue } from '../tasks/queue.ts';
-import { BAND } from '../tasks/schedule.ts';
+import { BAND, enqueueWrite } from '../tasks/schedule.ts';
 import { randomId } from '../util/ids.ts';
 import { log } from '../util/log.ts';
 import { forgetKept } from '../util/scoped.ts';
 import { normName } from '../util/text.ts';
+import { casesAround } from './around.ts';
 import { CASES_READING, type CasesRead, personOf, readCases } from './read.ts';
 import { queueThemes } from './themes.ts';
 
@@ -30,6 +31,7 @@ export async function recordsTask(payload: Record<string, unknown>, task: { id?:
   if (read.unread)
     log.warn('a source holds more cases than are read of one', { document: documentId, passages: read.unread });
   const named = await titleByCase(documentId, read);
+  const before = await yearsTold(versionId);
   const renamed = await sql.begin(async (tx) => {
     await tx`delete from records where document_id = ${documentId}`;
     for (const [i, c] of read.cases.entries())
@@ -52,10 +54,38 @@ export async function recordsTask(payload: Record<string, unknown>, task: { id?:
   });
   forgetKept();
   await followRename(renamed);
+  await rewriteOlder(before, await yearsTold(versionId));
   // Papers on one form look like editions of one source until it is known that each tells a case of its own (apart.ts).
   if (read.cases.length === 1) await enqueue('relate', documentId, { documentId }, { priority: BAND.plan });
   if (read.cases.length) await queueThemes(readersOf(d.audience_id), d.level);
   return { cases: read.cases.length, unread: read.unread, ...(renamed ? { title: renamed.to } : {}) };
+}
+
+/** The year each passage of an edition is from, by the case it tells: of a source that tells several (around.ts). */
+async function yearsTold(versionId: string): Promise<Map<string, string>> {
+  const passages = await sql<{ id: string }[]>`
+    select segment_id as id from version_segments where version_id = ${versionId}`;
+  const years = new Map<string, string>();
+  for (const [id, c] of await casesAround(passages.map((p) => p.id))) {
+    const said = c.outcome_on ?? c.raised_on;
+    if (said) years.set(id, said.slice(0, 4));
+  }
+  return years;
+}
+
+/**
+ * The pages across sources that cite a passage whose year is now known, or known to be another, are looked at again: a
+ * page written before the case was read says the year of the book it is bound in (compile/write/evidence.ts,
+ * `withCaseYears`). One for which nothing is changed by it keeps its text.
+ */
+async function rewriteOlder(before: Map<string, string>, now: Map<string, string>): Promise<void> {
+  const moved = [...new Set([...before.keys(), ...now.keys()])].filter((id) => before.get(id) !== now.get(id));
+  if (!moved.length) return;
+  const pages = await sql<{ id: string }[]>`
+    select distinct t.id from topics t join articles a on a.topic_id = t.id and a.status <> 'retired'
+    join revisions r on r.id = a.current_revision_id
+    where t.kind in ('concept', 'synthesis') and t.status = 'active' and r.evidence_segment_ids && ${moved}`;
+  for (const p of pages) await enqueueWrite(p.id, {}, { band: BAND.upkeep });
 }
 
 /**

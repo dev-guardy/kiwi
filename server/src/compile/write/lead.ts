@@ -11,6 +11,8 @@ import type { LineSupport } from '../claims.ts';
 import { citedIds, localizeCitations, MARK, numberHaystack, resolveIn, sentencesOf, units } from '../markup.ts';
 import { leadSentencesInBody } from '../shape.ts';
 import { forLaterCheck } from './calls.ts';
+import { opensWithYear } from './dated.ts';
+import { yearOfSentence } from './evidence.ts';
 import { CITE, hardNumbers, inText, stripMarksKeepLines, tidy, wordsOf } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
 import type { DocInfo, Ev } from './types.ts';
@@ -103,6 +105,8 @@ export function leadRepeatsBody(summary: string, body: string): boolean {
 export async function repairLead(
   title: string,
   body: string,
+  /** The lead it has and how that opens, where what is wrong with it is that it opens with an old reply (dated.ts, opensWithYear). */
+  now: { lead: string; opens: string } | undefined,
   ev: Ev[],
   docs: Map<string, DocInfo>,
   uncitedFigures: (text: string) => string[],
@@ -116,8 +120,8 @@ export async function repairLead(
     const res = await chat({
       purpose: 'compile.lead',
       taskId,
-      system: prompts.lead.system,
-      user: prompts.lead.user(title, shown),
+      system: prompts.lead.system(now?.opens),
+      user: prompts.lead.user(title, shown, now && localizeCitations(now.lead, (id) => numberOf.get(id))),
       maxTokens: 600,
       temperature: 0.2,
     });
@@ -132,6 +136,7 @@ export async function repairLead(
     }
     if (!lead || citedIds(lead).length === 0 || uncitedFigures(lead).length > 0 || leadRepeatsBody(lead, body))
       return null;
+    if (opensWithYear(lead, title, yearOfSentence(ev, docs))) return null;
     return { lead, support };
   } catch (e) {
     log.warn('lead not repaired', { error: errorMessage(e) });

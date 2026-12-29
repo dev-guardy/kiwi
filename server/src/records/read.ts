@@ -20,6 +20,7 @@ import { mapLimit } from '../util/concurrency.ts';
 import { rowCells } from '../util/table.ts';
 import { normForHash, normName } from '../util/text.ts';
 import { type Case, type CasePassage, CaseReply, checkCases, daySaid } from './check.ts';
+import { alike } from './same.ts';
 
 /** Raise when the instructions or the reading change in a way that should read editions again. */
 export const CASES_READING = 5;
@@ -318,7 +319,7 @@ export function joined(runs: ReadonlyArray<{ cases: readonly Case[]; upTo: numbe
   for (const run of runs) {
     const [head, ...rest] = run.cases;
     const last = out.at(-1);
-    if (head && last && goesOn(last, head, upTo)) out[out.length - 1] = both(last, head);
+    if (head && last && (goesOn(last, head, upTo) || toldAgain(last, head))) out[out.length - 1] = both(last, head);
     else if (head) out.push(head);
     out.push(...rest);
     upTo = run.upTo;
@@ -340,6 +341,16 @@ const goesOn = (a: Case, b: Case, upTo: number): boolean =>
   agree(a.raised_by, b.raised_by) &&
   agree(a.raised_on, b.raised_on) &&
   (normForHash(a.title) === normForHash(b.title) || !a.outcome || !b.raised_by);
+/** How alike the end of a case is to the whole of it: by the same person on the same day, or with neither said. */
+const TOLD_AGAIN = 0.4;
+const TOLD_AGAIN_UNDATED = 0.8;
+/** Whether it is the end of that case told once more: a run may open in the middle of one the run before was shown to its end. */
+const toldAgain = (a: Case, b: Case): boolean =>
+  b.passages.length > 0 &&
+  b.passages.every((p) => a.passages.includes(p)) &&
+  agree(a.raised_by, b.raised_by) &&
+  agree(a.raised_on, b.raised_on) &&
+  alike(a, b) >= (a.raised_by && b.raised_by && a.raised_on && b.raised_on ? TOLD_AGAIN : TOLD_AGAIN_UNDATED);
 const both = (a: Case, b: Case): Case => ({
   ...a,
   raised_by: a.raised_by ?? b.raised_by,

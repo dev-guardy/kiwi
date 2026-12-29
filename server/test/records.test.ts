@@ -121,6 +121,24 @@ describe('a case cut by the edge of a reading', () => {
     const next = part({ ...first, title: 'Winch', passages: [6] });
     expect(joined([run(first, 5), run(next, 9)])).toHaveLength(2);
   });
+  it('is not told again by a run that opens on its last passage', () => {
+    const whole = part({
+      title: 'Whether the winch may be hired out',
+      raised_by: 'Robin Vale',
+      raised_on: '2025-05-04',
+      outcome: 'It may not.',
+      passages: [3, 4, 5],
+    });
+    const end = part({ ...whole, title: 'Hiring out the winch', passages: [5] });
+    const run = (c: Case, upTo: number) => ({ cases: [c], upTo });
+    expect(joined([run(whole, 7), run(end, 9)])).toEqual([whole]);
+    // The same person asked something else that day, and it is told in the same passage.
+    const other = part({ ...end, title: 'Paint for the pier' });
+    expect(joined([run(whole, 7), run(other, 9)])).toHaveLength(2);
+    // Where nobody and no day is named, only one told in nearly the same words is.
+    const unnamed = { raised_by: null, raised_on: null };
+    expect(joined([run({ ...whole, ...unnamed }, 7), run({ ...other, ...unnamed }, 9)])).toHaveLength(2);
+  });
   it('is counted where most of its source say who asked, and questions nobody asked are not', () => {
     const asked = part({ asked: 'Why?', outcome: 'It was worn.' });
     const named = part({ ...asked, raised_by: 'Robin Vale' });

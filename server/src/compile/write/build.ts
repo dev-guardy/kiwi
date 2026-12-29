@@ -67,6 +67,7 @@ import {
   withoutRepeatedLines,
   withoutTitle,
 } from '../shape.ts';
+import { acrossDocuments } from '../synthesis.ts';
 import { unspoken } from '../unspoken.ts';
 import { withWhole } from '../whole.ts';
 import { type AmendContext, amendDraft } from './amend.ts';
@@ -81,7 +82,8 @@ import {
   SHOWN_BELOW,
   withoutBareNames,
 } from './carried.ts';
-import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut } from './evidence.ts';
+import { opensWithYear } from './dated.ts';
+import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut, yearOfSentence } from './evidence.ts';
 import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
 import {
   CITE,
@@ -687,10 +689,23 @@ export async function build(
   if (!checkedSummary) checkedSummary = leadFromBody(body);
   // A lead that is a line of the body (the writer copied one, or the fallback above took one) is
   // written once more, for the page as a whole; and so is one of which nothing is left, over a page
-  // that is a table and has no line to take. Never a lead a person wrote.
+  // that is a table and has no line to take. One that opens with an old reply is written again to say
+  // first what the page is about. Never a lead a person wrote.
   let leadRepaired = false;
-  if (!human?.summary && (!checkedSummary || leadRepeatsBody(checkedSummary, body))) {
-    const better = await repairLead(title, body, ev, docs, uncitedFigures, taskId);
+  const opens =
+    checkedSummary && acrossDocuments(topic.kind)
+      ? opensWithYear(checkedSummary, title, yearOfSentence(ev, docs))
+      : undefined;
+  if (!human?.summary && (!checkedSummary || opens || leadRepeatsBody(checkedSummary, body))) {
+    const better = await repairLead(
+      title,
+      body,
+      checkedSummary && opens ? { lead: checkedSummary, opens } : undefined,
+      ev,
+      docs,
+      uncitedFigures,
+      taskId,
+    );
     // Held to what the lead it replaces was held to (gateClaims): an opinion or a forecast in it says who and when.
     if (better) for (const [k, x] of better.support) claimed.set(k, x);
     const gatedLead = better

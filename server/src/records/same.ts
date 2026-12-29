@@ -19,11 +19,13 @@ export interface Telling {
   listed: boolean;
 }
 
+type Matter = Pick<Telling, 'title' | 'asked'>;
+
 /** Two tellings by the same person on the same day need share only this much; without a day or a person, nearly all. */
 const ALIKE = 0.2;
 const ALIKE_UNDATED = 0.8;
 /** A question's whole text finds a short title in it less often than a title does: the better of the two counts. */
-const alike = (a: Telling, b: Telling): number => {
+export const alike = (a: Matter, b: Matter): number => {
   const [ta, tb] = [bigrams(normForHash(a.title)), bigrams(normForHash(b.title))];
   const titles = diceSimilarity(ta, tb);
   const held = (title: Map<string, number>, text: string | null) => {

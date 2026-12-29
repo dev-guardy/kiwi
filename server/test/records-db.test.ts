@@ -84,6 +84,95 @@ describe.skipIf(!db)('the cases sources report', () => {
     await db?.drop();
   });
 
+  it('are told with the passages they stand in, where a source tells several', async () => {
+    await source('doc_book', 'aud_all', 'Enquiries of 2025', [
+      ['para', 'Robin Vale asked on 4 May 2025 why the crane stops.'],
+      ['para', 'The belt was replaced on 9 May 2025. Sam Reed asked on 6 May 2025 when the pier opens.'],
+      ['para', 'It opens at eight.'],
+    ]);
+    replies = [
+      {
+        cases: [
+          told('Crane stopping', 'Robin Vale', '2025-05-04', { outcome_on: '2025-05-09', passages: [1, 2] }),
+          told('Pier hours', 'Sam Reed', '2025-05-06', { passages: [2, 3] }),
+        ],
+      },
+      { asker: null, one: false },
+    ];
+    expect(await read('doc_book')).toMatchObject({ cases: 2 });
+    await source('doc_one', 'aud_all', 'One reply', [['para', 'Robin Vale asked on 4 May 2025 why the crane stops.']]);
+    replies = [{ cases: [told('Crane stopping', 'Robin Vale', '2025-05-04')] }];
+    expect(await read('doc_one')).toMatchObject({ cases: 1 });
+    const { casesAround } = await import('../src/records/around.ts');
+    const around = await casesAround(['seg_doc_book_0', 'seg_doc_book_1', 'seg_doc_book_2', 'seg_doc_one_0']);
+    // The second passage is of two cases, and a source of one case has that case's day for its own.
+    expect([...around.keys()].sort()).toEqual(['seg_doc_book_0', 'seg_doc_book_2']);
+    expect(around.get('seg_doc_book_0')).toMatchObject({
+      title: 'Crane stopping',
+      raised_by: 'Robin Vale',
+      raised_on: '2025-05-04',
+      outcome_on: '2025-05-09',
+    });
+  });
+
+  it('give their passages their own year, and have the pages that cite these looked at again', async () => {
+    await source('doc_bound', 'aud_all', 'Replies bound in 2020', [
+      ['para', 'Robin Vale asked on 4 May 2014 whether the crane may stand overnight. It may.'],
+      ['para', 'Sam Reed asked on 6 May 2018 when the pier opens. At eight.'],
+      ['para', 'Printed in 2020.'],
+    ]);
+    const cited = async (kind: string, id: string, segments: string[]) => {
+      await sql`insert into topics (id, kind, name, name_norm, status) values (${`top_${id}`}, ${kind}, ${id}, ${id}, 'active')`;
+      await sql`insert into articles (id, topic_id, variant_key, required_audiences, level, title, title_norm, summary, status)
+                values (${`art_${id}`}, ${`top_${id}`}, 'aud_all', '{aud_all}', 0, ${id}, ${id}, '', 'published')`;
+      await sql`insert into revisions (id, article_id, seq, title, summary, body, evidence_segment_ids, evidence_document_ids, required_audiences, level, input_hash, change_kind, author)
+                values (${`rev_${id}`}, ${`art_${id}`}, 1, ${id}, '', ${`As a reply of 2020 has it [@${segments[0]!}].`}, ${segments}, '{doc_bound}', '{aud_all}', 0, 'h', 'create', 'ai')`;
+      await sql`update articles set current_revision_id = ${`rev_${id}`} where id = ${`art_${id}`}`;
+    };
+    await cited('concept', 'crane', ['seg_doc_bound_0']);
+    await cited('concept', 'printing', ['seg_doc_bound_2']);
+    const cases = {
+      cases: [
+        told('Crane overnight', 'Robin Vale', '2014-05-04'),
+        told('Pier hours', 'Sam Reed', '2018-05-06', { passages: [2] }),
+      ],
+    };
+    replies = [cases, { asker: null, one: false }];
+    expect(await read('doc_bound')).toMatchObject({ cases: 2 });
+    const queued = async () =>
+      (await sql<{ key: string }[]>`select key from tasks where kind = 'write' and status = 'queued'`).map(
+        (t) => t.key,
+      );
+    expect(await queued()).toEqual(['top_crane']);
+    // Read again to the same end, there is nothing to look at.
+    await sql`delete from tasks where kind = 'write'`;
+    replies = [cases, { asker: null, one: false }];
+    await read('doc_bound');
+    expect(await queued()).toEqual([]);
+
+    // What the page had as of the year of the book is put right without a model.
+    await sql`update document_versions set issued_date = '2020-04-29' where id = 'ver_doc_bound'`;
+    const { tidyPages } = await import('../src/compile/tidy.ts');
+    expect(await tidyPages()).toBe(1);
+    const bodies = await sql<{ body: string }[]>`
+      select r.body from articles a join revisions r on r.id = a.current_revision_id where a.id in ('art_crane', 'art_printing') order by a.id`;
+    expect(bodies.map((b) => b.body)).toEqual([
+      'As a reply of 2014 has it [@seg_doc_bound_0].',
+      'As a reply of 2020 has it [@seg_doc_bound_2].',
+    ]);
+
+    const { withCaseYears, yearOf } = await import('../src/compile/write/evidence.ts');
+    const book = { id: 'doc_bound', said_in: '2020', tells_its_time: true };
+    const years = async (doc: object) => {
+      const docs = new Map([['doc_bound', doc]]) as never;
+      const ev = [0, 1, 2].map((i) => ({ id: `seg_doc_bound_${i}`, document_id: 'doc_bound' })) as never;
+      return (await withCaseYears(ev, docs)).map((e) => yearOf(e, docs));
+    };
+    expect(await years(book)).toEqual(['2014', '2018', '2020']);
+    // A page that bears the name of its one source is not told the years line by line.
+    expect(await years({ id: 'doc_bound' })).toEqual([undefined, undefined, undefined]);
+  });
+
   it('are kept as the source tells them, and named by its case where its heading would stand over any', async () => {
     await source('doc_a', 'aud_all', 'Reply', [
       ['para', 'To Robin Vale, who asked on 4 May 2025 why the crane stops. The belt was replaced on 9 May 2025.'],

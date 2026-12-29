@@ -266,9 +266,18 @@ export function saidIn(
   p: { stance: ReadonlyArray<{ kind: Stance }> } & Parameters<typeof contentDate>[0],
   today: string,
 ): string | undefined {
+  return tellsItsTime(p) ? yearGoneBy(contentDate(p)?.date, today) : undefined;
+}
+
+/** Whether a source says what was held or found at the time, and is not itself the rule. */
+export function tellsItsTime(p: { stance: ReadonlyArray<{ kind: Stance }> }): boolean {
   const leads = p.stance[0]?.kind;
-  const date = contentDate(p)?.date;
-  if (!leads || leads === 'rules' || !date) return undefined;
+  return !!leads && leads !== 'rules';
+}
+
+/** The year of a day (or a month, or a year) that is years ago; none for one that is not. */
+export function yearGoneBy(date: string | null | undefined, today: string): string | undefined {
+  if (!date) return undefined;
   const past = `${Number(today.slice(0, 4)) - PAST_YEARS}${today.slice(4)}`;
   return date < past.slice(0, date.length) ? date.slice(0, 4) : undefined;
 }

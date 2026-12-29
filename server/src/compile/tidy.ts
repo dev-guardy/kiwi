@@ -4,8 +4,9 @@
  * 정리: …의 내용을 종합함)". And what a page says twice: a list made of the paragraph above it (shape.ts,
  * withoutRepeatedLines), and a passage shown whole under lines that say all of it (write/carried.ts,
  * withoutSaidQuotes). And what a page speaks of and does not have: the head of a table over none of its rows, a line that
- * announces a list with none after it, put right from the passage the line cites (whole.ts). This pass reads the current pages and, where the same rules change the text, stores the page
- * again in the system's name: a revision in its history like any other ('repair'), with the same sources and
+ * announces a list with none after it, put right from the passage the line cites (whole.ts). And the year of a book given
+ * for that of a case in it (own-year.ts). This pass reads the current pages and, where the same rules change the text,
+ * stores the page again in the system's name: a revision in its history like any other ('repair'), with the same sources and
  * standing. No model is called.
  *
  * A person's words are theirs. A page a person saved last is left alone, and on the others every
@@ -26,14 +27,15 @@ import { normName } from '../util/text.ts';
 import { lineKey, standing } from './human.ts';
 import { leadOnce } from './lead-once.ts';
 import { recountInlinks } from './links.ts';
-import { dropProcessTalk, extractLinks } from './markup.ts';
+import { citedIds, dropProcessTalk, extractLinks } from './markup.ts';
+import { passageYears, withOwnYears } from './own-year.ts';
 import { keepLocked } from './section-locks.ts';
 import { withoutEmptyHeadings, withoutLoneItems, withoutRepeatedLines } from './shape.ts';
 import { withoutSaidQuotes } from './write/carried.ts';
 import { madeWhole, storeRevision } from './write/publish.ts';
 import type { Topic } from './write/types.ts';
 
-export const TIDY_VERSION = 10;
+export const TIDY_VERSION = 11;
 const TIDY_STATE = 'tidy';
 /** Pages read at a time. */
 const BATCH = 100;
@@ -86,8 +88,14 @@ async function saidOnce(body: string, summary: string): Promise<string> {
 /** Store one page again without the notes. False when nothing changed or the page moved on meanwhile. */
 async function tidyPage(r: PageRow): Promise<boolean> {
   const human = standing(r.meta as never, r.body);
-  const lead = human?.summary ? r.summary : tidied(r.summary);
-  const noted = tidied(r.body, new Set((human?.lines ?? []).map((l) => l.h)));
+  const theirs = new Set((human?.lines ?? []).map((l) => l.h));
+  const years = await passageYears([...new Set(citedIds(`${r.summary}\n${r.body}`))]);
+  const dated = {
+    summary: human?.summary ? r.summary : withOwnYears(r.summary, years),
+    body: withOwnYears(r.body, years, theirs),
+  };
+  const lead = human?.summary ? r.summary : tidied(dated.summary);
+  const noted = tidied(dated.body, theirs);
   // What is said twice is left on a page people wrote in: which copy to keep is theirs to say.
   const summary = human ? lead : leadOnce(lead);
   const cleaned = human || r.kind === 'changes' ? noted : await saidOnce(noted, summary);
@@ -102,9 +110,11 @@ async function tidyPage(r: PageRow): Promise<boolean> {
   const note =
     whole !== cleaned
       ? words.note.madeWhole
-      : noted === r.body && lead === r.summary
-        ? words.note.saidOnce
-        : words.note.tidied;
+      : dated.body !== r.body || dated.summary !== r.summary
+        ? words.note.ownYears
+        : noted === r.body && lead === r.summary
+          ? words.note.saidOnce
+          : words.note.tidied;
   return storeAgain(r, { title: r.title, summary, body, note, stats: r.stats ?? {} });
 }
 

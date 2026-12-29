@@ -120,6 +120,7 @@ export const en: Content = {
       saidOnce: 'Repeated content removed',
       /** A table left without its rows, or a list a line spoke of, put right from the passage it cites (compile/whole.ts). */
       madeWhole: 'Empty tables and missing lists put right',
+      ownYears: 'Cases given their own year in place of that of the book they are in',
       titleOnly: 'The file has only the title of this appendix, not its text',
       links: (added, removed) => {
         const named = (names: string[], verb: string) =>
@@ -1071,6 +1072,8 @@ Give "cites" and "text" only with the verdicts that need them.`,
       ofDifferentDates: (values) => `(code check: values of different dates given side by side: ${values})`,
       saidWhen: (year, words) =>
         `(code check: the sentence "${words} …" rests only on what was said in ${year}, and does not say when)`,
+      saysWhat:
+        '(code check: the first sentence says what the subject is, and rightly does not say when that was said: put no year before it)',
       numbersNotFound: (numbers) => `(code check: not found in the passages cited: ${numbers})`,
       countsUnsaid: (numbers) =>
         `(code check: a count the passages do not give: ${numbers}. Count the items or the rows one by one; if it is wrong, give the right count or leave it out)`,
@@ -1115,13 +1118,17 @@ Output: JSON in the form below and nothing else.
 
     /** A lead written again for a page whose lead only repeated a line of its body. */
     lead: {
-      system: `You are a writer for this wiki. You write the lead of a page again. The lead it has now copies sentences of the body, so it does not introduce the page as a whole.
+      system: (
+        opens,
+      ) => `You are a writer for this wiki. You write the lead of a page again. ${opens ? `The lead it has now opens with "${opens}": it tells what one old source said before it says what the subject is.` : 'The lead it has now copies sentences of the body, so it does not introduce the page as a whole.'}
 
 - Read the whole body in [Page] and write two or three sentences that say what the page is about and what matters most.
+- The first sentence says what the subject is ("X is a post that …", not "This page is about X") and does not open with a year. What an old reply or report said comes in the sentences after it, with the year it is from.
 - Repeat no sentence of the body word for word: put what several sentences say into new ones. Write no content, number or date the body does not have.
 - End each sentence with the citations the body carries for that content, as [S3]; three at most per sentence.
 - Write plain encyclopedic statements. Output the lead and nothing else: no title, no introduction, no explanation.`,
-      user: (title, body) => `[Page details]\nTitle: ${title}\n\n[Page]\n${body}`,
+      user: (title, body, lead = '') =>
+        `[Page details]\nTitle: ${title}\n\n[Page]\n${body}${lead ? `\n\n[Lead it has now]\n${lead}\n\nWhere this says what the subject is, keep that as the first sentence.` : ''}`,
     },
 
     /** Where two documents a page draws on say different things about the same matter. */
@@ -1509,6 +1516,8 @@ Output JSON only: {"items":[{"claim":"C1","issue":"contradicted","severity":"maj
       },
       earlier: (title, asOf, newest) =>
         `"${title}" is held in an edition of ${asOf} and one of ${newest}, which is the later. Where the two differ, answer with what the later one says, and speak of the earlier one's only as what held before.`,
+      ofCase: (title, raised, dealt) =>
+        `This is of the case "${title}" (${[raised && `raised ${raised}`, dealt && `dealt with ${dealt}`].filter(Boolean).join(', ')}). Say when it was said, and by whom, from this.`,
       user: (x) =>
         `${x.notes.length ? `[Notes]\n${x.notes.join('\n')}\n\n` : ''}[Sources]\n${x.passages}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}`,
       again: (figures) =>

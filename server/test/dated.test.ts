@@ -1,6 +1,12 @@
 /** When what a page says was so (compile/write/dated.ts): values of different times side by side, and what was said years ago. */
 import { describe, expect, it } from 'vitest';
-import { leadUndated, valuesOfDates, yearsUnsaid } from '../src/compile/write/dated.ts';
+import {
+  leadUndated,
+  opensWithYear,
+  valuesOfDates,
+  withoutYearBefore,
+  yearsUnsaid,
+} from '../src/compile/write/dated.ts';
 
 const spring = { text: '회원 비율(%) 53.47 최저 이용료 164,800원', issued: '2026-02-23' };
 const summer = { text: '회원 비율(%) 53.0 최저 이용료 173,800원', issued: '2026-07-29' };
@@ -51,5 +57,38 @@ describe('a line that rests on what was said years ago', () => {
     });
     expect(leadUndated('Leave is time off.[@reply]', saidIn)).toBeUndefined();
     expect(leadUndated('Leave is time off.[@rule] In 2018 it was ten days.[@reply]', saidIn)).toBeUndefined();
+  });
+
+  it('is not what a lead opens with', () => {
+    expect(opensWithYear('According to a reply of 2018, leave is time off.[@reply]', 'Leave', saidIn)).toBe(
+      'According to a reply of 2018',
+    );
+    expect(opensWithYear('2018년 답변에 따르면 휴가는 쉬는 날이다.[@reply] 열흘이다.[@rule]', 'Leave', saidIn)).toMatch(
+      /^2018년 답변에 따르면/,
+    );
+    expect(
+      opensWithYear('Leave is time off.[@reply] In 2018 it was ten days.[@reply]', 'Leave', saidIn),
+    ).toBeUndefined();
+    // A check that put one before what the lead says the thing is has that taken off again, and its other changes kept.
+    expect(
+      withoutYearBefore(
+        '2018년 답변에 따르면, 휴가는 쉬는 날이다.[@reply] 2018년 답변은 열흘로 보았다.[@reply]',
+        '휴가는 쉬는 날이다.[@reply] 열흘이다.[@reply]',
+        saidIn,
+      ),
+    ).toBe('휴가는 쉬는 날이다.[@reply] 2018년 답변은 열흘로 보았다.[@reply]');
+    expect(
+      withoutYearBefore(
+        'According to a reply of 2018, leave is paid time off.[@reply]',
+        'Leave is time off.[@reply]',
+        saidIn,
+      ),
+    ).toBe('Leave is paid time off.[@reply]');
+    expect(opensWithYear('In a reply of 2018 leave is time off. It is paid.[@reply]', 'Leave', saidIn)).toBe(
+      'In a reply of 2018 leave is time off',
+    );
+    expect(opensWithYear('Leave was first given in 2018.[@reply]', 'Leave', saidIn)).toBeUndefined();
+    // Of a rule in force the year is part of what it is.
+    expect(opensWithYear('In 2018 the rule was made.[@rule]', 'Leave', saidIn)).toBeUndefined();
   });
 });

@@ -28,6 +28,10 @@ describe('a label written without its brackets', () => {
     expect(resolveIn('S3 keeps the backups for a year [S3].', ev).text).toBe(
       'S3 keeps the backups for a year [@seg_c].',
     );
+    expect(resolveIn('S2(2020년 답변)는 시각을 정한다.', ev).text).toBe('2020년 답변은[@seg_b] 시각을 정한다.');
+    expect(resolveIn('L1: 단위를 정한다[S1].\n- L2: 시각을 정한다[S2].', ev).text).toBe(
+      '단위를 정한다[@seg_a].\n- 시각을 정한다[@seg_b].',
+    );
     expect(resolveIn('S20은 새 모델이다[S1].', ev).text).toBe('S20은 새 모델이다[@seg_a].');
     expect(resolveIn('| S1 | 단위 [S1] |', ev).text).toBe('| S1 | 단위 [@seg_a] |');
   });
