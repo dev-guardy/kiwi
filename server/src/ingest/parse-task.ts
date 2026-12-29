@@ -7,6 +7,7 @@ import { extractionOf, failureOf } from '../parse/status.ts';
 import { type Extraction, ParseFailure } from '../parse/types.ts';
 import { type DocumentHeader, segmentFile } from '../segment/segmenter.ts';
 import { getFile } from '../storage.ts';
+import { columnsMean } from '../tables/meant.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { errorMessage } from '../util/log.ts';
@@ -37,7 +38,10 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       taskId: task.id,
     });
     const parsed = { ...read, lines: seen.lines, warnings: [...read.warnings, ...seen.warnings] };
-    const seg = segmentFile(parsed);
+    const first = segmentFile(parsed);
+    // What the figures of a register are is asked once, and its tally reckoned by it (tables/meant.ts).
+    const means = await columnsMean(first.registers, task.id);
+    const seg = means.size ? segmentFile(parsed, { means }) : first;
     extraction = extractionOf(read, seen.stats, { segments: seg.segments.length, tokens: seg.tokens });
     // Passages read in a way that cannot be trusted for their numbers, their order or their pictures (parse/quality.ts).
     const quality = passageFlags(parsed.lines, seg.segments, extraction);
@@ -82,6 +86,7 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       statuteTitle,
       modelTitle: profile?.title?.value,
       modelConfidence: profile?.title?.confidence,
+      titleTells: profile?.title?.tells,
       coverSubject: profile?.cover_subject?.value,
       describedTitle: profile?.described_title?.value,
       supportingText: (profile?.title?.segments ?? []).map((o) => seg.segments[o]?.text ?? ''),

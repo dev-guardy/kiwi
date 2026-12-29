@@ -29,7 +29,15 @@ import { amendedNote, amendmentsOf } from '../segment/amended.ts';
 import { definitionOf } from '../segment/defined.ts';
 import { chosungKey, isChosungOnly, jamoKey, mistypedIn, qwertyToHangul } from '../util/hangul.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { listingLike, normName, plainSnippet, withinEdits } from '../util/text.ts';
+import {
+  bigrams,
+  diceSimilarity,
+  listingLike,
+  normForHash,
+  normName,
+  plainSnippet,
+  withinEdits,
+} from '../util/text.ts';
 import { aclFilters, viewerScope } from './acl-filter.ts';
 import { askOf } from './asked.ts';
 import { Breaker } from './breaker.ts';
@@ -1702,25 +1710,38 @@ function plainlyMeant(q: string, suggestion: string): boolean {
   return typed.length >= 4 && withinEdits(typed, jamoKey(suggestion), typed.length >= 9 ? 2 : 1);
 }
 
+/** The name of the condition that a title has most of the query's pairs of letters (didYouMean). */
+const LETTERS = 'letters';
+
+/**
+ * Whether two texts are made of the same pairs of letters for the most part, the one and the other: a long title has
+ * most pairs of letters of any question, and "Did you mean Appendix to the Rules on Mooring Fees …?" was asked back of
+ * "What is the capital of France?".
+ */
+export const lettersAlike = (a: string, b: string): boolean =>
+  diceSimilarity(bigrams(normForHash(a)), bigrams(normForHash(b))) >= 0.6;
+
 /** A visible title or alias that is close to the query, when the query itself finds little. */
 async function didYouMean(q: string, viewer: Viewer): Promise<string | undefined> {
   try {
     const res = await os<OsSearch<{ display: string }>>('POST', `/${INDEX.suggest}/_search`, {
-      size: 1,
+      size: 5,
       _source: ['display'],
       query: {
         bool: {
           filter: aclFilters(viewer),
           should: [
-            { match: { text: { query: q, fuzziness: 'AUTO', operator: 'and' } } },
-            { match: { 'text.bigram': { query: q, minimum_should_match: '70%' } } },
+            { match: { text: { query: q, fuzziness: 'AUTO', operator: 'and', _name: 'words' } } },
+            { match: { 'text.bigram': { query: q, minimum_should_match: '70%', _name: LETTERS } } },
             // One or two keystrokes off a name ("당직근뮤"), or only its initial consonants ("ㄷㅈㄱㅁ").
-            { fuzzy: { key_jamo: { value: jamoKey(q), fuzziness: 'AUTO', prefix_length: 2, boost: 2 } } },
+            {
+              fuzzy: { key_jamo: { value: jamoKey(q), fuzziness: 'AUTO', prefix_length: 2, boost: 2, _name: 'keys' } },
+            },
             // The name they spell in full before a longer one that begins with them.
             ...(isChosungOnly(q) && chosungKey(q).length >= 2
               ? [
-                  { prefix: { key_chosung: { value: chosungKey(q) } } },
-                  { term: { key_chosung: { value: chosungKey(q) } } },
+                  { prefix: { key_chosung: { value: chosungKey(q), _name: 'initials' } } },
+                  { term: { key_chosung: { value: chosungKey(q), _name: 'initials' } } },
                 ]
               : []),
           ],
@@ -1729,7 +1750,9 @@ async function didYouMean(q: string, viewer: Viewer): Promise<string | undefined
       },
     });
     // A section is offered by its own name (indexer.ts keeps it apart from the source's title).
-    const display = res.hits?.hits[0]?._source.display.trim();
+    const display = res.hits?.hits
+      .find((h) => h.matched_queries?.some((m) => m !== LETTERS) || lettersAlike(q, h._source.display))
+      ?._source.display.trim();
     return display && normName(display) !== normName(q) ? display : undefined;
   } catch {
     return undefined;

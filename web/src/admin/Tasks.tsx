@@ -283,6 +283,8 @@ const PURPOSE: Array<[prefix: string, label: Key]> = [
   ['ingest.profile', 'admin.purpose.profile'],
   ['ingest.relate', 'admin.purpose.relate'],
   ['ingest.records', 'admin.purpose.records'],
+  ['ingest.columns', 'admin.purpose.columns'],
+  ['ingest.people', 'admin.purpose.people'],
   ['ingest.card', 'admin.purpose.profile'],
   ['vision', 'admin.purpose.vision'],
   ['patrol.conflicts', 'admin.purpose.conflicts'],

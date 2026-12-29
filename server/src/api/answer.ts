@@ -11,6 +11,7 @@
 import { figureCheck } from '../compile/stated.ts';
 import { prompts } from '../content/index.ts';
 import { chatStream } from '../llm/client.ts';
+import { languageName } from '../search/languages.ts';
 import type { Group } from '../tables/crossed.ts';
 import { leftOut } from './left-out.ts';
 import { marksOf, restsOn } from './rests-on.ts';
@@ -38,6 +39,9 @@ const NO_WORDS = /^(?:\s|\[\d+\]|[.,;:)"'”’*~–—-])*$/;
  * the answer rests on what the search has to say and on no passage. Of a count, the sources counted are named instead.
  */
 const PART_CITED = new RegExp(`(?:[ \\t]*\\[(?:${prompts.answer.parts.join('|')})\\])+`, 'g');
+
+/** A citation, or a range of them as some write it. */
+const CITES = /\[\d+(?:\s*[-~–—,]\s*\d+)*\]/;
 
 /** A number with what is written against it: "제10항", "1,200명", "Article 7". */
 const WITH_ITS_WORD =
@@ -180,6 +184,8 @@ export interface AnswerAsked {
   notes: string[];
   question: string;
   today: string;
+  /** What the question is written in, where that is not the wiki's own language (search/languages.ts, askedIn). */
+  language?: string | undefined;
   /** The answer is a name, a figure, a date or a yes (search/plan.ts): what it rests on is noted down first (Noted). */
   brief?: boolean;
   /** The numbers of the sources something was counted from, where the notes tell a count (tables/catalogue.ts). */
@@ -274,6 +280,9 @@ export async function writeAnswer(
       if (held !== null) {
         held += text;
         if (none.startsWith(bare(held)) || (!o.last && (mayBe(held) || saysNone(held)))) return;
+        // The last word that nothing answers goes on to what comes near, with its source, or to nothing worth telling:
+        // "the sources discuss restart policies and a court case, but none mentions mooring".
+        if (saysNone(held) && !CITES.test(held)) return;
         text = held;
         held = null;
       }
@@ -289,6 +298,7 @@ export async function writeAnswer(
           today: asked.today,
           passages: from.passages.join('\n\n'),
           notes: [...from.notes, ...(o.more ?? [])],
+          language: asked.language && prompts.answer.language({ name: languageName(asked.language), noting: o.noting }),
         }),
         maxTokens: REPLY_TOKENS,
         temperature: 0.1,
@@ -297,7 +307,7 @@ export async function writeAnswer(
       signal,
     );
     const empty = held !== null && saysNone(held);
-    const near = empty && bare(held!).replace(/[.。]$/, '') !== none.replace(/[.。]$/, '') ? held! : '';
+    const near = empty && CITES.test(held!) ? held! : '';
     if (held && !empty) out.push(held);
     return { empty, near, ...out.end(), unanswered: noted?.end() === true };
   };

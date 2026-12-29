@@ -17,6 +17,7 @@ import {
   wikiFrontHtml,
 } from '../src/api/app-markup.ts';
 import { translator } from '../src/i18n/index.ts';
+import { DOCUMENT_KINDS, kindKey, NO_KIND } from '../src/ingest/kinds.ts';
 
 const ko = translator('ko');
 const en = translator('en');
@@ -513,7 +514,7 @@ describe('the wiki’s front page as the server writes it', () => {
     expect(html).toContain(
       '<li class="wiki-row"><span class="wiki-row-kind">규정 · 교통부 · 제1호</span><h3><a href="/a/a-%EC%9E%90%EB%A3%8C%20a">자료 a</a></h3><p class="wiki-row-dek">자료 a가 정한 것</p><div class="wiki-row-meta"><a href="/wiki?agent=edp_1" class="wiki-row-by"><span class="avatar agent" aria-hidden="true" style="width: 1.25rem; height: 1.25rem;"></span><span>차분한 편집자</span></a><time datetime=',
     );
-    expect(html).toContain('<li class="wiki-row"><span class="wiki-row-kind">그 밖 · 교통부 · 제1호</span>');
+    expect(html).toContain('<li class="wiki-row"><span class="wiki-row-kind">Unnamed kind · 교통부 · 제1호</span>');
     expect(html).toContain('<span>위키 3쪽</span></div></li>');
     // The kinds as the app groups them, the largest first and a kind with no word of its own under "그 밖": across
     // the top of the list (for a narrow screen) and down the side.
@@ -601,29 +602,7 @@ describe('the wiki’s front page as the server writes it', () => {
       'page.article.kind.changes': 'kind.changes',
       'page.article.kind.synthesis': 'kind.synthesis',
       ...Object.fromEntries(
-        [
-          'regulation',
-          'law',
-          'guideline',
-          'directive',
-          'analyst_report',
-          'research_paper',
-          'report',
-          'plan',
-          'slide_deck',
-          'minutes',
-          'manual',
-          'training_material',
-          'contract',
-          'notice',
-          'form',
-          'letter',
-          'memo',
-          'data_table',
-          'press_release',
-          'document',
-          'other',
-        ].map((k) => [`page.sourceKind.${k}`, `sources.kind.${k}`]),
+        [...DOCUMENT_KINDS, ...NO_KIND].map((k) => [kindKey(k)!, `sources.kind.${k.replace(/ /g, '_')}`]),
       ),
       ...Object.fromEntries(
         [
@@ -644,7 +623,10 @@ describe('the wiki’s front page as the server writes it', () => {
       fileURLToPath(new URL(`../../web/src/i18n/locales/${locale}.ts`, import.meta.url));
     for (const locale of ['ko', 'en'] as const) {
       const app = (await import(appWords(locale)))[locale] as Record<string, string>;
-      const server = (await import(`../src/i18n/${locale}/page.ts`)).page as Record<string, string>;
+      const server = {
+        ...(await import(`../src/i18n/${locale}/page.ts`)).page,
+        ...(await import(`../src/i18n/${locale}/sources.ts`)).sources,
+      } as Record<string, string>;
       for (const [ours, theirs] of Object.entries(map))
         expect([locale, ours, server[ours]]).toEqual([locale, ours, app[theirs]]);
     }

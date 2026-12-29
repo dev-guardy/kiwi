@@ -15,6 +15,7 @@ import { ensureSeats } from '../agents/roster.ts';
 import { defaultAgent } from '../agents/store.ts';
 import { sql, type Tx } from '../db.ts';
 import { dropStored } from '../ingest/remove.ts';
+import { CASES_READING } from '../records/read.ts';
 import { resultCache, suggestCache } from '../search/cache.ts';
 import { seed } from '../seed.ts';
 import { changeSetting, forgetSetting } from '../settings.ts';
@@ -155,6 +156,7 @@ export async function loadSample(from: { lang: string } | { dir: string }, by: s
         [json],
       );
     }
+    await markRead(tx);
     const [now] = await tx<{ at: Date }[]>`select clock_timestamp() as at`;
     const value: Loaded = {
       lang: manifest.lang,
@@ -167,6 +169,26 @@ export async function loadSample(from: { lang: string } | { dir: string }, by: s
   });
   forget();
   return loaded;
+}
+
+/**
+ * What agents would read again by themselves is marked as read. A sample is a finished wiki: loaded, it had fifty tasks
+ * waiting for a model, and whoever then connected one paid for reading the sample before a file of their own.
+ */
+async function markRead(tx: Tx): Promise<void> {
+  await tx`
+    insert into record_readings (version_id, reading)
+    select current_version_id, ${CASES_READING} from documents where current_version_id is not null
+    on conflict (version_id) do nothing`;
+  await tx`
+    insert into claim_reads (content_type, content_id, revision_id)
+    select case when t.kind = 'post' then 'post' else 'page' end, a.id, a.current_revision_id
+    from articles a join topics t on t.id = a.topic_id where a.current_revision_id is not null
+    on conflict (content_type, content_id) do update set revision_id = excluded.revision_id`;
+  await tx`
+    insert into claim_reads (content_type, content_id)
+    select 'answer', id from comments where target_type = 'thread' and role = 'answer' and author_type = 'agent'
+    on conflict (content_type, content_id) do update set read_at = now()`;
 }
 
 /** Take the sample out: every row and file of the wiki it is, and nothing of the installation (accounts, settings, agents). The index is the caller's to empty. */

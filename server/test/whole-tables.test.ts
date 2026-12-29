@@ -177,6 +177,13 @@ describe('what a column holds', () => {
     expect(read('추후 통보', '3', '4')).toMatchObject({ type: 'text' });
   });
 
+  it('amounts as long as a code is are amounts: they are not all of one length', () => {
+    // A budget in won, and the output of a country in its own money.
+    expect(read('656600000000000', '4405865920', '18310000000', '1093726000000')).toMatchObject({ type: 'number' });
+    // Bar codes and account numbers are.
+    expect(read('8801234567893', '8809876543210', '8800000000017')).toMatchObject({ type: 'text' });
+  });
+
   it('codes and amounts in different units stay words', () => {
     expect(read('00123', '00124')).toMatchObject({ type: 'text', values: ['00123', '00124'] });
     expect(read('3kg', '4상자')).toMatchObject({ type: 'text' });

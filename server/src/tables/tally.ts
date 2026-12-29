@@ -111,7 +111,10 @@ const YEAR = (v: Cell) => typeof v === 'number' && Number.isInteger(v) && v >= 1
 const RATE = /^(?:%|℃|°c?|점|배|도)$/i;
 const RATED =
   /(?:단가|비율|비중|[가-힣](?:율|률)|평균|점수|평점|나이|연령|온도|기온)$|\b(?:price|rate|ratio|average|avg|mean|score|age|temperature|percent(?:age)?)$|%/i;
-export const addsUp = (c: Read) => !RATE.test(c.column.unit ?? '') && !RATED.test(c.name.replace(/\s*\([^)%]*\)$/, ''));
+export const addsUp = (c: Read) =>
+  c.column.means
+    ? c.column.means === 'total'
+    : !RATE.test(c.column.unit ?? '') && !RATED.test(c.name.replace(/\s*\([^)%]*\)$/, ''));
 /** A column of figures that say which and not how many, by its name ("사업 번호", "Project ID", "No."). */
 const NUMBERED =
   /(?:번호|코드|순번|연번|식별자|등급|순위|차수|면수|페이지|(?:^|[^a-z])(?:id|no\.?|nr\.?|number|code|zip|key|index|rank|level|page))$|^#$/i;
@@ -219,6 +222,7 @@ export function readColumns(t: WholeTable): Read[] {
       : column.type === 'date'
         ? 'day'
         : column.type === 'number' &&
+            column.means !== 'which' &&
             !years &&
             !NUMBERED.test(column.name) &&
             !IN_ORDER.test(column.unit ?? '') &&

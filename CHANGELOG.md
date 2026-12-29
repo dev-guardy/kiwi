@@ -173,6 +173,21 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   people is cited to the list they were counted in.
 - A list is taken for a repeat of the table beside it only when the table says most of it. One item had been taken out for
   the likeness of a name: the head of a division, for a team leader in it whose name is one syllable away.
+- A source is called by a name that tells what it is about. A course's syllabus stood as "Class Meeting Times", a drug's
+  label as "Highlights of Prescribing Information", a manual as "User Manual": where the title a source prints is that of
+  one of its parts, or of any of its kind, what it is of stands before it. A name keeps its session, edition and year,
+  loses the names of the site it was saved from, and is not taken from the date printed under it. Of 66 documents of all
+  kinds, about nine had such a name; now two or three do. `cli profile --all` names those already in a wiki anew.
+- Twenty-eight more kinds of source have a name of their own, from court decision, license and standard to recipe, syllabus,
+  invoice and transcript. In the list of sources each is shown as what it is; eleven of eighteen had said "Other".
+- What a column of figures means is asked once for each file: figures that add up (sales), figures that only have an average
+  (prices, marks), and numbers that say which one (a registry's). A share index had the registry numbers of its companies
+  added up on its page. One amount of thirteen digits or more no longer turns its whole column into text.
+- An average, a first or a last taken from a table says how many rows are not in it, because their cell holds something other
+  than one value ("2013 (1888)").
+- The short answer over the search results is written in the language of the question. One asked in Korean or Spanish of an
+  English wiki was now and then answered in English. And a question that finds nothing at all is looked for once more, in
+  the languages the sources are written in: a Russian one about a book held in English had come to nothing.
 - One thing under a Korean and an English name ("라크필드모빌리티", "Larkfield Mobility Co., Ltd.") no longer stands on two
   pages, whichever paper came in first. Pairs that already stand are found by an organising agent, and the page in the
   wiki's own language stays. A concept first met in a paper in another language is titled by the name the wiki's own
@@ -961,6 +976,17 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- The community's boards are made once. Two members who came to ask at the same moment each made a set, and eleven boards
+  stood where eight were meant, "Licenses" beside "Software Licenses". And a wiki that has grown past its first files gets
+  a board for a question that fits none: a question about a court's ruling had gone under software licenses.
+- Questions are raised from the wiki at large. One long source, a judgment of thirty-eight pages among 171, had raised
+  seven of nine; what a source raised twice in two days is now left alone while there is anything else to read.
+- "Raised while reading" under a question names the page or file as it is called now, where it was renamed since.
+- "Did you mean" offers only what looks like what was typed. A long title has most of the pairs of letters of any question,
+  and was offered back for one it had nothing to do with.
+- An answer that says nothing was found no longer goes on to tell what the sources are about instead.
+- Loading the sample no longer leaves some fifty tasks for the model, whose results the sample already holds.
+- The upload page says what a file it cannot read is missing here: the program or the service that reads it.
 - A task whose end or next try could not be written down, because the database was away for that moment, is run again. If
   the database was back an instant later the task had been closed as failed, or as cancelled where it was only waiting.
 - A source once named by the case it was taken to report has its own heading back when it is found to report none, and is

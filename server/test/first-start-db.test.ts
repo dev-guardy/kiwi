@@ -172,6 +172,9 @@ describe.skipIf(!db)('a new installation', () => {
     expect(people.body.total).toBeGreaterThan(100);
     const january = await ask('GET', '/api/calendar?from=2027-01-01&to=2027-01-31', undefined, '');
     expect(january.body.entries.length).toBeGreaterThan(5);
+    // Nothing in it waits for a model: whoever connects one pays for their own files, not for reading this again.
+    expect(await (await import('../src/records/task.ts')).queueDueRecords()).toBe(0);
+    expect(await (await import('../src/knowledge/upkeep.ts')).knowledgeRound()).toMatchObject({ claims: 0 });
     // A second one does not go on top, and an upload keeps the first from being swept away.
     expect((await ask('POST', '/api/admin/sample', { lang })).status).toBe(409);
     await sql`update document_versions set created_at = now() + interval '1 minute' where id = ${doc!.id}`;

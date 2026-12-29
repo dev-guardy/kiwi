@@ -214,6 +214,30 @@ describe.skipIf(!db)('the blog and the community', () => {
     expect(next.items[0]!.subject?.href).toBe('/a/art_1');
   });
 
+  it('opens a board for a question none of them fits, once, and in the place of an empty one when there are enough', async () => {
+    const boards = await import('../src/social/boards.ts');
+    await sql`delete from community_threads`;
+    await sql`delete from community_boards`;
+    for (let i = 0; i < boards.BOARDS_MOST - 1; i++)
+      await sql`insert into community_boards (id, slug, name, description, created_at)
+                values (${`brd_${i}`}, ${`s${i}`}, ${`주제${i}`}, '', now() - ${100 - i} * interval '1 minute')`;
+    const law = { name: '항만 법률', description: '항만에 관한 법률' };
+    const made = await Promise.all([boards.openBoard(law), boards.openBoard(law)]);
+    expect(made.map((b) => b?.name)).toEqual(['항만 법률', '항만 법률']);
+    expect((await boards.openBoard({ name: '법률', description: '' }))?.name).toBe('항만 법률');
+    expect(await boards.allBoards()).toHaveLength(boards.BOARDS_MOST);
+    // One more: the oldest nobody has written on goes, and one that is written on stays.
+    const agent = (await cast.agentsOf('community', 'community'))[0]!;
+    await sql`insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, level)
+              values ('thr_kept', 'brd_0', '물음', '본문', 'question', ${agent.id}, '{}', ${[acl.ALL_AUDIENCE_ID]}, 0)`;
+    expect((await boards.openBoard({ name: '등대 관리', description: '' }))?.name).toBe('등대 관리');
+    const names = (await boards.allBoards()).map((b) => b.name);
+    expect(names).toHaveLength(boards.BOARDS_MOST);
+    expect(names).toContain('주제0');
+    expect(names).not.toContain('주제1');
+    expect(await boards.openBoard({ name: '기타', description: '' })).toBeUndefined();
+  });
+
   it('lets only administrators edit', async () => {
     const { mayEdit } = await import('../src/settings.ts');
     expect(await mayEdit(reader)).toBe(false);

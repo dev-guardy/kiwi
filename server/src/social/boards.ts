@@ -1,13 +1,14 @@
 /**
- * The community's boards. They are made once, the first time a member comes to ask, from what everyone may read: a
- * model reads the titles of the wiki's pages and files open to the widest class of reader and names the subjects
- * people will talk about. A board's name is shown to every reader, which is why it is drawn only from what every
- * reader may read. A question goes to the board its member names; one that names none known goes to the nearest.
+ * The community's boards. The first are made when a member comes to ask, from what everyone may read: a model reads the
+ * titles of the wiki's pages and files open to the widest class of reader and names the subjects people will talk about.
+ * A board's name is shown to every reader, which is why it is drawn only from what every reader may read. A question goes
+ * to the board its member names; one that names none known goes to the nearest. A wiki grows past its first files, and
+ * where none of the boards is one a reader would look on, the member opens another (openBoard).
  */
 import { z } from 'zod';
 import { SHOWN } from '../auth/acl.ts';
 import { prompts } from '../content/index.ts';
-import { sql } from '../db.ts';
+import { sql, type Tx, withLock } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -102,11 +103,66 @@ export async function ensureBoards(taskId: string): Promise<Board[]> {
         })
     : [];
   if (made.length === 0) made = [prompts.social.community.fallbackBoard];
-  for (const b of made)
-    await sql`
-      insert into community_boards (id, slug, name, description) values (${randomId('brd')}, ${boardSlug(b.name)}, ${b.name}, ${b.description})
-      on conflict (slug) do nothing`;
+  // Two members may come to ask at once, and both have boards named: those of the first stand.
+  await withLock(MADE, async (tx) => {
+    const [had] = await tx`select 1 from community_boards limit 1`;
+    if (!had) for (const b of made) await insertBoard(tx, b);
+  });
   return allBoards();
+}
+
+const MADE = 'community.boards';
+const insertBoard = (tx: Tx, b: { name: string; description: string }) => tx`
+  insert into community_boards (id, slug, name, description) values (${randomId('brd')}, ${boardSlug(b.name)}, ${b.name}, ${b.description})
+  on conflict (slug) do nothing`;
+
+/** The most boards there are: more than a reader looks through is no order. */
+export const BOARDS_MOST = 12;
+
+/** The board there is that a name is of, or is as good as ("Licenses" beside "Software Licenses"). Pure. */
+export function likeBoard<B extends Pick<Board, 'name'>>(name: string, boards: readonly B[]): B | undefined {
+  const words = (x: string) =>
+    new Set(
+      x
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean),
+    );
+  const within = (x: Set<string>, y: Set<string>) => x.size > 0 && [...x].every((w) => y.has(w));
+  const [n, own] = [normName(name), words(name)];
+  return boards.find((b) => {
+    const [m, theirs] = [normName(b.name), words(b.name)];
+    return m.startsWith(n) || n.startsWith(m) || within(own, theirs) || within(theirs, own);
+  });
+}
+
+/**
+ * A board for a question that none of them fits, named by the member who asks it: one there is where the name is as good
+ * as its own, and nothing where it is no name. With as many as there may be, it takes the place of the oldest that nobody
+ * has written on.
+ */
+export async function openBoard(asked: { name: string; description: string }): Promise<Board | undefined> {
+  const [named] = cleanBoards({ boards: [asked] });
+  if (!named) return undefined;
+  return withLock(MADE, async (tx) => {
+    const boards = await tx<
+      Board[]
+    >`select id, slug, name, description from community_boards order by created_at, name`;
+    const had = likeBoard(named.name, boards);
+    if (had) return had;
+    if (boards.length >= BOARDS_MOST) {
+      const [gone] = await tx`
+        delete from community_boards where id = (
+          select b.id from community_boards b
+          where b.made_by is null and not exists (select 1 from community_threads t where t.board_id = b.id)
+          order by b.created_at, b.name limit 1) returning id`;
+      if (!gone) return undefined;
+    }
+    await insertBoard(tx, named);
+    const [made] = await tx<Board[]>`
+      select id, slug, name, description from community_boards where slug = ${boardSlug(named.name)}`;
+    return made;
+  });
 }
 
 /** The board a member named, or the nearest by name, or the first. Pure. */

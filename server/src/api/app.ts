@@ -32,6 +32,7 @@ import { casesFor, hasCases, kindsHeld } from '../records/store.ts';
 import { searchChoices } from '../search/choices.ts';
 import { otherWords } from '../search/elsewhere.ts';
 import { plainText } from '../search/indexer.ts';
+import { askedIn, sourceLanguages } from '../search/languages.ts';
 import { SearchError } from '../search/os.ts';
 import { filtersOf } from '../search/queries.ts';
 import { search } from '../search/query.ts';
@@ -665,10 +666,6 @@ app.get('/api/answer', (c) => {
       };
       tell(found.passages, answerRoom());
       await stream.writeSSE({ event: 'sources', data: JSON.stringify(sources) });
-      if (sources.length === 0) {
-        await stream.writeSSE({ event: 'done', data: JSON.stringify({ empty: true }) });
-        return;
-      }
       // What was found does not answer: looked for once more in other words (search/elsewhere.ts), and what is new told
       // under the numbers after those given.
       const widen = async () => {
@@ -677,6 +674,7 @@ app.get('/api/answer', (c) => {
           q,
           found.searches,
           found.passages.map((p) => p.h.title),
+          await sourceLanguages().catch(() => []),
         );
         const more = await Promise.all(
           ways.map((way) =>
@@ -692,6 +690,12 @@ app.get('/api/answer', (c) => {
         await stream.writeSSE({ event: 'sources', data: JSON.stringify(sources) });
         return { passages: blocks, notes };
       };
+      // Nothing at all: somebody asks in Russian of a book the wiki has in English.
+      const nothing = sources.length === 0;
+      if (nothing && !(await widen())) {
+        await stream.writeSSE({ event: 'done', data: JSON.stringify({ empty: true }) });
+        return;
+      }
       const { empty } = await writeAnswer(
         {
           passages: [...blocks],
@@ -701,12 +705,13 @@ app.get('/api/answer', (c) => {
           brief: found.brief,
           counted,
           groups: found.groups,
+          language: askedIn(q),
         },
         (text) => void stream.writeSSE({ event: 'delta', data: JSON.stringify(text) }),
         // What was shown is written anew: a reader of the stream starts over (web, AnswerBox).
         () => void stream.writeSSE({ event: 'again', data: '{}' }),
         abort.signal,
-        widen,
+        nothing ? undefined : widen,
       );
       for (const key of new Set(sources.map((x) => `${x.type}:${x.id}`)))
         used(key.startsWith('article:') ? 'article' : 'document', key.slice(key.indexOf(':') + 1), 'answer');

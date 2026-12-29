@@ -332,8 +332,14 @@ function readTitle(
     : undefined;
   const scaled = o.cover.some((l) => l.scale !== undefined);
   // A name printed smaller than the headline is a line of a table or of the stock's data, not what the cover is about.
-  const smaller = (h: string) =>
-    !!subject && scaled && printedAt(h, o.cover).length > 0 && subject.scale < sizeAt(o.cover, printedAt(h, o.cover));
+  // Where the file marks its headings and gives no sizes, a line that is no heading is the smaller ("An Invention" under
+  // the heading "The Time Machine").
+  const smaller = (h: string) => {
+    const on = printedAt(h, o.cover);
+    if (!subject || !on.length) return false;
+    if (scaled) return subject.scale < sizeAt(o.cover, on);
+    return on.some((i) => o.cover[i]!.heading) && !o.cover[subject.at]!.heading;
+  };
   if (headline && smaller(headline)) subject = undefined;
   if (subject) {
     const under = headlineUnder(o.cover, subject.at, banners, normForHash(subject.text));
@@ -341,7 +347,9 @@ function readTitle(
     const above = at.length > 0 && !at.some((i) => i > subject!.at);
     // The subject read again as the headline ("Robotics" for both) is no headline either.
     const again = !!headline && normForHash(headline) === normForHash(subject.text);
-    if (under && (!headline || again || (above && (under.scale ?? 1) > sizeAt(o.cover, at))))
+    // One that names the subject and says more of it is no label over it ("Lumenor 5 Product Brief" over "Lumenor 5").
+    const ofIt = !!headline && !again && normForHash(headline).startsWith(normForHash(subject.text));
+    if (under && (!headline || again || (above && !ofIt && (under.scale ?? 1) > sizeAt(o.cover, at))))
       headline = tidyTitle(under.text);
     if (headline && smaller(headline)) subject = undefined;
   }
@@ -400,6 +408,8 @@ export function chooseTitle(o: {
   statuteTitle?: string;
   modelTitle?: string;
   modelConfidence?: number;
+  /** Whether the title tells somebody who sees only it what the document is about, by the model that read it. */
+  titleTells?: boolean;
   coverSubject?: string;
   describedTitle?: string;
   supportingText: string[];
@@ -415,7 +425,7 @@ export function chooseTitle(o: {
 }): TitleChoice {
   const covered = [...o.cover.map((l) => l.text), ...o.supportingText];
   const tidyTitle = (t: string) => tidy(t, covered);
-  const modelTitle = o.modelTitle && withinRoom(o.modelTitle, o.cover);
+  const modelTitle = o.modelTitle && withinRoom(barless(o.modelTitle), o.cover);
   const fromFile = o.filename.replace(/\.[^.]+$/, '');
   const banners = bannerLines(o.recurrence);
   const prominent = prominentLines(o.cover).filter((t) => !isBanner(t, banners));
@@ -443,13 +453,14 @@ export function chooseTitle(o: {
         )
       : undefined;
   // "사용설명서" is what it is, and what it is of stands after it, in the model's words: "사용설명서(가람 세탁기 GR-100)".
-  if (read && o.describedTitle && namesOnlyItsKind(read.title) && titleShaped(o.describedTitle)) {
+  const tellsNothing = !!read && (o.titleTells === false || namesOnlyItsKind(read.title));
+  if (read && o.describedTitle && tellsNothing && titleShaped(o.describedTitle)) {
     const of = tidyTitle(o.describedTitle);
     const [said, its] = [normForHash(read.title), normForHash(of)];
     // A subject the cover prints is kept unless what the model says holds it.
     if (!said.includes(its) && (!read.subject || its.includes(normForHash(read.subject)))) {
       const kind = read.subject ? tidyTitle(modelTitle!) : read.title;
-      read.title = `${kind}(${of})`;
+      read.title = saidOf(kind, of);
       delete read.subject;
     }
   }
@@ -495,6 +506,27 @@ export function chooseTitle(o: {
     return true;
   });
   return { ...choice, uncertain: choice.confidence < TITLE_SURE, candidates: candidates.slice(0, MAX_CANDIDATES) };
+}
+
+const BARS = /(?<=\S)\s*[|｜]\s*(?=\S)/;
+/**
+ * A web page's title, whose parts are set off by bars: what the page is called, and what it is under. What follows is
+ * the site ("Opening hours | Garam Library | Services | Garam City"). A bar in a page's name would be taken for the end of a link's.
+ */
+const barless = (title: string): string => title.split(BARS).slice(0, 2).join(' – ');
+
+/**
+ * A title that does not tell what the document is about, with what it is of: "사용설명서(가람 세탁기 GR-100)", "User manual
+ * (Garam GR-100)" where it only says what kind of a document it is, and else what it is of in front ("Garam Shipping, letter
+ * to shareholders 2025: The harbour at night"), without the parts of the title that say it again.
+ */
+function saidOf(title: string, of: string): string {
+  const its = normForHash(of);
+  if (its.includes(normForHash(title))) return of;
+  if (namesOnlyItsKind(title) && !/[()（）]/.test(of))
+    return `${title}${/[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(title) ? '' : ' '}(${of})`;
+  const rest = title.split(' – ').filter((part) => !its.includes(normForHash(part)));
+  return rest.length ? `${of}: ${rest.join(' – ')}` : of;
 }
 
 /** A word that says of when a file is: a year, a month, a quarter, a half. */

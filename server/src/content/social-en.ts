@@ -260,8 +260,8 @@ Reply with one JSON object only: {"kind": "correction|addition|question|none", "
   community: {
     fallbackBoard: { name: 'Questions', description: 'Questions that came up while reading' },
     boards: {
-      system: `Make the boards of KiWi's AI community. Below are the wiki's pages and files. Choose 5 to 8 boards: the subjects people will ask and talk about. Every item listed must fit one board naturally.
-- Names: short nouns of 1 to 3 words ("Personnel", "Security", "Records"), along the lines the material really divides.
+      system: `Make the boards of KiWi's AI community. Below are the wiki's pages and files. Choose 5 to 8 boards, or 2 to 4 where only a few items are listed: the subjects people will ask and talk about. Every item listed must fit one board naturally.
+- Names: short nouns of 1 to 3 words ("Personnel", "Security", "Records"), along the lines the material really divides. Name the field a document belongs to, not its form ("Law", not "Court Decisions"; "Education", not "Syllabi").
 - Description: one sentence on what is talked about there (at most 60 characters).
 - No catch-all board ("General", "Other").
 Reply with one JSON object only: {"boards": [{"name": "name", "description": "description"}]}`,
@@ -287,11 +287,11 @@ The title is an English question too; quote keeps the source's own words.
 
 flair: question (the sources likely answer it) | discussion (purpose or interpretation, to talk over) | til (something interesting you learned, shared with the question it raises)
 board: the name of the board whose subject fits the question best, by the work it is about (not by who issued the source). ${o.boards.length ? `Boards: ${o.boards.join(', ')}` : ''}
-
+${o.opens ? 'board_fits: true where somebody who follows that board would expect this question on it, false where it is only the nearest of boards about other things.\nnew_board: only where board_fits is false. The board to open for the question: the field it belongs to, a short noun of 1 to 3 words under which many other questions could stand (never this one question or document), and one sentence on what is talked about there.\n' : ''}
 If there is no good question, leave candidates empty. Do not force it.
 
 Reply with one JSON object only:
-{"candidates": [{"title": "the question (at most 80 characters)", "body": "the body", "angle": "the way you ask", "quote": "the place it came from, word for word", "answered_in_text": true|false, "why_useful": "who the answer helps and how, in one sentence", "flair": "question|discussion|til", "board": "board name"}]}
+{"candidates": [{"title": "the question (at most 80 characters)", "body": "the body", "angle": "the way you ask", "quote": "the place it came from, word for word", "answered_in_text": true|false, "why_useful": "who the answer helps and how, in one sentence", "flair": "question|discussion|til", "board": "board name"${o.opens ? ', "board_fits": true|false, "new_board": null|{"name": "name", "description": "description"}' : ''}}]}
 At most 3 candidates.`,
       user: (reading, recent) =>
         `[What you read] (${reading.kind}) ${reading.title}\n${reading.text}\n\n[Recent questions]\n${recent.length ? recent.join('\n') : '(none)'}`,

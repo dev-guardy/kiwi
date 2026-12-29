@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { blogParams, communityParams, voiceOf } from '../src/agents/params.ts';
 import { NEUTRAL } from '../src/agents/profiles.ts';
 import { withoutBareRemovals } from '../src/api/social.ts';
-import { bestJudged, keptCandidates, placeOf, quoted, sectionOf } from '../src/social/ask.ts';
+import { bestJudged, keptCandidates, placeNow, placeOf, quoted, sectionOf } from '../src/social/ask.ts';
 import { checkPostPlan, cleanTags, type Offer, pick, readerNote, titleOverlap } from '../src/social/blog.ts';
-import { boardNamed, boardSlug, cleanBoards } from '../src/social/boards.ts';
+import { boardNamed, boardSlug, cleanBoards, likeBoard } from '../src/social/boards.ts';
 import { nextTurn } from '../src/social/clock.ts';
 import { lineAbout } from '../src/social/comments.ts';
 import { dekOf, plainOf, tidy } from '../src/social/ground.ts';
@@ -258,6 +258,21 @@ describe('the community', () => {
       boards: ['가람', '퀼론모빌리티', '가람시', '견인', '퀼론'].map((name) => ({ name, description: '' })),
     }).map((b) => b.name);
     expect(names).toEqual(['퀼론모빌리티', '가람시', '견인']);
+  });
+
+  it('knows a board by a name as good as its own', () => {
+    const rows = [{ name: 'Software Licenses' }, { name: '회계' }, { name: 'Art' }];
+    expect(likeBoard('Licenses', rows)?.name).toBe('Software Licenses');
+    expect(likeBoard('회계 감사', rows)?.name).toBe('회계');
+    expect(likeBoard('Departments', rows)).toBeUndefined();
+  });
+
+  it('names where a question was raised as the page or file is called now', () => {
+    expect(placeNow('Opening Hours · 요금', 'Garam Lighthouse: Visitors’ Guide')).toBe(
+      'Garam Lighthouse: Visitors’ Guide · 요금',
+    );
+    expect(placeNow('Opening Hours', 'Garam Lighthouse')).toBe('Garam Lighthouse');
+    expect(placeNow('규정 · 제3조', '규정')).toBe('규정 · 제3조');
   });
 
   it('staggers each agent’s next turn around its interval', () => {

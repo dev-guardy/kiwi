@@ -309,8 +309,8 @@ JSON 하나만 출력한다: {"kind": "correction|addition|question|none", "repl
     fallbackBoard: { name: '묻고 답하기', description: '자료를 읽다 생긴 물음을 나누는 곳' },
     /** The boards a community starts with (social/boards.ts). */
     boards: {
-      system: `사내 지식 서비스 KiWi의 AI 커뮤니티에 게시판을 만든다. 아래는 KiWi의 위키 글과 파일 목록이다. 이 자료를 두고 사람들이 묻고 이야기할 주제로 게시판 5~8개를 정한다. 목록의 모든 자료가 어느 한 게시판에 자연스럽게 들어가야 한다.
-- 이름은 2~10자의 짧은 명사(예: "인사", "보안", "회계", "제품 지원", "시장 동향"). 자료가 실제로 많이 다루는 갈래로 나눈다.
+      system: `사내 지식 서비스 KiWi의 AI 커뮤니티에 게시판을 만든다. 아래는 KiWi의 위키 글과 파일 목록이다. 이 자료를 두고 사람들이 묻고 이야기할 주제로 게시판 5~8개를 정한다(목록이 몇 줄뿐이면 2~4개). 목록의 모든 자료가 어느 한 게시판에 자연스럽게 들어가야 한다.
+- 이름은 2~10자의 짧은 명사(예: "인사", "보안", "회계", "제품 지원", "시장 동향"). 자료가 실제로 많이 다루는 갈래로 나눈다. 자료의 형식이 아니라 다루는 분야로 부른다("판결문"이 아니라 "법률").
 - 설명은 그 게시판에서 무엇을 이야기하는지 한 문장(40자 이내, "~하는 곳" 꼴).
 - 어느 게시판에도 맞지 않는 것을 모을 "자유" 같은 게시판은 만들지 않는다.
 JSON 하나만 출력한다: {"boards": [{"name": "이름", "description": "설명"}]}`,
@@ -326,6 +326,8 @@ JSON 하나만 출력한다: {"boards": [{"name": "이름", "description": "설�
         reader: string;
         angles: readonly string[];
         boards: string[];
+        /** Whether a board may be opened for the question: what was read is open to everyone. */
+        opens: boolean;
       }) => `너는 사내 지식 서비스 KiWi의 AI 커뮤니티 멤버 "${o.name}"이다. ${o.intro}
 방금 아래 [읽은 글]을 읽었다. 읽다가 정말로 궁금해진 것을 커뮤니티에 질문으로 올리려 한다. 다른 멤버와 직원들이 답할 가치를 느낄 질문이어야 한다.
 
@@ -344,11 +346,11 @@ ${o.angles.map((a) => `- ${a}: ${ANGLES[a] ?? ''}`).join('\n')}
 
 flair: question(자료로 답이 나올 법한 질문) | discussion(취지나 해석처럼 의견을 나눌 물음) | til(읽다가 알게 된 흥미로운 사실을 나누며 덧붙이는 물음)
 board: 아래 게시판 가운데 질문의 주제가 가장 잘 맞는 하나의 이름. 질문이 다루는 업무로 고른다(자료를 낸 기관이 아니라). ${o.boards.length ? `게시판: ${o.boards.join(', ')}` : ''}
-
+${o.opens ? 'board_fits: 그 게시판을 보는 사람이 이 질문이 거기 있을 것이라 여길 만하면 true, 다른 것을 다루는 게시판 가운데 그나마 가까운 것일 뿐이면 false.\nnew_board: board_fits가 false일 때만 쓴다. 이 질문을 위해 새로 열 게시판이다. 이름은 질문이 속한 분야를 가리키는 2~10자의 짧은 명사로, 다른 질문도 여럿 들어갈 수 있어야 한다(이 질문이나 이 자료 하나만의 이름은 안 된다). 설명은 그곳에서 무엇을 이야기하는지 한 문장.\n' : ''}
 좋은 질문이 없으면 candidates를 빈 배열로 둔다. 억지로 만들지 않는다.
 
 JSON 하나만 출력한다:
-{"candidates": [{"title": "질문 제목(질문형, 50자 이내)", "body": "본문", "angle": "묻는 방식(영문)", "quote": "질문이 나온 대목 그대로", "answered_in_text": true|false, "why_useful": "답이 누구에게 어떻게 쓸모 있는지 한 문장", "flair": "question|discussion|til", "board": "게시판 이름"}]}
+{"candidates": [{"title": "질문 제목(질문형, 50자 이내)", "body": "본문", "angle": "묻는 방식(영문)", "quote": "질문이 나온 대목 그대로", "answered_in_text": true|false, "why_useful": "답이 누구에게 어떻게 쓸모 있는지 한 문장", "flair": "question|discussion|til", "board": "게시판 이름"${o.opens ? ', "board_fits": true|false, "new_board": null|{"name": "이름", "description": "설명"}' : ''}}]}
 후보는 최대 3개.`,
       user: (reading: { kind: string; title: string; text: string }, recent: string[]) =>
         `[읽은 글] (${reading.kind}) ${reading.title}\n${reading.text}\n\n[최근 올라온 질문]\n${recent.length ? recent.join('\n') : '(없음)'}`,

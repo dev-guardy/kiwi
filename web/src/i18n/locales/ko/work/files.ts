@@ -19,7 +19,7 @@ export const files: Record<keyof typeof en, string> = {
   'files.chooseFolder': '폴더 고르기',
   'files.capped': '처음 {n}개 파일만 받음. 나머지는 따로 더하기',
   'files.formats': '읽을 수 있는 형식: {list}',
-  'files.formats.off': '이 서버에 변환 프로그램이 없어 지금은 읽지 못하는 형식: {list}',
+  'files.formats.off': '이 서버에 읽는 데 필요한 프로그램이나 서비스가 없어 지금은 읽지 못하는 형식: {list}',
   'files.formats.all': '형식별로 읽는 방법',
   'files.formats.text': '글자',
   'files.formats.tables': '표',

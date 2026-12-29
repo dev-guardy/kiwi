@@ -10,7 +10,7 @@ import { canSee, fullest, isRestricted, restrictedIn, SHOWN, type Viewer } from 
 import { sql } from '../db.ts';
 import { statusOf } from '../knowledge/status.ts';
 import { viewerScope } from '../search/acl-filter.ts';
-import { placeOf } from '../social/ask.ts';
+import { placeNow } from '../social/ask.ts';
 import { allBoards } from '../social/boards.ts';
 import { COMMENT_MAX, CommentRefused, postComment, removeComment } from '../social/comments.ts';
 import { dekOf, plainOf } from '../social/ground.ts';
@@ -257,10 +257,14 @@ social.get('/community/members', async (c) => {
 type ThreadCardRow = ThreadRow & { slug: string; board: string; author: string; icon: string };
 
 /**
- * Where each thread was raised, as an address the reader may open: the page or post, the passage of a file, or the
- * thread it grew out of. Absent where the reader may not see it, so that a card names nothing it cannot lead to.
+ * Where each thread was raised, by the name it has now and an address the reader may open: the page or post, the passage
+ * of a file, or the thread it grew out of. Absent where the reader may not see it, so that a card names nothing it cannot
+ * lead to.
  */
-export async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Map<string, string>> {
+export async function originsOf(
+  viewer: Viewer,
+  rows: ThreadRow[],
+): Promise<Map<string, { href: string; title: string }>> {
   const raised = rows.filter((r) => r.origin?.title);
   const ids = (key: 'article_id' | 'document_id' | 'thread_id') => [
     ...new Set(raised.flatMap((r) => (typeof r.origin[key] === 'string' ? [r.origin[key] as string] : []))),
@@ -272,8 +276,8 @@ export async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Ma
           from articles a join topics t on t.id = a.topic_id where a.id = any(${ids('article_id')}) and a.status <> 'retired'`
       : [],
     ids('document_id').length
-      ? sql<{ id: string; audience_id: string; level: number }[]>`
-          select d.id, d.audience_id, d.level from documents d where d.id = any(${ids('document_id')}) and ${SHOWN}`
+      ? sql<{ id: string; title: string; audience_id: string; level: number }[]>`
+          select d.id, d.title, d.audience_id, d.level from documents d where d.id = any(${ids('document_id')}) and ${SHOWN}`
       : [],
     ids('thread_id').length
       ? sql<{ id: string; title: string; slug: string; required_audiences: string[]; level: number }[]>`
@@ -282,37 +286,32 @@ export async function originHrefs(viewer: Viewer, rows: ThreadRow[]): Promise<Ma
       : [],
   ]);
   const pageBy = new Map(pages.filter((a) => canSee(viewer, a)).map((a) => [a.id, a]));
-  const fileBy = new Set(
-    files.filter((d) => canSee(viewer, { required_audiences: [d.audience_id], level: d.level })).map((d) => d.id),
+  const fileBy = new Map(
+    files.filter((d) => canSee(viewer, { required_audiences: [d.audience_id], level: d.level })).map((d) => [d.id, d]),
   );
   const threadBy = new Map(threads.filter((x) => canSee(viewer, x)).map((x) => [x.id, x]));
-  const out = new Map<string, string>();
+  const out = new Map<string, { href: string; title: string }>();
   for (const r of raised) {
     const o = r.origin;
     const page = o.article_id ? pageBy.get(o.article_id) : undefined;
-    const thread = o.thread_id ? threadBy.get(o.thread_id) : undefined;
-    const href = page
-      ? page.kind === 'post'
-        ? postPath(page.id, page.title)
-        : articlePath(page.id, page.title)
-      : o.document_id && !o.article_id && fileBy.has(o.document_id)
-        ? `/d/${o.document_id}${o.segment_id ? `#${o.segment_id}` : ''}`
-        : thread && !o.article_id && !o.document_id
-          ? threadPath(thread.slug, thread.id, thread.title)
-          : null;
-    if (href) out.set(r.id, href);
+    const file = o.document_id && !o.article_id ? fileBy.get(o.document_id) : undefined;
+    const thread = o.thread_id && !o.article_id && !o.document_id ? threadBy.get(o.thread_id) : undefined;
+    const put = (href: string, title: string) => out.set(r.id, { href, title: placeNow(o.title!, title) });
+    if (page) put(page.kind === 'post' ? postPath(page.id, page.title) : articlePath(page.id, page.title), page.title);
+    else if (file) put(`/d/${file.id}${o.segment_id ? `#${o.segment_id}` : ''}`, file.title);
+    else if (thread) out.set(r.id, { href: threadPath(thread.slug, thread.id, thread.title), title: thread.title });
   }
   return out;
 }
 
 async function threadCards(viewer: Viewer, rows: ThreadCardRow[]) {
-  const [mine, hrefs] = await Promise.all([
+  const [mine, origins] = await Promise.all([
     votesOf(
       'thread',
       rows.map((r) => r.id),
       voterOf(viewer),
     ),
-    originHrefs(viewer, rows),
+    originsOf(viewer, rows),
   ]);
   return rows.map((t) => ({
     id: t.id,
@@ -328,9 +327,7 @@ async function threadCards(viewer: Viewer, rows: ThreadCardRow[]) {
     author: { id: t.author_id, name: t.author, icon: t.icon },
     ...(isRestricted(viewer, t) ? { restricted: true } : {}),
     // Named only to a reader who may open it, as the thread itself names it.
-    origin: hrefs.has(t.id)
-      ? { type: t.origin.type ?? 'page', title: placeOf(t.origin.title!), href: hrefs.get(t.id)! }
-      : null,
+    origin: origins.has(t.id) ? { type: t.origin.type ?? 'page', ...origins.get(t.id)! } : null,
     created_at: t.created_at,
     last_activity_at: t.last_activity_at,
   }));

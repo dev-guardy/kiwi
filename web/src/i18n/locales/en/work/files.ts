@@ -17,7 +17,7 @@ export const files = {
   'files.chooseFolder': 'Choose a folder',
   'files.capped': 'Only the first {n} files were taken. Add the rest separately.',
   'files.formats': 'Readable: {list}',
-  'files.formats.off': 'Not readable for now, as this server lacks the program that converts them: {list}',
+  'files.formats.off': 'Not readable for now, as this server lacks the program or the service that reads them: {list}',
   'files.formats.all': 'How each format is read',
   'files.formats.text': 'text',
   'files.formats.tables': 'tables',

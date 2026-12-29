@@ -156,6 +156,7 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     statuteTitle: header.rule_no || header.origin ? header.title : undefined,
     modelTitle: profile.title?.value,
     modelConfidence: profile.title?.confidence,
+    titleTells: profile.title?.tells,
     coverSubject: profile.cover_subject?.value,
     describedTitle: profile.described_title?.value,
     supportingText: (profile.title?.segments ?? []).map((o) => segments.find((s) => s.ordinal === o)?.text ?? ''),

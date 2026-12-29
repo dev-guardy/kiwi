@@ -14,10 +14,10 @@
  */
 
 import type { Translate } from '../i18n/index.ts';
-import { kindLabel } from '../ingest/kinds.ts';
+import { kindKey, kindLabel } from '../ingest/kinds.ts';
 import type { ContentStatus } from '../knowledge/status.ts';
 import { esc } from '../util/html.ts';
-import { normName, shownDots } from '../util/text.ts';
+import { asPageTitle, normName, shownDots } from '../util/text.ts';
 import type { PopularPage } from './popular.ts';
 import type { Quoted } from './quoted.ts';
 import { keepTogether } from './typeset.ts';
@@ -211,34 +211,11 @@ export function headerHtml(t: Translate, path: string, { guest = true }: { guest
 
 /* ───────────────────────── the wiki's front page (web/src/pages/WikiHome.tsx) ───────────────────────── */
 
-/** The kinds a source can be given (web/src/util.ts, DOC_TYPES), each with its word. */
-export const SOURCE_KINDS = [
-  'regulation',
-  'law',
-  'guideline',
-  'directive',
-  'analyst report',
-  'research paper',
-  'report',
-  'plan',
-  'slide deck',
-  'minutes',
-  'manual',
-  'training material',
-  'contract',
-  'notice',
-  'form',
-  'letter',
-  'memo',
-  'data table',
-  'press release',
-  'document',
-  'other',
-] as const;
-export const sourceKindWord = (t: Translate, kind: string): string | null =>
-  (SOURCE_KINDS as readonly string[]).includes(kind)
-    ? t(`page.sourceKind.${kind.replace(/ /g, '_') as 'regulation'}`)
-    : null;
+/** A kind the interface has a word for (ingest/kinds.ts), in it. */
+export const sourceKindWord = (t: Translate, kind: string): string | null => {
+  const key = kindKey(kind);
+  return key ? t(key) : null;
+};
 /** What a page across sources is (web/src/util.ts, pageKindLabel). */
 const PAGE_KINDS = [
   'outlook_over_time',
@@ -284,9 +261,10 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
   const { front } = view;
   const num = new Intl.NumberFormat(t.locale);
   const kindWord = (k: string) => (k === 'other' ? t('page.wiki.front.other') : (sourceKindWord(t, k) ?? k));
-  const groupKind = (s: { kinds: string[] }) => {
+  // What a source is, as named where there is no word for it; nothing where nobody has said.
+  const whatIs = (s: { kinds: string[] }) => {
     const named = s.kinds[0] ?? 'document';
-    return sourceKindWord(t, named) && named !== 'document' && named !== 'other' ? named : 'other';
+    return named === 'document' || named === 'other' ? '' : asPageTitle(sourceKindWord(t, named) ?? named);
   };
   const href = (id: string, title: string) => esc(encodeURI(view.articlePath(id, title)));
   const kind = front.kind ?? '';
@@ -333,7 +311,7 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
   const rows = front.sources.length
     ? `<ol class="wiki-rows">${front.sources
         .map((s) => {
-          const what = [kindWord(groupKind(s)), s.issuer, s.rule_no].filter(Boolean).join(' · ');
+          const what = [whatIs(s), s.issuer, s.rule_no].filter(Boolean).join(' · ');
           return (
             `<li class="wiki-row"><span class="wiki-row-kind">${esc(what)}</span><h3><a href="${href(s.id, s.title)}">${keepJoined(s.title)}</a></h3>` +
             (s.summary ? `<p class="wiki-row-dek">${esc(s.summary)}</p>` : '') +

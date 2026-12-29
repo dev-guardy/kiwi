@@ -309,6 +309,35 @@ const tried = (r: ReturnType<typeof openReckoner>, x: Query): Promise<Tried> =>
     (e) => ({ ...x, error: errorMessage(e) }),
   );
 
+/** Cells of those left aside that are given as examples. */
+const ASIDE_SHOWN = 3;
+
+/**
+ * The columns a query names in which something other than one figure or one date is written in some rows: held as
+ * nothing, those rows are in no average, no most and no least of it. "Reckoned from all 503 rows" stood over the mean of
+ * a column of years where 36 rows said "2013 (1888)", and was answered as the mean of all.
+ */
+export function setAside(tables: Iterable<Pick<WholeTable, 'columns' | 'rows' | 'written'>>, query: string): string[] {
+  return [...tables].flatMap((t) =>
+    t.columns.flatMap((c, k) => {
+      if (!c.odd?.length || !query.includes(`"${c.name}"`)) return [];
+      const odd = new Set(c.odd);
+      const n = t.rows.filter(
+        (r, i) => (r[k] ?? null) === null && odd.has(t.written(i, k).replace(/\s+/g, ' ').trim()),
+      ).length;
+      return n
+        ? [
+            prompts.table.result.aside(
+              c.name,
+              n,
+              c.odd.slice(0, ASIDE_SHOWN).map((v) => v.slice(0, VALUE_CHARS)),
+            ),
+          ]
+        : [];
+    }),
+  );
+}
+
 /** What came out, told by source: which table it is reckoned from, over how many rows, and what was left aside. */
 function tell(
   list: Array<{ name: string; source: TableSource; table: WholeTable }>,
@@ -341,9 +370,9 @@ function tell(
           ...(totals ? [t.totals(totals)] : []),
           ...(missing ? [t.missing(missing)] : []),
         ].join(' '),
-        ...done.map(({ says, result }) =>
+        ...done.map(({ sql: query, says, result }) =>
           [
-            says.trim(),
+            [says.trim(), ...setAside(tables, query)].join(' '),
             ...(comesToNothing(result) ? [t.nothing] : []),
             ...(result.rows.length ? [asRows(result)] : []),
             ...(result.total > result.rows.length ? [t.more(result.total, result.rows.length)] : []),

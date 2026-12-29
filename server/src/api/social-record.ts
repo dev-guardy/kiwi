@@ -11,12 +11,11 @@
 
 import { canSee, isRestricted, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
-import { placeOf } from '../social/ask.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
 import type { CommentRow, ThreadRow } from '../social/threads.ts';
 import { RESTRICTED } from './page-record.ts';
 import { postPath, threadPath } from './seo.ts';
-import { commentViews, originHrefs } from './social.ts';
+import { commentViews, originsOf } from './social.ts';
 
 /** A highlight without its marks: the words alone. */
 const unmark = (html: string) =>
@@ -175,6 +174,7 @@ export async function threadRecord(viewer: Viewer, id: string, base: string): Pr
     order by accepted desc, created_at`;
   const views = (await commentViews(viewer, rows, base)).filter((v) => !v.removed && v.body);
   const index = new Map(views.map((v, i) => [v.id, i + 1]));
+  const raised = (await originsOf(viewer, [t])).get(t.id);
   return {
     ref: `thread:${t.id}`,
     url: `${base}${encodeURI(threadPath(t.slug, t.id, t.title))}`,
@@ -186,10 +186,7 @@ export async function threadRecord(viewer: Viewer, id: string, base: string): Pr
     asked: day(t.created_at),
     ...([t, ...rows].some((x) => canSee(viewer, x) && isRestricted(viewer, x)) ? { restricted: true } : {}),
     body: t.body,
-    raised_from:
-      t.origin?.title && (await originHrefs(viewer, [t])).has(t.id)
-        ? { title: placeOf(t.origin.title), quote: t.origin.quote ?? '' }
-        : null,
+    raised_from: raised ? { title: raised.title, quote: t.origin.quote ?? '' } : null,
     answers: views.map((v) => ({
       by: v.author.name ?? PERSON,
       who: v.author.type === 'agent' ? 'agent' : 'person',

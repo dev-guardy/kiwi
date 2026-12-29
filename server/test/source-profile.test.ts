@@ -155,6 +155,17 @@ describe('profile check', () => {
       described_title: { v: '모빌리티 리포트', c: 0.8, s: [1] },
     });
     expect(titled.profile.described_title).toBeUndefined();
+    // One that does not tell which document this is stands with what it is of.
+    const untold = check({
+      title: { v: '수주는 멈추지 않는다', tells: false, c: 0.9, s: [2] },
+      described_title: { v: '모빌리티 리포트', c: 0.8, s: [1] },
+    });
+    expect(untold.profile.title).toMatchObject({ value: '수주는 멈추지 않는다', tells: false });
+    expect(untold.profile.described_title?.value).toBe('모빌리티 리포트');
+    // A title that no line holds is the model's own words: what the file is, where nothing else says it.
+    const own = check({ title: { v: '구별 견인 대수', c: 0.9, s: [1] } });
+    expect(own.profile.title).toBeUndefined();
+    expect(own.profile.described_title?.value).toBe('구별 견인 대수');
   });
 
   it('keeps a stated relation only with the quoted passage', () => {
@@ -449,6 +460,48 @@ describe('a title that says only what kind of a document it is', () => {
     expect(chosen('등대 유리를 닦는 법', '등대 유리 청소')).toBe('등대 유리를 닦는 법');
   });
 
+  it('stands after what the document is of where the model says that it does not tell', () => {
+    const untold = (modelTitle: string, describedTitle: string) =>
+      chooseTitle({
+        modelTitle,
+        titleTells: false,
+        modelConfidence: 0.9,
+        describedTitle,
+        supportingText: [],
+        cover: cover(modelTitle),
+        hints: [],
+        filename: 'a.pdf',
+      }).title;
+    expect(untold('The harbour at night', 'Garam Shipping, letter to shareholders 2025')).toBe(
+      'Garam Shipping, letter to shareholders 2025: The harbour at night',
+    );
+    expect(untold('Highlights of the handling information', 'LUMENOR (lamp oil)')).toBe(
+      'LUMENOR (lamp oil): Highlights of the handling information',
+    );
+    expect(untold('User manual', 'Garam GR-100')).toBe('User manual (Garam GR-100)');
+    // What says it again is said once.
+    expect(untold('표준 계약서(정규직)', '표준 계약서 (정규직, 계약직, 시간제)')).toBe(
+      '표준 계약서 (정규직, 계약직, 시간제)',
+    );
+  });
+
+  it('is what a web page is called, without the names of its site behind the bars', () => {
+    const page = (modelTitle: string, describedTitle?: string) =>
+      chooseTitle({
+        modelTitle,
+        ...(describedTitle ? { titleTells: false, describedTitle } : {}),
+        modelConfidence: 0.9,
+        supportingText: [],
+        cover: cover(modelTitle, 'Closed on Mondays'),
+        hints: [],
+        filename: 'a.html',
+      }).title;
+    expect(page('Opening hours | Garam Library | Services | Garam City')).toBe('Opening hours – Garam Library');
+    expect(page('Syllabus | Lamps and Lenses | Garam College', 'GC 101 Lamps and Lenses')).toBe(
+      'GC 101 Lamps and Lenses: Syllabus',
+    );
+  });
+
   it('is cut to the printed lines it begins with where it runs on into the text', () => {
     const lines = ['LUMENOR lamps', 'for harbour use', 'Lit since 1926'];
     const text =
@@ -597,6 +650,26 @@ describe('the subject the cover prints, in front of the headline', () => {
         from: 'model',
       }),
     ).toBe(true);
+  });
+
+  it('leaves a headline that names the subject and says more, whatever is printed larger under it', () => {
+    const brief: CoverLine[] = [
+      { text: 'Lumenor | Lumenor 5 Product Brief' },
+      { text: 'Lumenor 5' },
+      { text: 'Published November 2026', scale: 1.8 },
+    ];
+    const o = { supportingText: [], cover: brief, hints: [], filename: 'x.pdf' };
+    expect(chooseTitle({ ...o, modelTitle: 'Lumenor 5 Product Brief', coverSubject: 'Lumenor 5' }).title).toBe(
+      'Lumenor 5 Product Brief',
+    );
+  });
+
+  it('takes a line under the heading for no subject, where the file marks headings and gives no sizes', () => {
+    const book: CoverLine[] = [{ text: 'The Lantern Keeper', heading: 1 }, { text: 'A Fable' }, { text: 'by R. Vale' }];
+    const o = { supportingText: [], cover: book, hints: [], filename: 'x.epub' };
+    expect(chooseTitle({ ...o, modelTitle: 'The Lantern Keeper', coverSubject: 'A Fable' }).title).toBe(
+      'The Lantern Keeper',
+    );
   });
 
   it('keeps a subject only when a line of the cover prints it', () => {

@@ -17,6 +17,7 @@ import { useT } from '../i18n';
 import { useRead } from '../reads';
 import { wikiRead } from '../routes';
 import { DOC_TYPES, fmtNum, pageKindLabel } from '../util';
+import { kindName } from './source/words';
 import '../social.css';
 
 interface Source {
@@ -128,7 +129,7 @@ export function WikiHomePage() {
             ) : (
               <ol className="wiki-rows" key={kind} aria-busy={stale || undefined}>
                 {more.sources.map((s) => (
-                  <SourceRow key={s.id} source={s} kind={kindWord} />
+                  <SourceRow key={s.id} source={s} />
                 ))}
               </ol>
             )}
@@ -276,9 +277,9 @@ function Across({ pages }: { pages: WikiFront['across'] }) {
 
 /** A source as the list shows it: what it is, its name, what it says, and who wrote its page last. The name's link
  *  covers the row; the agent's opens the agent's card, where the reader is. */
-function SourceRow({ source: s, kind }: { source: Source; kind: (k: string) => string }) {
+function SourceRow({ source: s }: { source: Source }) {
   const t = useT();
-  const what = [kind(groupKind(s)), s.issuer, s.rule_no].filter(Boolean).join(' · ');
+  const what = [whatIs(t, s), s.issuer, s.rule_no].filter(Boolean).join(' · ');
   return (
     <li className="wiki-row">
       <span className="wiki-row-kind">{what}</span>
@@ -303,10 +304,12 @@ function SourceRow({ source: s, kind }: { source: Source; kind: (k: string) => s
   );
 }
 
-/** The kind a source is listed under: its first, when the vocabulary has a word for it. */
-function groupKind(s: Source): string {
+/** What a source is, as named where there is no word for it; nothing where nobody has said. */
+function whatIs(t: ReturnType<typeof useT>, s: Source): string {
   const named = s.kinds[0] ?? 'document';
-  return DOC_TYPES[named] && named !== 'document' && named !== 'other' ? named : 'other';
+  if (named === 'document' || named === 'other') return '';
+  const word = kindName(t, named);
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /** The kinds of source, each narrowing the list to it; the one chosen is marked. On a wide screen down the side; on a

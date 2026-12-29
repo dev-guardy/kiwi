@@ -3,6 +3,7 @@
  * markWeak): a results page folds them away. Where nothing answers well, nothing is folded.
  */
 import { describe, expect, it } from 'vitest';
+import { lettersAlike } from '../src/search/query.ts';
 import { markWeak } from '../src/search/results.ts';
 
 type Hit = { id: string; relevance?: number; exact?: boolean; named?: true; weak?: true };
@@ -26,5 +27,18 @@ describe('weak results', () => {
 
   it('leave results the reranker did not judge as they are', () => {
     expect(markWeak([hit('a', 0.9), hit('unjudged')]).some((h) => h.weak)).toBe(false);
+  });
+});
+
+describe('a title offered where a search found little', () => {
+  it('is made of the same letters as the search, and not merely long enough to have them', () => {
+    expect(lettersAlike('당직근무표 규정', '당직 근무 규정')).toBe(true);
+    expect(lettersAlike('Harbor moorring fees', 'Harbour mooring fees')).toBe(true);
+    expect(
+      lettersAlike(
+        'What is the capital of France?',
+        'Dissenting Opinion of the Harbour Board: The Rationale of the Capital Plan and the Majority’s Answer',
+      ),
+    ).toBe(false);
   });
 });

@@ -26,6 +26,9 @@ export interface TablePassage {
 }
 
 export type Cell = string | number | null;
+/** What the figures of a column are (meant.ts): added up they mean something; only their average does; they say which one. */
+export type Means = 'total' | 'level' | 'which';
+
 export interface Column {
   name: string;
   type: 'text' | 'number' | 'date';
@@ -37,6 +40,8 @@ export interface Column {
   odd?: string[];
   /** What the sources call it, where that is another word: asked for by it, it is this column that is meant. */
   called?: string[];
+  /** What its figures are, where a model has said (meant.ts). */
+  means?: Means;
 }
 export interface WholeTable {
   /** The name of its sheet; nothing where it has none. */
@@ -293,8 +298,15 @@ const DATE =
 const NOTHING = /^(?:[-–—~.·]|n\/?a|없음|해당\s?없음|미정|미상|〃)$/i;
 /** A column is of numbers, or of dates, where so many of its cells are: the others are remarks. */
 const OF_A_KIND = 0.9;
-/** A code and no quantity: it begins with a naught, or is as long as no amount is. */
-const CODE = /^(?:0\d|\d{13,}$)/;
+/** A code and no quantity: it begins with a naught, or a column of them is as long as few amounts are and all of one length. */
+const PADDED = /^0\d/;
+const LONG = /^\d{13,}$/;
+const areCodes = (cells: string[]): boolean => {
+  if (cells.some((c) => PADDED.test(c))) return true;
+  // The output of a country in its own money, or a budget in won, runs to fifteen digits, and to eleven a row below.
+  const long = cells.filter((c) => LONG.test(c));
+  return long.length > 0 && long.length >= cells.length * OF_A_KIND && new Set(long.map((c) => c.length)).size === 1;
+};
 
 /** A number that names a column: a year, a month, a quarter ("2024", "3월", "1분기", "2차"). */
 const NAMING = /^(?:(?:19|20)\d{2}|\d{1,2}\s?(?:년도?|월|분기|차|주|일|회|학년|반))$/;
@@ -364,9 +376,10 @@ function readColumn(held: string[]): ReadColumn {
     { type: 'date' as const, read: dateOf(filled) },
     { type: 'number' as const, read: numberOf(said.some((c) => c.startsWith('▼'))) },
   ];
+  const codes = areCodes(filled);
   if (filled.length)
     for (const { type, read } of kinds) {
-      if (type === 'number' && filled.some((c) => CODE.test(c))) continue;
+      if (type === 'number' && codes) continue;
       const units = new Map<string, number>();
       let n = 0;
       for (const c of filled) {

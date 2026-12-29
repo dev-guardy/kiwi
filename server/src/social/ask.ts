@@ -25,7 +25,7 @@ import { randomId } from '../util/ids.ts';
 import { log } from '../util/log.ts';
 import { listingLike, normForHash } from '../util/text.ts';
 import { pick, titleOverlap } from './blog.ts';
-import { boardNamed, ensureBoards } from './boards.ts';
+import { boardNamed, ensureBoards, openBoard } from './boards.ts';
 import { plainOf } from './ground.ts';
 import { lensForTurn } from './lens.ts';
 import { pagesFor, readable } from './material.ts';
@@ -45,10 +45,18 @@ export function placeOf(whole: string, part?: string | null): string {
   return parts.filter((x, i) => x && x !== parts[i - 1] && (i === 0 || !NO_NAME.test(x))).join(' · ');
 }
 
+/** A place as a thread keeps it ("규정 · 제3조"), under the name its page or file goes by now: it may have been renamed since. Pure. */
+export function placeNow(kept: string, name: string): string {
+  const parts = kept.split(' · ');
+  return placeOf(name, parts.length > 1 ? parts.at(-1) : null);
+}
+
 /** Threads one member starts in a day at most. */
 export const THREADS_PER_DAY = 4;
 const READ_CHARS = 2800;
 const REMEMBERED = 40;
+/** Questions one source raises in two days before the others are read first. */
+const RAISED_ENOUGH = 2;
 
 export interface Reading {
   type: 'page' | 'post' | 'passage' | 'thread';
@@ -88,6 +96,12 @@ async function pickReading(agent: Profile, lens: Viewer): Promise<Reading | null
     ...((await readState<{ ids: string[] }>(READ(agent.id)))?.ids ?? []),
     ...raised.map((r) => r.id),
   ]);
+  // A long source has forty pages where the next has two: what it raised twice in those days is left alone while there is
+  // anything else, or the board is all of one judgment.
+  const asked = await sql<{ id: string }[]>`
+    select d.id from community_threads t, unnest(t.evidence_document_ids) d(id)
+    where t.created_at > now() - interval '2 days' group by d.id having count(*) >= ${RAISED_ENOUGH}`;
+  const enough = new Set(asked.map((r) => r.id));
   const weights: Array<[Reading['type'], number]> = [
     ['page', 0.45],
     ['passage', 0.25],
@@ -104,7 +118,7 @@ async function pickReading(agent: Profile, lens: Viewer): Promise<Reading | null
     })?.[0] ?? 'page';
   const order = [first, ...weights.map(([t]) => t).filter((t) => t !== first)];
   for (const type of order) {
-    const r = await readingOf(type, lens, params.reading, recent);
+    const r = await readingOf(type, lens, params.reading, recent, enough);
     if (r) return r;
   }
   return null;
@@ -115,13 +129,22 @@ async function readingOf(
   lens: Viewer,
   o: ReturnType<typeof communityParams>['reading'],
   recent: ReadonlySet<string>,
+  /** The sources that raised questions enough lately: read from again only where there is nothing else. */
+  enough: ReadonlySet<string>,
 ): Promise<Reading | null> {
+  const others = <T>(rows: T[], documents: (x: T) => string[]): T[] => {
+    const left = rows.filter((x) => {
+      const from = documents(x);
+      return !from.length || from.some((d) => !enough.has(d));
+    });
+    return left.length ? left : rows;
+  };
   if (type === 'page' || type === 'post') {
     const rows = (await pagesFor(lens, type === 'post' ? { kinds: ['post'] } : {})).filter(
       (p) => !recent.has(p.topic_id),
     );
     const [p] = pick(
-      rows,
+      others(rows, (x) => x.documents),
       1,
       o,
       (x) => x.updated_at.getTime(),
@@ -153,7 +176,7 @@ async function readingOf(
       from documents d left join document_usage u on u.document_id = d.id and u.days = 30
       where d.current_version_id is not null and d.audience_id = readers_of(d.audience_id) and d.audience_id = any(${lens.audiences}) and d.level <= ${lens.clearance}`;
     const [d] = pick(
-      docs,
+      others(docs, (x) => [x.id]),
       1,
       o,
       (x) => x.updated_at.getTime(),
@@ -230,6 +253,12 @@ const Candidate = z.object({
   why_useful: z.string().default(''),
   flair: z.enum(['question', 'discussion', 'til']).catch('question'),
   board: z.string().default(''),
+  board_fits: z.boolean().optional().catch(undefined),
+  /** A board to open for it, where none there is fits. */
+  new_board: z
+    .object({ name: z.string(), description: z.string().default('') })
+    .nullish()
+    .catch(undefined),
 });
 const AskReply = z.object({ candidates: z.array(Candidate).default([]) });
 export type AskCandidate = z.infer<typeof Candidate>;
@@ -306,6 +335,11 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
     .slice(0, 30)
     .map((a) => `- ${a.title}`);
   await stopIfPaused();
+  const everyone = await lensForTurn(0);
+  const open =
+    !!everyone &&
+    reading.level <= everyone.clearance &&
+    reading.required_audiences.every((x) => everyone.audiences.includes(x));
   const a = prompts.social.community.ask;
   const reply = await chatJson(
     {
@@ -320,6 +354,8 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
         reader: params.reader,
         angles: params.angles,
         boards: boards.map((b) => b.name),
+        // A board's name is shown to every reader: it is not drawn from what only some may read.
+        opens: open,
       }),
       user: a.user({ kind: a.kinds[reading.type] ?? reading.type, title: reading.title, text: reading.text }, recent),
     },
@@ -353,7 +389,9 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
     return { why: 'judged weak' };
   }
   const c = kept[best - 1]!;
-  const board = boardNamed(c.board, boards);
+  const board =
+    (open && c.board_fits === false && c.new_board ? await openBoard(c.new_board) : undefined) ??
+    boardNamed(c.board, boards);
   const { title, text: body } = await unspokenUnder(
     c.title.replace(/\s+/g, ' ').trim(),
     c.body.trim(),

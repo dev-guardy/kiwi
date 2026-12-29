@@ -1,7 +1,7 @@
 import { isSlidePlace, words } from '../content/index.ts';
 import type { Figure, Line, ParsedFile, Records } from '../parse/types.ts';
 import { AROUND_CHARS, isRegister, tallyOf } from '../tables/tally.ts';
-import { GAP, PART, SHEETS, wholeTables } from '../tables/whole.ts';
+import { GAP, type Means, PART, SHEETS, type WholeTable, wholeTables } from '../tables/whole.ts';
 import { shortHash } from '../util/ids.ts';
 import { linesAbove, overLine, saidAgain } from '../util/items.ts';
 import { headRows, rowsAbove } from '../util/table.ts';
@@ -117,6 +117,8 @@ export interface Segmented {
   tokens: number;
   /** The first segment cut by the statute grammar (its ordinal), or null when the document has no articles. */
   statuteFrom: number | null;
+  /** Its tables too long to be read, each told by a tally. */
+  registers: WholeTable[];
 }
 
 const DIVISION_RANK: Record<string, number> = { 편: 0, 장: 1, 절: 2, 관: 3 };
@@ -2122,13 +2124,17 @@ function recordPassages(records: Records): SegmentDraft[] {
  * A spreadsheet's passages with the tally of each register before its rows (tables/tally.ts), and those rows set aside to be
  * found: nothing is written from them. A passage with more in it than rows (another table, a page of text) stays as it is.
  */
-function withTallies(cut: SegmentDraft[]): SegmentDraft[] {
+function withTallies(
+  cut: SegmentDraft[],
+  means: ReadonlyMap<string, Means> = new Map(),
+): { cut: SegmentDraft[]; registers: WholeTable[] } {
   const tables = wholeTables(
     cut.map((s, i) => ({ segment_id: String(i), label: s.label, page: s.page_start ?? null, text: s.text })),
     words.parse.rowsLeftOut,
   );
   const registers = tables.filter(isRegister);
-  if (!registers.length) return cut;
+  if (!registers.length) return { cut, registers };
+  for (const c of registers.flatMap((t) => t.columns)) if (means.has(c.name)) c.means = means.get(c.name)!;
   const mixed = new Set(tables.filter((t) => !registers.includes(t)).flatMap((t) => [...t.passages]));
   const out = cut.map((s) => [s]);
   const aroundOf = (i: number) => {
@@ -2158,7 +2164,7 @@ function withTallies(cut: SegmentDraft[]): SegmentDraft[] {
     );
     out[at[0]!]!.unshift({ ...seg, material: true });
   });
-  return out.flat();
+  return { cut: out.flat(), registers };
 }
 
 /** The share of steps between a regulation's articles that go up by one, at the least. */
@@ -2252,7 +2258,11 @@ const partsOf = (lines: CutLine[], slides: boolean): CutLine[] => {
   return asked === lines && !slides ? byClauses(lines) : asked;
 };
 
-export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {}): Segmented {
+export function segmentFile(
+  parsed: ParsedFile,
+  /** `means`: what the columns of figures of its registers are, by their names (tables/meant.ts). */
+  opts: { maxTokens?: number; means?: ReadonlyMap<string, Means> } = {},
+): Segmented {
   const maxTokens = opts.maxTokens ?? 1800;
   const pageParts = partNames(parsed.pageParts);
   const header = readHeader(parsed.lines, parsed.titleHint);
@@ -2318,8 +2328,8 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
     const last = cut.findLastIndex((s) => s.page_start === records.page);
     cut.splice(last === -1 ? cut.length : last + 1, 0, ...recordPassages(records));
   }
-  const whole = SHEETS.includes(parsed.format) ? withTallies(cut) : cut;
-  const unique = withFigures(whole)
+  const whole = SHEETS.includes(parsed.format) ? withTallies(cut, opts.means) : { cut, registers: [] };
+  const unique = withFigures(whole.cut)
     .flatMap((s) => {
       const rule = ruleOf(s.key);
       const before = seen.get(s.norm_hash);
@@ -2349,5 +2359,6 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
     segments,
     tokens: segments.reduce((n, s) => n + s.tokens, 0),
     statuteFrom: statuteFrom === -1 ? null : statuteFrom,
+    registers: whole.registers,
   };
 }

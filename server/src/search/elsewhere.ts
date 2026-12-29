@@ -23,15 +23,23 @@ const WAITED_MS = 6000;
 
 const Reply = z.object({ searches: z.array(z.string()).max(6) });
 
-/** Other searches for what `question` asks, or none where the model has none to offer or does not say in time. */
-export async function otherWords(question: string, searched: string[], titles: string[]): Promise<string[]> {
+/**
+ * Other searches for what `question` asks, or none where the model has none to offer or does not say in time. `written`:
+ * what the sources are written in, by name: asked in another language, it is looked for in theirs.
+ */
+export async function otherWords(
+  question: string,
+  searched: string[],
+  titles: string[],
+  written: string[] = [],
+): Promise<string[]> {
   try {
     const reply = await withinTime(
       chatJson(
         {
           purpose: 'search.plan',
           system: prompts.elsewhere.system,
-          user: prompts.elsewhere.user(question, [...new Set(titles)].slice(0, TITLES)),
+          user: prompts.elsewhere.user(question, [...new Set(titles)].slice(0, TITLES), written),
           maxTokens: 200,
           temperature: 0.2,
         },

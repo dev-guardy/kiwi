@@ -259,6 +259,11 @@ describe('an answer that says there is none', () => {
     expect(await ask([near, NONE])).toMatchObject({ shown: near, empty: false });
   });
 
+  it('is no answer where all it goes on to is what the sources are about instead', async () => {
+    const other = '찾은 자료에는 이 질문에 대한 내용이 없다. 자료는 등대 점등과 항만 요금을 다룰 뿐이다.';
+    expect(await ask([other, other])).toMatchObject({ shown: '', empty: true });
+  });
+
   it('is told of a figure that stands nowhere as it was written, so that the number of a paragraph can be left out', async () => {
     const a = await ask(['제10항에 따라 5권이다[1].', '5권이다[1].']);
     expect(a).toMatchObject({ shown: '5권이다[1].', again: true });

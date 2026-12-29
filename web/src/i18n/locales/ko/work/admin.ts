@@ -483,6 +483,8 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.purpose.profile': '자료 프로필',
   'admin.purpose.relate': '자료 관계',
   'admin.purpose.records': '기록 읽기',
+  'admin.purpose.columns': '표의 숫자 열 구분',
+  'admin.purpose.people': '사람·날짜 읽기',
   'admin.purpose.vision': '그림 읽기',
   'admin.purpose.conflicts': '불일치 찾기',
   'admin.purpose.ahead': '함께 쓰는 자료 미리 읽기',

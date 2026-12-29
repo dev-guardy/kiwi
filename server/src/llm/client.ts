@@ -97,6 +97,7 @@ export function stageOf(purpose: string): Stage {
     purpose === 'ingest.profile' ||
     purpose === 'ingest.relate' ||
     purpose === 'ingest.records' ||
+    purpose === 'ingest.columns' ||
     purpose === 'ingest.people' ||
     purpose === 'drive.file' ||
     purpose === 'drive.arrange'

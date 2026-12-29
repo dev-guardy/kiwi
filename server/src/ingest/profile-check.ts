@@ -47,14 +47,15 @@ export interface Scope {
 
 export interface StoredProfile {
   kinds: Array<StoredField<string>>;
-  title?: StoredField<string>;
+  /** `tells: false`: who sees only this title in a list does not know what the document is about ("Highlights"). */
+  title?: StoredField<string> & { tells?: false };
   /**
    * The one subject the cover prints apart from the headline (a company with its code, a
    * product, an organisation), as printed there; shown in front of the headline. Never inferred:
    * kept only when a line of the cover holds it.
    */
   cover_subject?: StoredField<string>;
-  /** For a source that gives itself no title (a data file, an untitled note): what it holds, in the model's words. Never shown as printed. */
+  /** For a source that gives itself no title, or one that does not tell what it is of: what it is, in the model's words. Never shown as printed. */
   described_title?: StoredField<string>;
   languages?: StoredField<string[]>;
   issuer?: StoredField<string>;
@@ -267,17 +268,18 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
   profile.title = asField(
     keep('title', r.title, shapes.text(200), (v, texts) => writtenIn(v.v, [...texts, ...input.cover])),
   );
+  if (profile.title && (r.title as { tells?: unknown }).tells === false) profile.title.tells = false;
   // The subject goes in front of the headline only as the cover prints it: never from the passages, never a guess.
   if (profile.title)
     profile.cover_subject = asField(
       keep('cover_subject', r.cover_subject, shapes.text(80), (v) => onCover(v.v, input.cover)),
     );
   // A description is the model's own words, so it is not looked for in the source; it stands only where no title does.
-  // A title that says only what kind of a document it is stands with what the model says it is of (cover.ts, chooseTitle).
-  if (!profile.title || namesOnlyItsKind(profile.title.value))
-    profile.described_title = asField(
-      keep('described_title', r.described_title, shapes.text(80), (v) => ofNobody(v.v)),
-    );
+  // A title that does not tell which document this is stands with what the model says it is of (cover.ts, chooseTitle).
+  // Nor is a title that no line of the source holds lost where there is no description: it is one ("GDP by country").
+  const described = (raw: unknown) => asField(keep('described_title', raw, shapes.text(120), (v) => ofNobody(v.v)));
+  if (!profile.title || profile.title.tells === false || namesOnlyItsKind(profile.title.value))
+    profile.described_title = described(r.described_title) ?? (profile.title ? undefined : described(r.title));
   const languages = keep('languages', r.languages, shapes.list(8, 6), (v) =>
     v.v.every((l) => /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(l)),
   );

@@ -41,7 +41,7 @@ import { type ProfileSegment, readingOf } from './profile-reading.ts';
 export type { ProfileSegment, StoredProfile };
 
 /** Raise when the instructions or the reading change in a way that should read editions again. */
-export const PROFILE_PROMPT = 'profile-3';
+export const PROFILE_PROMPT = 'profile-4';
 const PURPOSE = 'ingest.profile';
 const REPLY_TOKENS = 3000;
 

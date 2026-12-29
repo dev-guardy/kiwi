@@ -492,6 +492,8 @@ export const admin = {
   'admin.purpose.profile': 'Source profile',
   'admin.purpose.relate': 'Relations between sources',
   'admin.purpose.records': 'Reading records',
+  'admin.purpose.columns': 'Telling columns of figures apart',
+  'admin.purpose.people': 'Reading people and dates',
   'admin.purpose.vision': 'Reading figures',
   'admin.purpose.conflicts': 'Finding disagreements',
   'admin.purpose.ahead': 'Reading shared sources ahead',

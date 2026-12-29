@@ -36,6 +36,12 @@ describe('other words for a question', () => {
     expect(JSON.stringify(server.asked.at(-1)!.body).split('가람 등대 보고서')).toHaveLength(2);
   });
 
+  it('are asked for with the languages the sources are written in', async () => {
+    reply = '{"searches": ["lamplighters"]}';
+    expect(await otherWords('кто такие фонарщики', [], [], ['English', 'German'])).toEqual(['lamplighters']);
+    expect(JSON.stringify(server.asked.at(-1)!.body)).toContain('English, German');
+  });
+
   it('are none where the model says none, or nothing that can be read', async () => {
     reply = '{"searches": []}';
     expect(await otherWords('등대는 언제 켜?', [], [])).toEqual([]);

@@ -11,9 +11,9 @@
 import { Hono } from 'hono';
 import { fullest, restrictedIn, SHOWN, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
+import { DOCUMENT_KINDS } from '../ingest/kinds.ts';
 import { viewerScope } from '../search/acl-filter.ts';
 import { keptByScope } from '../util/scoped.ts';
-import { SOURCE_KINDS } from './app-markup.ts';
 import type { Env } from './context.ts';
 import { served } from './kept.ts';
 import { visible } from './views.ts';
@@ -80,7 +80,7 @@ const MORE = 48;
 const CONCEPTS = 18;
 const ACROSS = 12;
 /** Kinds named at most; the smallest, and kinds the vocabulary has no word for, are "other" together. */
-const KINDS_SHOWN = 6;
+const KINDS_SHOWN = 10;
 /** A summary is shown in a line or two: no more of it is sent. */
 const SUMMARY_CHARS = 240;
 
@@ -90,7 +90,7 @@ const STALE_MS = 10 * 60_000;
 
 /** The kind a source is counted under: its own, when the vocabulary has a word for it. */
 const kindNamed = (kind: string | null): string =>
-  kind && (SOURCE_KINDS as readonly string[]).includes(kind) && kind !== 'document' ? kind : 'other';
+  kind && (DOCUMENT_KINDS as readonly string[]).includes(kind) ? kind : 'other';
 
 /**
  * The kinds of source, the largest first and "other" last, and for each kind there is the one it is shown under. Pure.
