@@ -372,7 +372,9 @@ export function actors({ units, roles, role, people, byName, names, posts: p, ho
   /** Everybody of the name in what is said: as it is written elsewhere, or as they may be called ("Bob Smith" of Robert Smith). */
   function allCalled(said: string): Person[] {
     const words = wordsSaid(said);
-    const whole = byName.get(folded(said)) ?? names.like(said).flatMap((n) => byName.get(folded(n.name)) ?? []);
+    // A family's name alone is anybody's of the family, but for those who are present (byFamily).
+    const like = () => names.like(said).filter((n) => n.as !== 'family');
+    const whole = byName.get(folded(said)) ?? like().flatMap((n) => byName.get(folded(n.name)) ?? []);
     if (whole.length) return [...new Set(whole)];
     for (let n = NAME_WORDS; n > 0; n--) {
       const runs = words.map((_, i) => words.slice(i, i + n)).filter((r) => r.length === n);

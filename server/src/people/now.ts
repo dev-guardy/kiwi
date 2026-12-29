@@ -49,10 +49,15 @@ export function stands(
 ): Stand[] {
   const now = time(today)!;
   const dated = person.places.map((place) => ({ place, at: time(dayOf(sources.get(place.row.document_id))) }));
+  // Whom an order of next month moves is where it says they were until then.
+  const ordered = new Set(
+    person.places.flatMap(({ row }) => (row.said.from && time(row.said.from)! > now ? [row.document_id] : [])),
+  );
+  const left = ({ row: { document_id, said } }: Place) => said.state === 'past' && !ordered.has(document_id);
   // An order counts from its day; a list, as of its own.
   const held = dated.filter(({ place }) => {
-    const { from, until, state } = place.row.said;
-    return state !== 'past' && !(from && time(from)! > now) && !(until && time(until)! <= now);
+    const { from, until } = place.row.said;
+    return !left(place) && !(from && time(from)! > now) && !(until && time(until)! <= now);
   });
   const newest = Math.max(
     ...held.map((h) => (h.place.row.said.from ? Math.max(h.at ?? 0, time(h.place.row.said.from)!) : (h.at ?? 0))),
@@ -65,20 +70,20 @@ export function stands(
   );
   const mine = new Set(person.places.map((p) => p.row.document_id));
   return dated.map(({ place, at }): Stand => {
-    const { from, until, state } = place.row.said;
+    const { from, until } = place.row.said;
     if (from && time(from)! > now) return { place, when: 'next' };
-    if (state === 'past' || (until && time(until)! <= now)) return { place, when: 'past' };
+    if (left(place) || (until && time(until)! <= now)) return { place, when: 'past' };
     const older = at !== null && at < newest - SAME_TIME * DAY;
     if (older && !(place.unit && beside(place.unit)) && !latest.some((l) => near(l.place.unit, place.unit)))
       return { place, when: 'past' };
     // A newer list of the very unit that does not have them.
-    const left =
+    const missing =
       place.unit &&
       at !== null &&
       covers(place.unit).some(
         (c) => !mine.has(c.document_id) && time(c.date)! > Math.max(at, newest) + SAME_TIME * DAY,
       );
-    return { place, when: left ? 'past' : 'now' };
+    return { place, when: missing ? 'past' : 'now' };
   });
 }
 

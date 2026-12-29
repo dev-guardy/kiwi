@@ -404,7 +404,7 @@ const LEAST = 0.45;
 /** From here on a word is taken to be meant so, and guesses at it are not made. */
 const PLAIN = 0.9;
 /** How well a name fits that is typed otherwise than it is written. */
-const MEANT_AS: Record<Alike, number> = { same: EXACT, middle: 0.97, form: 0.95, initial: PLAIN };
+const MEANT_AS: Record<Alike, number> = { same: EXACT, middle: 0.97, form: 0.95, initial: PLAIN, family: 0.85 };
 /** "R. Smith" */
 const INITIALS = /^(?:\p{L}\.?\s+)+\p{L}{2,}/u;
 

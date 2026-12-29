@@ -6,11 +6,11 @@
 import { atOnce, type Steps } from '../util/in-turns.ts';
 import { numbersOf } from '../util/phone.ts';
 import { type Decided, type Maybe, type Mention, peopleOf } from './identity.ts';
-import { type Forms, folded, type Names, namesOf, unspread } from './names.ts';
-import { bareOf } from './posts.ts';
+import { type Forms, folded, inFull, type Names, namesOf, unspread } from './names.ts';
+import { asHeld, bareOf, tellsOf, type Written } from './posts.ts';
 import type { Duty, RoleSaid, Seat, UnitSaid } from './said.ts';
 import { joins, plain, wordsOf } from './short.ts';
-import { type Unit, unitsFound } from './units.ts';
+import { type Unit, type UnitsFound, unitsFound } from './units.ts';
 import { actors, briefly } from './whom.ts';
 
 export type Row = { id: string; document_id: string } & (
@@ -90,15 +90,22 @@ export const resolve = (...given: Given): Resolved => atOnce(resolving(...given)
 /** The same in steps, for a server that has others to answer meanwhile. */
 export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: Given): Steps<Resolved> {
   const seats = rows.filter((r): r is SeatRow => r.kind === 'seat');
+  const met = new Set(seats.flatMap((r) => (r.said.listed && r.said.person ? [named(r)] : [])));
   const names = namesOf(
-    seats.flatMap(({ said: { person, also } }) => (person ? [{ name: person, also }] : [])),
+    seats.flatMap((r) => {
+      const { person, also, listed } = r.said;
+      if (!person) return [];
+      const again = !listed && met.has(named(r));
+      met.add(named(r));
+      return [{ name: person, also, again }];
+    }),
     forms,
   );
   const posts = new Set(seats.flatMap((r) => (r.said.post && pathOf(r.said) === r.said.units ? [r.said.post] : [])));
   const issued = new Map(
     [...sources.values()].map((s) => [s.id, { date: s.date ?? '', told: plain(`${s.issuer ?? ''} ${s.title}`) }]),
   );
-  const placed = seats.map((r) => ({
+  const said = seats.map((r) => ({
     document_id: r.document_id,
     units: pathOf(r.said),
     person: r.said.person && names.group(r.said.person),
@@ -112,7 +119,7 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
       : [],
   );
   yield;
-  const first = yield* unitsFound(placed, told, posts, issued, parts);
+  const first = yield* unitsFound(said, told, posts, issued, parts);
   const brief = briefly(first, [
     ...[...sources.values()].flatMap((s) => s.issuer ?? []),
     ...rows
@@ -120,16 +127,10 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
       .flatMap((x) => x ?? []),
   ]);
   yield;
-  const units = brief.length ? yield* unitsFound(placed, [...told, ...brief], posts, issued, parts) : first;
+  const units = brief.length ? yield* unitsFound(said, [...told, ...brief], posts, issued, parts) : first;
 
-  const places = new Map<string, Place>();
   const written = { posts: new Map([...posts].map((p) => [plain(p), p])), parts, joins };
-  for (const row of seats) {
-    const { unit, post: told } = units.at(pathOf(row.said), row.document_id, row.said.post);
-    const post = row.said.units.length ? (row.said.post ?? told) : (told ?? row.said.post);
-    places.set(row.id, { row, unit, post, bare: post && bareOf(post, unit, written) });
-    yield;
-  }
+  const places = yield* placed(seats, units, written);
   const homes = new Map<string, Set<Unit>>();
   for (const p of places.values())
     if (p.unit) homes.set(p.row.document_id, (homes.get(p.row.document_id) ?? new Set()).add(p.unit));
@@ -163,6 +164,7 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
       listed: p.row.said.listed,
       pictured: !!sources.get(p.row.document_id)?.pictured,
       name: p.row.said.person!,
+      past: p.row.said.state === 'past',
       unit: p.unit,
       home: homes.get(p.row.document_id) ?? new Set(),
       rank: p.row.said.rank,
@@ -186,7 +188,10 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
       const n = unspread(m.name);
       names.set(n, (names.get(n) ?? 0) + 1);
     }
-    const name = [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0];
+    // By their own name, however often a text goes on with the family's alone.
+    const name = [...names].sort(
+      (a, b) => Number(inFull(b[0])) - Number(inFull(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0]),
+    )[0]![0];
     const own = g.map((m) => places.get(m.id)!);
     for (const p of own) for (const a of p.row.said.also.map(unspread)) if (!names.has(a)) names.set(a, 0);
     return { key: `${plain(name)}|${own.map((p) => p.unit?.key ?? '').sort()[0]}`, name, names, places: own };
@@ -264,6 +269,38 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
     meant,
     open,
   };
+}
+
+/** Where each seat is: its unit, and its post as that unit has it written. */
+function* placed(seats: readonly SeatRow[], units: UnitsFound, written: Written): Steps<Map<string, Place>> {
+  const sat: Array<{ row: SeatRow; document_id: string; unit: Unit | null; post: string | null }> = [];
+  for (const row of seats) {
+    const { unit, post: told } = units.at(pathOf(row.said), row.document_id, row.said.post);
+    const post = row.said.units.length ? (row.said.post ?? told) : (told ?? row.said.post);
+    sat.push({ row, document_id: row.document_id, unit, post });
+    yield;
+  }
+  const places = new Map<string, Place>();
+  const held = asHeld(sat);
+  // A text of a court's has the "Secretary of Commerce" now under the court and now under Commerce: where the title tells
+  // which of the two it is of, that is where they are.
+  const ofTitle = new Map<string, Set<Unit>>();
+  const strays: SeatRow[] = [];
+  for (const { row, unit, ...one } of sat) {
+    const post = held({ ...one, unit });
+    places.set(row.id, { row, unit, post, bare: post && bareOf(post, unit, written) });
+    yield;
+    if (!row.said.person || row.said.listed || !post || !unit) continue;
+    if (tellsOf(post, unit, written))
+      ofTitle.set(calling(row, post), (ofTitle.get(calling(row, post)) ?? new Set<Unit>()).add(unit));
+    else strays.push(row);
+  }
+  for (const row of strays) {
+    const { post } = places.get(row.id)!;
+    const [unit, ...more] = ofTitle.get(calling(row, post)) ?? [];
+    if (unit && !more.length) places.set(row.id, { row, unit, post, bare: bareOf(post!, unit, written) });
+  }
+  return places;
 }
 
 /**
@@ -388,5 +425,8 @@ function headsOf(places: Iterable<Place>, posts: ReadonlySet<string>, dateOf: (d
   };
 }
 
+/** Somebody of a name in a source; and with their post. */
+const named = (r: SeatRow): string => `${r.document_id}|${folded(r.said.person ?? '')}`;
+const calling = (r: SeatRow, post: string | null): string => `${named(r)}|${plain(post ?? '')}`;
 /** The units of a seat, the largest first; where a source has only a title, "가온상사 총무팀장", what the title says. */
 const pathOf = (s: Seat): string[] => (s.units.length || !s.post || !/\s/.test(s.post) ? s.units : [s.post]);

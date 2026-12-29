@@ -84,6 +84,8 @@ function* join(world: Evidence, said: Learned, decided: Decided): Steps<{ people
     const mark = world.marks(a, b);
     if (mark !== 0) return mark > 0 ? CERTAIN : 0;
     const once = a.document_id === b.document_id;
+    /** Named twice in one running text, and not twice in one list. */
+    const again = once && !(a.listed && b.listed);
     let odds = 1;
     // Units.
     // A list that does not say of when it is may be of the same day.
@@ -92,6 +94,8 @@ function* join(world: Evidence, said: Learned, decided: Decided): Steps<{ people
     if (a.unit && b.unit) {
       const moved = 1 - said.nearUnit - here;
       if (a.unit === b.unit) odds *= here / world.share(a.unit);
+      // "Ivo Brandt, formerly of Trading, is appointed to Group Services": that the two differ is what the text tells.
+      else if (again && a.past !== b.past) odds *= 1;
       else if (within(a, b)) {
         const wide = a.above.has(b.unit) ? b : a;
         // A source that names nobody's team, only their division, says no less than it could. Where it has the teams as
@@ -129,6 +133,8 @@ function* join(world: Evidence, said: Learned, decided: Decided): Steps<{ people
     // A list names somebody once; twice only where they hold two places.
     if (once && a.listed && b.listed)
       odds *= a.unit === b.unit || (a.grade && b.grade && a.grade !== b.grade) ? 0 : TWICE;
+    // A text that goes on about somebody names them again; of two who share a name it says which it means.
+    else if (again) odds *= a.past !== b.past && a.unit === b.unit && a.title === b.title ? TOLD_APART : AGAIN;
     return odds;
   };
 
@@ -302,6 +308,13 @@ const HOME = 0.6;
 const BACK = 0.2;
 /** How often a list has one person twice, beside two people of one name. */
 const TWICE = 0.02;
+/**
+ * How often a name that a text has twice is one person's, beside two people's: nineteen times of twenty at the least, as
+ * a word is of one sense throughout a text (Gale, Church and Yarowsky, "One Sense Per Discourse", 1992).
+ */
+const AGAIN = 20;
+/** The same where somebody holds a place now that somebody of the name used to hold. */
+const TOLD_APART = 0.1;
 
 /**
  * Whether two entries say anything of each other beyond what those nearer in time do: where somebody was two years ago

@@ -21,6 +21,8 @@ export interface Mention {
   /** Its words were read off a picture. */
   pictured: boolean;
   name: string;
+  /** Whether it tells of a place somebody had, and has no longer. */
+  past: boolean;
   unit: Unit | null;
   /** Units its source is about, for one named without a unit. */
   home: ReadonlySet<Unit>;
@@ -74,10 +76,11 @@ const GUESS = {
   nearMove: 0.4,
   samePost: 0.8,
   sameTrait: 0.93,
-  /** A name as another source writes it, or without the second name, in another form of it, or by its initial. */
+  /** A name as another source writes it, or without the second name, in another form of it, by its initial, or not at all. */
   middle: 0.3,
   form: 0.25,
   initial: 0.2,
+  family: 0.2,
   /** Of those whose rank changed: up, and not down. */
   rises: 0.9,
 };
@@ -153,14 +156,19 @@ export function evidenceOf(entries: readonly Entry[], names: Names) {
   // ── Units: how many people each source has in them, and in them alone.
   const inUnit = new Map<Unit, Map<string, number>>();
   const direct = new Map<Unit, Map<string, number>>();
-  const one = (to: typeof inUnit, u: Unit, doc: string) => {
+  // Each line of a list is somebody; a text may name one person on every page.
+  const met = new Set<string>();
+  const one = (to: typeof inUnit, u: Unit, m: Entry) => {
+    const who = `${m.document_id}|${to === direct ? '' : 'in '}${u.key}|${folded(m.name)}`;
+    if (!m.listed && met.has(who)) return;
+    met.add(who);
     const by = to.get(u) ?? new Map<string, number>();
-    by.set(doc, (by.get(doc) ?? 0) + 1);
+    by.set(m.document_id, (by.get(m.document_id) ?? 0) + 1);
     to.set(u, by);
   };
-  for (const m of entries) {
-    if (m.unit) one(direct, m.unit, m.document_id);
-    for (const u of m.above) one(inUnit, u, m.document_id);
+  for (const m of [...entries.filter((x) => x.listed), ...entries.filter((x) => !x.listed)]) {
+    if (m.unit) one(direct, m.unit, m);
+    for (const u of m.above) one(inUnit, u, m);
   }
   const has = (u: Unit, doc: string) => inUnit.get(u)?.get(doc) ?? 0;
   // As many as any one source has in it, or as its own units come to: no list may have the whole of a large body.
@@ -293,7 +301,7 @@ export function evidenceOf(entries: readonly Entry[], names: Names) {
     const as = names.alike(a, b);
     let others = 1;
     if (as) {
-      const both = group.filter((m) => names.alike(m.name, a) && names.alike(m.name, b));
+      const both = group.filter((m) => m.listed && names.alike(m.name, a) && names.alike(m.name, b));
       const inOne = Math.max(1, ...[...grouped(both, (m) => m.document_id).values()].map((l) => l.length));
       const expected = everybody * names.family(a) * Math.max(names.given(a, as), names.given(b, as));
       others = Math.max(OTHERS_LEAST, expected, inOne - 1);
@@ -361,6 +369,7 @@ export function evidenceOf(entries: readonly Entry[], names: Names) {
       middle: 0,
       form: 0,
       initial: 0,
+      family: 0,
     };
     const steps = new Map<string, Map<string, number>>();
     const units: Seen[] = [];
@@ -428,6 +437,7 @@ export function evidenceOf(entries: readonly Entry[], names: Names) {
       middle: share(GUESS.middle, seen.middle, seen.names),
       form: share(GUESS.form, seen.form, seen.names),
       initial: share(GUESS.initial, seen.initial, seen.names),
+      family: share(GUESS.family, seen.family, seen.names),
       sameTrait: Math.min(0.99, share(GUESS.sameTrait, seen.trait, seen.traits)),
       rises,
       // From a rank to another as those did who are known; one never seen, as common as that rank is, and more so where

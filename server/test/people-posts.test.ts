@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { find } from '../src/people/find.ts';
 import { partsPlain } from '../src/people/parts.ts';
-import { bareOf } from '../src/people/posts.ts';
+import { asHeld, bareOf } from '../src/people/posts.ts';
 import { joins, plain, wordsOf } from '../src/people/short.ts';
 import { answered, headOf, placesOf, unitAt, unitNamed } from '../src/people/view.ts';
 import { knownOf } from './helpers/people.ts';
@@ -30,6 +30,26 @@ const staff = knownOf({
   },
 });
 for (const n of staff.parts.keys()) staff.parts.set(n, partsPlain(n));
+
+describe('a post as its unit has it written', () => {
+  const unit = unitAt(staff, 'larkfield>finance');
+  const other = unitAt(staff, 'larkfield>sales');
+  const seat = (post: string, document_id = 'list', of = unit) => ({ post, unit: of, document_id });
+  const written = (post: string, ...beside: ReturnType<typeof seat>[]) => asHeld([seat(post), ...beside])(seat(post));
+
+  it('is in full where a source has the first letters of it', () => {
+    expect(written('CFO', seat('Chief Financial Officer', 'chart'))).toBe('Chief Financial Officer');
+    expect(written('A.', seat('Auditor'))).toBe('Auditor');
+    expect(written('AUDITOR', seat('Auditor'), seat('Auditor'))).toBe('Auditor');
+  });
+
+  it('is as it stands where the letters may be of two, of another unit, or one letter of another source', () => {
+    expect(written('VP', seat('Vice President'), seat('Vendor Planner'))).toBe('VP');
+    expect(written('CFO', seat('Chief Financial Officer', 'list', other))).toBe('CFO');
+    expect(written('A.', seat('Auditor', 'chart'))).toBe('A.');
+    expect(written('A.', seat('Auditor'), seat('Accountant'))).toBe('A.');
+  });
+});
 
 /** The words of an English question as they are heard, their plurals told by hand here for want of an engine. */
 const ask = (q: string) => {

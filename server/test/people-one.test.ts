@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Forms } from '../src/people/names.ts';
+import { placesOf } from '../src/people/view.ts';
 import { knownOf } from './helpers/people.ts';
 
 type Seat = { person: string; units: string[]; post?: string; rank?: string; phones?: string[]; email?: string };
@@ -149,6 +150,91 @@ describe('one person in several lists', () => {
     });
     const [named, other] = ['Kate Weir', 'Omar Okoro'].map((n) => people(lists(n)).likely('Weir'));
     expect(named).toBeLessThanOrEqual(other! + 0.02);
+  });
+});
+
+describe('one person in a running text', () => {
+  type Said = Omit<Seat, 'person'> & { person: string; state?: 'now' | 'past'; from?: string };
+  const council = ['Larkfield Council'];
+  const said = (person: string, more: Partial<Said> = {}): Said => ({ person, units: council, ...more });
+  /** The people of one text, each by every name they have in it, beside a company of others. */
+  const text = (seats: Said[], today = '2027-01-04') => {
+    const known = knownOf(
+      {
+        minutes: { seats: seats.map((s) => ({ ...s, listed: false, row: null })) },
+        staff: { seats: [...crowd('Larkfield', 'Sales', 12), ...crowd('Larkfield', 'Operations', 14)] },
+      },
+      today,
+    );
+    const here = known.directory.cards.filter((c) => c.person.places.some((p) => p.row.document_id === 'minutes'));
+    return here.map((c) => ({
+      names: [c.person.name, ...[...c.person.names.keys()].filter((n) => n !== c.person.name)],
+      places: placesOf(known, c).map((p) => `${p.path.at(-1)?.name}: ${p.post} ${p.when}`),
+    }));
+  };
+
+  it('goes on by the name of their family, and is called by their own', () => {
+    const post = 'Councilmember';
+    const found = text([
+      said('Kate Weir', { post }),
+      said('Omar Okoro', { post }),
+      said('Weir'),
+      said('Weir', { post }),
+      said('Okoro', { post }),
+    ]);
+    expect(found.map((p) => p.names)).toEqual([
+      ['Kate Weir', 'Weir'],
+      ['Omar Okoro', 'Okoro'],
+    ]);
+  });
+
+  it('is not told by the name of a family two of them have', () => {
+    const found = text([said('Kate Weir'), said('Karl Weir'), said('Weir')]);
+    expect(found.map((p) => p.names)).toEqual([['Kate Weir'], ['Karl Weir'], ['Weir']]);
+  });
+
+  it('is one by however many names of one post, on however many pages', () => {
+    const found = text([
+      ...['Judge', 'J.', 'JUDGE', 'Judge, dissenting', undefined, 'Judge'].map((post) => said('Okoro', { post })),
+      ...['Chief Judge', 'C. J.', 'Chief Judge'].map((post) => said('Weir', { post })),
+    ]);
+    expect(found).toEqual([
+      { names: ['Okoro'], places: ['Larkfield Council: Judge now'] },
+      { names: ['Weir'], places: ['Larkfield Council: Chief Judge now'] },
+    ]);
+  });
+
+  it('is another than whom the text tells from them', () => {
+    const units = (team: string) => ['Larkfield', team];
+    expect(
+      text([
+        said('Omar Okoro', { units: units('Sales'), rank: 'Manager' }),
+        said('Omar Okoro', { units: units('Operations'), rank: 'Trainee' }),
+      ]),
+    ).toHaveLength(2);
+    // Who held the post before had the same name.
+    expect(text([said('Okoro', { post: 'Judge' }), said('Okoro', { post: 'Judge', state: 'past' })])).toHaveLength(2);
+  });
+
+  it('is of the unit their title tells of, not of the one the text comes from', () => {
+    const post = 'Secretary of Trade';
+    const found = text([
+      said('Kate Weir', { units: ['Department of Trade'], post }),
+      said('Weir', { units: ['Department of Trade'], post }),
+      said('Weir', { post }),
+    ]);
+    expect(found).toEqual([{ names: ['Kate Weir', 'Weir'], places: ['Department of Trade: Secretary of Trade now'] }]);
+  });
+
+  it('is where they were until the day an order moves them', () => {
+    const order = [
+      said('Omar Okoro', { units: ['Larkfield', 'Sales'], post: 'Trader', state: 'past' }),
+      said('Omar Okoro', { units: ['Larkfield', 'Operations'], post: 'Head of Operations', from: '2027-01-11' }),
+    ];
+    expect(text(order).map((p) => p.places)).toEqual([['Sales: Trader now', 'Operations: Head of Operations next']]);
+    expect(text(order, '2027-01-12').map((p) => p.places)).toEqual([
+      ['Operations: Head of Operations now', 'Sales: Trader past'],
+    ]);
   });
 });
 

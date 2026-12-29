@@ -21,7 +21,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   its stead. Korean and English questions are both understood, whichever
   language the wiki is written in. A number is found however it is written, one of several in a cell too ("02-555-0134,
   0135", "555-4504~8"), and a press on it dials one of them. Whoever only an old source has in a post is shown with the
-  day of that source, after those a newer one names. Two people of one name stay two. Where the
+  day of that source, after those a newer one names. "Weir" in the minutes is the Kate Weir they name in full once. Two
+  people of one name stay two. Where the
   sources leave it open the person's page says who may be the same, and one answer from an administrator settles it. Under
   **People** are all of them by unit, with a table to download, and each has a page. Everybody sees what their own sources
   tell and is not told that there is more.

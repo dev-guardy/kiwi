@@ -9,6 +9,7 @@ import { normForHash } from '../util/text.ts';
 import { type Due, type Falls, falls, isOver, plusDays } from './due.ts';
 import { type Card, type Directory, type Found, find, type MetBy } from './find.ts';
 import { LISTED_LEAST } from './listed.ts';
+import { inFull } from './names.ts';
 import { dayOf, isOld, near, type When } from './now.ts';
 import { asksHead } from './parts.ts';
 import { type Meant, type Person, type Place, type Row, shownSource } from './resolve.ts';
@@ -424,7 +425,13 @@ const closer = (a: Place, b: Place) =>
   !!a.unit && !!b.unit && a.unit !== b.unit && under(a.unit, b.unit) && (!a.post || !b.post || samePost(a, b));
 /** One post by two names: "team lead" and "Sales team lead" of Sales. */
 const samePost = (a: Place, b: Place): boolean =>
-  plain(a.post ?? '') === plain(b.post ?? '') || plain(a.bare ?? '') === plain(b.bare ?? '');
+  plain(a.post ?? '') === plain(b.post ?? '') ||
+  plain(a.bare ?? '') === plain(b.bare ?? '') ||
+  addsTo(a, b) ||
+  addsTo(b, a);
+/** "Justice, dissenting" of whom the same source has as a "Justice": what is behind the comma is no part of the post. */
+const addsTo = (a: Place, b: Place): boolean =>
+  !!b.post && a.row.document_id === b.row.document_id && !!a.post?.toLowerCase().startsWith(`${b.post.toLowerCase()},`);
 const idOf = (c: Card): string => {
   const { id } = c.stands[0]!.place.row;
   return id.slice(id.indexOf(':') + 1);
@@ -518,7 +525,8 @@ export function rowOf(k: Known, c: Card, at?: Unit | null): PersonRow {
     same.map((s) => of(s.place)).find((v) => v !== null) ?? null;
   const { unit } = main.place;
   const said = main.place.row.said.units.at(-1);
-  const post = first((p) => p.post);
+  const told = same.find((s) => s.place.post)?.place;
+  const post = (told && same.find((s) => addsTo(told, s.place))?.place.post) ?? told?.post ?? null;
   return {
     id: idOf(c),
     name: c.person.name,
@@ -610,7 +618,8 @@ export function personView(k: Known, c: Card): PersonView {
   const bosses = boss ? peopleNamed(k, boss) : [];
   return {
     ...row,
-    names: [...c.person.names.keys()].filter((n) => plain(n) !== plain(c.person.name)),
+    // "Weir" and "K. Weir" are no other names of Kate Weir's.
+    names: [...c.person.names.keys()].filter((n) => plain(n) !== plain(c.person.name) && inFull(n)),
     room: said.map((s) => s.contact.room).find(Boolean) ?? null,
     traits: [...traits.values()],
     former: phonesOf(k, c).former,

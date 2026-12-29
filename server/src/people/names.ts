@@ -4,15 +4,15 @@
  * "Yuki F. Patel" of the staff records is "Yuki Patel" on the phone list, Katherine is Kate, and a rota has "R. Smith". So
  * names are compared part by part, as the parts of a name are laid down in Unicode's CLDR (given, second given, surname),
  * and by levels, as record linkage does: written the same, a second name left out, another form of the same name, a mere
- * initial. How much each level is worth against the chance of another person is counted elsewhere (identity.ts). That Bill
- * is William is in no rule: a list of people that says so is believed for its own, and for the rest a model was asked once
- * for each name (forms.ts). Pure.
+ * initial, the family's name alone. How much each level is worth against the chance of another person is counted elsewhere
+ * (identity.ts). That Bill is William is in no rule: a list of people that says so is believed for its own, and for the
+ * rest a model was asked once for each name (forms.ts). Pure.
  */
 
 import { HANGUL } from '../util/text.ts';
 import { plain } from './short.ts';
 
-export type Alike = 'same' | 'middle' | 'form' | 'initial';
+export type Alike = 'same' | 'middle' | 'form' | 'initial' | 'family';
 /** Other forms each given name has, by the name as `folded` has it. */
 export type Forms = ReadonlyMap<string, readonly string[]>;
 
@@ -23,7 +23,7 @@ export const folded = (name: string): string => plain(name.normalize('NFD').repl
 interface Name {
   whole: string;
   family: string;
-  /** One's own names in their order, each a word or an initial. */
+  /** One's own names in their order, each a word or an initial; none where the family's name stands alone. */
   given: string[];
 }
 /** The words of a name; one in Hangul or Chinese characters is one word, however it is spaced. */
@@ -40,17 +40,24 @@ export function unspread(name: string): string {
   return words.every((w) => /^[\p{Script=Hangul}\p{Script=Han}]$/u.test(w)) ? words.join('') : name;
 }
 const spaced = (written: string) => wordsIn(written).length > 1;
-/** Where the family's name begins among the words: at the last, or at the small ones before it ("van der Berg"). */
+/**
+ * Where the family's name begins among the words: at the last, or at the small ones before it ("Saar van der Berg"); at
+ * the first where all before the last are small ("van der Berg"), and not only typed so ("kate weir").
+ */
 function familyAt(words: readonly string[]): number {
   let from = words.length - 1;
-  while (from > 1 && /^\p{Ll}/u.test(words[from - 1]!)) from--;
-  return from;
+  while (from > 0 && /^\p{Ll}/u.test(words[from - 1]!)) from--;
+  return from || (/^\p{Ll}/u.test(words.at(-1)!) ? 1 : 0);
 }
-/** A name taken apart. One in a single word has the family's syllable first. */
+const SYLLABLES = /^[\p{Script=Hangul}\p{Script=Han}]/u;
+/** A name taken apart. One in syllables has the family's first; elsewhere a word by itself is the family's: "Weir" in the minutes. */
 function read(written: string): Name {
   const words = wordsIn(written);
   const whole = folded(written);
-  if (words.length < 2) return { whole, family: whole.slice(0, 1), given: [whole.slice(1)] };
+  if (words.length < 2)
+    return SYLLABLES.test(whole)
+      ? { whole, family: whole.slice(0, 1), given: [whole.slice(1)] }
+      : { whole, family: whole, given: [] };
   const from = familyAt(words);
   return { whole, family: folded(words.slice(from).join('')), given: words.slice(0, from).map(folded) };
 }
@@ -80,10 +87,17 @@ export interface Names {
 export interface Called {
   name: string;
   also: readonly string[];
+  /** One the same text has named before: nobody new. */
+  again?: boolean;
 }
 
 /** The levels, the surest first. */
-export const LEVELS: readonly Alike[] = ['same', 'middle', 'form', 'initial'];
+export const LEVELS: readonly Alike[] = ['same', 'middle', 'form', 'initial', 'family'];
+/** Whether a name tells one's own: "Katherine Weir" does, "K. Weir" and "Weir" do not. */
+export function inFull(name: string): boolean {
+  const { whole, given } = read(name);
+  return SYLLABLES.test(whole) || given.some((g) => g.length > 1);
+}
 
 export function namesOf(called: readonly Called[], forms: Forms = new Map()): Names {
   const cache = new Map<string, Name>();
@@ -154,7 +168,13 @@ export function namesOf(called: readonly Called[], forms: Forms = new Map()): Na
     const key = a.whole < b.whole ? `${a.whole} ${b.whole}` : `${b.whole} ${a.whole}`;
     const had = known.get(key);
     if (had !== undefined) return had;
-    const made = said.has(`${a.whole} ${b.whole}`) ? 'form' : spaced(x) && spaced(y) ? told(a, b) : null;
+    const made = said.has(`${a.whole} ${b.whole}`)
+      ? 'form'
+      : a.family === b.family && !(a.given.length && b.given.length)
+        ? 'family'
+        : spaced(x) && spaced(y)
+          ? told(a, b)
+          : null;
     known.set(key, made);
     return made;
   };
@@ -181,8 +201,8 @@ export function namesOf(called: readonly Called[], forms: Forms = new Map()): Na
   const byFamily = new Map<string, string[]>();
   const orders = new Map<string, string>();
   for (const [whole, name] of written) {
-    if (!spaced(name)) continue;
     const { family, given } = of(name);
+    if (!spaced(name) && given.length) continue;
     byFamily.set(family, [...(byFamily.get(family) ?? []), name]);
     const order = [...given, family].sort().join(' ');
     if (orders.has(order)) join(whole, orders.get(order)!);
@@ -196,13 +216,14 @@ export function namesOf(called: readonly Called[], forms: Forms = new Map()): Na
     for (const a of also) if (!spaced(name) || spaced(a)) join(folded(name), folded(a));
 
   // How common the halves of a name are, over everybody named.
+  const everybody = called.filter((c) => !c.again);
   const tally = (keyOf: (n: Name) => string) => {
     const n = new Map<string, number>();
-    for (const { name } of called) n.set(keyOf(of(name)), (n.get(keyOf(of(name))) ?? 0) + 1);
+    for (const { name } of everybody) n.set(keyOf(of(name)), (n.get(keyOf(of(name))) ?? 0) + 1);
     return n;
   };
   const [families, givens] = [tally((n) => n.family), tally((n) => n.given[0] ?? '')];
-  const share = (n: number) => (n + 0.5) / (called.length + 1);
+  const share = (n: number) => (n + 0.5) / (everybody.length + 1);
   const shares = new Map<string, number>();
   const like = (name: string): Like[] => {
     const { family, whole } = of(name);
@@ -242,7 +263,8 @@ export function namesOf(called: readonly Called[], forms: Forms = new Map()): Na
     },
     family: (name) => share(families.get(of(name).family) ?? 0),
     given(name, as) {
-      const own = of(name).given[0] ?? '';
+      const own = of(name).given[0];
+      if (own === undefined || as === 'family') return 1;
       if (as === 'same' || as === 'middle') return share(givens.get(own) ?? 0);
       const key = `${as} ${own}`;
       const had = shares.get(key);

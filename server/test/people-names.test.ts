@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { givenNames, namesIn, namesOf, spoken } from '../src/people/names.ts';
+import { givenNames, inFull, namesIn, namesOf, spoken } from '../src/people/names.ts';
 
 const called = (...names: string[]) => names.map((name) => ({ name, also: [] }));
 const forms = new Map([
@@ -21,6 +21,9 @@ describe('how two names are alike', () => {
     ['R. Smith', 'Bob Smith', 'initial'],
     ['S. van der Berg', 'Saar van der Berg', 'initial'],
     ['S. Berg', 'Saar van der Berg', null],
+    ['Weir', 'Kate Weir', 'family'],
+    ['van der Berg', 'Saar van der Berg', 'family'],
+    ['Kate', 'Kate Weir', null],
     // Two of the same family, with second names that differ, or one's own that are no forms of each other.
     ['Yuki F. Patel', 'Yuki G. Patel', null],
     ['Robert Smith', 'Rowan Smith', null],
@@ -49,6 +52,11 @@ describe('how two names are alike', () => {
     expect(all.group('Kate Weir')).not.toBe(all.group('Bob Smith'));
     expect(all.like('Robert Smith').map((x) => x.name)).toEqual(['Robert Smith', 'Bob Smith', 'R. Smith']);
   });
+});
+
+it("tells one's own name from the family's alone", () => {
+  expect(['Kate Weir', '김하늘', '김구'].every(inFull)).toBe(true);
+  expect(['Weir', 'K. Weir', 'K. F. Weir'].some(inFull)).toBe(false);
 });
 
 describe('names in a cell', () => {
