@@ -344,6 +344,8 @@ JSON 객체 하나로만 답한다: {"asked":"…","of":"","does":"…","names":
     ],
     /** Words behind a matter that say no more than that somebody looks after it, or is asked about it. */
     inCharge: ['담당자', '책임자', '담당', '문의', '문의처'],
+    /** Words before a number or an address that say no more than that this is how to reach whoever it is of. */
+    lines: ['전화', '전화번호', '팩스', '팩스 번호', '이메일', '이메일 주소', '연락처', '문의', '문의처', 'tel', 'fax'],
     /** Words that ask when, of the calendar as a whole or of what is due (people/ask-when.ts). */
     asksWhen: [
       '일정',

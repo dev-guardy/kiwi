@@ -18,6 +18,7 @@ import { compiling, type Directory } from './find.ts';
 import { formsKnown } from './forms.ts';
 import { learnGrades } from './grades.ts';
 import type { Decided } from './identity.ts';
+import { linesNamed } from './labels.ts';
 import { daysTaken } from './now.ts';
 import { hear, partsOf } from './parts.ts';
 import { type Resolved, type Row, resolving, type Source } from './resolve.ts';
@@ -127,6 +128,7 @@ const said = (which: Condition) => sql<SaidRow[]>`
 
 async function put(rows: readonly SaidRow[]): Promise<Known> {
   oneNameEach(rows);
+  linesNamed(rows.flatMap((r) => (r.kind === 'seat' ? [r.said as Seat] : [])));
   const sources = new Map<string, Source>();
   for (const r of rows) {
     const had = sources.get(r.document_id);

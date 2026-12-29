@@ -318,6 +318,11 @@ Answer with one JSON object only: {"asked":"…","of":"","does":"…","names":[{
       'name of a person',
       'headcount',
     ],
+    /** Words before a number or an address that say no more than that this is how to reach whoever it is of. */
+    lines: [
+      ...['telephone', 'phone', 'phone number', 'tel', 'tel/fax', 'fax', 'fax number', 'email', 'email address'],
+      ...['contact', 'contact us', 'contact details', 'contact information', 'enquiries', 'inquiries'],
+    ],
     asksWhen: ['calendar', 'schedule', 'when', 'day', 'date', 'time', 'next', 'upcoming', 'events'],
     asksDue: ['deadline', 'deadlines', 'due'],
     lightVerbs: [] as string[],

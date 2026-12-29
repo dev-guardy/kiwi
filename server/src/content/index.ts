@@ -36,6 +36,7 @@ const ofAll = (pick: (t: Told) => readonly string[]): string[] => [...new Set(to
 export const asked = {
   fields: ofAll((t) => t.fields),
   inCharge: ofAll((t) => t.inCharge),
+  lines: ofAll((t) => t.lines),
   head: ofAll((t) => t.asksHead),
   when: ofAll((t) => t.asksWhen),
   due: ofAll((t) => t.asksDue),

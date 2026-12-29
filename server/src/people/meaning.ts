@@ -35,12 +35,12 @@ const dot = (a: Float32Array, b: Float32Array): number => {
 };
 
 /** Which words say much the same as one of these in their own script: across two languages a short word is close to many. */
-export async function alike(words: readonly string[], as: readonly string[]): Promise<boolean[]> {
+export async function alike(words: readonly string[], as: readonly string[], least = MEANS_FIELD): Promise<boolean[]> {
   const [known, own] = await Promise.all([vectorsFor([...as]), queryVectors([...words])]);
   const all = known.flatMap((v, k) => (v ? [{ vector: unit(v), korean: HANGUL.test(as[k]!) }] : []));
   return words.map((w, i) => {
     const word = own[i] && unit(own[i]);
-    return !!word && all.some((x) => x.korean === HANGUL.test(w) && dot(x.vector, word) >= MEANS_FIELD);
+    return !!word && all.some((x) => x.korean === HANGUL.test(w) && dot(x.vector, word) >= least);
   });
 }
 /** What a directory can be asked for, and the words that is made of: "휴대폰" and "번호" of "휴대폰 번호". */

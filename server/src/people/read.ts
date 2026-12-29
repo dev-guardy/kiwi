@@ -17,6 +17,7 @@ import { cellsApart } from './cells.ts';
 import { asOf, saysYear } from './date.ts';
 import { formerIn, withFormer } from './former.ts';
 import { underHeadings } from './headings.ts';
+import { linesRead } from './labels.ts';
 import { agree, agreed, Columns, rowsSaid, settled } from './rows.ts';
 import { type Checked, checkSaid, ReadReply, type Said, type SaidPassage } from './said.ts';
 import { joins, plain, wordsOf } from './short.ts';
@@ -92,6 +93,7 @@ export async function readPeople(
   const read = await mapLimit(windows.slice(0, WINDOWS_MOST), AT_ONCE, (w) => readWindow(source, w, taskId));
   const named = await withBodies(source.title, joined([underHeadings(said, joined(read), passages), ...read]), taskId);
   const all = await withoutOutsiders(source.title, named, taskId);
+  await linesRead(all.seats);
   const over = new Map(passages.map((p) => [p.segment_id, [...p.path, p.label].filter(Boolean).join(' > ')]));
   const overOf = (segment: string) => over.get(segment) ?? '';
   const timed = await withTimes(
