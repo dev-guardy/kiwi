@@ -1831,8 +1831,8 @@ ${x.columns}
           `Where a list is asked for, or which cases they are, write all ${n} of these rows, one to a line (date, who raised it, title, what they were picked or put in order by, such as the days they took, source number), and leave none out.${counted ? ' The counts below are for a question that asks for them.' : ''}`,
         first_of: (n, all) =>
           `The ${n} rows above are only the first ${n} of the ${all} cases that meet it. How many there are in all is ${all}, and the counts and means below are of all ${all}.`,
-        grouped: (n) =>
-          `Where the count of each is asked for, write all ${n} of these rows, one to a line, and leave none out; many that have one each may share a line that names them all. Where it is only asked which has the most, write that alone.`,
+        grouped: (n, single) =>
+          `Where the count of each is asked for, write all ${n} of these rows, one to a line, and leave none out.${single > 2 ? ` Those with one each were counted, and are ${single}: they may share a line that names them all, and where you say how many they are, say ${single}.` : ''} Where it is only asked which has the most, write that alone.`,
         unsaid: '(not said)',
         crossed: (x) =>
           [

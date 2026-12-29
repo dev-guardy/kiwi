@@ -178,6 +178,12 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   the text of other sources; and an article however its number is typed ("28-2조", "28의2조", "27-29조"). Each article of 32 acts,
   decrees and rules was asked for by number in eleven ways, some 26,000 in all, and each is found; by a short name one in
   twenty was. So is each of 8,845 paragraphs and 8,591 items asked for by number.
+- Rules that lay down one matter, each for its own people, are read side by side. "When may a harbour pilot take leave of
+  absence?" brought the leave of one act to the head and the act that covers pilots far down, by its title only, and an
+  assistant told that one from memory. Articles of other sources under the heading a question names now stand after the
+  first passages with all their text, and what is listed as not shown says that its content is not known until it is opened.
+- A count of cases by office or person says how many have one each. An assistant that put forty names on one line wrote
+  that they were thirty-two.
 - An article asked for by its heading comes first: with the name of its source for 99.7% of 300 (a short name: 100%, 12%
   before), as a question for 100% (61% before), and by the heading alone for 85% (51% before; the rest are articles
   headed the same in another source).

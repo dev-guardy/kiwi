@@ -113,6 +113,11 @@ describe.skipIf(!db)('the cases sources report', () => {
       raised_on: '2025-05-04',
       outcome_on: '2025-05-09',
     });
+    // Of a source that is worked from and not shown, who asked is told to nobody; what is written from it needs the year.
+    await sql`insert into audiences (id, key, name, principals) values ('kept:usr_a:aud_all', 'kept', 'Kept', '{all}') on conflict do nothing`;
+    await sql`update documents set audience_id = 'kept:usr_a:aud_all' where id = 'doc_book'`;
+    expect((await casesAround(['seg_doc_book_0'])).size).toBe(1);
+    expect((await casesAround(['seg_doc_book_0'], { toTell: true })).size).toBe(0);
   });
 
   it('give their passages their own year, and have the pages that cite these looked at again', async () => {

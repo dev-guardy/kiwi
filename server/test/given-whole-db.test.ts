@@ -93,6 +93,16 @@ describe.skipIf(!db)('the passages an answer is written from', () => {
     expect(agent.asFound(long!)).toBeUndefined();
   });
 
+  it('are whole where another source has them under the heading asked for', async () => {
+    const list = ['a', 'a', 'a', 'a', 'a', 'a', 'b'].map((source, i) => {
+      const x = found(`seg_${source}`, rows(i, i + 5), i);
+      return { ...x, p: { ...x.p, heading: i === 1 || source === 'b' ? `${i}. Fees` : `${i}. Other` } };
+    }) as Lists[number];
+    const up = await agent.withNamesakes(list, 'What are the fees?');
+    expect(up.map((x) => x.h.id).slice(2, 5)).toEqual(['doc_seg_a', 'doc_seg_b', 'doc_seg_a']);
+    expect(up.map((x) => x.p.text.split('\n').length)).toEqual([5, 5, 5, 61, 5, 5, 5]);
+  });
+
   it('stay a part where the whole is long', async () => {
     expect(await given([found('seg_long', rows(300, 305), 0)])).toEqual([['seg_long', 5]]);
   });

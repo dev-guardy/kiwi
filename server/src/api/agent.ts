@@ -27,6 +27,7 @@ import { given, namedFirst, wholeBorneOut } from '../search/given.ts';
 import { ABOUT_MOST, plainText, sourceLine } from '../search/indexer.ts';
 import { answeredByALine, bestLines, LINES_MOST, unitsOf } from '../search/lines.ts';
 import { type Linked, type Links, linksOf } from '../search/linked.ts';
+import { namesakesUp } from '../search/namesakes.ts';
 import { alsoGiven, partShown, partsOf, twoParts } from '../search/parts.ts';
 import { type PlaceFound, placesFound } from '../search/place-found.ts';
 import { planQuestion } from '../search/plan.ts';
@@ -674,7 +675,9 @@ export async function passagesFor(
   ]);
   const passages = await givenOf(lists, { searches, whole, brief, size: o.size, question: q });
   const [all, tables] = await Promise.all([
-    connected(viewer, withPlaces(places, passages, asked)).then((list) => withBeside(viewer, list, asked)),
+    withNamesakes(passages, asked)
+      .then((list) => connected(viewer, withPlaces(places, list, asked)))
+      .then((list) => withBeside(viewer, list, asked)),
     reckon(o.tables === false ? '' : asked, passages.slice(0, RECKONED_OF).flatMap(documentsOf)),
   ]);
   const { found: catalogue, late } = (await listed?.()) ?? {};
@@ -784,7 +787,10 @@ async function withCounts(list: Given[], asked: string): Promise<Given[]> {
 
 /** Each passage of a source that tells several cases with the one it is of, and so each section of a page written from one of them (records/around.ts). */
 async function withCases(list: Given[]): Promise<Given[]> {
-  const around = await casesAround(list.flatMap((x) => (x.p.figure ? [] : citedBy(x))));
+  const around = await casesAround(
+    list.flatMap((x) => (x.p.figure ? [] : citedBy(x))),
+    { toTell: true },
+  );
   if (around.size === 0) return list;
   return list.map((x) => {
     const cites = x.p.figure ? [] : citedBy(x);
@@ -856,6 +862,21 @@ function withReckoned(list: Given[], { reckoned, parts }: FromTables): Given[] {
         : x,
     ),
   ];
+}
+
+/**
+ * The articles of other sources headed as one of the first is, where the question names it (search/namesakes.ts); none
+ * where a source was named. They come whole, as the first ones do: which half of an article answers is the guess of a
+ * ranking that had put it twentieth, and "all the grounds for a leave" are in both.
+ */
+export async function withNamesakes(list: Given[], asked: string): Promise<Given[]> {
+  if (list.some((x) => x.h.named || x.p.named)) return list;
+  const all = namesakesUp(list, asked, {
+    label: (x) => (x.p.segment_id && !x.p.figure ? x.p.heading : undefined),
+    source: sourceOf,
+  });
+  const places = new Map(list.map((x, i) => [x, i]));
+  return inWhole(all, (x, i) => i < places.get(x)!);
 }
 
 /** Said with an article whose table is not in the wiki: a model otherwise answers from the article that is nearest to it. */
@@ -1266,16 +1287,19 @@ const WHOLE_CHARS = 4000;
  * the answer said that the sources do not tell. What the other half takes is the room of the tenth passage,
  * which seldom answers anything.
  */
-async function firstOnesWhole(list: Given[]): Promise<Given[]> {
-  const cut = list
-    .slice(0, WHOLE_FIRST)
-    .flatMap((x) => (x.p.segment_id && !x.p.figure && x.p.part ? [x.p.segment_id] : []));
+const firstOnesWhole = (list: Given[]): Promise<Given[]> => inWhole(list, (_, i) => i < WHOLE_FIRST);
+
+/** The passages of these that are wanted whole and were found by a part, whole. */
+async function inWhole(list: Given[], wanted: (x: Given, i: number) => boolean): Promise<Given[]> {
+  const cut = list.flatMap((x, i) =>
+    x.p.segment_id && !x.p.figure && x.p.part && wanted(x, i) ? [x.p.segment_id] : [],
+  );
   if (cut.length === 0) return list;
   const rows = await sql<{ id: string; text: string }[]>`
     select id, text from segments where id = any(${cut}) and length(text) <= ${WHOLE_CHARS}`;
   const whole = new Map(rows.map((r) => [r.id, r.text]));
   return list.map((x, i) => {
-    const text = i < WHOLE_FIRST && x.p.segment_id && x.p.part ? whole.get(x.p.segment_id) : undefined;
+    const text = x.p.segment_id && x.p.part && wanted(x, i) ? whole.get(x.p.segment_id) : undefined;
     if (text === undefined) return x;
     const { part, ...p } = x.p;
     return { ...x, found: { text: x.p.text, part }, p: { ...p, text } };
@@ -1774,7 +1798,12 @@ export function searchText(
     shown++;
     out.push('', block);
   });
-  if (brief.length) out.push('', `Not shown, to keep this short (open a ref to read one):`, ...brief);
+  if (brief.length)
+    out.push(
+      '',
+      'Not shown, to keep this short. What these say is not known from here: open a ref to read one, and tell nothing of what it says before that:',
+      ...brief,
+    );
   // The sources of the sections shown: numbered as they were across all passages, so a number means one document throughout.
   const named = new Set(
     kept.slice(0, shown).flatMap((_, i) => (manySources[i] ? cites[i]!.map((id) => refs.get(id)!.document_id) : [])),

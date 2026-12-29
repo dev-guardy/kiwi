@@ -942,7 +942,10 @@ function toldCases(
           ...(x.crossed ? [t.crossed(x.crossed)] : []),
           ...(isList ? [t.listed(total, counted.length > 0)] : []),
           ...(x.outOf ? [t.first_of(total, x.outOf)] : []),
-          ...(x.groups && !x.crossed && total > 2 ? [t.grouped(rows.length)] : []),
+          // How many have one each is said: naming forty of them on one line, a model wrote that they were thirty-two.
+          ...(x.groups && !x.crossed && total > 2
+            ? [t.grouped(rows.length, x.groups.filter((g) => g.count === 1).length)]
+            : []),
           ...(x.byKind ? [t.by_kind, asRows(x.byKind)] : []),
           ...(x.each ? [t.counted, asRows(numbered(x.each))] : []),
           ...counted,

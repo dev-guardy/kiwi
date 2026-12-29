@@ -129,7 +129,7 @@ describe('a search as the text a model reads', () => {
     expect(shown).toBe(1);
     expect(text).toContain('[4] FTX › The fraud scheme');
     expect(text).toContain(
-      'Not shown, to keep this short (open a ref to read one):\n[5] SBF trial: the latest updates › Opening · relevance 0.98 · ref segment:seg_techcr01\n[6] Lawyers swap opening statements › Prosecution opening statement · relevance 0.43 · ref article:art_open#h-prosecution',
+      'Not shown, to keep this short. What these say is not known from here: open a ref to read one, and tell nothing of what it says before that:\n[5] SBF trial: the latest updates › Opening · relevance 0.98 · ref segment:seg_techcr01\n[6] Lawyers swap opening statements › Prosecution opening statement · relevance 0.43 · ref article:art_open#h-prosecution',
     );
     // The sources listed are those of the sections given in full.
     expect(text).toContain('[S1] Lawyers swap');
