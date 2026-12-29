@@ -10,9 +10,11 @@
  *
  * Only pages the reader may open lend their names: a name alone tells that a source exists. A section's
  * title ("source/part") and the concepts a part covers (compile/write/publish.ts, syncConceptNames)
- * are not names of a subject, and a name that several pages answer to says nothing of which is meant.
+ * are not names of a subject, and a name that several pages answer to says nothing of which is meant. No more does the
+ * word for a kind of thing that one source shortens a name to ("the Committee"): compile/kind-words.ts.
  */
 import { canSee, type Viewer } from '../auth/acl.ts';
+import { kindWords } from '../compile/kind-words.ts';
 import { sql } from '../db.ts';
 import { normName } from '../util/text.ts';
 
@@ -64,19 +66,27 @@ export async function otherNamesIn(text: string, viewer: Viewer): Promise<AlsoCa
     {
       norm: string;
       id: string;
+      topic_id: string;
       kind: string;
+      other: boolean;
       required_audiences: string[];
       level: number;
       names: Array<{ name: string; kind: string }>;
     }[]
   >`
-    select an.norm, a.id, t.kind, a.required_audiences, a.level,
+    select an.norm, a.id, a.topic_id, t.kind, an.kind <> 'title' as other, a.required_audiences, a.level,
            (select json_agg(json_build_object('name', o.name, 'kind', o.kind) order by o.kind desc, o.name)
               from article_names o where o.article_id = a.id and o.kind in ('title', 'alias')) as names
     from article_names an join articles a on a.id = an.article_id join topics t on t.id = a.topic_id
     where an.norm = any(${norms}) and an.kind in ('title', 'alias', 'former')
       and t.kind in ('concept', 'doc', 'synthesis') and a.status <> 'retired' and a.current_revision_id is not null`;
-  const seen = rows.filter((r) => canSee(viewer, r));
+  const open = rows.filter((r) => canSee(viewer, r));
+  const concepts = open.filter((r) => r.kind === 'concept');
+  const kinds = await kindWords(
+    concepts.flatMap((r) => (r.names ?? []).filter((n) => n.kind === 'alias').map((n) => n.name)),
+    concepts.map((r) => r.topic_id),
+  );
+  const seen = open.filter((r) => !(r.other && kinds.has(r.norm)));
   const out: AlsoCalled[] = [];
   const taken = new Set<string>();
   // The longest spans first: "가람시 기획조정실장" before "실장".
@@ -95,7 +105,7 @@ export async function otherNamesIn(text: string, viewer: Viewer): Promise<AlsoCa
           .map((n) => n.name.trim())
           .filter((n) => n.length <= LONGEST && !n.includes('/'))
           .map((n) => [normName(n), n] as const)
-          .filter(([n]) => n.length >= 2 && n !== norm && !norms.includes(n)),
+          .filter(([n]) => n.length >= 2 && n !== norm && !norms.includes(n) && !kinds.has(n)),
       ).values(),
     ].slice(0, OTHERS);
     if (as.length === 0) continue;

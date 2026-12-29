@@ -114,6 +114,37 @@ describe('the key words of a query', () => {
 
   const key = (q: string, parts: Array<[string, string]>) => keyOf(q, read(q, parts));
 
+  it('takes a word the sentence misreads for the noun it is by itself', () => {
+    // After another noun, nori reads 파기 (disposal) as the verb "to dig" made a noun of.
+    const parts: Array<[string, string]> = [
+      ['장부', 'NNG'],
+      ['파', 'VV'],
+      ['기', 'ETN'],
+    ];
+    const q = '장부 파기';
+    expect(keyOf(q, read(q, parts))).toBe('장부');
+    const noun = (w: string, rest: Array<[string, string]> = []) => new Map([[w, read(w, [[w, 'NNG'], ...rest])]]);
+    expect(keyOf(q, read(q, parts), noun('파기'))).toBe('장부 파기');
+    // A verb by itself too stays how it is asked, and so do an adverb and a counter with a noun of the same letters.
+    const asked = '장부 쓰기';
+    const verb: Array<[string, string]> = [
+      ['쓰', 'VV'],
+      ['기', 'ETN'],
+    ];
+    expect(keyOf(asked, read(asked, [['장부', 'NNG'], ...verb]), new Map([['쓰기', read('쓰기', verb)]]))).toBe('장부');
+    const now = '지금 장부';
+    expect(
+      keyOf(
+        now,
+        read(now, [
+          ['지금', 'MAG'],
+          ['장부', 'NNG'],
+        ]),
+        noun('지금'),
+      ),
+    ).toBe('장부');
+  });
+
   it('keeps the counter with its number and the suffix with its noun, not the plural nor an adverb made of a noun', () => {
     // As nori tags them: a counter is NNBC, another part of speech than a bound noun.
     expect(

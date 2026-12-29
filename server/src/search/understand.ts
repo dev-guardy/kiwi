@@ -16,6 +16,10 @@
  * by the engine's own English stop list. A word with nothing of the first kind is left out; a query left with
  * nothing is searched as typed.
  *
+ * A sentence can be read wrong where a word by itself is not: after another noun, a noun such as 파기 (disposal) or 해지
+ * (cancellation) is taken for a verb with its ending, and what the query is about would go with how it is asked. So
+ * the words are read once more each by itself, and one that is a noun on its own counts as one.
+ *
  * Korean asks at the end of a word, so only the end is cut. What stands before the noun in one word is part of its
  * name, whatever it is read as: 순부채비율 is no 부채비율, and in 자기자본이익률 the first word is read as "oneself".
  */
@@ -80,14 +84,31 @@ function nounUnread(inWord: Morpheme[]): number | undefined {
   return reads ? last.end : undefined;
 }
 
-/** The key words of a query, given its morphemes: each word cut where its nouns and numbers end. Pure. */
-export function keyOf(query: string, morphemes: Morpheme[]): string {
+/** What a word is besides a noun misread: how much or when (now, already), which one, a counter or a bound noun. */
+const NEVER_MISREAD = /^(?:MA|MM|NNB)/;
+
+/** Whether a word in which the sentence shows no noun is one by itself: a noun of two letters or more from its first. */
+const nounAlone = (inWord: Morpheme[], alone: Morpheme[]): boolean =>
+  !inWord.some((x) => SAYS_WHAT.test(x.pos) || NEVER_MISREAD.test(x.pos)) &&
+  alone.some((x) => x.pos === 'NNG' && x.start === 0 && x.end >= 2);
+
+/**
+ * The key words of a query, given its morphemes: each word cut where its nouns and numbers end. `alone` holds how each
+ * word reads by itself, its places counted from the word's own start. Pure.
+ */
+export function keyOf(
+  query: string,
+  morphemes: Morpheme[],
+  alone: ReadonlyMap<string, Morpheme[]> = new Map(),
+): string {
   const words: string[] = [];
   for (const m of query.matchAll(/\S+/g)) {
     const from = m.index!;
     const to = from + m[0].length;
-    const inWord = morphemes.filter((x) => x.start >= from && x.end <= to);
+    let inWord = morphemes.filter((x) => x.start >= from && x.end <= to);
     if (inWord.length === 0) continue;
+    const own = alone.get(m[0]);
+    if (own && nounAlone(inWord, own)) inWord = own.map((x) => ({ ...x, start: x.start + from, end: x.end + from }));
     const start = Math.min(...inWord.map((x) => x.start));
     const numbered = inWord.some((x) => x.pos === 'SN' || x.pos === 'NR');
     const ofYear = (x: Morpheme) => x.token === '년' && inWord.some((y) => y.end === x.start && YEAR.test(y.token));
@@ -105,11 +126,15 @@ export function keyOf(query: string, morphemes: Morpheme[]): string {
 const known = new Map<string, Promise<string>>();
 const KNOWN_MOST = 2000;
 
+/** Texts given to the analyzer together are read one after another; the next one's places begin one past the last's end. */
+const APART = 1;
+
 async function analyze(query: string): Promise<string> {
+  const words = [...new Set(query.match(/\S+/g) ?? [])];
   const r = await os<Explained>('POST', '/_analyze', {
     tokenizer: TOKENIZER,
     filter: FILTERS,
-    text: query,
+    text: [query, ...words],
     explain: true,
     attributes: ['leftPOS'],
   });
@@ -123,7 +148,24 @@ async function analyze(query: string): Promise<string> {
       start: t.start_offset,
       end: t.end_offset,
     }));
-  return keyOf(query, morphemes);
+  const alone = new Map<string, Morpheme[]>();
+  let at = query.length + APART;
+  for (const w of words) {
+    const end = at + w.length;
+    const start = at;
+    alone.set(
+      w,
+      morphemes
+        .filter((x) => x.start >= start && x.end <= end)
+        .map((x) => ({ ...x, start: x.start - start, end: x.end - start })),
+    );
+    at = end + APART;
+  }
+  return keyOf(
+    query,
+    morphemes.filter((x) => x.end <= query.length),
+    alone,
+  );
 }
 
 /**

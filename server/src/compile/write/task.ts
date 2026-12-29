@@ -51,6 +51,7 @@ import { memoBackground } from '../context.ts';
 import { correctionsOf, readableWith } from '../corrections.ts';
 import { detailTargets, placeDetail, withoutDetail } from '../detail.ts';
 import { standing } from '../human.ts';
+import { kindWords } from '../kind-words.ts';
 import { recountInlinks } from '../links.ts';
 import { citedIds, citingNow } from '../markup.ts';
 import { currentMemo, memoWithout } from '../memo.ts';
@@ -233,7 +234,8 @@ export function whyRewritten(o: {
  * Of these names, the ones that are not the title of another page every reader of this one
  * can open. A page does not answer to the name of something that has a page of its own: the
  * name leads there, and here it is a link. (A page some of these readers cannot open does not
- * take the name away from them; api/views.ts decides it again for each reader.)
+ * take the name away from them; api/views.ts decides it again for each reader.) Nor does it answer to the word for
+ * what it is one of several of (compile/kind-words.ts).
  */
 export async function namesNotTaken(
   names: string[],
@@ -249,7 +251,8 @@ export async function namesNotTaken(
           and a.required_audiences <@ ${readers.required_audiences}::text[] and a.level <= ${readers.level}`
     ).map((r) => r.norm),
   );
-  return names.filter((n) => !taken.has(normName(n)));
+  const kinds = await kindWords(names, [topicId], readers);
+  return names.filter((n) => !taken.has(normName(n)) && !kinds.has(normName(n)));
 }
 
 /**

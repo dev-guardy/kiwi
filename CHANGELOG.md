@@ -217,6 +217,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - An HWP or Word file whose headings are only set large or in bold is cut at them, and so is one whose parts are titled in a
   table of one row ("Ⅰ | 추진 근거", "붙임 2 | …"), as most plans and notices of Korean offices are. Of the passages of 566
   such files 6.8% go by a page number alone where 13.7% did, and a plan's chapters, parts and items lie in one another.
+- A word for a kind of thing is no page's name. Where a source shortened "the Harbour Safety Committee" to "the
+  Committee", the page answered to that word for everybody: a search for "committee" opened it, a question on another
+  committee was also searched under its name, and pages of other sources led to it wherever they said the word. A word that
+  ends the names of several pages is taken for their kind now, and a short form leads to its page only from pages that
+  rest on the source that shortens it so.
+- A search is ranked by what it is about in two more cases. A noun the analyzer takes for a verb after another noun ("장부
+  파기", the disposal of ledgers) is kept among the words asked about; it was dropped, and the page of the first word came
+  first. And a page many others link to is favoured where its name has a word of the search, not where it only speaks of
+  it: for 110 one-word searches a page named so came first 61 times, where it was 54.
 - An index is read as one and stands aside. The one at the end of a book that is cut by its own contents was read as more of
   its last chapter, its entries run together; it stands by itself now, an entry to a line, also where a long name left no
   room for the dots. In a search its entries come after the passages that answer: of the best six passages for fifteen

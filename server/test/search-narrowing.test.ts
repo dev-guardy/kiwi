@@ -9,7 +9,7 @@ process.env.DATABASE_URL ??= 'postgres://127.0.0.1:1/none';
 const { dayAfter, filtersOf, markedWords, namesSection, narrowingFilters, phrasesOf } = await import(
   '../src/search/queries.ts'
 );
-const { isQuestion, listedAside, partNamedLift, wordsIn } = await import('../src/search/query.ts');
+const { bearsWordOf, isQuestion, listedAside, partNamedLift, wordsIn } = await import('../src/search/query.ts');
 const { formatWanted, prefersMarkdown } = await import('../src/api/page-formats.ts');
 const { storableQuery } = await import('../src/search/query-log.ts');
 
@@ -163,6 +163,15 @@ describe('a name or a question', () => {
     expect(partNamedLift('민원 처리', '민원의접수')).toBe(0);
     // One word stands in many names, and says of none that it is meant.
     expect(partNamedLift('민원', '민원의접수')).toBe(0);
+  });
+
+  it('tells a page that bears a word of what is asked about from one that only speaks of it', () => {
+    expect(bearsWordOf('출장 여비', ['공무출장'])).toBe(true);
+    expect(bearsWordOf('출장 여비', ['수석연구원', '연구원'])).toBe(false);
+    // A word made of the page's name is about it; two letters stand in too many words to say so.
+    expect(bearsWordOf('주차장관리인 배치', ['주차장'])).toBe(true);
+    expect(bearsWordOf('자원봉사자 모집', ['자원'])).toBe(false);
+    expect(bearsWordOf('annual leave', ['leaveofabsence'])).toBe(true);
   });
 });
 

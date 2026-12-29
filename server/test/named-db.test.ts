@@ -90,6 +90,35 @@ describe.skipIf(!db)('names kept with the links of a page', () => {
     expect([await inlinks('lamp'), await inlinks('book')]).toEqual([2, 1]);
   });
 
+  it('takes a short form of a name for it only where the source that shortens it so is spoken of', async () => {
+    await page('lamp', '등대 심의회', { docs: ['harbour', 'library'], names: ['심의회'] });
+    await sql`update revisions set meta = ${sql.json({ alias_sources: [{ name: '심의회', segment_id: 'seg_harbour' }] })} where id = 'rev_lamp'`;
+    await page('a', '항만 점검', { docs: ['harbour'], body: '점검 결과는 심의회에 올린다.' });
+    await page('b', '장서 점검', { docs: ['library'], body: '점검 결과는 심의회에 올린다.' });
+    await links.relinkWhole();
+    expect(await named('a')).toEqual({ 심의회: 'top_lamp' });
+    expect(await named('b')).toEqual({});
+  });
+
+  it('knows a word that ends the names of several pages for the word of their kind', async () => {
+    const { endsIn, kindWords } = await import('../src/compile/kind-words.ts');
+    expect(endsIn('Harbour Safety Committee', 'Committee')).toBe(true);
+    expect(endsIn('Training Program', 'RAM')).toBe(false);
+    expect(endsIn('심의회', '심의회')).toBe(false);
+    await page('lamp', '등대 심의회', { docs: ['harbour'], names: ['심의회', '등심'] });
+    await page('book', '장서 심의회', { docs: ['library'] });
+    expect(await kindWords(['심의회', '등심'], ['top_lamp'])).toEqual(new Set());
+    await page('closed', '비상 심의회', { docs: ['harbour'], audience: 'aud_few' });
+    expect(await kindWords(['심의회', '등심'], ['top_lamp'])).toEqual(new Set(['심의회']));
+    // A page is not told of others that some of its readers may not open.
+    expect(await kindWords(['심의회'], ['top_lamp'], { required_audiences: ['aud_all'], level: 0 })).toEqual(new Set());
+    const { otherNamesIn } = await import('../src/search/names.ts');
+    expect(await otherNamesIn('심의회 구성', reader(['aud_all', 'aud_few']))).toEqual([]);
+    expect(await otherNamesIn('등심 구성', reader(['aud_all', 'aud_few']))).toEqual([
+      { said: '등심', as: ['등대 심의회'] },
+    ]);
+  });
+
   it('prefers the page a name is the name of to a section that tells of it', async () => {
     await page('told', '기준표 만들기', { docs: ['harbour'], within: 'harbour', names: ['분류기준표'] });
     await page('a', '항만 문서', { docs: ['harbour'], body: '분류기준표를 쓴다.' });

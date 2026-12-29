@@ -10,7 +10,8 @@
  *
  * A name is a page's own where the two speak of the same thing: a page across sources where one of the sources of this
  * page was found to speak of it (topic_evidence, which the mention gate keeps: compile/mention-gate.ts), a concept told
- * within a source on the pages of that source, and a source by its title anywhere.
+ * within a source on the pages of that source, and a source by its title anywhere. A short form that is the end of the
+ * page's own name ("the Committee") is that page's only where the source that shortens it so is spoken of.
  */
 import { sql } from '../db.ts';
 import { normName } from '../util/text.ts';
@@ -159,8 +160,14 @@ async function pageNames(): Promise<{ byNorm: Map<string, PageName[]>; lengths: 
     select distinct an.name, an.norm, t.id as topic_id, t.space_id as space,
       case when t.kind = 'section' then 2 when an.kind = 'title' then 0 else 1 end as rank,
       case t.kind when 'section' then array[t.document_id]
-        when 'concept' then (select array_agg(distinct e.document_id) from topic_evidence e where e.topic_id = t.id) end as docs
+        when 'concept' then coalesce(
+          case when an.kind = 'alias' and length(t.name_norm) > length(an.norm) and right(t.name_norm, length(an.norm)) = an.norm then (
+            select array_agg(distinct s.document_id) from jsonb_array_elements(
+              case when jsonb_typeof(r.meta->'alias_sources') = 'array' then r.meta->'alias_sources' else '[]' end) x
+            join segments s on s.id = x->>'segment_id' where x->>'name' = an.name) end,
+          (select array_agg(distinct e.document_id) from topic_evidence e where e.topic_id = t.id)) end as docs
     from article_names an join articles a on a.id = an.article_id join topics t on t.id = a.topic_id
+      join revisions r on r.id = a.current_revision_id
     where a.status <> 'retired' and a.current_revision_id is not null and t.status = 'active' and length(an.norm) >= ${NAME_LEAST}
       and case t.kind when 'concept' then an.kind <> 'former' when 'section' then an.kind = 'concept' when 'doc' then true
             when 'synthesis' then an.kind = 'title' else false end`;

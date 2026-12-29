@@ -19,6 +19,7 @@
  */
 
 import { canSee, fullestOf, isRestricted, SHOWN, type Viewer } from '../auth/acl.ts';
+import { kindWords } from '../compile/kind-words.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
@@ -225,6 +226,20 @@ export const holdsAll = (key: string, p: { text: string; relevance?: number }): 
   key.trim().includes(' ') && (p.relevance ?? 0) >= HOLDS_RELEVANT && heldShare(key, p.text) === 1;
 /** What a page gains whose name is the query but for a slip of the finger: enough to go before pages that only speak of it, not before one that answers better by far. */
 const MISTYPED_LIFT = 0.3;
+/** Letters of a page's name that a longer word of the query must hold to be made of it (주차장 in 주차장관리인). */
+const NAME_IN_WORD = 3;
+
+/**
+ * Whether a page's names bear a word of what is asked about, or a word asked about is made of one of them. "출장 여비"
+ * found the page of a rank of officials first, whose definition the travel rules quote: it is a page many others link
+ * to, and none of its names has to do with travel or its costs. Pure; `names` as normName gives them.
+ */
+export const bearsWordOf = (key: string, names: string[]): boolean =>
+  key
+    .split(/\s+/)
+    .map(normName)
+    .some((w) => w.length >= 2 && names.some((n) => n.includes(w) || (n.length >= NAME_IN_WORD && w.includes(n))));
+
 /**
  * What a part of a source gains whose own name has every word of a query of more than one: "receipt of complaints" is the
  * section called so before the page on complaints and the source as a whole, which hold one word of it. In full where the
@@ -1195,6 +1210,19 @@ async function retrieveRanked(
   const asking = isQuestion(text);
   const [readers, opened] = await Promise.all([popularityOf([...aById.keys()]), clicksFor(q)]);
 
+  // The word for a kind of thing ("committee"), which one source shortens the name of one of them to, names no page.
+  const shortened = [...aById.values()].filter(
+    (a) => a.kind === 'concept' && !named(a.title_norm) && (a.other_names ?? []).some(named),
+  );
+  const kinds = await kindWords(
+    shortened.flatMap((a) => (a.other_names ?? []).filter(named)),
+    shortened.map((a) => a.topic_id),
+  );
+  for (const a of kinds.size ? shortened : []) {
+    a.names = (a.names ?? []).filter((n) => !kinds.has(n));
+    a.other_names = (a.other_names ?? []).filter((n) => !kinds.has(n));
+  }
+
   // Whether the reader has a page called what was searched, by its title or another name of it. A part of a
   // source is found under a concept it covers (compile/write/publish.ts, syncConceptNames) as a way to the
   // concept for a reader with no page of it; beside that page it is one more page that speaks of the concept.
@@ -1243,22 +1271,25 @@ async function retrieveRanked(
       else if (section === 'part') c.boost = 1;
       else if (isPart)
         c.boost = Math.max(c.boost, ...[text, key].map((words) => partNamedLift(words, normName(a.topic_name))));
-      // Concept and overview pages, and pages many others link to, are favoured for a name, not for a question.
+      // Concept and overview pages, and pages many others link to, are favoured for a name, not for a question; and
+      // of those, the ones that bear a word of it: any other only speaks of it, and is no more what was meant for that.
+      const favoured =
+        !asking && (!whole || bearsWordOf(key, [a.title_norm, ...(a.names ?? []), ...(a.other_names ?? [])]));
       const kindPrior =
         a.kind === 'concept'
-          ? asking
-            ? 1
-            : 1.1
+          ? favoured
+            ? 1.1
+            : 1
           : a.kind === 'doc'
-            ? asking
-              ? 1
-              : 1.05
+            ? favoured
+              ? 1.05
+              : 1
             : a.kind === 'changes'
               ? wantsChanges
                 ? 1.3
                 : 0.75
               : 1;
-      const linked = asking ? 1 : 1 + 0.25 * sat(a.inlinks, 5);
+      const linked = favoured ? 1 + 0.25 * sat(a.inlinks, 5) : 1;
       c.score =
         c.rrf *
         kindPrior *
