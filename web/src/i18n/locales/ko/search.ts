@@ -48,7 +48,7 @@ export const search: Record<keyof typeof en, string> = {
   'search.module.more': '{what} 더 보기',
   'search.place.also': '같은 문장이 있는 곳',
   'search.place.special': '특례',
-  'search.place.to': '인용한 곳',
+  'search.place.to': '여기서 인용한 곳',
   'search.place.from': '여기를 인용한 곳',
   'search.place.elsewhere': '위키에 없는 인용 자료',
   'search.place.misfits': '현행본에 없는 인용',

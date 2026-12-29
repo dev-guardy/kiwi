@@ -22,17 +22,29 @@ export const anyLinks = (l: PlaceLinks) => l.to.length + l.from.length + l.elsew
 export const nameOf = (label: string) => withoutPlace(label.replace(/\s*\(\d+\/\d+\)$/, ''));
 
 /** The places at the other end of a place's references: by their label within the same source, by source and label in another. */
-export function Linked({ list: given, own, total }: { list: LinkedPlace[]; own?: string; total?: number }) {
+export function Linked({
+  list: given,
+  own,
+  total,
+  parts,
+}: {
+  list: LinkedPlace[];
+  own?: string;
+  total?: number;
+  /** Named by the chapter or section referred to, not by the passage that begins with. */
+  parts?: boolean;
+}) {
   const t = useT();
   // The pieces of one long passage are one place.
-  const list = [...new Map(given.map((l) => [`${l.document_id} ${nameOf(l.label)}`, l])).values()];
+  const name = (l: LinkedPlace) => (parts && l.part) || nameOf(l.label);
+  const list = [...new Map(given.map((l) => [`${l.document_id} ${name(l)}`, l])).values()];
   const rest = (total ?? given.length) - (given.length - list.length) - Math.min(list.length, NAMED);
   return (
     <span className="place-links">
       {list.slice(0, NAMED).map((l) => (
         <Link key={l.segment_id} className="chip" to={placeAt(l.document_id, l.segment_id)}>
           {l.document_id !== own && <span className="of">{l.title}</span>}
-          <span className="name">{nameOf(l.label)}</span>
+          <span className="name">{name(l)}</span>
         </Link>
       ))}
       {rest > 0 && <span className="rest">{t('search.more.rest', { n: rest })}</span>}
@@ -70,7 +82,7 @@ export function LinkFacts({ links: l, own }: { links: PlaceLinks; own: string })
       )}
       {l.to.length > 0 && (
         <Fact name={t('search.place.to')}>
-          <Linked list={l.to} own={own} />
+          <Linked list={l.to} own={own} parts />
         </Fact>
       )}
       {from.length > 0 && (

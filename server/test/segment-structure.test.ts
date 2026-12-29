@@ -914,6 +914,24 @@ describe('what a guide prints that is no heading, and what is one', () => {
       expect(named(act, w)).toBe(true);
   });
 
+  it('ends such a heading at its dot, though its line is full and the text begins right under it', () => {
+    const full = (text: string): Line => ({ text, full: true });
+    const act = said(
+      full('§ 7.32 Who may light'),
+      full('the lamp on the pier.'),
+      full('(a) The keeper of the harbour lights the lamp at dusk, and'),
+      '(b) in fog a second keeper stands by.',
+      full('§ 7.33 The bell.'),
+      full('The bell is rung in fog, every two minutes, by'),
+      'whoever keeps the watch.',
+      TEXT,
+    );
+    expect(named(act, '§ 7.32 Who may light the lamp on the pier.')).toBe(true);
+    expect(named(act, '§ 7.33 The bell.')).toBe(true);
+    // A note with an address is no heading.
+    expect(named(said(TEXT, '2. https://harbour.example/lamps', TEXT), 'harbour.example')).toBe(false);
+  });
+
   it('puts "3.3.2" under "3.3" though a heading without a number stands between them', () => {
     const marked = (text: string, heading?: number): Line => ({ text, ...(heading ? { heading } : {}) });
     const lines = said(marked('3.3 등대의 유리', 2), ...prose(3), marked('주의할 점', 3), ...prose(3));

@@ -6,6 +6,7 @@ import { shortHash } from '../util/ids.ts';
 import { linesAbove, overLine, saidAgain } from '../util/items.ts';
 import { headRows, rowsAbove } from '../util/table.ts';
 import { cleanText, cutLine, estimateTokens, indexLike, normForHash } from '../util/text.ts';
+import { UNSPACED } from '../util/unspaced.ts';
 import { joinWrapped } from '../util/wrapped.ts';
 import {
   type AnnexHead,
@@ -17,6 +18,7 @@ import {
   titlesListed,
   titleUnder,
 } from './annex.ts';
+import { articleName, byArticles, risingRun } from './articles.ts';
 import { byClauses } from './clauses.ts';
 import { byContents, numbering, type Outlined } from './contents.ts';
 import { effectOfEdition } from './effect.ts';
@@ -333,10 +335,11 @@ const NUMBERED_PART =
 /** How long the longest run of leader dots in a line is drawn: "…" is three dots and "‥" two. */
 function leaderDots(t: string): number {
   let most = 0;
-  for (const m of t.matchAll(/[·.․‥…•ㆍ･]+/g))
+  // Some are set with a space after each: "Artículo 3. Plazos. . . . . . . . 12".
+  for (const m of t.matchAll(/[·.․‥…•ㆍ･](?:\s?[·.․‥…•ㆍ･])*/g))
     most = Math.max(
       most,
-      [...m[0]].reduce((n, c) => n + (c === '…' ? 3 : c === '‥' ? 2 : 1), 0),
+      [...m[0]].reduce((n, c) => n + (c === '…' ? 3 : c === '‥' ? 2 : c === ' ' ? 0 : 1), 0),
     );
   return most;
 }
@@ -677,6 +680,10 @@ function numberedAgain(lines: Line[], at: number): boolean {
 const PARTICLE_START =
   /^(?:은|는|이|가|을|를|의|에|와|과|도|로|으로|에서|에게|부터|까지|하여|한다|하고|하며|되는|된다)(?=[\s,.)」』]|$)/;
 
+/** The ends of two lines of a script written without spaces between words, a figure inside such a line among them. */
+const UNSPACED_END = new RegExp(`[${UNSPACED}][\\d０-９]{0,4}$`, 'u');
+const UNSPACED_START = new RegExp(`^[\\d０-９]{0,4}[${UNSPACED}]`, 'u');
+
 /** Whether a line opens with a particle or an ending, which belongs to the word on the line before (wrapGlue). */
 export const opensWithParticle = (text: string): boolean => PARTICLE_START.test(text);
 const WORD_END = /[은는을를의에와과고며면여및,.;:)\]」』”"]$/;
@@ -692,11 +699,13 @@ const CLOSING = /^[,.;:)\]}」』｣》〉”’%·‧･⋅ㆍ]/;
  * (spacing.ts); a number is followed directly by its counter ("제2" + "항"). A Latin
  * word broken after its hyphen goes on without a space ("high-" + "level" is
  * "high-level", never "high- level"): whether the hyphen was the word's own or the
- * typesetter's, a space would split the word in two.
+ * typesetter's, a space would split the word in two. Japanese, Chinese, Thai and their
+ * neighbours write no spaces between words at all.
  */
 export function wrapGlue(prev: string, next: string, trailingSpace?: boolean, written?: Written): '' | ' ' {
   if (/\p{Script=Latin}-$/u.test(prev) && /^\p{Ll}/u.test(next)) return '';
   if (/\p{Lu}{2}-$/u.test(prev) && /^\p{Lu}{2}/u.test(next)) return '';
+  if (UNSPACED_END.test(prev) && UNSPACED_START.test(next) && !HANGUL.test(prev + next)) return '';
   if (trailingSpace) return ' ';
   const a = prev[prev.length - 1];
   const b = next[0];
@@ -815,6 +824,8 @@ const DATE_TO_MONTH = /(?:^|\D)(?:19|20)\d{2}\s*\.\s*\d{1,2}\s*\.\s*$/;
 const HEADING_SCALE = 1.15;
 /** How wide a word is set, in the letters of a Hangul face: a Latin letter, a figure or a mark takes about half. */
 const lettersWide = (word: string) => [...word].reduce((n, c) => n + (isHangulish(c) ? 1 : 0.55), 0);
+/** How the first words of a text under its heading begin: a capital, a quotation mark, an item's bracket. */
+const OPENS_TEXT = /^[(\p{Lu}“"'‘]/u;
 /** A heading wrapped over lines holds this many characters at the most, all its lines together. */
 const HEADING_LONGEST = 120;
 
@@ -852,9 +863,13 @@ function toParagraphs(
     // A line set as runs far apart ("COMPANY UPDATE    가람전자", a label and its value) reaches the margin without
     // being wrapped: a wrapped line is one run. The PDF parser marks such a gap with two spaces.
     const spread = !!prev && (SPREAD.test(prev.text) || SPREAD.test(text));
+    // A section's heading that fills its column ends with its own full stop, and the text begins under it: "§ 7.31 Who
+    // keeps the log." over "(a) The keeper of the lamps …".
+    const headEnds = !!last && SECTION_HEADING.test(last.text) && /[.\]]$/.test(last.text) && OPENS_TEXT.test(text);
     const continues =
       !!last &&
       !!prev?.full &&
+      !headEnds &&
       !line.heading &&
       !line.apart &&
       !line.table &&
@@ -1131,26 +1146,8 @@ function articleHeadings(paras: Para[], end: number): Map<number, { n: number; s
     if (!m || REFERENCE.test(t)) continue;
     cands.push({ i, n: Number(m[1]), sub: m[2] ? Number(m[2]) : 0, title: m[3]?.trim() });
   }
-  const value = (c: { n: number; sub: number }) => c.n * 1000 + c.sub;
-  const best = new Array<number>(cands.length).fill(1);
-  const prev = new Array<number>(cands.length).fill(-1);
-  let tail = -1;
-  for (let a = 0; a < cands.length; a++) {
-    for (let b = 0; b < a; b++) {
-      // Prefer the tightest predecessor on ties so the run stays consecutive.
-      if (
-        value(cands[b]!) < value(cands[a]!) &&
-        (best[b]! + 1 > best[a]! ||
-          (best[b]! + 1 === best[a]! && prev[a] !== -1 && value(cands[b]!) > value(cands[prev[a]!]!)))
-      ) {
-        best[a] = best[b]! + 1;
-        prev[a] = b;
-      }
-    }
-    if (tail === -1 || best[a]! > best[tail]!) tail = a;
-  }
   const out = new Map<number, { n: number; sub: number; title?: string }>();
-  for (let k = tail; k !== -1; k = prev[k]!) {
+  for (const k of risingRun(cands.map((c) => c.n * 1000 + c.sub))) {
     const c = cands[k]!;
     out.set(c.i, { n: c.n, sub: c.sub, title: c.title });
   }
@@ -1347,7 +1344,10 @@ function numberedHeading(text: string): boolean {
   const m = GENERIC_HEADING.exec(text);
   // "2.5 P/B 2.2배 500,000원 40" opens with what looks like a section number, but is a chart's
   // axis and its labels: a heading's words after its number hold a figure or none, not several.
-  return !!m && /\p{L}/u.test(m[1]!) && figuresIn(m[1]!) < 2 && !VALUE_FIRST.test(text);
+  // Nor is a note that gives an address on the web ("2. https://harbour.example/lamps").
+  return (
+    !!m && /\p{L}/u.test(m[1]!) && !/^\(?https?:/i.test(m[1]!.trim()) && figuresIn(m[1]!) < 2 && !VALUE_FIRST.test(text)
+  );
 }
 
 /** An item of a list, by how it ends: "3. Your income was more than the larger of:", "4. Support, and", "2. 등대 또는". */
@@ -2154,8 +2154,8 @@ const genericUnit = (t: string) => (numberedHeading(t) && t.length <= 60) || SEC
 /** A mark a heading is set off by, and no part of its name: "□ 추진 배경", "• 家給人足". */
 const SET_OFF = /^[□■◆◇●○◎▣▶▷•▪❍]\s*(?=\S{2})/u;
 /** What a heading calls what is under it. */
-const nameOf = (p: { text: string; called?: string }): string =>
-  p.called ?? p.text.replace(/\s+/g, ' ').replace(SET_OFF, '');
+const nameOf = (p: { text: string; called?: string; clause?: boolean }): string =>
+  p.called ?? (p.clause ? articleName(p.text) : p.text.replace(/\s+/g, ' ').replace(SET_OFF, ''));
 
 /** An article's number with nothing after it on its line, and the line under it that belongs on the same one. */
 const NUMBER_ALONE = /^제\s*\d+\s*조(?:\s*의\s*\d+)?$/;
@@ -2240,16 +2240,19 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
   const pageParts = partNames(parsed.pageParts);
   const header = readHeader(parsed.lines, parsed.titleHint);
   const slides = /^pptx?$/.test(parsed.format);
-  const said = slides ? undefined : byTurns(parsed.lines);
+  // "TÍTULO I. …", "CAPÍTULO II. …" come round as speakers do: what is a rule by its articles is no minutes.
+  const said = slides || byArticles(parsed.lines) ? undefined : byTurns(parsed.lines);
   const read = said ?? headsOnOneLine(parsed.lines.filter((l) => l.table || l.figure || !isRuleLine(l.text)));
   const plain = said ?? stripContents(read, slides);
   // A book is cut by its own contents where they hold (contents.ts); a rule by its articles, whatever chapters it
   // lists; anything else by the look of its headings.
   const listed = slides || said ? undefined : byContents(read);
   const outlined = listed && withPrinted(listed);
-  const book = outlined && (statuteStart(plain) !== 0 || inOnePart(outlined)) ? outlined : undefined;
+  // A rule in another language than Korean, by its articles as well.
+  const articles = slides || said ? undefined : statuteStart(plain) === -1 ? byArticles(plain) : undefined;
+  const book = outlined && !articles && (statuteStart(plain) !== 0 || inOnePart(outlined)) ? outlined : undefined;
   // The index at the end of a book is none of its contents: it stays, an entry to a line, as in any other text.
-  const stripped = book ? withoutContentsRuns(book.lines) : plain;
+  const stripped = book ? withoutContentsRuns(book.lines) : (articles ?? plain);
   // A page breaks its lines where it ends, and so may a text without marks (parse/text.ts); the words it writes whole
   // decide how a break is joined.
   const written = parsed.lines.some((l) => l.full) ? wordsWritten(stripped) : undefined;
@@ -2267,7 +2270,12 @@ export function segmentFile(parsed: ParsedFile, opts: { maxTokens?: number } = {
     if (!run.lines.length) return [];
     if (!run.rule)
       return segmentGeneric(
-        toParagraphs(partsOf(book ? run.lines : byRank(asHeadings(run.lines)), slides), genericUnit, true, written),
+        toParagraphs(
+          articles ? run.lines : partsOf(book ? run.lines : byRank(asHeadings(run.lines)), slides),
+          genericUnit,
+          true,
+          written,
+        ),
         maxTokens,
         slides,
         book?.styles,

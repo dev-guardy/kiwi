@@ -205,6 +205,8 @@ export interface LinkedPlace {
   title: string;
   label: string;
   said: string;
+  /** The chapter or section it says, where that is more than the passage it begins with. */
+  part?: string;
   /** A special rule: it holds in place of what the passage says, for some cases or some years. */
   special?: true;
 }

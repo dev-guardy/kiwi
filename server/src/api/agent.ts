@@ -47,6 +47,7 @@ import { passedOn, wordsShared } from '../search/unjudged.ts';
 import { type Amended, amendedNote, amendmentsOf } from '../segment/amended.ts';
 import { onlyNamed } from '../segment/annex.ts';
 import { outlineText } from '../segment/outline.ts';
+import { SAME_PLACE, SAME_PLACE_NOTE, withSamePlaces } from '../segment/same-place.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { specialIn } from '../segment/special.ts';
 import { rowsAsked } from '../tables/asked.ts';
@@ -1618,14 +1619,19 @@ const clip = (text: string): string => {
 /** A passage at the other end of a reference, as a line names it. */
 const linkedName = (l: Linked) =>
   `${l.title} › ${l.label}${l.special ? ', a special rule that holds in its place where it applies' : ''} (ref segment:${l.segment_id})`;
+/** What a passage refers to: a chapter by its own name, with the passage it begins with. */
+const partOr = (l: Linked) =>
+  l.part ? `${l.title} › ${l.part}, all of it, from ${l.label} on (ref segment:${l.segment_id})` : linkedName(l);
+/** What refers to a passage: by the chapter it opens, where that is what the words name. */
+const byWhom = (l: Linked) => (l.part ? `${linkedName(l)}, of ${l.part} as a whole` : linkedName(l));
 /** What a passage refers to and what refers to it, in the words of the text a model reads. */
 const linkLines = (links: Links | undefined): string[] =>
   links
     ? [
-        ...(links.to.length ? [`Refers to: ${links.to.map(linkedName).join('; ')}`] : []),
+        ...(links.to.length ? [`Refers to: ${links.to.map(partOr).join('; ')}`] : []),
         ...(links.from.length
           ? [
-              `Referred to by${links.from_total > links.from.length ? ` (${links.from_total} in all)` : ''}: ${links.from.map(linkedName).join('; ')}`,
+              `Referred to by${links.from_total > links.from.length ? ` (${links.from_total} in all)` : ''}: ${links.from.map(byWhom).join('; ')}`,
             ]
           : []),
         ...(links.elsewhere.length
@@ -1708,6 +1714,7 @@ export function searchText(
   out.push(...placeNotes(found.places));
   if (found.catalogue) out.push(found.catalogue);
   out.push(`${kept.length} passages, best first. Open a ref for all of a page, a source or a passage.`);
+  const before = out.length;
   // Passages in full while they fit the budget (the first always), then one line each: what it is and its ref.
   let spent = 0;
   let shown = 0;
@@ -1767,7 +1774,7 @@ export function searchText(
     return [
       `[${first + i}] ${title}${heading}`,
       facts.join(' · '),
-      text,
+      withSamePlaces(text, !p.segment_id),
       ...(x.hole ? [HOLE_NOTE] : []),
       ...(x.note ? [x.note] : []),
       ...(x.amended ? [amendedNote(x.amended)] : []),
@@ -1798,6 +1805,7 @@ export function searchText(
     shown++;
     out.push('', block);
   });
+  if (out.slice(before).some((block) => SAME_PLACE.test(block))) out.splice(before, 0, SAME_PLACE_NOTE);
   if (brief.length)
     out.push(
       '',
@@ -1843,6 +1851,7 @@ const linkedJson = (l: Linked) => ({
   title: l.title,
   heading: l.label,
   said: l.said,
+  ...(l.part ? { part: l.part } : {}),
   ...(l.special ? { special: true } : {}),
 });
 
@@ -2014,14 +2023,14 @@ export async function agentOpenText(
         : []),
     ].join('\n');
     const body = within(
-      [numbered(page.summary), numbered(page.body)].filter(Boolean).join('\n\n'),
+      withSamePlaces([numbered(page.summary), numbered(page.body)].filter(Boolean).join('\n\n'), true),
       Math.max(200, budget - estimateTokens(head)),
     );
     const shownIds = new Set(page.citations.map((c) => c.id));
     const cites = citedInFootnotes(`${page.summary}\n${page.body}`).filter(
       (id) => shownIds.has(id) && body.includes(`[S${numbers.get(docOf.get(id)!)}]`),
     );
-    return { text: `${head}\n\n${body}`, cites };
+    return { text: [head, ...sameNote(body), '', body].join('\n'), cites };
   }
   if (ref.startsWith('document:')) {
     const d = opened as {
@@ -2056,15 +2065,14 @@ export async function agentOpenText(
     document: { ref: string; title: string };
   };
   const head = `${p.document.title}${p.label && p.label !== p.document.title ? ` › ${p.label}` : ''}${p.source ? ` — ${p.source}` : ''}${p.restricted ? ` · ${RESTRICTED}` : ''} · ref segment:${p.id} · ${p.url} · in ${p.document.ref}`;
+  const text = within(withSamePlaces(p.text), Math.max(200, budget - estimateTokens(head)));
   return {
-    text: [
-      head,
-      within(p.text, Math.max(200, budget - estimateTokens(head))),
-      ...(p.image ? [`Picture: ${p.image}`] : []),
-    ].join('\n'),
+    text: [head, ...sameNote(text), text, ...(p.image ? [`Picture: ${p.image}`] : [])].join('\n'),
     cites: [p.id],
   };
 }
+
+const sameNote = (text: string): string[] => (SAME_PLACE.test(text) ? [SAME_PLACE_NOTE] : []);
 
 /** The passages a page record's text cites by footnote, in the order they first stand. */
 const citedInFootnotes = (md: string): string[] => [...new Set([...md.matchAll(FOOTNOTE)].map((m) => m[1]!))];

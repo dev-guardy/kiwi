@@ -121,7 +121,7 @@ export function placesIn(query: string): { places: PlaceSaid[]; after: string } 
 /** Words read together as the name of a source, at the most. */
 const NAME_WORDS = 14;
 /** What Korean sets after a name, and what joins one to the next, the longest first. */
-export const PARTICLE = /(?:에서는|에서의|에서|에는|에도|이랑|하고|의|에|은|는|이|가|을|를|과|와|랑|중|도)$/;
+export const PARTICLE = /(?:에서는|에서의|에서|에는|에도|이랑|하고|의|에|은|는|이|가|을|를|과|와|랑|중|도|の|的)$/;
 
 /** A run of a text's words that may be a name: its normal forms, as typed and without the particle after it. */
 export interface NameRun {

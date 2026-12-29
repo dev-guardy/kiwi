@@ -361,6 +361,19 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - Sources are connected by what they say of one another: what an article refers to, what refers to it, the special rule
   that holds in its place, the sources named and not held, and citations of articles that are not there now
   (Admin → Relations).
+- So are sources in English, and those that number their parts under headings: "Section 5.6.4", "§ 164.502(a)", "Articles
+  15 to 22", "Clause 4 of Schedule 1", "3.2절" and "제3장" lead to the part of that number, and "Section 4.2 of RFC 9110",
+  "Section 7.1 of [CACHING]" or "Article 6(1) of the GDPR" to that part of the other source, which goes by the number in
+  its title or its file's name. Of the 839 such references in RFC 9110, 807 now lead to where they point; none did. Of the
+  1,022 in the UK GDPR as legislation.gov.uk publishes it, 706 do. A chapter is told by its name beside the article it
+  begins with, and "제3장부터 제5장까지" is of the one between as well.
+- Laws and house rules in Japanese, Chinese, Spanish, German and other languages are cut by their articles, as Korean ones
+  are: "第二十七条（第三者提供の制限）", "Artículo 9. Categorías especiales", "§ 26" are passages of their own under the
+  chapter they stand in, and their supplements after them. Cut by length alone, a Japanese act of 185 articles was 79
+  passages without a name. An article is found by its number as each language says it ("第27条", "artículo 53 bis",
+  "Kapitel 3"), and what one refers to leads there, unless it is an article of another law.
+- An assistant is told which place "the same paragraph" or "같은 항" means, beside the words in the passage it is given.
+  Asked which retirement age a rule goes by, it had taken the nearest one named for the one the rule meant.
 - Tables that acts from the national law database print as pictures are read and shown where they stand in their
   article. They were left out before without a word: read such files again (`cli reparse`) to bring them in.
   An article whose table is still missing says so, and is listed in Admin → Relations.

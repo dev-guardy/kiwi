@@ -14,15 +14,18 @@
 import { canSee, type Viewer } from '../auth/acl.ts';
 import { sql, type Tx, withLock } from '../db.ts';
 import { annexKeys, onlyNamed } from '../segment/annex.ts';
+import { sourceNames } from '../segment/part-refs.ts';
 import { namesOfTitle, namingOf, type PassageRead, plainName, refsOf, standsAlone, underOf } from '../segment/refs.ts';
 import { ruleKey, ruleOf, withoutRule } from '../segment/rules.ts';
 import { namesAct, SURE, shortenedBy } from '../segment/shortened.ts';
 import { generalRule, headingOf, specialIn } from '../segment/special.ts';
 import { normName } from '../util/text.ts';
 import { type Misfit, misfits } from './misfits.ts';
+import { headingsOf } from './numbered.ts';
+import { type PartRow, partRows, settleParts } from './part-links.ts';
 
 /** The grammar references are read by: raised when it changes, so that every source is read again. */
-export const REFS_RULE = 7;
+export const REFS_RULE = 9;
 /** Sources read again for their references in one round of upkeep. */
 const STALE_PER_ROUND = 200;
 /** A passage longer than this, in characters, is more than an appendix's title. */
@@ -127,8 +130,9 @@ async function lendShortened(tx: Tx, documentId: string): Promise<void> {
  * special rules of its decrees are special to, which is found in its own text.
  */
 export async function connectDocument(documentId: string, alone = false): Promise<{ refs: number }> {
-  const [doc] = await sql<{ title: string; version_id: string | null }[]>`
-    select title, current_version_id as version_id from documents where id = ${documentId}`;
+  const [doc] = await sql<{ title: string; version_id: string | null; filename: string | null }[]>`
+    select d.title, d.current_version_id as version_id, v.filename
+    from documents d left join document_versions v on v.id = d.current_version_id where d.id = ${documentId}`;
   if (!doc) return { refs: 0 };
   const passages = doc.version_id
     ? await sql<(PassageRead & { id: string; ordinal: number; label: string; path: string[] })[]>`
@@ -171,13 +175,28 @@ export async function connectDocument(documentId: string, alone = false): Promis
       if (rows.some((x) => x.segment_id === r.segment_id && x.name === r.name && x.place === place)) continue;
       rows.push({ ...r, place, n: said.get(r.segment_id) ?? 0, document_id: documentId, printed: null });
     }
+  // What it goes by itself: its title, and the number of a standard or a law.
+  const called = sourceNames(doc.title, doc.filename ?? '');
+  const next = new Map<string, number>();
+  for (const r of rows) next.set(r.segment_id, Math.max(next.get(r.segment_id) ?? 0, r.n + 1));
+  const parts = await partRows(
+    { id: documentId, names: called, held: new Set(held.map((h) => h.name)) },
+    passages,
+    next,
+  );
   // One passage may stand twice in an edition (the same text under two keys): its references are read once.
-  const once = [...new Map(rows.map((r) => [`${r.segment_id}|${r.n}`, r])).values()];
+  const once = [
+    ...new Map(
+      [...rows.map((r): Omit<PartRow, 'part'> & { part: string | null } => ({ ...r, part: null })), ...parts].map(
+        (r) => [`${r.segment_id}|${r.n}`, r],
+      ),
+    ).values(),
+  ];
   // A rule of the file that the file is called by is asked for by that name, before the file as a whole.
   const names = [
     ...new Map(
       [
-        ...namesOfTitle(doc.title).map((name) => ({ name, rule: 0, printed: null as string | null })),
+        ...called.map((name) => ({ name, rule: 0, printed: null as string | null })),
         ...(rules.length > 1 ? rules.flatMap((r) => r.names.map((x) => ({ ...x, rule: r.n }))) : []),
       ].map((x) => [x.name, { document_id: documentId, ...x }]),
     ).values(),
@@ -207,6 +226,7 @@ export async function connectDocument(documentId: string, alone = false): Promis
     for (let i = 0; i < once.length; i += 1000) await tx`insert into passage_refs ${tx(once.slice(i, i + 1000))}`;
     if (names.length) await tx`insert into document_names ${tx(names)}`;
     if (given.length) await tx`insert into names_given ${tx(given)} on conflict do nothing`;
+    await settleParts(tx, { id: documentId, names: called }, passages);
     const now = await tx<
       { short: string }[]
     >`select short from names_given where name = any(${names.map((n) => n.name)})`;
@@ -262,9 +282,10 @@ export async function connectStale(most = STALE_PER_ROUND): Promise<number> {
     order by d.id limit ${most}`;
   // The names first: a source read before another is held would not know that one's name.
   if (rows.length) {
-    const titles = await sql<{ id: string; title: string }[]>`
-      select id, title from documents where id = any(${rows.map((r) => r.id)})`;
-    const names = titles.flatMap((d) => namesOfTitle(d.title).map((name) => ({ document_id: d.id, name })));
+    const titles = await sql<{ id: string; title: string; filename: string }[]>`
+      select d.id, d.title, v.filename from documents d join document_versions v on v.id = d.current_version_id
+      where d.id = any(${rows.map((r) => r.id)})`;
+    const names = titles.flatMap((d) => sourceNames(d.title, d.filename).map((name) => ({ document_id: d.id, name })));
     if (names.length) await sql`insert into document_names ${sql(names)} on conflict do nothing`;
   }
   for (const r of rows) await connectDocument(r.id);
@@ -286,6 +307,8 @@ export interface Linked {
   label: string;
   /** The words that refer: of the passage asked about, for what it refers to; of this one, for what refers to it. */
   said: string;
+  /** The chapter or section the words name, where it is more than the passage it begins with: "제3장 등불". */
+  part?: string;
   /** Set on a special rule: for some cases or some years it holds in place of what the passage asked about says. */
   special?: true;
 }
@@ -304,8 +327,12 @@ export interface Links {
   misfits?: Misfit[];
 }
 
-interface LinkRow extends Linked {
+interface LinkRow extends Omit<Linked, 'part'> {
   at: string;
+  /** The part asked for, and where the passage it begins with stands (part-links.ts). */
+  part: string | null;
+  headings: string[];
+  heads: string;
   audience_id: string;
   level: number;
 }
@@ -327,14 +354,25 @@ type Fragment = ReturnType<typeof sql>;
 /** SQL fragments: which rule of its file a place is of, and the place as the rule itself has it. */
 export const ruleIn = (place: Fragment) => sql`coalesce(substring(${place} from ' [[]([0-9]+)[]]$'), '1')::int`;
 export const bareOf = (place: Fragment) => sql`regexp_replace(${place}, ' [[][0-9]+[]]$', '')`;
-const bare = ({ segment_id, document_id, title, label, said, special }: LinkRow): Linked => ({
-  segment_id,
-  document_id,
-  title,
-  label,
-  said,
-  ...(special ? { special } : {}),
-});
+/** The heading of the part a reference names, as its source prints it; nothing where the passage is headed by it. */
+function partNamed({ part, headings, heads }: LinkRow): string | undefined {
+  const heading = part ? headingsOf(part).at(-1) : undefined;
+  if (!heading || heading.is(heads)) return undefined;
+  return headings.find((h) => heading.is(h));
+}
+const bare = (row: LinkRow): Linked => {
+  const { segment_id, document_id, title, label, said, special } = row;
+  const part = partNamed(row);
+  return {
+    segment_id,
+    document_id,
+    title,
+    label,
+    said,
+    ...(part ? { part } : {}),
+    ...(special ? { special } : {}),
+  };
+};
 
 /** For each passage given (as each stands in its source's edition in force), both ends of its references, as this reader may read them. */
 export async function linksOf(
@@ -347,7 +385,7 @@ export async function linksOf(
   const [to, from, unheld, unfit] = await Promise.all([
     sql<(LinkRow & { sources: number })[]>`
       with asked as (
-        select r.segment_id as at, r.n, r.said, r.place, r.document_id as own, r.name
+        select r.segment_id as at, r.n, r.said, r.place, r.part, r.document_id as own, r.name
         from passage_refs r where r.segment_id = any(${ids as string[]}) and r.place is not null
       ), meant as (
         select a.*, a.own as document_id, a.place as key, 1 as sources from asked a where a.name is null
@@ -355,25 +393,27 @@ export async function linksOf(
         select a.*, dn.document_id, a.place || ${tag} as key, count(*) over (partition by a.at, a.n)::int as sources
         from asked a join document_names dn on dn.name = a.name
       )
-      select m.at, m.said, m.sources, d.id as document_id, d.title, d.audience_id, d.level, vs.segment_id, vs.label
+      select m.at, m.said, m.part, m.sources, d.id as document_id, d.title, d.audience_id, d.level, vs.segment_id, vs.label,
+             vs.path as headings, vs.label as heads
       from meant m join documents d on d.id = m.document_id
       join version_segments vs on vs.version_id = d.current_version_id and vs.key in (m.key, m.key || '#1')
       where vs.segment_id <> m.at
       order by m.at, m.n, vs.ordinal`,
     sql<(LinkRow & { own: boolean })[]>`
       with asked as (
-        select vs.segment_id as at, d.id as document_id, regexp_replace(vs.key, '#[0-9]+$', '') as place
+        select vs.segment_id as at, d.id as document_id, regexp_replace(vs.key, '#[0-9]+$', '') as place,
+               vs.path as headings, vs.label as heads
         from version_segments vs join documents d on d.current_version_id = vs.version_id
         where vs.segment_id = any(${ids as string[]})
       ), refer as (
-        select a.at, r.segment_id, r.said, true as own from asked a
+        select a.at, a.headings, a.heads, r.segment_id, r.said, r.part, true as own from asked a
           join passage_refs r on r.name is null and r.document_id = a.document_id and r.place = a.place
         union all
-        select a.at, r.segment_id, r.said, false as own from asked a
+        select a.at, a.headings, a.heads, r.segment_id, r.said, r.part, false as own from asked a
           join document_names dn on dn.document_id = a.document_id and greatest(dn.rule, 1) = ${ruleIn(sql`a.place`)}
           join passage_refs r on r.name = dn.name and r.place = ${bareOf(sql`a.place`)}
       )
-      select distinct on (x.own, d.authority, d.id, vs.ordinal, x.at) x.at, x.own, x.said,
+      select distinct on (x.own, d.authority, d.id, vs.ordinal, x.at) x.at, x.own, x.said, x.part, x.headings, x.heads,
              d.id as document_id, d.title, d.audience_id, d.level, vs.segment_id, vs.label
       from refer x join segments s on s.id = x.segment_id
       join documents d on d.id = s.document_id
@@ -399,7 +439,7 @@ export async function linksOf(
       .map((r) => ({ r, special: r.said === headingOf(r.label) }))
       .sort((a, b) => Number(b.special) - Number(a.special))
       .map(({ r, special }) => (special ? { ...r, special: true as const } : r));
-    const once = <T extends Linked>(list: T[]) => [...new Map(list.map((r) => [r.segment_id, r])).values()];
+    const once = <T extends LinkRow>(list: T[]) => [...new Map(list.map((r) => [r.segment_id, r])).values()];
     const amiss = unfit.filter((m) => m.segment_id === id);
     const links: Links = {
       to: once(mine)

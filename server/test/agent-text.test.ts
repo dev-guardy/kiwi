@@ -115,6 +115,18 @@ describe('a search as the text a model reads', () => {
     expect(text).not.toContain('[S1]');
   });
 
+  it('writes beside "the same" what it points at, and says once whose words these are', () => {
+    const rule: Given = {
+      ...passage,
+      p: { ...passage.p, text: '③ 제8조제3항에 따라 같은 조 제1항보다 앞당겨진 기한은 같은 항에 따른 기한으로 본다.' },
+    };
+    const { text } = searchText(found([rule, passage]), '');
+    expect(text).toContain('같은 조 제1항[→제8조제1항]보다 앞당겨진 기한은 같은 항[→제8조제1항]에 따른');
+    expect(text.split('is not in the source').length - 1).toBe(1);
+    expect(text.indexOf('is not in the source')).toBeLessThan(text.indexOf('[1] '));
+    expect(searchText(found([passage]), '').text).not.toContain('is not in the source');
+  });
+
   it('marks each statement of a section drawn from several sources with its source, one number to a document throughout', () => {
     const { text } = searchText(found([across, passage]), '');
     expect(text).toContain('section of a page across sources · from [S1][S2][S3]');

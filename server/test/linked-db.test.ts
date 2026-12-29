@@ -63,12 +63,12 @@ describe.skipIf(!db)('sources that name one another', () => {
     audiences: ['aud_all'],
   };
   const nobody = { ...viewer, principals: [], audiences: [] };
-  const add = async (name: string, text: string) => {
+  const add = async (name: string, text: string, format = 'txt') => {
     const [col] = await sql<{ id: string }[]>`select id from collections limit 1`;
     const { registerUpload } = await import('../src/ingest/upload.ts');
     const r = await registerUpload({
       collectionId: col!.id,
-      filename: `${name}.txt`,
+      filename: `${name}.${format}`,
       data: new TextEncoder().encode(text),
     });
     await (await import('../src/ingest/parse-task.ts')).parseTask({ versionId: r.versionId }, { id: '1' });
@@ -496,6 +496,90 @@ describe.skipIf(!db)('sources that name one another', () => {
     // Reading again whose names are lent takes none of these back.
     await linked.connectStale();
     expect(await asked('자료이용법 2조')).toHaveLength(1);
+  });
+
+  it('meet by the English numbers of their parts, whichever came in first, and again in a new edition', async () => {
+    const HANDBOOK = [
+      '# Pier Handbook',
+      '## 1. Lamps',
+      'The keeper trims the wick of every lamp at dusk as Section 2.1 says, and rings the bell by Section 3 of RFC 99110.',
+      '## 2. Oil',
+      '### 2.1 Filling',
+      'Lamps are filled in daylight. What is spilled is wiped up at once, and noted as Section 9.9 of RFC 99110 has it.',
+    ].join('\n\n');
+    const BELLS = (rung: string) =>
+      [
+        '# RFC 99110: Ringing of Bells',
+        `## ${rung} Ringing`,
+        'A bell is rung every two minutes while the fog lasts, by whoever keeps the watch on the pier.',
+        '## 8. Ropes',
+        'A rope is changed when three of its strands are worn, and the old one is kept for a season.',
+      ].join('\n\n');
+    await add('handbook', HANDBOOK, 'md');
+    const lamps = async () => {
+      const [p] = await sql<{ id: string }[]>`
+        select vs.segment_id as id from version_segments vs join documents d on d.current_version_id = vs.version_id
+        where d.id = ${ids.get('handbook')!} and vs.label like '1. Lamps%'`;
+      return (await linked.linksOf(viewer, [p!.id])).get(p!.id)!;
+    };
+    // Its own part is joined at once; the standard it names is not held yet.
+    expect((await lamps()).to.map((l) => l.label)).toEqual(['2.1 Filling']);
+    expect((await lamps()).elsewhere).toEqual(['Section 3 of RFC 99110']);
+    await add('bells', BELLS('3.'), 'md');
+    expect((await lamps()).to.map((l) => [l.title, l.label, l.said])).toEqual([
+      ['Pier Handbook', '2.1 Filling', 'Section 2.1'],
+      ['RFC 99110: Ringing of Bells', '3. Ringing', 'Section 3 of RFC 99110'],
+    ]);
+    expect((await lamps()).elsewhere).toEqual([]);
+    // And from the other end.
+    const [ringing] = await sql<{ id: string }[]>`
+      select vs.segment_id as id from version_segments vs join documents d on d.current_version_id = vs.version_id
+      where d.id = ${ids.get('bells')!} and vs.label like '3.%'`;
+    const from = (await linked.linksOf(viewer, [ringing!.id])).get(ringing!.id)!.from;
+    expect(from.map((l) => [l.title, l.label])).toEqual([['Pier Handbook', '1. Lamps']]);
+    expect((await linked.citationsOf(viewer, ids.get('bells')!)).cited_by.map((c) => c.title)).toEqual([
+      'Pier Handbook',
+    ]);
+    // The part gone from the source, nothing is at the other end; back under its number, it is found again.
+    const other = async (label: string) => {
+      await sql`update version_segments vs set label = ${label}, key = ${label} from documents d
+                where d.current_version_id = vs.version_id and d.id = ${ids.get('bells')!} and vs.segment_id = ${ringing!.id}`;
+      await linked.connectDocument(ids.get('bells')!);
+      return (await lamps()).to.map((l) => l.label);
+    };
+    expect(await other('4. Ringing')).toEqual(['2.1 Filling']);
+    expect(await other('Section 3 — Ringing')).toEqual(['2.1 Filling', 'Section 3 — Ringing']);
+  });
+
+  it('name a chapter by its heading, and lead to the article it begins with', async () => {
+    await add(
+      'berths',
+      [
+        '가람시 선착장 규정',
+        '제1장 총칙',
+        '제1조(목적) 이 규정은 선착장의 이용에 필요한 사항을 정한다.',
+        '제2장 등불',
+        '제2조(심지) 심지는 해가 지기 전에 다듬고, 다듬은 때를 장부에 적는다.',
+        '제3조(기름) 기름은 낮에 채우고, 흘린 기름은 바로 닦는다.',
+        '제3장 종',
+        '제4조(타종) 안개가 끼면 두 시간마다 종을 울린다.',
+        '제4장 보칙',
+        '제5조(적용 제외) 임시 선착장에는 제2장부터 제3장까지를 적용하지 아니한다. 다만, 제3조는 그러하지 아니하다.',
+      ].join('\n'),
+    );
+    const at = async (label: string) => {
+      const [p] = await sql<{ id: string }[]>`
+        select vs.segment_id as id from version_segments vs join documents d on d.current_version_id = vs.version_id
+        where d.id = ${ids.get('berths')!} and vs.label like ${`${label}%`}`;
+      return (await linked.linksOf(viewer, [p!.id])).get(p!.id)!;
+    };
+    expect((await at('제5조')).to.map((l) => [l.part, l.label]).sort((a, b) => (a[1]! < b[1]! ? -1 : 1))).toEqual([
+      ['제2장 등불', '제2조(심지)'],
+      [undefined, '제3조(기름)'],
+      ['제3장 종', '제4조(타종)'],
+    ]);
+    // From the other end: it is the chapter that is named, not its first article alone.
+    expect((await at('제4조')).from.map((l) => [l.part, l.label])).toEqual([['제3장 종', '제5조(적용 제외)']]);
   });
 
   it('give an article the picture that stands in it where its words break off', async () => {

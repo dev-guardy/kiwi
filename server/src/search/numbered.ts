@@ -4,6 +4,7 @@
  * articles of an English one ("Article 28", "§ 12"). Read out of a query (search/places.ts), and matched against the
  * headings and the pages a source has (search/clause.ts). Pure.
  */
+import { HAN, hanNumber, hanSaid } from '../segment/han.ts';
 import type { PlaceKey } from '../segment/refs.ts';
 
 /** Words after a number of pages that make it an amount: "120쪽 분량", "5쪽 이내로". */
@@ -28,8 +29,25 @@ const SECTION =
 const ENGLISH =
   '(?<![A-Za-z])(?<eng>부록|[Cc]hapter|[Pp]art|[Ss]ection|[Ss]ec\\.|§{1,2}|[Aa]rticle|[Aa]rt\\.|[Cc]lause|[Aa]nnex|[Aa]ppendix|[Ss]chedule|CHAPTER|PART|SECTION|ARTICLE|ANNEX|APPENDIX|SCHEDULE)\\s*(?<eno>(?<=\\s|§|\\.)(?:\\d{1,4}[a-z]?(?:\\.\\d{1,4})*|I(?!\\s+[a-z])|(?!I\\b)[IVXLC]{1,6}|[A-Z](?:\\.\\d{1,3})*)(?![A-Za-z]))(?:\\s*\\((?<epart>\\d{1,2})\\))?';
 
+/** "第二十七条", "第27条の2", "27条", "第三章": an article goes by its number alone, a chapter with 第 before it. */
+const EASTERN = `(?<!\\d)(?:第\\s*(?<han>[${HAN}]{1,9})\\s*(?<hrank>[条條章節节編编])|(?<hano>\\d{1,4})\\s*[条條])(?:\\s*[のノ之]\\s*(?<hsub>[${HAN}]{1,4})(?!\\s*[項项号號]))?`;
+/** An article or a chapter in the other languages of Europe, and in Turkish: "artículo 17", "Artikel 6", "Kapitel 3". */
+const WESTERN_WORDS: Readonly<Record<string, string>> = {
+  Article:
+    'art[íi]culo|artigo|articolo|articolul|articol|artikel|artikkel|artykuł|artykule|статья|статье|статьи|стаття|статті|článek|článku|άρθρο|madde|pasal|điều',
+  Chapter: 'cap[íi]tulo|chapitre|kapitel|capitolo|hoofdstuk|rozdział|глава|главе|розділ|kapitola|bölüm|chương',
+  Section: 'secci[óo]n|abschnitt|sezione|se[cç]ção|seção|afdeling|oddział',
+};
+/** Any letter of a word in either case: the pattern these are part of is read in the case it is written. */
+const eitherCase = (words: string) =>
+  words.replace(/\[[^\]]*\]|\p{L}/gu, (c) => {
+    const letters = c.replace(/[[\]]/g, '');
+    return `[${letters}${letters.toUpperCase()}]`;
+  });
+const WESTERN = `(?<!\\p{L})(?<west>${eitherCase(Object.values(WESTERN_WORDS).join('|'))})\\s+(?:n[.º°]?\\s*)?(?<wno>\\d{1,4}(?:\\s?(?:bis|ter|quater)(?!\\p{L})|[a-zA-Z](?!\\p{L}))?|[IVXLC]{1,6}(?![\\p{L}\\d]))`;
+
 /** The places read here, as parts of the pattern of search/places.ts: sections after English words for them. */
-export const NUMBERED = `${PAGE_KO}|${PAGE_EN}|${SLIDE}|${END}|${ENGLISH}|${SECTION}`;
+export const NUMBERED = `${PAGE_KO}|${PAGE_EN}|${SLIDE}|${END}|${EASTERN}|${WESTERN}|${ENGLISH}|${SECTION}`;
 
 /** The keys of such a place, as the query said it; nothing where the match is of another kind. */
 export function numberedKeys(g: Record<string, string | undefined>): PlaceKey[] | undefined {
@@ -42,6 +60,23 @@ export function numberedKeys(g: Record<string, string | undefined>): PlaceKey[] 
   if (g.enden) return [`${g.enden.toLowerCase()} ${g.endofen}`];
   if (g.sec) return [g.sec];
   if (g.eng) return [`${wordOf(g.eng)} ${g.eno}`];
+  if (g.han ?? g.hano) {
+    const rank =
+      !g.hrank || /[条條]/.test(g.hrank)
+        ? 'Article'
+        : /章/.test(g.hrank)
+          ? 'Chapter'
+          : /[節节]/.test(g.hrank)
+            ? 'Section'
+            : 'Part';
+    return [`${rank} ${hanNumber(g.han ?? g.hano!)}${g.hsub ? `-${hanNumber(g.hsub)}` : ''}`];
+  }
+  if (g.west) {
+    const rank = Object.entries(WESTERN_WORDS).find(([, words]) =>
+      new RegExp(`^(?:${words})$`, 'iu').test(g.west!),
+    )![0];
+    return [`${rank} ${g.wno!.replace(/\s?(bis|ter|quater)$/, '-$1')}`];
+  }
   return undefined;
 }
 
@@ -99,7 +134,8 @@ function roman(n: number): string {
 const numeral = (said: string): number | undefined =>
   /^\d+$/.test(said) ? Number(said) : Array.from({ length: 60 }, (_, i) => i + 1).find((n) => roman(n) === said);
 
-const STEP = '제\\d+[편부장절관]|(?:Part|Chapter|Section|Article|Clause|Annex|Appendix|Schedule) \\S+|\\d+(?:\\.\\d+)+';
+const STEP =
+  '제\\d+[편부장절관]|(?:Part|Subpart|Chapter|Section|Article|Clause|Annex|Appendix|Schedule|Exhibit|Attachment) \\S+|\\d+(?:\\.\\d+)+';
 const STEPS = new RegExp(`^(?:${STEP})(?: (?:${STEP}))*$`);
 const RANK = /^(?:제(\d+)([편부장절관])|([A-Z][a-z]+) (\S+)|(\d+(?:\.\d+)+))$/;
 /** The ranks from the widest: "2장 1절", "Part II Chapter 3" and "2편 1.2" ask for the narrower one in the wider. */
@@ -112,21 +148,27 @@ const widthOf = (place: PlaceKey): number => {
 export const isWithin = (wider: PlaceKey, narrower: PlaceKey): boolean =>
   isDivision(wider) && isDivision(narrower) && widthOf(wider) >= 0 && widthOf(wider) < widthOf(narrower);
 
-/** What each rank is printed as, in either language; a wider place is a rank before a narrower one. */
-const PRINTED: Readonly<Record<string, string>> = {
-  편: '편|part',
-  부: '부|part',
-  장: '장|chapter',
-  절: '절|section',
-  관: '관',
-  Chapter: '장|chapter',
-  Part: '편|부|part',
-  Section: '절|section|§|sec\\.',
-  Article: '조|article|art\\.',
-  Clause: 'clause',
-  Annex: 'annex|부속서',
-  Appendix: 'appendix|부록',
-  Schedule: 'schedule',
+/** What each rank is printed as before its number, in any language, and after it; a wider place is a rank before a narrower one. */
+const CHAPTER = `chapter|${WESTERN_WORDS.Chapter}|capo|bab`;
+const PART = 'part|parte|partie|teil|deel|część|часть|частина';
+const SECTION_WORDS = `section|§|sec\\.|${WESTERN_WORDS.Section}`;
+const PRINTED: Readonly<Record<string, readonly [before: string, after: string]>> = {
+  편: [PART, '편編编'],
+  부: [PART, '부部'],
+  장: [CHAPTER, '장章'],
+  절: [SECTION_WORDS, '절節节'],
+  관: ['', '관款'],
+  Chapter: [CHAPTER, '장章'],
+  Part: [PART, '편부編编部'],
+  Section: [SECTION_WORDS, '절節节'],
+  Article: [`article|art\\.|§|${WESTERN_WORDS.Article}`, '조条條'],
+  Clause: ['clause', ''],
+  Annex: ['annex|부속서', ''],
+  Appendix: ['appendix|부록', ''],
+  Schedule: ['schedule', ''],
+  Subpart: ['subpart', ''],
+  Exhibit: ['exhibit', ''],
+  Attachment: ['attachment', ''],
 };
 
 /** Whether a place is a part of a source under a heading of its own number, or one within another ("제2장 제1절"). */
@@ -141,6 +183,8 @@ export interface HeadingRead {
   sections?(heading: string): boolean;
 }
 
+/** The mark of an amendment before a heading, as laws are published with them: "[F293 Article 45A", "F12 PART 2". */
+const AMENDED = '\\[?(?:[A-Z]\\d{1,4}\\s+)?';
 /** How each step of such a place is told among the headings of a source, the widest first. */
 export function headingsOf(place: PlaceKey): HeadingRead[] {
   return (place.match(new RegExp(STEP, 'g')) ?? []).flatMap((step): HeadingRead[] => {
@@ -156,24 +200,34 @@ export function headingsOf(place: PlaceKey): HeadingRead[] {
       ];
     }
     const [rank, said] = m[2] ? [m[2], m[1]!] : [m[3]!, m[4]!];
-    const names = PRINTED[rank]!.split('|');
-    const [before, after] = [
-      names.filter((n) => !/^[편부장절관조]$/.test(n)),
-      names.filter((n) => /^[편부장절관조]$/.test(n)),
-    ];
-    const n = numeral(said);
-    const numbers = n === undefined ? [said] : [String(n), roman(n)];
-    const pattern = (numbered: string[]) =>
+    const [before, after] = PRINTED[rank]!;
+    // "20-2" is 第二十条の二, "53-bis" "Artículo 53 bis".
+    const [, whole, sub] = /^(\d+)-(\d+|[a-z]+)$/.exec(said) ?? [undefined, said, undefined];
+    const n = numeral(whole!);
+    const numbers = n === undefined ? [said.replace(/\./g, '\\.')] : [String(n), roman(n)];
+    const more = sub ? `\\s*-?\\s*${sub}` : '';
+    const under = sub ? `\\s*[의の之]\\s*(?:${[sub, ...hanSaid(Number(sub))].join('|')})` : '';
+    const pattern = (numbered: string[], east: string[]) =>
       [
-        ...(before.length ? [`^\\s*(?:${before.join('|')})\\s*(?:${numbered.join('|')})(?![\\da-z]|\\.\\d)`] : []),
-        ...(after.length ? [`^\\s*제?\\s*(?:${numbered.join('|')})\\s*(?:${after.join('|')})(?![\\d의])`] : []),
+        ...(before
+          ? [
+              `^\\s*${AMENDED}(?:${before})\\s*(?:${numbered.join('|')})${more}(?![\\da-z]|\\.\\d|-[a-z\\d](?![a-z])|\\s(?:bis|ter|quater)\\b)`,
+            ]
+          : []),
+        ...(after
+          ? [`^\\s*[제第]?\\s*(?:${[...numbered, ...east].join('|')})\\s*[${after}]${under}(?![\\d의の之])`]
+          : []),
         // "Section 5" of a paper whose headings are "5 Results", "5. Results".
         ...(rank === 'Section' ? [`^\\s*(?:${numbered.join('|')})(?:\\.\\s*|\\s+)(?=\\p{L})`] : []),
+        // A number of several steps is one whatever follows it: "15.3.7. 206 Partial Content".
+        ...(rank === 'Section' && numbered.some((x) => /\d\\\.\d/.test(x))
+          ? [`^\\s*(?:${numbered.join('|')})(?!\\d|\\.\\d)`]
+          : []),
       ].join('|');
     return [
       {
-        is: test(pattern(numbers)),
-        like: test(pattern(['\\d+', '[ivxlc]+'])),
+        is: test(pattern(numbers, n === undefined ? [] : hanSaid(n))),
+        like: test(pattern(['\\d+', '[ivxlc]+'], [`[${HAN}]+`])),
         ...(n !== undefined && /^(?:장|Chapter)$/.test(rank) ? { sections: test(`^\\s*${n}\\.\\d{1,2}(?!\\d)`) } : {}),
       },
     ];

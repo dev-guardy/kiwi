@@ -56,6 +56,25 @@ describe('a chapter or a section asked for by its number', () => {
     expect(said('manual Appendix B')).toEqual([['manual', 'Appendix B']]);
   });
 
+  it('is read in the other languages laws are written in', () => {
+    for (const [q, place] of [
+      ['灯台規程 第二十七条', 'Article 27'],
+      ['灯台規程 第27条', 'Article 27'],
+      ['灯台規程 第二十条の二', 'Article 20-2'],
+      ['灯台規程の第27条第2項', 'Article 27'],
+      ['码头办法第一百零三条', 'Article 103'],
+      ['码头办法 第三章', 'Chapter 3'],
+      ['reglamento artículo 53 bis', 'Article 53-bis'],
+      ['Ordnung Kapitel 3', 'Chapter 3'],
+      ['Hafenordnung § 37a', 'Section 37a'],
+      ['réglement article 12', 'Article 12'],
+    ] as const)
+      expect(
+        placesIn(q).places.map((p) => p.keys.at(-1)),
+        q,
+      ).toEqual([place]);
+  });
+
   it('is told from a value, a date, a version and the number of a figure', () => {
     for (const q of [
       '금리 3.5% 인상',
@@ -88,6 +107,15 @@ describe('a chapter or a section asked for by its number', () => {
       ['Article 28', 'Article 28 Processor'],
       ['Article 28', '제28조(처리)'],
       ['Appendix B', 'Appendix B: Forms'],
+      ['Article 45A', '[F293 Article 45A Lamps on loan'],
+      ['Article 27', '第二十七条（返却）'],
+      ['Article 27', '第27條 借用'],
+      ['Article 20-2', '第二十条の二（延長）'],
+      ['Article 103', '第一百零三条 赔偿'],
+      ['Chapter 3', '第三章 貸出'],
+      ['Article 53-bis', 'Artículo 53 bis. Faroles perdidos'],
+      ['Article 6', 'Artikel 6 Uitleen'],
+      ['Chapter 3', 'KAPITEL III Ausleihe'],
     ] as const)
       expect(is(place, heading), `${place} · ${heading}`).toBe(true);
     for (const [place, heading] of [
@@ -99,6 +127,10 @@ describe('a chapter or a section asked for by its number', () => {
       ['3.1', '13.1 개요'],
       ['Article 28', 'Article 281'],
       ['Appendix B', 'Appendix BA'],
+      ['Article 293', 'F293 Article 45A Lamps on loan'],
+      ['Article 20', '第二十条の二（延長）'],
+      ['Article 53', 'Artículo 53 bis. Faroles perdidos'],
+      ['Article 2', '第二十七条（返却）'],
     ] as const)
       expect(is(place, heading), `${place} · ${heading}`).toBe(false);
   });
