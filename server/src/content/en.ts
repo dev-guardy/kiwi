@@ -296,7 +296,7 @@ export const en: Content = {
       cards: {
         calendar: 'Calendar',
         contacts: 'Contacts',
-        event: ['Event', 'Date', 'Time', 'Repeats', 'Place', 'Organiser', 'With', 'Status', 'Notes'],
+        event: ['Event', 'Date', 'Time', 'Place', 'Organiser', 'With', 'Notes'],
         person: ['Name', 'Organisation', 'Title', 'Phone', 'Email', 'Address', 'Birthday', 'Notes'],
         untitled: 'Untitled',
         cancelled: 'cancelled',
@@ -323,8 +323,8 @@ export const en: Content = {
           if (!n) return day;
           return `${n.startsWith('-') ? 'last' : (['1st', '2nd', '3rd', '4th', '5th'][Number(n) - 1] ?? `${Number(n)}th`)} ${day}`;
         },
-        until: (day: string) => `until ${day}`,
-        times: (n: number) => `${n} times`,
+        again: (o: { every: string; on: string; from: string; until?: string; times?: number }) =>
+          `${o.every}${o.on ? ` on ${o.on}` : ''}, from ${o.from}${o.until ? ` until ${o.until}` : ''}${o.times ? `, ${o.times} times` : ''}`,
       },
       unsupported: (ext) => `This file format is not supported${ext ? ` (.${ext})` : ''}.`,
       saveAs: (ext, as) => `.${ext} files cannot be read. Export the file as .${as} and upload that.`,
@@ -412,6 +412,7 @@ export const en: Content = {
           '(Counted from the table above by code. A sentence that tells how many there are, which is the largest or the least, or in what order they come must agree with it. It is here to check against: do not turn it into sentences one by one, and leave the rows of the table a table. Figures that say which one and not how much, such as extensions and room numbers, are never compared by size.)',
         rows: (n: number, totals: number) => `${n} rows${totals ? ` (${totals} rows of totals left out)` : ''}`,
         kinds: (n: number) => `${n} kinds`,
+        sum: 'in all',
         least: 'least',
         most: 'most',
         rowsOf: (n: number) => `${n} rows`,
@@ -538,6 +539,8 @@ Output one JSON object and nothing else:
         `[Layout of the whole document] Written after reading the whole document first: where the parts not shown here stand and what they do.\n${list}`,
       user: (title, part, parts, size, planned, pieces) =>
         `Document: ${title}${parts > 1 ? ` (part ${part} of ${parts})` : ''}\n${size}${planned ? `\n\n${planned}` : ''}\n\n[Passages]\n${pieces}`,
+      /** Follows the passages of a document in another language than the wiki's (plan.ts, attach): told beside them, since the planner otherwise goes on in the language it has just read. */
+      foreign: `[Language] These passages are not in English, and this wiki is written in English. Write every title, summary, definition and reason in English. A proper name (of a person, a company, a place, a work) stays as English writes it, or as the source does. A concept that is a word in general use rather than a name is given by its English word, with the source's own word among its "aliases".`,
       /** A block planned as one page that is longer than one page carries, divided into the parts a reader looks up separately (plan.ts, divideBlock). */
       divide: {
         system: (
@@ -618,17 +621,25 @@ Write text, role and note as one short sentence each. Output one JSON object and
 
     /** Checking the passages a first reading marked as about the document itself (compile/aside.ts): marked so, a passage is written on no page. */
     aside: {
-      system: `You are the managing editor of this wiki. A first reading of a document marked some of its passages as being about the document itself rather than about its subject. A passage marked so is written on no page of the wiki, so the mark has to be right. You read each marked passage whole and say whether every line of it is about the document itself.
+      system: `You are the managing editor of this wiki. A first reading of a document marked some of its passages as being about the document itself rather than about its subject. A passage marked so is written on no page of the wiki, so what it holds is lost where the mark is wrong. Read each marked passage to its end and say what it is.
 
-About the document itself: a cover or title page, a table of contents, an index, a list of figures or abbreviations that holds only names and page numbers, disclaimers and legal notices, compliance and rating notices, authors, contacts and addresses, greetings and acknowledgements, copyright and publication details, what a publisher says of itself, the record of the document's own enactments and amendments.
+"kind" is one of these, and only where the whole passage is that:
+- "cover": a title page; the title, the number, the date and who issued it, and nothing decided or stated.
+- "contents": a table of contents, an index, a list of figures, forms or annexes with their page or article numbers.
+- "references": a list of works cited or of links.
+- "notice": a disclaimer, a legal, compliance or rating notice, a trademark, a permission to reproduce, copyright and publication details.
+- "names": authors, contacts, addresses, acknowledgements, greetings, what a publisher says of itself.
+- "history": when and under what number the document was made and changed; a change log; an addendum that says no more than from when it applies, what it repeals and which words of other laws it changes.
+- "navigation": the menus and buttons of a web page.
+- "content": everything else, and every passage in which even one line is something else: a fact, a figure, a rule, a decision, a finding, a definition, a step, an example, a question or an answer. An abstract, a summary, a purpose or a foreword that says something of the subject; the parties, claims, order and reasons of a judgment; motions and votes; a transitional provision; a form or a table that is filled with something; a list of the people or things the document is about; a picture of data, of a screen or of a thing; a footnote that explains; a bill, a note, a letter, the minutes of a meeting with what came up at it, what people said to one another: all of these are "content".
 
-About the subject, however formal it looks: anything that states a fact, a figure, a rule, a decision, a finding, a definition, a step or an example. In particular the abstract, summary or purpose of the document; the parties, the claims, the order and the reasons of a judgment or a decision; the scope and commencement of a regulation; an annex, schedule, form or table with content; a list of people, bodies or items the document is about; a picture or chart that shows data.
-
-A passage that is partly one and partly the other (content that ends with publication details, a cover that also states what the document decides) is about the subject. "aside" is true only when nothing of the subject would be lost by leaving the whole passage out. When in doubt, it is false.
+A passage that opens as one of the first kinds and goes on with something else is "content". When in doubt, "content".
 
 Reply with one JSON object and nothing else:
-{"passages":[{"n":passage number,"aside":true or false,"says":"what the passage holds, in a few words"}]}
+{"passages":[{"n":passage number,"holds":"what the passage says from its middle to its end, in a few words","kind":"…"}]}
 Give every passage shown, none left out.`,
+      /** What the memo calls the lists known by their form (compile/aside.ts, listsWorks). */
+      works: 'The works the document cites.',
       piece: (n, label) => `[${n}] ${label}`,
       user: (title, pieces) => `Document: ${title}\n\n[Passages marked as about the document itself]\n${pieces}`,
     },
@@ -766,6 +777,8 @@ This wiki is written in English: what you write for it is in English, whatever t
         /** Passages the overview holds that the plan put in no block: carried over like the rest, where they belong. */
         loose: (labels) =>
           `- (no name of their own; carry each over in the section it belongs with): ${labels.join(', ')}`,
+        /** The overview of a document no other page is written from, and in which the plan told no parts apart. */
+        whole: `\n[What this page holds] The whole document: no other page is written from it. Carry over everything its passages say: every figure, date, name, condition, step, reason and row of a table, arranged in the order a reader asks and not in the order the passages come. Every one of those passages is cited. Give each subject a section headed (##) with what it is about. A document of one subject, or of a few lines, needs no headings at all, and none says again what the document is called or that it is "the document", "the table" or an overview.`,
         section: (document, subject) => `Document: ${document}\nWhat this page covers: ${subject}`,
         changes: (document, omitted) =>
           `Document: ${document}${omitted ? `\nSo many passages changed that ${omitted} of them could not be included in [Sources]. Cover only the passages included.` : ''}`,
@@ -839,6 +852,8 @@ This wiki is written in English: what you write for it is in English, whatever t
         `## Document${unnamed ? ' [source withheld]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\nDocument details: ${profile}` : ''}`,
       /** Above a passage of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
       saidIn: (year) => `(Said in ${year}. The rules, figures and circumstances it gives may have changed since.)`,
+      /** Beside a passage that counts years by another calendar (util/months.ts). */
+      years: (list) => `(Years by another calendar. Write the common one: ${list.join(', ')})`,
       /** Under the sources when some of them are such. */
       past: (said) => `[Sources from years ago]
 ${said.map((s) => `${s.mark} (${s.year})`).join(', ')}: a reply, a judgement, a finding or a record of that year. A rule it repeats may have changed since.
@@ -903,6 +918,14 @@ In [Sources], ${list} set people out, one to a line; of a long list only the nam
 - The source is a list of people. Do not call it a tally, and put "tally" in no heading.
 - Write no telephone number and no e-mail address. Where the source also gives numbers of desks and not of people, such as a reception, say which desks those are, without the numbers. Do not count or compare what means nothing, such as which number is the largest or how many names there are.
 - Whatever is not a line about a person (a notice, a rule, what has changed) is not left out.`,
+      talks: (list) => `[About conversations]
+In [Sources], ${list} are messages people wrote one another, each with its time and who sent it. A reader comes to this page to learn what the conversation came to, not to read it over again.
+- Write by subject, not message by message or day by day. For each subject: what was asked or was wrong, what was found out or proposed, what was agreed or done in the end, and what is still open and who is to see to it. Bring together what was said of one subject at different times; where a later message changes an earlier one, tell how it stands at the end.
+- Give the day, the place, the amount, the name of the thing and the address of a page where they are what somebody would come back for.
+- What one person says is theirs: "According to Mara, …", "Teo proposed …". It is neither a rule nor a fact the wiki vouches for. A guess stays a guess, and a question nobody answered is told as one.
+- Program code, logs, error messages, data and lists pasted into a message are not set out. Say in a sentence what was pasted and what it showed, as far as those who talked made something of it.
+- Leave out greetings, thanks, jokes, who joined or left, and matters begun and dropped at once.
+- Do not tell how long the conversation is, how many messages it has or how the file is laid out.`,
       context: (list) => `[Elsewhere in the document]
 The passages in [Sources] marked "(elsewhere in the same document)" (${list}) are not the subject of this page. The page's own passages rely on a definition, an exception, a condition or a table found there, so they are shown with them.
 - Use them as far as this page needs to be right, and cite them where you do: a term in the sense it is defined in, a rule with its exceptions and conditions.
@@ -916,6 +939,11 @@ The passages in [Sources] marked "(another document, which this page's passages 
 The passages in [Sources] marked "(repeats an earlier wording: …)" (${list}) repeat a clause of another document as it read before it was amended. The clause as it now reads is the passage whose number is given.
 - State the value the clause now gives and, in brackets right after it, the value the passage repeats with the date of the amendment, citing each value to its passage. For example: "The towing grace period is 35 minutes[S4] (50 minutes[S9] before the 2026-09-01 amendment)."
 - Never state the repeated value as if it still held. Never strike a value through or write "~~".`,
+      foreign: (list) => `[Sources in another language]
+${list} are not in English, and whoever reads this page reads English.
+- Everything written on it is in English: the headings, what the columns of a table are called, the kinds and items in its rows, a clause's title. The source's own word follows in brackets once, at its first mention, only where a reader needs it to find the thing or where English has no word that is quite the same.
+- Names of people, companies and places not written in Latin letters are written in them, the original in brackets at the first mention.
+- A quotation is of the source's own words, and says in English what they mean.`,
       corrections: (list) => `[Corrections]
 The passages in [Sources] marked "(correction: …)" (${list}) come from a document that corrects one of this page's sources.
 - Where the page states a value or a statement of the source that the correction changes, state the corrected one, say in the same sentence that it was corrected, and cite both passages, e.g. "… was 1,250 (corrected from 1,520)". Never state the value as it was before the correction as if it still held.
@@ -1182,6 +1210,11 @@ Output one JSON object and nothing else: {"conflicts":[{"topic":"briefly, what t
 
     /** Reading what a document is (ingest/profile.ts). The labels of the reply are fixed: the code reads them. */
     profile: {
+      /** Names the instructions below use in examples: a reading that has one the source does not is the example and no reading. */
+      examples: ['Garam', 'pump-room', 'Mara Quill'],
+      /** Follows a document in another language than the wiki's (ingest/profile.ts). */
+      foreign: (gloss) =>
+        `[Language] This document is not in English, and this wiki is written in English. Write "subjects", and the "text" of applies_to and excludes, in English. Everything copied (titles, names, numbers, dates, the values of type_specific) stays as the document prints it.${gloss ? ` One item more, always: "title_gloss", what its title says in English, so that a reader who does not know its letters can tell what it is: {"v":"…","c":0.9,"s":[1]}. Of a thing with a name in English, that name alone. Of any other title, its words in English, names in Latin letters, with whose or what of where the title says only what kind of a document it is; 80 characters at most. Without a title, the same of the file's name. Years are those of the common calendar.` : ''}`,
       system: `Read one document and set out what kind of document it is. What you write is used to judge how documents relate to each other, and to say in wiki pages what a source is: who issued it, as of when, whom it applies to, whose opinion it states.
 
 What you are given
@@ -1200,7 +1233,7 @@ Items
 - kinds: what kind of document it is, as short lower-case English names, most likely first, one to three. Usual names: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent, news article, blog post, photo, screenshot, diagram, poster. If none fits, make up a fitting name. A mixed document (a report with a regulation as its annex) gets several.
 - title: the title the document gives itself. Often the line printed largest on the cover, but a company name or a page header may be printed larger. For a report, the headline its issuer gave it, exactly as printed, with nothing added in front: the subject printed apart from it goes in cover_subject. A page header ("COMPANY", "Company Update", "Sector Report"), a rating or target price, a date, a summary sentence that starts with a bullet (•, ◼) and an author line are not titles. The issuer and the date are separate items, not part of the title. A table's header row and the word over a list of contents ("CONTENTS") are not titles. A heading over one part of the document is not the title of the whole ("Class Meeting Times" at the head of a syllabus, the heading of the first chapter of a yearly letter): where the document prints none for the whole, leave title out and give described_title. The title of a web page often ends in the names of its section and its site, set off by bars or dashes: leave those off ("Opening hours | Garam Library | Garam City" is "Opening hours, Garam Library"). A title that many documents could carry does not say which one this is ("User manual", "Minutes No. 1", "Publication 12", "Overview"). Then join to it, exactly as printed, the other lines of the cover that say what it is of, which session, edition, day or year it is (minutes, a yearly letter, a monthly report), or what it sets out, and give them as one title ("Publication 12: Mooring Fees and Exemptions", "Garam GR-100 Washing Machine User Manual"). Where the cover prints no such line, leave the title as it is. "tells" beside it: true where somebody who sees only this title in a list of a thousand documents knows what this one is about or of ("Mooring at night", "Garam GR-100 Washing Machine User Manual"), false where they do not ("User Manual SKU: 10066", "Harbour Authority Notice No. 2024-31", "Important information", "Quarterly report").
 - cover_subject: only when the cover prints, on a line apart from the headline, the one company, product or organisation the document is about (often with its code, as in "NAVER (035420)" or "현대차 (005380)"): that name exactly as the cover prints it. Leave it out when the cover prints no such name, when the document is about several (a sector, market or strategy note), or when the name is printed only inside the headline. Never infer it from the text.
-- described_title: a short noun phrase saying what the document is of or holds, only when its title does not tell. Two cases. (1) "tells" is false (the title says only what kind of a document it is, or its number: "User manual", "Notice No. 12", "Minutes"): what it is of, or what it sets out, in the names and the language of the document, at most 40 characters ("Garam GR-100 washing machine", "mooring fee schedule amendment"). (2) The document gives itself no title (a data file, a bare table, an untitled note, a letter): what it is, whose and of when, or what its columns or lines record, of what, where, neutrally and in the document's language, at most 60 characters ("Garam Shipping, letter to shareholders 2025"). Leave it out when the title itself says what the document is about.
+- described_title: a short noun phrase saying what the document is of or holds, only when its title does not tell. Two cases. (1) "tells" is false (the title says only what kind of a document it is, or its number: "User manual", "Notice No. 12", "Minutes"): what it is of, or what it sets out, in the names and the language of the document, at most 40 characters ("Garam GR-100 washing machine", "mooring fee schedule amendment"). (2) The document gives itself no title (a data file, a bare table, an untitled note, a letter): what it is, whose and of when ("Garam Shipping, letter to shareholders 2025"), or what its lines are a list of, one to a line, and of where or when ("orders of …", "contacts of …", with the shop or the office only where the document names it), neutrally and in the document's language, at most 60 characters. The names of its columns are not strung together, and the name of the file is no title. Leave it out when the title itself says what the document is about.
 - languages: ISO 639-1 codes of the languages of the text.
 - issuer: the organisation that issued the document (an organisation, not a person).
 - authors: authors whose names are printed in the document.
@@ -1217,7 +1250,7 @@ Items
 Output one JSON object and nothing else. Every value has the form {"v": value, "c": confidence, "s": [passage numbers]}:
 {"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","tells":true,"c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"described_title":{"v":"…","c":0.8,"s":[1]},"languages":{"v":["en"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
       user: (o) =>
-        `[File] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages} pages` : ''} · ${o.segments} passages\n[Parser's title guesses] ${o.hints.length ? o.hints.join(' | ') : '(none)'}\n\n[Cover]\n${o.cover || '(none)'}\n\n[Outline]\n${o.outline}\n\n[Excerpts]\n${o.excerpts}${o.tallied ? `\n\n(A passage that opens with "[Tally]" is what the wiki counted of a table of many rows, to stand for them here. The file holds the rows themselves. Say what kind of file it is, and name it, by what the table is a list of. Do not put the names of its columns in the title, nor names that stand in its rows under whom it applies to or what it is about; "tally" is no word of the file and is not used.)` : ''}`,
+        `[File] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages} pages` : ''} · ${o.segments} passages\n[Parser's title guesses] ${o.untitled ? '(none: people wrote this to one another and nobody gave it a title. Leave title out and give described_title: where it was written or between whom, and about what, in 60 characters at most: "#pump-room, boiler inspection and spare parts", "Mara Quill to the tenants about the lift". More than two people are not named)' : o.hints.length ? o.hints.join(' | ') : '(none)'}\n\n[Cover]\n${o.cover || '(none)'}\n\n[Outline]\n${o.outline}\n\n[Excerpts]\n${o.excerpts}${o.tallied ? `\n\n(A passage that opens with "[Tally]" is what the wiki counted of a table of many rows, to stand for them here. The file holds the rows themselves. Say what kind of file it is, and name it, by what the table is a list of. Do not put the names of its columns in the title, nor names that stand in its rows under whom it applies to or what it is about; "tally" is no word of the file and is not used.)` : ''}`,
     },
 
     /** What the figures of a register's columns are, before they are reckoned with (tables/meant.ts). */
@@ -2020,6 +2053,10 @@ Reply with JSON only: {"queries": [{"sql": "select …", "says": "…"}]}`,
       /** Added to that where a query asked a column for a value it does not hold. */
       strange: (column: string, sought: string, values: string) =>
         `"${column}" has no '${sought}'. It has: ${values}. Where one of these is what the question means, take that; where none is, leave the condition out.`,
+      days: (column: string, month: string) =>
+        `single days, several in one month: a month is written substr("${column}", 1, 7) = '${month}'`,
+      month: (column: string, month: string, n: number) =>
+        `"${column}" holds single days, and ${month} has ${n} more than its first. Where the question means the whole month, write substr("${column}", 1, 7) = '${month}'; where it asks for that one day, write it again as it is.`,
       without: (columns: string[]) =>
         `With the other conditions kept, rows are found once ${columns.length > 1 ? 'one of those' : 'that'} on ${columns.map((c) => `"${c}"`).join(', ')} is left out. Leave it out where its name or value was guessed and is not in the question; where it says the very thing the question looks for, keep it and look by another word.`,
       result: {

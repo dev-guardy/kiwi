@@ -23,6 +23,9 @@ describe('a formula', () => {
     ],
     [String.raw`90^\circ`, '90°'],
     [String.raw`O(n \log n)`, 'O(n log n)'],
+    [String.raw`_{\small\textsc{LARGE}}`, ' LARGE'],
+    ['^{th}', 'th'],
+    ['_c', '_c'],
   ])('%s is %s', (tex, text) => expect(mathText(tex)).toBe(text));
 });
 
@@ -33,6 +36,8 @@ describe('a note with formulas', () => {
         'The head is $h = \\frac{p}{\\rho g}$, and $n_1 * n_2$ of them.',
         '',
         'It costs $5 today and $10 tomorrow, and `$HOME/$USER` is a path.',
+        '',
+        'H$_2$O and BERT$_{\\text{LARGE}}$ at T$_c$, \\$3.',
         '',
         '```sh',
         'echo $A_1 $B_1',
@@ -47,6 +52,7 @@ describe('a note with formulas', () => {
     expect(lines).toEqual([
       'The head is h=p/(ρ g), and n_1 * n_2 of them.',
       'It costs $5 today and $10 tomorrow, and $HOME/$USER is a path.',
+      'H2O and BERT LARGE at T_c, $3.',
       'echo $A_1 $B_1',
       'E=mc^2',
     ]);

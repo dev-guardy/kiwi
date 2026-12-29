@@ -33,6 +33,7 @@ import {
   coverOf,
   coverPassages,
   isBanner,
+  noteName,
   partNames,
   type TitleRecord,
   tidy,
@@ -63,13 +64,21 @@ interface Current {
 }
 
 /** The cover of a stored original, read again; empty when it cannot be read (the profile is read without one). */
-async function coverAgain(c: Current): Promise<{ cover: CoverLine[]; said: string[]; parts?: string[] }> {
+async function coverAgain(c: Current): Promise<{
+  cover: CoverLine[];
+  said: string[];
+  parts?: string[];
+  called?: string | undefined;
+  untitled?: boolean | undefined;
+}> {
   try {
     const read = await parseIsolated(new Uint8Array(await getFile(c.storage_key)), c.format);
     return {
       cover: coverOf(read.lines),
       said: [read.printedTitle, read.titleHint].filter((t): t is string => !!t),
       parts: partNames(read.lines),
+      untitled: read.untitled,
+      called: c.format === 'md' && !read.titleHint ? noteName(c.filename) : undefined,
     };
   } catch (e) {
     log.warn('cover not read again', { version: c.version_id, error: errorMessage(e).slice(0, 200) });
@@ -84,7 +93,7 @@ async function coverAgain(c: Current): Promise<{ cover: CoverLine[]; said: strin
  */
 export function retitleWanted(
   current: string,
-  chosen: { title: string; from: string; subject?: string },
+  chosen: { title: string; from: string; subject?: string; uncertain?: boolean },
   o: { readSubject?: string; banners?: ReadonlySet<string> } = {},
 ): boolean {
   // A banner of the issuer's series ("SECTOR") is no title, whatever stands in for one.
@@ -93,6 +102,8 @@ export function retitleWanted(
   // A prominent line standing in for a title (no model read the source), or a description of a
   // source with no title of its own, replaces only what is no title at all (a table's header row).
   if (chosen.from === 'cover' || chosen.from === 'described') return !titleShaped(current);
+  // The name of the file is what a note is called (cover.ts, noteName), and otherwise what stands in for a title.
+  if (chosen.from === 'filename') return chosen.uncertain === false && current !== chosen.title;
   if (chosen.from !== 'header' && chosen.from !== 'model') return false;
   // The same words as the source prints them: a quote closed ("Fully ‘CHARGED’"), the subject in front as
   // first printed and set apart by a colon ("퀼론모빌리티 (900120): …" for "퀼론모빌리티 900120 …").
@@ -125,10 +136,12 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
   const segments = await sql<ProfileSegment[]>`
     select vs.ordinal, s.kind, vs.label, vs.path, s.text, s.tokens, vs.page_start, vs.page_end
     from version_segments vs join segments s on s.id = vs.segment_id where vs.version_id = ${c.version_id} and s.kind <> 'rows' order by vs.ordinal`;
-  const { cover, said, parts } = await coverAgain(c);
+  const { cover, said, parts, called, untitled } = await coverAgain(c);
   const kept: DocumentHeader = c.meta?.header ?? {};
   const header: DocumentHeader = { ...settleEffect(kept, segments) };
-  const hints = [...new Set([...said, header.title].filter((t): t is string => !!t && !isSlidePlace(t)))];
+  const hints = untitled
+    ? []
+    : [...new Set([...said, header.title].filter((t): t is string => !!t && !isSlidePlace(t)))];
   const reading = await readProfile({
     versionId: c.version_id,
     filename: c.filename,
@@ -137,6 +150,7 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     segments,
     cover,
     hints,
+    untitled,
     header,
     taskId: task.id,
   });
@@ -158,7 +172,8 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     modelConfidence: profile.title?.confidence,
     titleTells: profile.title?.tells,
     coverSubject: profile.cover_subject?.value,
-    describedTitle: profile.described_title?.value,
+    // What a foreign title says stands beside it in the wiki's language (identity.ts): said twice it is no clearer.
+    describedTitle: profile.title_gloss ? undefined : profile.described_title?.value,
     supportingText: (profile.title?.segments ?? []).map((o) => segments.find((s) => s.ordinal === o)?.text ?? ''),
     cover,
     coverText: coverPassages(segments),
@@ -166,6 +181,8 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     hints,
     parts,
     filename: c.filename,
+    untitled,
+    called,
   });
   const current = c.title ?? c.filename;
   const retitle =

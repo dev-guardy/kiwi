@@ -69,6 +69,7 @@ import {
   passagesFor,
   placeNotes,
   textGiven,
+  withYears,
 } from './agent.ts';
 import { REPLY_TOKENS, writeAnswer } from './answer.ts';
 import { mayAsk } from './asks.ts';
@@ -630,7 +631,7 @@ app.get('/api/answer', (c) => {
       const given = new Set<string>();
       // With what the last amendment changed in it, where one did: the answer to "what changed" stands there.
       const withNote = (x: (typeof found.passages)[number]) =>
-        `${textGiven(x).text}${x.amended ? `\n${amendedNote(x.amended)}` : ''}`;
+        `${withYears(textGiven(x).text)}${x.amended ? `\n${amendedNote(x.amended)}` : ''}`;
       /** The passages told under the next numbers, as many as the room holds; whether there were any. */
       const tell = (passages: typeof found.passages, room: number): boolean => {
         let budget = room;

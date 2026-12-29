@@ -98,6 +98,9 @@ describe('shapeOf and foldThin', () => {
     const quoted = '## 원문\n\n> 제5조 당직은 일직과 숙직으로 한다.';
     expect(shapeOf(quoted)).toMatchObject({ sections: 0, thin: 0 });
     expect(foldThin(quoted).body).toBe(quoted);
+    // Nor is one put under the heading of another matter whose own line could not be shown to be true.
+    const held = '## Signing date\n\n{{원문:seg_a}}\n\n## Subletting\n\nThe tenant may not sublet the flat.[@seg_a]';
+    expect(foldThin(`## Rent\n\nRent is 900.[@seg_b]\n\n${held}`).folded).not.toContain('Subletting');
   });
 
   it('weighs a heading by everything under it, sub-headings included', () => {

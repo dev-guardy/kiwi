@@ -11,6 +11,8 @@
  * YYYY-MM-DD, everything else as it is written. The rows that add up the others ("합계") are set apart, or every sum
  * would count each entry twice. Pure.
  */
+import { inCommonYears, MONTH_OF } from '../util/months.ts';
+import { decimalComma, withPoints } from '../util/notation.ts';
 import { headRows, rowCells, rowsOverHead } from '../util/table.ts';
 
 /** The formats whose sources are tables: what LibreOffice turns into sheets among them. */
@@ -36,6 +38,10 @@ export interface Column {
   unit?: string;
   /** How many of them are written without it, where some are. */
   bare?: number;
+  /** The decimals its numbers are written with, three at the most: what they come to is given with as many. */
+  places?: number;
+  /** Those are the hundredths of a sum of money: "86.40" and never "86.4". */
+  cents?: boolean;
   /** Cells of a column of numbers or dates that hold neither, as written, each once. */
   odd?: string[];
   /** What the sources call it, where that is another word: asked for by it, it is this column that is meant. */
@@ -52,6 +58,8 @@ export interface WholeTable {
   rows: Cell[][];
   /** A cell of a row as the source writes it. */
   written: (row: number, column: number) => string;
+  /** Its decimals are written with a comma ("1.234,50"). */
+  comma?: boolean;
   /** The rows that add up others, as written: not among `rows`. */
   totals: string[];
   /** Rows the file has here and the wiki does not. */
@@ -65,13 +73,16 @@ const isRow = (line: string) => line.startsWith('|');
 export const PART = /\s*\(\d+\/\d+\)$/;
 /** The line that stands for rows not written out ("… 2191행 더 있음 …", "… 40 rows left out …"): it cuts no table in two. */
 export const GAP = /^…\s.*\s…$/;
-/** A column named by a time ("2024", "3월", "1분기"): several of these stand for the same thing, measured again. */
-export const TIME =
-  /^(?:(?:fy\s?)?(?:19|20)\d{2}\s?(?:년도?|[aefp])?|fy\s?\d{2}[aefp]?|(?:[1-4]q|[12]h)\s?['’]?(?:20)?\d{2}\s?[aefp]?|\d{1,2}\s?(?:월|분기|차|주|주차|일)|(?:19|20)\d{2}\s?[./-]\s?\d{1,2}|(?:19|20)\d{2}\s?년\s?\d{1,2}\s?(?:월|분기)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?)$/i;
+/** A column named by a time ("2024", "3월", "1분기", "3月"): several of these stand for the same thing, measured again. */
+const TIME =
+  /^(?:(?:fy\s?)?(?:19|20)\d{2}\s?(?:년도?|[aefp])?|fy\s?\d{2}[aefp]?|(?:[1-4]q|[12]h)\s?['’]?(?:20)?\d{2}\s?[aefp]?|\d{1,2}\s?(?:월|분기|차|주|주차|일)|(?:19|20)\d{2}\s?[./-]\s?\d{1,2}|(?:19|20)\d{2}\s?년\s?\d{1,2}\s?(?:월|분기)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?|(?:19|20)\d{2}\s?年度?|(?:(?:19|20)\d{2}\s?年\s?)?(?:\d{1,2}\s?月|第?\s?[1-4一二三四]\s?(?:四半期|季度?)))$/i;
+/** Whether a column is named by a time, a month in the language of its table among them ("März", "avril", "มีนาคม"). */
+export const isTime = (name: string): boolean =>
+  TIME.test(name) || MONTH_OF.has(name.normalize('NFKC').toLowerCase().replace(/\.$/, ''));
 /** A row of times in the middle of a table heads another, that stands right under it on the page. */
 const headsAnother = (row: string): boolean => {
   const cells = rowCells(row);
-  return cells.length > 3 && cells.slice(1).every((c) => TIME.test(c));
+  return cells.length > 3 && cells.slice(1).every(isTime);
 };
 /** A cell a long text goes on in. */
 const GOES_ON = '〃';
@@ -91,10 +102,12 @@ interface Raw {
 }
 
 /** The tables of a source, in order. `leftOut` reads how many rows a line says were left out, where it says so (content, parse.sheetRowsOmitted). */
-export const wholeTables = (passages: TablePassage[], leftOut: (line: string) => number = () => 0): WholeTable[] =>
-  together(rawTables(passages, leftOut))
-    .map(tableOf)
+export const wholeTables = (passages: TablePassage[], leftOut: (line: string) => number = () => 0): WholeTable[] => {
+  const source = passages.map((p) => p.text).join('\n');
+  return together(rawTables(passages, leftOut))
+    .map((t) => tableOf(t, source))
     .filter((t) => t.rows.length > 0 && t.columns.length > 1);
+};
 
 /** The tables as they are written, each row in its table once, under the one head. */
 export function rawTables(passages: TablePassage[], leftOut: (line: string) => number = () => 0): Raw[] {
@@ -180,17 +193,31 @@ function together(raw: Raw[]): Array<Raw & { sheets?: string[] }> {
   return [...out.values()];
 }
 
+/** What a row that adds up others is called in the languages a table may be in: added up with the rest it doubles the sum. */
+const TOTALS_ELSEWHERE = [
+  '(?:小|合|総|總|总|累|共)?[計计]|[総總总]?合[計计]|合算|[総總总]額',
+  '(?:gesamt|zwischen|end|teil)?summen?|gesamt(?:betrag|kosten|ergebnis)?|insgesamt|zusammen',
+  '(?:sous-?\\s?)?totaux|(?:sous-?\\s?)total(?:\\s(?:général|ht|ttc))?|total\\s(?:général|ht|ttc|general|geral|generale)|montant total',
+  'sub-?\\s?total|suma(?:\\stotal)?|soma|totale|sub-?\\s?totale|somma|totaal|sub-?\\s?totaal|eindtotaal',
+  'всего|итого|итог|сумма|общий итог|промежуточный итог|усього|разом',
+  'razem|ogółem|łącznie|celkem|spolu|összesen|(?:rész|vég)?összeg|yhteensä|summa|totalt|delsumma|i alt|sammenlagt',
+  '(?:ara\\s|genel\\s)?toplam|jumlah|tổng(?:\\scộng)?|cộng|σύνολο|(?:γενικό|μερικό)\\sσύνολο',
+  'المجموع|الإجمالي|الاجمالي|إجمالي|مجموع|סה["״]כ|סך הכל|รวม(?:ทั้งสิ้น|ทั้งหมด|เงิน)?|ยอดรวม|कुल(?:\\sयोग)?|योग|جمع(?:\\sکل)?',
+];
 /** What a row that adds up others is called, alone in its cell. */
-const TOTAL =
-  /^(?:(?:총|누|소|중|합|월|연|부분|전체)\s?[합계]?\s?계|계|총합|합산|총\s?합계|(?:grand\s|sub[\s-]?)?totals?|sum)$/i;
-/** What it is called with what it adds up, first in its row: "직위 소계", "경영본부 합계". */
-const TOTAL_OF = /(?:소계|합계|총계|누계)$/;
+const TOTAL = new RegExp(
+  `^(?:(?:총|누|소|중|합|월|연|부분|전체)\\s?[합계]?\\s?계|계|총합|합산|총\\s?합계|(?:grand\\s|sub[\\s-]?)?totals?|sum|Σ|${TOTALS_ELSEWHERE.join('|')})$`,
+  'i',
+);
+/** What it is called with what it adds up, first in its row: "직위 소계", "경영본부 합계", "東京支店 小計". */
+const TOTAL_OF = /(?:소계|합계|총계|누계|[小合総總总累][計计]|zwischensumme|sous-total|subtotale?)$/i;
 /** The same where the row has no other words: these are also what an entry may say of itself. */
-const TOTAL_ALONE = /^(?:전체|총|all|평균|average|avg\.?|mean)$/i;
+const TOTAL_ALONE =
+  /^(?:전체|총|all|평균|average|avg\.?|mean|平均值?|全体|durchschnitt|mittelwert|moyennes?|promedio|gemiddelde|среднее|średnia|ortalama|المتوسط|เฉลี่ย|ค่าเฉลี่ย)$/i;
 
 function addsUp(cells: string[]): boolean {
   const words = [
-    ...new Set(cells.filter((c) => c && c !== GOES_ON && !NUMBER.test(c)).map((c) => c.replace(/\s*[:：]$/, ''))),
+    ...new Set(cells.filter((c) => c && c !== GOES_ON && !isNumber(c)).map((c) => c.replace(/\s*[:：]$/, ''))),
   ];
   return (
     words.some((c) => TOTAL.test(c)) ||
@@ -199,7 +226,7 @@ function addsUp(cells: string[]): boolean {
   );
 }
 
-function tableOf(t: Raw & { sheets?: string[] }): WholeTable {
+function tableOf(t: Raw & { sheets?: string[] }, source: string): WholeTable {
   const korean = /[가-힣]/.test(t.head.join(''));
   // Two columns of one name ("점수 | 점수") are taken for a group with its names in the row under it, and that row for one
   // of the head (util/table.ts). A row with an amount or a date in it is an entry.
@@ -230,12 +257,14 @@ function tableOf(t: Raw & { sheets?: string[] }): WholeTable {
     groups.push(group);
     sheets.push(sheetOf?.[k] ?? '');
   });
+  const comma = decimalComma([...t.head, ...lines.slice(0, LOOKED_AT_ROWS)].join('\n'), source);
+  const japanese = /[\u3040-\u30ff]/.test(source);
   const called = Array.from({ length: width }, (_, k) => nameOf(head, k));
   const columns: Column[] = [];
   const values: Cell[][] = [];
   const asHeld: string[][] = [];
   const taken = new Set<string>();
-  const add = (name: string, held: string[], read = readColumn(held)) => {
+  const add = (name: string, held: string[], read = readColumn(held, comma, japanese)) => {
     let own = name;
     for (let n = 2; taken.has(own.toLowerCase()); n++) own = `${name} ${n}`;
     taken.add(own.toLowerCase());
@@ -256,6 +285,7 @@ function tableOf(t: Raw & { sheets?: string[] }): WholeTable {
     columns,
     rows: cells.map((_, r) => values.map((column) => column[r] ?? null)),
     written: (row, column) => asHeld[column]?.[row]?.replace(/\s+/g, ' ').trim() ?? '',
+    ...(comma ? { comma } : {}),
     totals,
     missing: t.missing,
     passages: t.passages,
@@ -290,12 +320,13 @@ function nameOf(all: string[][], k: number): string {
 
 /** "1,200", "-3.5%", "△40", "(1,200)", "35 km": a sign, a currency, the figure, and what it counts. */
 const NUMBER =
-  /^([-+−–△▲▼])?\s?(\()?\s?([₩$€£¥])?\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:e([+-]?\d{1,3}))?\s?(\))?\s?(%|[a-z㎡㎥℃°/]{1,6}\d?|[가-힣]{1,3})?$/i;
+  /^([-+−–△▲▼])?\s?(\()?\s?((?:US|R|A|C|HK|NT|S)?[₩$€£¥₹₽₺₫฿]|(?:USD|EUR|KRW|JPY|GBP|CNY|CHF)(?=\s))?\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:e([+-]?\d{1,3}))?\s?(\))?\s?(%|[₩$€£¥₹₽₺₫฿]|[a-zà-žа-я㎡㎥℃°/]{1,6}\d?|[가-힣]{1,3}|[\u4e00-\u9fff]{1,3}|[\u0e00-\u0e7f\u0600-\u06ff\u0900-\u097f]{1,8})?$/i;
 /** "2025-10-03", "2025. 10. 3.", "2025년 10월 3일(금)", "'25.10.03", each with a time after it or not. */
 const DATE =
-  /^(\d{4}|'\d{2}|\d{2}(?=\.))\s?(?:[-./]|년)\s?(\d{1,2})\s?(?:[-./]|월)\s?(\d{1,2})\s?(?:일|\.)?\s?(?:\([월화수목금토일a-z]{1,3}\))?(?:[T,\s]\s?(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i;
+  /^(\d{4}|'\d{2}|\d{2}(?=\.))\s?(?:[-./]|[년年])\s?(\d{1,2})\s?(?:[-./]|[월月])\s?(\d{1,2})\s?(?:[일日號号]|\.)?\s?(?:[(（][월화수목금토일月火水木金土日一二三四五六周週a-z]{1,3}[)）])?(?:[T,\s]\s?(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/i;
 /** Cells that say there is nothing to say. */
-const NOTHING = /^(?:[-–—~.·]|n\/?a|없음|해당\s?없음|미정|미상|〃)$/i;
+const NOTHING =
+  /^(?:[-–—~.·―ー]|n\/?a|없음|해당\s?없음|미정|미상|〃|なし|無し|該当なし|未定|无|無|暂无|不详|keine?|k\.\s?a\.|entfällt|aucune?|néant|s\/o|ningun[oa]|nessun[oa]|nenhum[a]?|нет|н\/д|б\/д|brak|yok|ไม่มี|لا يوجد)$/i;
 /** A column is of numbers, or of dates, where so many of its cells are: the others are remarks. */
 const OF_A_KIND = 0.9;
 /** A code and no quantity: it begins with a naught, or a column of them is as long as few amounts are and all of one length. */
@@ -309,15 +340,20 @@ const areCodes = (cells: string[]): boolean => {
 };
 
 /** A number that names a column: a year, a month, a quarter ("2024", "3월", "1분기", "2차"). */
-const NAMING = /^(?:(?:19|20)\d{2}|\d{1,2}\s?(?:년도?|월|분기|차|주|일|회|학년|반))$/;
+const NAMING =
+  /^(?:(?:19|20)\d{2}|\d{1,2}\s?(?:년도?|월|분기|차|주|일|회|학년|반|年度?|月|季度?|四半期|回|次|週|周|日))$/;
+/** Whether a cell holds a figure, in whatever notation. */
+const isNumber = (c: string) => NUMBER.test(c) || NUMBER.test(withPoints(c, true));
+/** So many rows are looked at to tell how a table writes its numbers. */
+const LOOKED_AT_ROWS = 200;
 /** Whether a row under names holds an amount or a date. "1 | 2 | 3" counts the columns; "80 | 90" is somebody's marks. */
 function isEntry(cells: string[]): boolean {
   const counted = cells.filter((c) => /^\d{1,2}$/.test(c));
   const inOrder = counted.every((c, i) => i === 0 || +c === +counted[i - 1]! + 1);
   return cells.some(
     (c) =>
-      DATE.test(c) ||
-      (NUMBER.test(c) && !NAMING.test(c) && !TIME.test(c) && !(inOrder && counted.length > 1 && counted.includes(c))),
+      isDay(c) ||
+      (isNumber(c) && !NAMING.test(c) && !isTime(c) && !(inOrder && counted.length > 1 && counted.includes(c))),
   );
 }
 
@@ -329,8 +365,7 @@ function namesNothing(t: Raw): boolean {
   if (!t.head.length || t.rows.length < 2) return false;
   const first = rowCells(t.head[0]!);
   const under = [...t.head.slice(1), ...t.rows.slice(0, 20)].map(rowCells);
-  const isFigure = (c: string) =>
-    DATE.test(c) || NAMED_MONTH.test(c) || (NUMBER.test(c) && !NAMING.test(c) && !TIME.test(c));
+  const isFigure = (c: string) => isDay(c) || (isNumber(c) && !NAMING.test(c) && !isTime(c));
   const figures = first.flatMap((c, k) => (isFigure(c) ? [k] : []));
   return (
     figures.length >= 2 &&
@@ -368,13 +403,19 @@ interface ReadColumn {
 
 const asWords = (held: string[]): ReadColumn => ({ column: { type: 'text' }, values: held.map((c) => c || null) });
 
-function readColumn(held: string[]): ReadColumn {
+function readColumn(held: string[], comma = false, japanese = false): ReadColumn {
   const said = held.map((c) => c.replace(/\s+/g, ' ').trim());
   const filled = said.filter((c) => c && !NOTHING.test(c));
   const most = filled.length * OF_A_KIND;
   const kinds = [
-    { type: 'date' as const, read: dateOf(filled) },
-    { type: 'number' as const, read: numberOf(said.some((c) => c.startsWith('▼'))) },
+    { type: 'date' as const, read: dateOf(filled, japanese) },
+    {
+      type: 'number' as const,
+      read: numberOf(
+        said.some((c) => c.startsWith('▼')),
+        comma,
+      ),
+    },
   ];
   const codes = areCodes(filled);
   if (filled.length)
@@ -397,6 +438,7 @@ function readColumn(held: string[]): ReadColumn {
           type,
           ...(unit ? { unit } : {}),
           ...(unit && units.has('') ? { bare: units.get('') } : {}),
+          ...(type === 'number' ? placesOf(filled, comma) : {}),
           ...(odd.length ? { odd } : {}),
         },
         values: said.map((c) => read(c)?.value ?? null),
@@ -405,11 +447,23 @@ function readColumn(held: string[]): ReadColumn {
   return asWords(said);
 }
 
-/** A figure and what it is written with, where a cell holds one. `rises`: ▲ stands beside ▼, and is no loss. */
+/** So many decimals are what a figure is written with; more are what a program worked out. */
+const PLACES_MOST = 3;
+function placesOf(cells: string[], comma: boolean): Pick<Column, 'places' | 'cents'> {
+  const each = cells.flatMap((c) => NUMBER.exec(withPoints(c, comma))?.[5]?.slice(1).length ?? []);
+  const most = Math.max(0, ...each);
+  if (!most || most > PLACES_MOST) return {};
+  return { places: most, ...(each.every((n) => n === 2) ? { cents: true } : {}) };
+}
+
+/**
+ * A figure and what it is written with, where a cell holds one. `rises`: ▲ stands beside ▼, and is no loss. `comma`: its
+ * table writes decimals with a comma, and "1.250" is a thousand and more.
+ */
 export const numberOf =
-  (rises: boolean) =>
+  (rises: boolean, comma = false) =>
   (cell: string): { value: number; unit: string } | undefined => {
-    const m = NUMBER.exec(cell);
+    const m = NUMBER.exec(withPoints(cell, comma));
     if (!m) return undefined;
     const [, sign, open, currency, whole, fraction = '', power, close, unit = ''] = m;
     if (!!open !== !!close) return undefined;
@@ -419,9 +473,19 @@ export const numberOf =
     return { value: below ? -size : size, unit: unit || currency || '' };
   };
 
-/** "02-Mar-2023", "2 March 2023", "Mar 2, 2023". */
-const NAMED_MONTH = /^(?:(\d{1,2})[-\s]([a-z]{3,9})\.?[-,\s]+(\d{4})|([a-z]{3,9})\.?\s(\d{1,2}),?\s(\d{4}))$/i;
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** "02-Mar-2023", "2 March 2023", "15. März 2025", "15 de marzo de 2025", "20 กันยายน 2002"; "Mar 2, 2023". */
+const NAMED_MONTH =
+  /^(?:(\d{1,2})(?:\.|er|º)?[-\s](?:de\s)?([\p{L}\p{M}]{3,16})\.?[-,\s]+(?:de\s|del\s)?(\d{4})|([\p{L}\p{M}]{3,16})\.?\s(\d{1,2}),?\s(\d{4}))$/iu;
+const monthOf = (word: string): number => {
+  const said = word.normalize('NFKC').toLowerCase();
+  return MONTH_OF.get(said) ?? MONTH_OF.get(said.slice(0, 3)) ?? 0;
+};
+/** Whether a cell is a day, however it is written. */
+const isDay = (c: string): boolean => {
+  const said = inCommonYears(c).trim();
+  const m = NAMED_MONTH.exec(said);
+  return m ? monthOf(m[2] ?? m[4]!) > 0 : DATE.test(said);
+};
 /** "12/20/2015", "20.12.2015": which of the first two is the day, the column says, or nobody does. */
 const DAY_OR_MONTH = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$/;
 
@@ -429,7 +493,7 @@ const two = (n: string | number) => String(n).padStart(2, '0');
 const dayOf = (y: string, m: number, d: number): string | undefined =>
   m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y}-${two(m)}-${two(d)}` : undefined;
 
-const dateOf = (column: string[]) => {
+const dateOf = (column: string[], japanese = false) => {
   const pairs = column.flatMap((c) => {
     const m = DAY_OR_MONTH.exec(c);
     return m ? [[+m[1]!, +m[3]!] as const] : [];
@@ -437,15 +501,16 @@ const dateOf = (column: string[]) => {
   const dayFirst = pairs.some(([a]) => a > 12);
   const monthFirst = pairs.some(([, b]) => b > 12);
   return (cell: string): { value: string; unit: string } | undefined => {
-    const m = DATE.exec(cell);
+    const said = inCommonYears(cell, japanese).trim();
+    const m = DATE.exec(said);
     if (m) {
       const [, y, mo, d, h, mi, s] = m;
       const day = dayOf(y!.length === 4 ? y! : `20${y!.replace("'", '')}`, +mo!, +d!);
       return day ? { value: h ? `${day} ${two(h)}:${mi}${s ? `:${s}` : ''}` : day, unit: '' } : undefined;
     }
-    const n = NAMED_MONTH.exec(cell);
+    const n = NAMED_MONTH.exec(said);
     if (n) {
-      const day = dayOf(n[3] ?? n[6]!, MONTHS.indexOf((n[2] ?? n[4]!).slice(0, 3).toLowerCase()) + 1, +(n[1] ?? n[5]!));
+      const day = dayOf(n[3] ?? n[6]!, monthOf(n[2] ?? n[4]!), +(n[1] ?? n[5]!));
       return day ? { value: day, unit: '' } : undefined;
     }
     const x = DAY_OR_MONTH.exec(cell);

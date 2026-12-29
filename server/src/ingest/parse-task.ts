@@ -11,7 +11,7 @@ import { columnsMean } from '../tables/meant.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { errorMessage } from '../util/log.ts';
-import { chooseIssuer, chooseTitle, coverOf, coverPassages, partNames, titleRecord } from './cover.ts';
+import { chooseIssuer, chooseTitle, coverOf, coverPassages, noteName, partNames, titleRecord } from './cover.ts';
 import { readFigures } from './figures.ts';
 import { spellingInUse } from './identity.ts';
 import { storePageLabels, storeQuality } from './passage-quality.ts';
@@ -57,9 +57,13 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
     // What the edition is, read by the model from its cover, its outline and passages across it (profile.ts).
     // The parser's title guesses go to the model as hints. A slide's place ("슬라이드 1") is no guess at all.
     const cover = coverOf(parsed.lines);
-    const hints = [
-      ...new Set([read.printedTitle, read.titleHint, header.title].filter((t): t is string => !!t && !isSlidePlace(t))),
-    ];
+    const hints = read.untitled
+      ? []
+      : [
+          ...new Set(
+            [read.printedTitle, read.titleHint, header.title].filter((t): t is string => !!t && !isSlidePlace(t)),
+          ),
+        ];
     // A register's entries say nothing of what the file is: the profile is read from the rest.
     const told = seg.segments.filter((s) => s.kind !== 'rows');
     const reading = await readProfile({
@@ -70,6 +74,7 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       segments: told,
       cover,
       hints,
+      untitled: read.untitled,
       header,
       taskId: task.id,
     });
@@ -88,7 +93,8 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       modelConfidence: profile?.title?.confidence,
       titleTells: profile?.title?.tells,
       coverSubject: profile?.cover_subject?.value,
-      describedTitle: profile?.described_title?.value,
+      // What a foreign title says stands beside it in the wiki's language (identity.ts): said twice it is no clearer.
+      describedTitle: profile?.title_gloss ? undefined : profile?.described_title?.value,
       supportingText: (profile?.title?.segments ?? []).map((o) => seg.segments[o]?.text ?? ''),
       cover,
       coverText: coverPassages(seg.segments),
@@ -97,6 +103,8 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       hints,
       parts: partNames(parsed.lines),
       filename: v.filename,
+      untitled: read.untitled,
+      called: v.format === 'md' && !read.titleHint ? noteName(v.filename) : undefined,
     });
     header.title = titled.title;
     const issued = profile?.dates.issued?.value;

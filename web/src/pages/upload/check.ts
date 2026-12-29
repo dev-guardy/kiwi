@@ -68,6 +68,7 @@ export interface Candidate {
   id: string;
   file: File;
   path: string;
+  holds?: number;
   hash?: string;
   verdict?: Verdict;
   /** The collection the verdict is about: another collection has other duplicates and other rules. */
@@ -268,7 +269,7 @@ export function useCheck(collectionId: string, containers: ReadonlySet<string>) 
     async (chosen: Picked[]) => {
       if (!chosen.length) return;
       const picked = await gathered(chosen);
-      now.current = [...now.current, ...picked.map((p) => ({ id: `f${++ids}`, file: p.file, path: p.path }))];
+      now.current = [...now.current, ...picked.map((p) => ({ id: `f${++ids}`, ...p }))];
       setCands(now.current);
       void work();
     },

@@ -11,6 +11,8 @@ import { filled, holdsOthers, packed } from '../../../../server/src/ingest/pack.
 interface Picked {
   file: File;
   path: string;
+  /** How many of the other files chosen were put into it. */
+  holds?: number;
 }
 
 /** Notes are texts: one larger than this is a data file under another name, and goes as it is. */
@@ -64,7 +66,11 @@ export async function gathered(picked: Picked[]): Promise<Picked[]> {
       const uris: string[] = [];
       for (const p of whole.pictures) uris.push(await uriOf(p.from.file, typeOf(p.path)!));
       const { name, type, lastModified } = file.from.file;
-      out.push({ path: file.path, file: new File([filled(whole.text, uris)], name, { type, lastModified }) });
+      out.push({
+        path: file.path,
+        file: new File([filled(whole.text, uris)], name, { type, lastModified }),
+        holds: whole.used.length,
+      });
     }
     return out;
   } catch {

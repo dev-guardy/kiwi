@@ -94,6 +94,20 @@ describe('a book in two columns', () => {
     expect(segments.at(-1)!.path).toEqual(['Lighthouses']);
     expect(segments[0]!.path).toEqual(['Tides']);
   });
+
+  it('takes off a head of two lines, whose second names the part', async () => {
+    const part = (name: string, from: number): Run[][] =>
+      Array.from({ length: 8 }, (_, i) => [
+        { x: LEFT, y: 800, text: `Cite as: 12 H.R. ____ (2020)      ${from + i}` },
+        { x: LEFT + 120, y: 772, text: name },
+        ...page(from + i),
+      ]);
+    const { lines } = await parseFile(
+      makeTextPdf([...part('Opinion of the Harbour Board', 1), ...part('MARLOW, J., dissenting', 9)]),
+      'pdf',
+    );
+    expect(flat(lines)).not.toMatch(/Cite as|Opinion of the Harbour|MARLOW/);
+  });
 });
 
 describe('where the lines of a column end (margins.ts)', () => {

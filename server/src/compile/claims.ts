@@ -37,6 +37,7 @@ import { profilesOf } from '../ingest/profile.ts';
 import { extractJson, modelFor } from '../llm/client.ts';
 import { withoutPictures } from '../parse/cell-pictures.ts';
 import { isTallyText } from '../tables/tally.ts';
+import { decimalComma, inPageNotation } from '../util/notation.ts';
 import { normName, scriptOf } from '../util/text.ts';
 import { lineKey } from './human.ts';
 import { citedIds, factualNumbers, numberHaystack, sentencesOf, units } from './markup.ts';
@@ -44,6 +45,7 @@ import {
   type CitedPassage,
   computedProblems,
   countsUnsaid,
+  holderOf,
   missingFigures,
   occurs,
   untrustedFigures,
@@ -519,6 +521,71 @@ function locateSpaced(pieces: string[], text: string): Span[] | undefined {
   return spans;
 }
 
+/** The words and numbers of a text, one after another, and where each stands. */
+const WORDS_OF = /\p{N}+(?:[.,]\p{N}+)*|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
+const asWord = (w: string) => w.toLowerCase().replace(/’/g, "'");
+/** A quote of fewer words than this is looked for as written, and no other way. */
+const ALIGNED_MIN = 6;
+/** How many of a quote's words must stand in the passage, in their order. */
+const ALIGNED_SHARE = 0.85;
+/** What may stand between two of them that the quote leaves out: a reference, a running head, a mark of its own. */
+const BETWEEN_WORDS = 12;
+/** The words left out in all, for each word quoted. */
+const LEFT_OUT = 0.6;
+
+/**
+ * The stretch of a text whose words are a quote's, one after another, where neither its letters nor its spacing are
+ * the same: a model quoting a sentence leaves out the reference in the middle of it, writes `<SEP>` without its marks or
+ * straightens a dash, and a file read from a PDF has a word cut at the end of a line. Every number of the quote must be
+ * there, and what either leaves out may be no negation: with one word more or less the sentence would say the opposite.
+ * What is kept as the quote is the passage's stretch, not the model's wording. Pure.
+ */
+export function locateByWords(quote: string, text: string): Span | undefined {
+  const said = [...quote.matchAll(WORDS_OF)].map((m) => asWord(m[0]));
+  if (said.length < ALIGNED_MIN) return undefined;
+  // A word cut at the end of a line is one word: "the weight as-⏎signed".
+  const held: Array<{ w: string; start: number; end: number }> = [];
+  for (const m of text.matchAll(WORDS_OF)) {
+    const before = held.at(-1);
+    if (before && /^[-\u00ad\u2010]\s*\n\s*$/.test(text.slice(before.end, m.index)) && /^\p{Ll}/u.test(m[0])) {
+      before.w += asWord(m[0]);
+      before.end = m.index + m[0].length;
+    } else held.push({ w: asWord(m[0]), start: m.index, end: m.index + m[0].length });
+  }
+  // The longest run of the quote's words in order, each at most BETWEEN_WORDS after the one before it.
+  const best = said.map(() => new Map<number, { n: number; from?: [number, number] }>());
+  let top: { i: number; at: number; n: number } | undefined;
+  const places = new Map<string, number[]>();
+  held.forEach((h, at) => {
+    places.set(h.w, [...(places.get(h.w) ?? []), at]);
+  });
+  said.forEach((w, i) => {
+    for (const at of places.get(w) ?? []) {
+      let here: { n: number; from?: [number, number] } = { n: 1 };
+      for (let k = i - 1; k >= Math.max(0, i - 4); k--)
+        for (let b = at - 1; b >= Math.max(0, at - 1 - BETWEEN_WORDS); b--) {
+          const x = best[k]!.get(b);
+          if (x && x.n + 1 > here.n) here = { n: x.n + 1, from: [k, b] };
+        }
+      best[i]!.set(at, here);
+      if (!top || here.n > top.n) top = { i, at, n: here.n };
+    }
+  });
+  if (!top || top.n < said.length * ALIGNED_SHARE) return undefined;
+  const quoted = new Set<number>();
+  const taken = new Set<number>();
+  for (let x: [number, number] | undefined = [top.i, top.at]; x; x = best[x[0]]!.get(x[1])!.from) {
+    quoted.add(x[0]);
+    taken.add(x[1]);
+  }
+  const first = Math.min(...taken);
+  const [start, end] = [held[first]!.start, held[top.at]!.end];
+  const leftOut = held.slice(first, top.at + 1).filter((_, k) => !taken.has(first + k));
+  if (leftOut.length > said.length * LEFT_OUT || leftOut.some((h) => NEGATION.test(h.w))) return undefined;
+  if (said.some((w, i) => !quoted.has(i) && (/\p{N}/u.test(w) || NEGATION.test(w)))) return undefined;
+  return { start, end };
+}
+
 /** A passage as the verifier was shown it. */
 export interface Shown {
   id: string;
@@ -560,7 +627,9 @@ export function validQuotes(
       out.push({ segment_id: p.id, quote: q.quote.trim() });
       return true;
     }
-    return false;
+    const near = locateByWords(q.quote, p.text);
+    if (near) out.push({ segment_id: p.id, quote: p.text.slice(near.start, near.end), ...near });
+    return !!near;
   };
   for (const q of quotes) {
     const named = passage(q.n);
@@ -710,13 +779,11 @@ const cellsOfRow = (row: string): string[] =>
  * judged, reading the passage. A cell in another script than the passages (a label the page translated) is not
  * looked for. What code counted of a passage stands for it as well. Undefined when some cell is not there. Pure.
  */
-export function rowSupport(
-  row: string,
-  passages: Array<{ id: string; text: string; counted?: string }>,
-): Quote[] | undefined {
+export function rowSupport(row: string, passages: TablePassage[]): Quote[] | undefined {
   const cells = cellsOfRow(row);
   if (cells.length < 2 || passages.length === 0) return undefined;
-  const haystack = numberHaystack(passages.flatMap((p) => [p.text, p.counted ?? '']));
+  const hay = new Map(passages.map((p) => [p, numberHaystack([p.text, p.counted ?? ''], p.comma)]));
+  const haystack = [...hay.values()].join('\n');
   const quotes: Quote[] = [];
   for (const cell of cells) {
     const numbers = factualNumbers(cell);
@@ -724,9 +791,7 @@ export function rowSupport(
       return undefined;
     const words = normName(cell.replace(/[\d,.%△▲▼+\-−]+/g, ' '));
     if (words.length < CELL_WORDS_MIN) {
-      const at = passages.find(
-        (p) => numbers.length && numbers.every((n) => numberHaystack([p.text, p.counted ?? '']).includes(n)),
-      );
+      const at = passages.find((p) => numbers.length && numbers.every((n) => hay.get(p)!.includes(n)));
       if (at) quotes.push({ segment_id: at.id, quote: cell });
       continue;
     }
@@ -780,6 +845,8 @@ export interface TablePassage {
   counted?: string;
   /** What is known of its document beside its passages: its title, its date. */
   about?: string[];
+  /** Whether its source writes decimals with a comma, where that is known (util/notation.ts). */
+  comma?: boolean;
 }
 
 /**
@@ -801,13 +868,14 @@ export function tableSupport(line: string, passages: TablePassage[]): Quote[] | 
     if (!tally && rows < 3) continue;
     const lines: Array<{ start: number; end: number; hay: string; names: string[]; bare: boolean }> = [];
     let start = 0;
+    const comma = p.comma ?? decimalComma(p.text);
     for (const l of p.text.split('\n')) {
       // What stands around a table heads all of it: its title, its unit, the first line of a tally.
       const bare = !l.startsWith('|') && (!tally || start === 0);
       lines.push({
         start,
         end: start + l.length,
-        hay: numberHaystack([l]),
+        hay: numberHaystack([l], comma),
         names: namesIn(l).filter((n) => said.includes(n)),
         bare,
       });
@@ -1197,6 +1265,9 @@ export function withoutEmptied(lines: string[], keep: (index: number) => boolean
 }
 
 /** How a line needs to be read by `gateClaims`. */
+/** A line is not given a passage for its figures beyond this many. */
+const MOST_CITED = 6;
+
 export interface GateInput {
   body: string;
   summary: string;
@@ -1295,6 +1366,7 @@ export function gateClaims(i: GateInput): Gated {
       text = cleaned;
     }
     if (cited.length === 0) return text;
+    text = inPageNotation(text, cited);
     const computed = computedProblems(text, cited);
     if (computed.length) {
       const why = computed[0]!.why;
@@ -1327,7 +1399,21 @@ export function gateClaims(i: GateInput): Gated {
       return null;
     }
     const about = [...new Set(cited.map((p) => p.document_id))].flatMap((d) => i.about.get(d) ?? []);
-    const missing = missingFigures(text, cited, about);
+    let missing = missingFigures(text, cited, about);
+    // Found in another passage of the same sources, said of the same thing: the line cites that one as well.
+    while (missing.length) {
+      const sources = new Set(cited.map((p) => p.document_id));
+      const beside = holderOf(
+        text,
+        missing,
+        [...i.passages.values()].filter((p) => sources.has(p.document_id) && !cited.some((c) => c.id === p.id)),
+      );
+      const left = beside ? missingFigures(text, [...cited, beside], about) : missing;
+      if (!beside || left.length >= missing.length || cited.length >= MOST_CITED) break;
+      cited.push(i.passages.get(beside.id)!);
+      text = text.replace(/(\[@[a-z0-9_]+\])(?![\s\S]*\[@)/, `$1[@${beside.id}]`);
+      missing = left;
+    }
     if (missing.length) {
       held.push({ why: 'number_not_cited', line: plain.slice(0, 200), numbers: missing.slice(0, 6) });
       stats.dropped++;

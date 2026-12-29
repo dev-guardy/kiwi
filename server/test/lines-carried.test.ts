@@ -20,6 +20,34 @@ const rule = [
   '다만 부득이한 사유가 있으면 10일의 범위에서 한 차례 연장할 수 있다.',
 ].join('\n');
 
+describe('messages people wrote one another', () => {
+  const talk = {
+    id: 'seg_t',
+    document_id: 'doc_t',
+    label: '2026-03-14',
+    path: [],
+    text: [
+      '[09:02] Mara Quill: Boiler inspection moved to Thursday 10:00',
+      '[09:03] Mara Quill: 2026-03-14 09:01:12 WARN pump-2 pressure 1.8 below 2.0',
+      '[09:04] Teo Lind: ok. who tells the tenants?',
+    ].join('\n'),
+    shown: '',
+    tokens: 60,
+    role: 'current' as const,
+    talk: true,
+  };
+
+  it('are owed a mention, and no line by itself', () => {
+    expect(findGaps('The boiler is inspected on Thursday.', '', [talk])).toEqual([
+      { ev: talk, lines: [], covered: 0, brief: true },
+    ]);
+    const page = 'Mara Quill moved the boiler inspection to Thursday.[@seg_t]';
+    expect(findGaps(page, '', [talk])).toEqual([]);
+    expect(findGaps(page, '', [{ ...talk, talk: false }])[0]!.lines).toHaveLength(2);
+    expect(carriedBy(page, '', [talk])).toEqual({ lines: 0, carried: 0 });
+  });
+});
+
 describe('a passage that lists people', () => {
   const ev = (more: object) => ({
     id: 'seg_a',

@@ -313,6 +313,10 @@ export async function amendDraft(
       : [],
   );
   const tallyNote = newTallies.length ? `\n\n${prompts.evidence.tallies(newTallies.join(', '))}` : '';
+  const newTalks = changes.flatMap((c) =>
+    c.kind !== 'removed' && c.to && ev.find((e) => e.id === c.to!.id)?.talk ? [`S${numberOf.get(c.to.id)}`] : [],
+  );
+  const talkNote = newTalks.length ? `\n\n${prompts.evidence.talks(newTalks.join(', '))}` : '';
   // A list of people that changed is told by how many are in each unit now, which its changed lines do not say.
   const newLists = changes.flatMap((c) => {
     const e = c.kind !== 'removed' && c.to && listing.has(c.to.id) && ev.find((x) => x.id === c.to!.id);
@@ -334,7 +338,7 @@ export async function amendDraft(
       maxTokens: 8000,
       temperature: 0.1,
       // A reviewer's reasons go first: the request itself is read in the order it is laid out.
-      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}${tallyNote}${peopleNote}`)}`,
+      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}${tallyNote}${talkNote}${peopleNote}`)}`,
     },
     AmendReply,
   );

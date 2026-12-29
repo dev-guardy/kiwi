@@ -6,7 +6,7 @@
  * anywhere. A page's lines are checked for that against the passages they cite, copied as printed (numbers.ts,
  * missingFigures); an answer says a source's numbers in its own way more often, and none of these is an invention:
  *
- *   - **written another way**: 3.5% for 3.50%, 30 days for "thirty days", 오후 10시 for 22:00, 3월 5일 for 03-05;
+ *   - **written another way**: 3.5% for 3.50%, 30 days for "thirty days" (spelled.ts), 오후 10시 for 22:00, 3월 5일 for 03-05;
  *   - **in another unit**: 702,835 in a table of billions as 702.8조 원, 1,500,000원 as 150만 원, 25bp as 0.25%p;
  *   - **rounded**: 약 30% for 29.7%;
  *   - **worked out** from numbers the same answer gives: a difference or a sum of two of a kind, a share, a rate of
@@ -16,7 +16,11 @@
  *
  * What is left is nowhere. Pure.
  */
+
+import { yearsElsewhere } from '../util/months.ts';
+import { type Noted, SCALES_ELSEWHERE, scaleElsewhere, withPoints } from '../util/notation.ts';
 import { numberHaystack, spreadDates } from './markup.ts';
+import { spelledNumbers } from './spelled.ts';
 
 /** What a unit written after a number multiplies it by. */
 const SCALES: Array<[unit: string, by: number]> = [
@@ -38,17 +42,20 @@ const SCALES: Array<[unit: string, by: number]> = [
   ['mn', 1e6],
   ['thousand', 1e3],
 ];
-const scaleOf = new Map(SCALES);
-const UNIT = SCALES.map(([u]) => u).join('|');
+const ours = new Map(SCALES);
+const scaleOf = (said: string): number => scaleElsewhere(said) ?? ours.get(said.toLowerCase()) ?? 1;
+const UNIT = `${SCALES_ELSEWHERE}|${SCALES.map(([u]) => u).join('|')}`;
 /** A number with the units it is written with, in one or more steps: "337조 4,100억", "702.8조", "3.5 million". An article ("제21조") is none. */
 const AMOUNT = new RegExp(
-  `(?<![\\d.,제])\\d[\\d,]*(?:\\.\\d+)?\\s?(?:${UNIT})(?![a-z])(?:\\s?\\d[\\d,]*(?:\\.\\d+)?\\s?(?:${UNIT})(?![a-z]))*(?:\\s?\\d{1,3}(?:,?\\d{3})?(?=\\s?(?![년월일])[가-힣a-z]))?`,
+  `(?<![\\d.,제])\\d[\\d,]*(?:\\.\\d+)?\\s?(?:${UNIT})(?![a-z])(?:\\s?\\d[\\d,]*(?:\\.\\d+)?\\s?(?:${UNIT})(?![a-z]))*(?:\\s?\\d{1,3}(?:,?\\d{3})?(?=\\s?(?![년월일年月日])[가-힣\\u4e00-\\u9fffa-z]))?`,
   'gi',
 );
+/** The word for a scale in a text of another language, over a column or after a number: "in Mio. EUR". */
+const ELSEWHERE = new RegExp(`(?<!\\p{L})${SCALES_ELSEWHERE}`, 'giu');
 const STEP = new RegExp(`(\\d[\\d,]*)(\\.\\d+)?\\s?(${UNIT})?`, 'gi');
 /** "$3.5M", "120K": one capital set against the number. */
-const SHORT = /(?<![\w.,])(\d[\d,]*)(\.\d+)?([KMB])(?![\w])/g;
-const SHORT_BY: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9 };
+const SHORT = /(?<![\w.,])(\d[\d,]*)(\.\d+)?([KMBk]|(?<=[$€£¥₩]\s?[\d.,]+)[mb])(?![\w])/g;
+const SHORT_BY: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
 const PLAIN = /(?<![\d.,])\d[\d,]*(?:\.\d+)?/g;
 const YEAR = /^(?:19|20)\d{2}$/;
 
@@ -94,7 +101,7 @@ function statedIn(text: string): Stated[] {
       ? '%'
       : PARTICLE.test(next)
         ? ''
-        : (/^\s?([가-힣]|[a-z]+)/i.exec(next)?.[1]?.toLowerCase() ?? '');
+        : (/^\s?([가-힣\u4e00-\u9fff]|[a-z]+)/i.exec(next)?.[1]?.toLowerCase() ?? '');
     const last = parts.at(-1)!;
     out.push({
       at,
@@ -104,11 +111,14 @@ function statedIn(text: string): Stated[] {
       roughly: 0.5 * unit * 10 ** (decimals ? -decimals : zeros(last)),
       of,
       about:
-        /(?:약|대략|거의|근|about|around|nearly|roughly|approximately|some|over|~|≈)\s?[$€£₩]?$/i.test(before) ||
-        /^\s?(?:여(?![가-힣]{2})|[가-힣]{0,3}\s?(?:가량|정도|안팎|내외|쯤))/.test(after),
+        /(?:약|대략|거의|근|about|around|nearly|roughly|approximately|some|over|~|≈|約|约|およそ|大约|\bca\.?|circa|etwa|rund|environ|près de|cerca de|alrededor de|aproximadamente|около|примерно|yaklaşık)\s?[$€£₩¥]?$/i.test(
+          before,
+        ) || /^\s?(?:여(?![가-힣]{2})|[가-힣]{0,3}\s?(?:가량|정도|안팎|내외|쯤)|[余多]|ほど|左右)/.test(after),
       place:
-        /(?:제|article|section|chapter|page|no\.?|p\.)\s?$/i.test(before) ||
-        /^\s?(?:조(?!\s?[\d원달])|항|호(?!실|봉)|쪽|페이지|번째|월(?!급))/.test(after) ||
+        /(?:제|第|article|section|chapter|page|no\.?|p\.|artikel|artículo|articolo|artigo|статья|§)\s?$/i.test(
+          before,
+        ) ||
+        /^\s?(?:조(?!\s?[\d원달])|항|호(?!실|봉)|쪽|페이지|번째|월(?!급)|[条條項项款号號月頁页])/.test(after) ||
         (parts.length === 1 && YEAR.test(last)),
       rounded: unit > 1 || decimals > 0,
     });
@@ -120,7 +130,7 @@ function statedIn(text: string): Stated[] {
     let decimals = 0;
     const parts: string[] = [];
     for (const s of m[0].matchAll(STEP)) {
-      unit = s[3] ? scaleOf.get(s[3].toLowerCase())! : 1;
+      unit = s[3] ? scaleOf(s[3]) : 1;
       decimals = s[2] ? s[2].length - 1 : 0;
       parts.push(`${s[1]!.replace(/,/g, '')}${s[2] ?? ''}`);
       value += Number(parts.at(-1)) * unit;
@@ -129,7 +139,14 @@ function statedIn(text: string): Stated[] {
   }
   for (const m of rest.matchAll(SHORT)) {
     const n = `${m[1]!.replace(/,/g, '')}${m[2] ?? ''}`;
-    take(m.index, m[0], [n], Number(n) * SHORT_BY[m[3]!]!, SHORT_BY[m[3]!]!, m[2] ? m[2].length - 1 : 0);
+    take(
+      m.index,
+      m[0],
+      [n],
+      Number(n) * SHORT_BY[m[3]!.toLowerCase()]!,
+      SHORT_BY[m[3]!.toLowerCase()]!,
+      m[2] ? m[2].length - 1 : 0,
+    );
   }
   for (const m of rest.matchAll(PLAIN)) {
     const n = m[0].replace(/,/g, '');
@@ -138,85 +155,9 @@ function statedIn(text: string): Stated[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
-const TENS: Record<string, number> = {
-  열: 10,
-  스물: 20,
-  스무: 20,
-  서른: 30,
-  마흔: 40,
-  쉰: 50,
-  예순: 60,
-  일흔: 70,
-  여든: 80,
-  아흔: 90,
-  twenty: 20,
-  thirty: 30,
-  forty: 40,
-  fifty: 50,
-  sixty: 60,
-  seventy: 70,
-  eighty: 80,
-  ninety: 90,
-};
-const ONES: Record<string, number> = {
-  하나: 1,
-  한: 1,
-  둘: 2,
-  두: 2,
-  셋: 3,
-  세: 3,
-  넷: 4,
-  네: 4,
-  다섯: 5,
-  여섯: 6,
-  일곱: 7,
-  여덟: 8,
-  아홉: 9,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-};
-const TEENS = 'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
-const words = (o: Record<string, number>, script: RegExp) =>
-  Object.keys(o)
-    .filter((k) => script.test(k))
-    .sort((a, b) => b.length - a.length)
-    .join('|');
-const NATIVE = new RegExp(
-  `(?<![가-힣])(${words(TENS, /[가-힣]/)})(?:\\s?(${words(ONES, /[가-힣]/)}))?(?=\\s|[명개번건시살권대장가곳척]|$)`,
-  'g',
-);
-const ENGLISH = new RegExp(
-  `\\b(?:(${words(TENS, /[a-z]/)})(?:[-\\s](${words(ONES, /[a-z]/)}))?|(${TEENS.join('|')}))\\b`,
-  'gi',
-);
-/** "삼십일", "백오십": counted in Chinese numerals, before what it counts. */
-const SINO =
-  /(?<![가-힣])([일이삼사오육칠팔구]?백)?([일이삼사오육칠팔구]?십)?([일이삼사오육칠팔구])?(?=\s?(?:일|명|개|년|월|주|세|분|시간|조|항|호|퍼센트|회|건|배)(?![가-힣]{3}))/g;
-const DIGIT = '영일이삼사오육칠팔구';
-
-/** The numbers a text writes out in words, from ten on: an answer writes them in digits. */
-function inWords(text: string): number[] {
-  const out: number[] = [];
-  for (const m of text.matchAll(NATIVE)) out.push(TENS[m[1]!]! + (m[2] ? ONES[m[2]]! : 0));
-  for (const m of text.matchAll(ENGLISH))
-    out.push(
-      m[3]
-        ? 10 + TEENS.indexOf(m[3].toLowerCase())
-        : TENS[m[1]!.toLowerCase()]! + (m[2] ? ONES[m[2].toLowerCase()]! : 0),
-    );
-  for (const m of text.matchAll(SINO)) {
-    if (!m[1] && !m[2]) continue;
-    const of = (part: string | undefined, by: number) =>
-      part ? (part.length > 1 || by === 1 ? DIGIT.indexOf(part[0]!) : 1) * by : 0;
-    out.push(of(m[1], 100) + of(m[2], 10) + of(m[3], 1));
-  }
+/** What a text gives of a number without its digits, or on another clock: an answer writes them in its own way. */
+function otherwise(text: string): number[] {
+  const out = spelledNumbers(text);
   // The hours of the afternoon, by either clock.
   for (const m of text.matchAll(/(?<!\d)(1[3-9]|2[0-4]):[0-5]\d/g)) out.push(Number(m[1]) - 12);
   for (const m of text.matchAll(/오후\s?(\d{1,2})시|(?<![\d:])(\d{1,2})(?::\d{2})?\s?p\.?m\b/gi))
@@ -225,16 +166,6 @@ function inWords(text: string): number[] {
   for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s?bps?\b/gi)) out.push(Number(m[1]) / 100);
   return out;
 }
-
-const ONES_SAID = new RegExp(
-  `(?<![가-힣])(${words(ONES, /[가-힣]/)})(?=\\s?[명개번건시살권대장가곳척]|\\s)|\\b(${words(ONES, /[a-z]/)})\\b`,
-  'gi',
-);
-/** Every number a text writes out in words, "six" and "네 개" among them. */
-export const wordNumbers = (text: string): number[] => [
-  ...inWords(text),
-  ...[...text.matchAll(ONES_SAID)].map((m) => ONES[(m[1] ?? m[2]!).toLowerCase()]!),
-];
 
 /** What names no count of things: money, time, measures, shares. */
 export const MEASURE =
@@ -309,6 +240,8 @@ export function countsIn(text: string, headed = false): Set<number> {
   for (const list of [
     /^\s*(?:[-*•▪◦○□·]|\d{1,2}[.)]|[가나다라마바사아자차카타파하][.)]|[①-⑳])\s*\S/,
     /^\s*(?:\d{1,2}[.)]|[①-⑳])\s*\S/,
+    // Entries of data pasted into a text: "Houston": [29.76, -95.37],
+    /^\s*["'“][^"'“”]+["'”]\s*:\s*[[{].*[\]}],?\s*$/,
     /^\s*[가나다라마바사아자차카타파하][.)]\s*\S/,
   ])
     out.add(lines.filter((l) => list.test(l)).length);
@@ -360,18 +293,68 @@ function follows(n: Stated, given: Stated[]): boolean {
   return false;
 }
 
+/** The numbers of texts by what they are worth. */
+function worthOf(sources: readonly Noted[]) {
+  const texts = sources.map((s) => plain(s.text));
+  const text = texts.join('\n');
+  const hay = texts.map((t, i) => numberHaystack([t], sources[i]!.comma)).join('\n');
+  const held = statedIn(spreadDates(texts.map((t, i) => withPoints(t, sources[i]!.comma)).join('\n')));
+  const values = new Set([
+    ...(hay.match(/\d+(?:\.\d+)?/g) ?? []).map(Number),
+    ...otherwise(text),
+    // "in 1998", of a source that says 平成十年.
+    ...yearsElsewhere(text).map((y) => Number(y.split(' = ')[1])),
+  ]);
+  const list = [...values].filter((v) => v > 0);
+  const small = hay.toLowerCase();
+  const scales = [
+    ...new Set([
+      1,
+      ...SCALES.flatMap(([u, by]) => (small.includes(u) ? [by] : [])),
+      ...[...small.matchAll(ELSEWHERE)].flatMap(([said]) => scaleElsewhere(said) ?? []),
+    ]),
+  ];
+  /** Whether a number is one of theirs in a unit they write in: 342,000십억 for the 342 of a table in 조. */
+  const inAnyUnit = (n: Stated, within: number): boolean =>
+    (n.parts.length > 1 || n.within >= 1 || n.parts.some((p) => digits(p) >= 3)) &&
+    scales.some((by) => list.some((v) => near(v * by, n.value, within) || near(v / by, n.value, 0)));
+  return { text, held, values, inAnyUnit };
+}
+
+/**
+ * Whether a figure of a page's line, looked for as it is printed and not found, is one of these passages' written
+ * another way: in words ("eighteen thousand four hundred" as 18,400, "December" as 12월), without its last zeros
+ * ($300,000.00), in the units of another language ("$106.8 million" as 1억 680만 달러). Exactly the same number, or
+ * what the line itself says is about it: a page rounds nothing without saying so.
+ */
+export function writtenOtherwise(passages: readonly Noted[]): (line: string, figure: string) => boolean {
+  let known: ReturnType<typeof worthOf> | undefined;
+  let last: { line: string; stated: Stated[] } | undefined;
+  return (line, figure) => {
+    // The minutes of a full hour, which nobody says.
+    if (/^0+$/.test(figure)) return true;
+    known ??= worthOf(passages);
+    if (known.values.has(Number(figure))) return true;
+    if (last?.line !== line) last = { line, stated: statedIn(spreadDates(plain(line.replace(/\{\{[^}]*\}\}/g, ' ')))) };
+    const { held, inAnyUnit } = known;
+    return last.stated.some(
+      (n) =>
+        n.parts.some((p) => Number(p) === Number(figure)) &&
+        (inAnyUnit(n, 0) ||
+          held.some(
+            (h) => near(h.value, n.value, 0) || (n.about && alike(h.of, n.of) && near(h.value, n.value, n.roughly)),
+          )),
+    );
+  };
+}
+
 /**
  * A check of answers written from these sources: gives the figures of an answer that are nowhere in them, as they are
  * written without their separators. `about`: what may be said besides the sources, the question and the day. Numbers
  * of one digit and years are not looked at, as on a page (numbers.ts, figures).
  */
 export function figureCheck(sources: string[], about: string[] = []): (answer: string) => string[] {
-  const text = plain([...sources, ...about].join('\n'));
-  const hay = numberHaystack([text]);
-  const held = statedIn(spreadDates(text));
-  const values = new Set([...(hay.match(/\d+(?:\.\d+)?/g) ?? []).map(Number), ...inWords(text)]);
-  const list = [...values].filter((v) => v > 0);
-  const scales = [1, ...new Set(SCALES.flatMap(([u, by]) => (hay.toLowerCase().includes(u) ? [by] : [])))];
+  const { text, held, values, inAnyUnit } = worthOf([...sources, ...about].map((text) => ({ text })));
   const counts = countsIn(text);
 
   const known = (n: Stated): boolean => {
@@ -389,17 +372,15 @@ export function figureCheck(sources: string[], about: string[] = []): (answer: s
     )
       return true;
     if (n.about && held.some((h) => alike(h.of, n.of) && near(h.value, n.value, within))) return true;
-    const scaled = n.parts.length > 1 || n.within >= 1 || n.parts.some((p) => digits(p) >= 3);
-    if (
-      scaled &&
-      scales.some((by) => list.some((v) => near(v * by, n.value, n.rounded ? within : 0) || near(v / by, n.value, 0)))
-    )
-      return true;
+    if (inAnyUnit(n, n.rounded ? within : 0)) return true;
     return n.of === 'bp' || n.of === 'bps' ? values.has(n.value / 100) : false;
   };
 
   return (answer) => {
-    const said = plain(answer.replace(/\{\{[^}]*\}\}|\[\d+\]/g, ' ').replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/gm, ' '));
+    // An answer to a question in German has its numbers as a German text has them.
+    const said = withPoints(
+      plain(answer.replace(/\{\{[^}]*\}\}|\[\d+\]/g, ' ').replace(/^\s*(?:\d{1,2}[.)]|[-*])\s+/gm, ' ')),
+    );
     const all = statedIn(spreadDates(said));
     const missing = all.filter((n) => {
       const looked = n.parts.filter((p) => !YEAR.test(p) && Number(p) !== 0 && (p.length > 1 || n.within >= 1));

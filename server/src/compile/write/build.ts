@@ -10,6 +10,7 @@ import { prompts, words } from '../../content/index.ts';
 import { writerModel } from '../../llm/client.ts';
 import { isFigureText } from '../../segment/segmenter.ts';
 import { isTallyText } from '../../tables/tally.ts';
+import { withoutGuessedCurrency } from '../../util/currency.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { estimateTokens, listingLike, normName, sourceAndPassage } from '../../util/text.ts';
 import { definedBeside, rowLabels, type SourcedName, tiedNames } from '../aliases.ts';
@@ -67,6 +68,7 @@ import {
   withoutRepeatedLines,
   withoutTitle,
 } from '../shape.ts';
+import { writtenOtherwise } from '../stated.ts';
 import { acrossDocuments } from '../synthesis.ts';
 import { unspoken } from '../unspoken.ts';
 import { withWhole } from '../whole.ts';
@@ -97,6 +99,7 @@ import {
   showOnce,
   standingOf,
   tidy,
+  withoutSentences,
 } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
 import { type Built, type DocInfo, type Ev, HumanHold, type Linkable, type Prior, type Topic } from './types.ts';
@@ -212,7 +215,15 @@ export async function build(
   const facts = new Map(
     [...docs].map(([id, d]) => [id, [...docFacts(d), attributions.get(id)?.date ?? ''].filter(Boolean)]),
   );
-  const allText = numberHaystack([...ev.map(numberSource), ...[...facts.values()].flat()]);
+  const allText = [
+    ...ev.map((e) => numberHaystack([numberSource(e)], e.comma)),
+    numberHaystack([...facts.values()].flat()),
+  ].join('\n');
+  const inItsMoney = withoutGuessedCurrency([
+    title,
+    ...ev.map((e) => e.text),
+    ...[...docs.values()].map((d) => d.title),
+  ]);
   const carried = new Set<string>();
   let body: string;
   let summary: string;
@@ -249,6 +260,9 @@ export async function build(
     // Likewise a list of people, who are looked up one by one.
     const lists = ev.flatMap((e, i) => (e.role !== 'old' && e.lists ? [`S${i + 1}`] : []));
     if (lists.length) parts.push(prompts.evidence.people(lists.join(', ')));
+    // Likewise messages people wrote one another, which are told by what they came to.
+    const talks = ev.flatMap((e, i) => (e.role !== 'old' && e.talk ? [`S${i + 1}`] : []));
+    if (talks.length) parts.push(prompts.evidence.talks(talks.join(', ')));
     // Likewise passages from elsewhere in the same document.
     const elsewhere = ev.flatMap((e, i) => (e.context ? [`S${i + 1}`] : []));
     if (elsewhere.length) parts.push(prompts.evidence.context(elsewhere.join(', ')));
@@ -297,8 +311,8 @@ export async function build(
     const draft = await callWriter(topic.kind, renderEvidence(ev, docs), parts, taskId, config.compile.verify ? 1 : 0);
     body = resolveIn(draft.body.replace(/^#\s+.*\n/, '').replace(MARK, ''), ev).text;
     summary = resolveIn(draft.summary, ev).text;
-    body = rewriteLinks(body, offered);
-    summary = rewriteLinks(summary, []);
+    body = inItsMoney(rewriteLinks(body, offered));
+    summary = inItsMoney(rewriteLinks(summary, []));
     meta = { aliases: draft.aliases, questions: draft.questions, categories: draft.categories };
 
     // Sections whose sources did not change are kept exactly as they were published.
@@ -467,8 +481,10 @@ export async function build(
           .split('\n')
           .flatMap((l) => {
             const out = placeEmbeds([l], (id) => labelOf.get(id));
-            if (p.added.has(l)) for (const o of out) if (o.trim()) placed.add(o);
-            return out;
+            if (!p.added.has(l)) return out;
+            const added = out.map(inItsMoney);
+            for (const o of added) if (o.trim()) placed.add(o);
+            return added;
           });
         p.added = placed;
         if (config.compile.verify) {
@@ -522,7 +538,14 @@ export async function build(
   const gatePassages = new Map(
     ev.map((e) => [
       e.id,
-      { id: e.id, document_id: e.document_id, label: e.label, text: numberSource(e), untrusted: e.untrusted },
+      {
+        id: e.id,
+        document_id: e.document_id,
+        label: e.label,
+        text: numberSource(e),
+        untrusted: e.untrusted,
+        comma: e.comma,
+      },
     ]),
   );
   /** The figures of a text found neither in the passages it cites nor in what is known of their sources: the gate's own test. */
@@ -570,8 +593,11 @@ export async function build(
   let offPicture = 0;
   const figureText = new Map(ev.filter((e) => isFigureText(e.text)).map((e) => [e.id, `${e.label} ${e.text}`]));
   const counted = countedIn(ev.map((e) => e.text));
+  const otherwise = writtenOtherwise([{ text: allText }]);
   const inventedIn = (text: string): string[] =>
-    hardNumbers(asInputs(text)).filter((n) => !inText(n, allText) && !counted(text, n));
+    hardNumbers(asInputs(text)).filter(
+      (n) => !inText(n, allText) && !counted(text, n) && !otherwise(asInputs(text), n),
+    );
   const drop = new Set<number>();
   for (const u of units(body)) {
     if (carriedLines.has(u.line)) continue;
@@ -586,7 +612,9 @@ export async function build(
     // A number with a unit that occurs nowhere in the sources was invented.
     const invented = inventedIn(u.text);
     if (invented.length) {
-      drop.add(u.line);
+      const rest = withoutSentences(lines[u.line]!, (sentence) => !inventedIn(sentence).length);
+      if (rest === null) drop.add(u.line);
+      else lines[u.line] = rest;
       badNumbers++;
       if (droppedLines.length < 30)
         droppedLines.push({
@@ -608,6 +636,13 @@ export async function build(
       offPicture++;
       if (droppedLines.length < 30) droppedLines.push({ why: 'picture', line: u.text.replace(CITE, '').slice(0, 200) });
     }
+  }
+  // The summary is held to the same standard as the body, before what the page still does not say is counted: a
+  // passage told in a lead that then went was owed by nobody, and the page left it out without a word.
+  if (human?.summary) checkedSummary = summary;
+  else if (checkedSummary) {
+    const sound = withoutSentences(checkedSummary, (sentence) => !inventedIn(sentence).length);
+    checkedSummary = sound && citedIds(sound).length ? sound : null;
   }
   for (const i of goneWithTheirList(lines, drop)) if (!carriedLines.has(i)) drop.add(i);
   body = tidy(lines.filter((_, i) => !drop.has(i)).join('\n'));
@@ -653,6 +688,8 @@ export async function build(
         g.covered < SHOWN_BELOW &&
         !g.ev.group?.startsWith(PAGE_GROUP) &&
         !listingLike(g.ev.text) &&
+        // Messages a page says nothing of are greetings and the like, or were passed over as nothing to tell.
+        !g.ev.talk &&
         // Shown whole or named, a passage would lead to a source that is not shown: what the page could not say stays unsaid.
         !isKept(g.ev),
     );
@@ -682,10 +719,6 @@ export async function build(
   const lineGaps =
     topic.kind === 'section' || topic.kind === 'doc' ? findGaps(body, checkedSummary ?? '', ev.filter(ownLines)) : [];
 
-  // The summary is held to the same standard as the body.
-  if (human?.summary) checkedSummary = summary;
-  else if (checkedSummary && (citedIds(checkedSummary).length === 0 || inventedIn(checkedSummary).length > 0))
-    checkedSummary = null;
   if (!checkedSummary) checkedSummary = leadFromBody(body);
   // A lead that is a line of the body (the writer copied one, or the fallback above took one) is
   // written once more, for the page as a whole; and so is one of which nothing is left, over a page

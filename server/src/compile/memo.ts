@@ -37,7 +37,9 @@ import { chatJson, TruncatedError } from '../llm/client.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { estimateTokens, normName } from '../util/text.ts';
-import { ASIDE_VERSION, confirmAside } from './aside.ts';
+import { ASIDE_VERSION, confirmAside, listsWorks, unlessMost } from './aside.ts';
+import { asideSegments } from './page-rule.ts';
+import { markCoverageStale } from './stale.ts';
 
 /** The instructions a memo is read under. A memo read under other instructions is read again whole. */
 export const MEMO_VERSION = '2026-12-08.2';
@@ -440,7 +442,10 @@ export interface StoredMemo {
   documentId: string;
   recipe: string;
   status: 'done' | 'failed';
-  /** With `aside` as far as it was confirmed (aside.ts): empty until then, since a passage taken for one is written on no page. */
+  /**
+   * With `aside` as far as it was confirmed (aside.ts): empty until then, since a passage taken for one is written on no
+   * page. What an earlier check confirmed stands until this one has been made.
+   */
   memo: Memo;
   windows: MemoWindow[];
   stats: Record<string, unknown>;
@@ -448,9 +453,9 @@ export interface StoredMemo {
   unconfirmed?: MemoItem[];
 }
 
-/** Whether a memo's marks of what is about the document itself were confirmed under the current instructions. */
-const asideChecked = (stats: Record<string, unknown> | null | undefined): boolean =>
-  stats?.aside_checked === ASIDE_VERSION;
+/** Whether a memo's marks of what is about the document itself were confirmed, and under the current instructions. */
+const asideChecked = (stats: Record<string, unknown> | null | undefined): 'now' | 'before' | undefined =>
+  stats?.aside_checked === ASIDE_VERSION ? 'now' : stats?.aside_checked ? 'before' : undefined;
 
 /** The memo kept for a version, if it was read (or tried) under the current instructions. */
 export async function storedMemo(versionId: string): Promise<StoredMemo | undefined> {
@@ -476,9 +481,9 @@ export async function storedMemo(versionId: string): Promise<StoredMemo | undefi
     windows: row.windows,
     stats: row.stats,
   };
-  return asideChecked(row.stats)
-    ? { ...base, memo }
-    : { ...base, memo: { ...memo, aside: [] }, unconfirmed: memo.aside };
+  const checked = asideChecked(row.stats);
+  if (checked === 'now') return { ...base, memo };
+  return { ...base, memo: checked ? memo : { ...memo, aside: [] }, unconfirmed: memo.aside };
 }
 
 /**
@@ -491,7 +496,7 @@ export async function confirmedAside(documentIds: string[]): Promise<Map<string,
   const rows = await sql<{ document_id: string; id: string }[]>`
     select d.id as document_id, passage_now(jsonb_array_elements_text(x->'segments')) as id
     from documents d join document_memos m on m.version_id = d.current_version_id, jsonb_array_elements(coalesce(m.memo->'aside', '[]'::jsonb)) x
-    where d.id = any(${documentIds}) and m.status = 'done' and m.recipe = ${MEMO_VERSION} and m.stats->>'aside_checked' = ${ASIDE_VERSION}`;
+    where d.id = any(${documentIds}) and m.status = 'done' and m.recipe = ${MEMO_VERSION} and m.stats->>'aside_checked' is not null`;
   for (const r of rows) out.set(r.document_id, (out.get(r.document_id) ?? new Set()).add(r.id));
   return out;
 }
@@ -507,16 +512,26 @@ async function confirmMarks(
   taskId?: string,
 ): Promise<{ aside: MemoItem[]; claimed: number; confirmed: number; checked: boolean }> {
   const byId = new Map(segs.map((s) => [s.id, s]));
-  const claimed = [...new Set(memo.aside.flatMap((i) => i.segments))].filter((id) => byId.has(id));
-  if (claimed.length === 0) return { aside: [], claimed: 0, confirmed: 0, checked: true };
-  const { confirmed, checked } = await confirmAside(
-    title,
-    claimed.map((id) => ({ id, label: byId.get(id)!.label, text: byId.get(id)!.text })),
-    taskId,
+  // The lists of works it cites are known by their form, whether the reading marked them or not.
+  const works = segs.filter((s) => listsWorks(s.text)).map((s) => s.id);
+  const claimed = [...new Set(memo.aside.flatMap((i) => i.segments))].filter(
+    (id) => byId.has(id) && !works.includes(id),
   );
+  if (claimed.length + works.length === 0) return { aside: [], claimed: 0, confirmed: 0, checked: true };
+  const { confirmed: called, checked } = claimed.length
+    ? await confirmAside(
+        title,
+        claimed.map((id) => ({ id, label: byId.get(id)!.label, text: byId.get(id)!.text })),
+        taskId,
+      )
+    : { confirmed: new Set<string>(), checked: true };
+  const confirmed = unlessMost(new Set([...called, ...works]), segs);
   const aside = memo.aside
     .map((i) => ({ ...i, segments: i.segments.filter((id) => confirmed.has(id)) }))
     .filter((i) => i.segments.length > 0);
+  const marked = new Set(aside.flatMap((i) => i.segments));
+  const unmarked = works.filter((id) => confirmed.has(id) && !marked.has(id));
+  if (unmarked.length) aside.push({ text: prompts.aside.works, segments: unmarked });
   return { aside, claimed: claimed.length, confirmed: confirmed.size, checked };
 }
 
@@ -649,14 +664,28 @@ export async function readDocument(documentId: string, versionId: string, taskId
 }
 
 /**
- * A memo read before its marks were confirmed, or whose check failed: the marks are confirmed now and kept.
- * No part of the document is read again. Until the check succeeds the memo marks nothing.
+ * A memo read before its marks were confirmed, or whose check failed: the marks are confirmed now and kept, with those
+ * the document's plan made (page-rule.ts, asideSegments). No part of the document is read again. Until the check
+ * succeeds the memo marks what an earlier one confirmed, if there was one. A passage that is content after all is owed
+ * by a page from then on, and the document is measured again (coverage.ts).
  */
 async function confirmStored(documentId: string, kept: StoredMemo, taskId?: string): Promise<Memo> {
   const [doc] = await sql<{ title: string }[]>`select title from documents where id = ${documentId}`;
   const segs = await versionSegments(kept.versionId);
-  const marks = await confirmMarks(doc?.title ?? '', { ...kept.memo, aside: kept.unconfirmed ?? [] }, segs, taskId);
-  if (!marks.checked) return kept.memo;
+  const claims = kept.unconfirmed ?? [];
+  const planned = (await asideSegments(documentId)).filter((id) => !claims.some((c) => c.segments.includes(id)));
+  const stood = new Set([...kept.memo.aside.flatMap((i) => i.segments), ...planned]);
+  const marks = await confirmMarks(
+    doc?.title ?? '',
+    { ...kept.memo, aside: [...claims, ...(planned.length ? [{ text: '', segments: planned }] : [])] },
+    segs,
+    taskId,
+  );
+  if (!marks.checked) {
+    // Tried: the patrol takes it up again a day later (context.ts), as it does a reading that failed.
+    await sql`update document_memos set created_at = now() where version_id = ${kept.versionId}`;
+    return kept.memo;
+  }
   const memo = { ...kept.memo, aside: marks.aside };
   const stats = {
     ...kept.stats,
@@ -665,7 +694,20 @@ async function confirmStored(documentId: string, kept: StoredMemo, taskId?: stri
   };
   // The claims as they were read stay with the windows; the memo keeps what was confirmed.
   await sql`update document_memos set memo = ${sql.json(memo as never)}, stats = ${sql.json(stats as never)} where version_id = ${kept.versionId}`;
+  const stands = new Set(marks.aside.flatMap((i) => i.segments));
+  if ([...stood].some((id) => !stands.has(id))) await markCoverageStale([documentId]);
   return memo;
+}
+
+/**
+ * Passages a plan found to be about the document itself, confirmed as the memo's own marks are (plan.ts): kept with the
+ * memo, which is where they are looked up. Without a memo the plan's decision says so (page-rule.ts, asideSegments).
+ */
+export async function keepAside(versionId: string, segments: string[]): Promise<void> {
+  if (!segments.length) return;
+  await sql`
+    update document_memos set memo = jsonb_set(memo, '{aside}', coalesce(memo->'aside', '[]'::jsonb) || ${sql.json([{ text: '', segments }])})
+    where version_id = ${versionId} and status = 'done' and stats->>'aside_checked' = ${ASIDE_VERSION}`;
 }
 
 /**

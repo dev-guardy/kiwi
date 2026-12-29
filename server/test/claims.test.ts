@@ -17,6 +17,7 @@ import {
   heldReason,
   type LineSupport,
   locate,
+  locateByWords,
   quoteInParts,
   readVerdicts,
   rowSupport,
@@ -152,6 +153,33 @@ describe('a quote', () => {
       validQuotes(swapped, new Set(['seg_a', 'seg_b']), (n) => shown[n - 1], shown).map((q) => q.segment_id),
     ).toEqual(['seg_a']);
     expect(validQuotes(swapped, new Set(['seg_b']), (n) => shown[n - 1], shown)).toEqual([]);
+  });
+
+  it('is found by its words where something stands between them that is no part of the sentence', () => {
+    const words = (quote: string, text: string) => {
+      const at = locateByWords(quote, text);
+      return at && text.slice(at.start, at.end);
+    };
+    const ruling =
+      'The board weighs the rule of the harbour with care. 14 H.R. Opinion of the Board\nIt leaves the weight as-\nsigned to each quay as it was.';
+    // The head of a page in the middle of it, a word cut at the end of a line, a reference left out.
+    expect(
+      words('The board weighs the rule of the harbour with care. It leaves the weight assigned to each quay', ruling),
+    ).toBe(ruling.slice(0, ruling.indexOf(' as it was')));
+    const cited = 'Lamps are lit at dusk (Reeve, 2019, p. 12) and put out at dawn by the keeper of the light.';
+    expect(words('Lamps are lit at dusk and put out at dawn by the keeper', cited)).toBe(
+      cited.slice(0, cited.indexOf(' of the light')),
+    );
+    // Another number, a word that turns it round, and a few words anywhere are no quote.
+    expect(words('Lamps are lit at dusk and put out at 5 by the keeper of the light', cited)).toBeUndefined();
+    expect(words('Lamps are lit at dusk and never put out at dawn by the keeper of the light', cited)).toBeUndefined();
+    expect(
+      words('The boats are not kept in the harbour over winter', 'The boats are kept in the harbour over winter.'),
+    ).toBeUndefined();
+    expect(
+      words('The boats are kept in the harbour over winter', 'The boats are not kept in the harbour over winter.'),
+    ).toBeUndefined();
+    expect(words('lit at dusk', cited)).toBeUndefined();
   });
 
   it('is found where the passage marks its marks another way, or sets it out as a table', () => {

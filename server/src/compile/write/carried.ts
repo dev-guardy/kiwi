@@ -7,10 +7,13 @@ import { isQuoteHeading, prompts, words } from '../../content/index.ts';
 import { chat } from '../../llm/client.ts';
 import { withoutListed } from '../../people/listed.ts';
 import { isTallyText } from '../../tables/tally.ts';
+import { decimalComma, withPoints } from '../../util/notation.ts';
 import { rowCells } from '../../util/table.ts';
 import { bigrams, normName, scriptOf, withoutHistory } from '../../util/text.ts';
+import { otherTongue } from '../../util/tongue.ts';
 import { lessContact, withoutContactLines } from '../claims.ts';
 import { citedIds, joinSections, localizeCitations, numberHaystack, resolveIn, sections } from '../markup.ts';
+import { writtenOtherwise } from '../stated.ts';
 import type { Gap } from './calls.ts';
 import { CITE, hardNumbers, inText, isTableRow, isTableRule } from './lines.ts';
 import type { Ev } from './types.ts';
@@ -50,12 +53,14 @@ export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
     if (onlyItsName({ label: e.label, text: withoutContactLines(withoutListed(e.text, e.lists)) })) continue;
     const text = said.get(e.id);
     if (!text) {
-      gaps.push({ ev: e, lines: [], covered: 0 });
+      gaps.push({ ev: e, lines: [], covered: 0, ...(e.talk ? { brief: true as const } : {}) });
       continue;
     }
+    // Messages are told by what they came to (prompts.evidence.talks): their lines, and the logs pasted between them, are not owed.
+    if (e.talk) continue;
     // What a register comes to is told by what in it is worth telling (prompts.evidence.tallies), not line by line.
     if (isTallyText(e.text)) continue;
-    const c = linesCarried(withoutListed(e.text, e.lists), text);
+    const c = linesCarried(withoutListed(e.text, e.lists), text, e.comma);
     if (c.missing.length) gaps.push({ ev: e, lines: c.missing, covered: c.total ? 1 - c.lost / c.total : 1 });
   }
   return gaps;
@@ -126,7 +131,7 @@ export function withoutBareNames(
 export function carriedBy(
   body: string,
   summary: string,
-  required: Array<Pick<Ev, 'id' | 'text' | 'lists'>>,
+  required: Array<Pick<Ev, 'id' | 'text' | 'lists' | 'talk' | 'comma'>>,
 ): { lines: number; carried: number } {
   const said = new Map<string, string>();
   const quoted = new Set<string>();
@@ -137,9 +142,9 @@ export function carriedBy(
   let lines = 0;
   let carried = 0;
   for (const e of required) {
-    if (isTallyText(e.text)) continue;
+    if (e.talk || isTallyText(e.text)) continue;
     // A passage shown whole is carried word for word.
-    const c = linesCarried(withoutListed(e.text, e.lists), quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''));
+    const c = linesCarried(withoutListed(e.text, e.lists), quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''), e.comma);
     lines += c.lines;
     carried += c.carried;
   }
@@ -236,15 +241,17 @@ function namesColumns(lines: readonly string[], at: number): boolean {
  * no part of what it says (withoutHistory), nor is a telephone number or an address, which no page may hold.
  *
  * A line written in another script than the page (a Korean rule on an English page, an English table on a
- * Korean one) shares no pairs of characters with it however faithfully it was carried over, so it is looked
+ * Korean one), or in another language, shares no pairs of characters with it however faithfully it was carried over, so it is looked
  * for by its figures alone, and one without a figure is not looked for at all: before, every line of a
  * source in another language counted as left out, and the page ended by showing all its sources whole. Pure.
  */
-export function linesCarried(source: string, citing: string): Carried {
+export function linesCarried(source: string, citing: string, comma = decimalComma(source)): Carried {
   const told = citing.replace(CITE, '');
   const have = bigrams(normName(sameDates(told)));
   const plain = numberHaystack([told]);
   const written = scriptOf(told);
+  const abroad = otherTongue(source, told);
+  const otherwise = writtenOtherwise([{ text: told }]);
   const out: Carried = {
     lines: 0,
     carried: 0,
@@ -257,6 +264,7 @@ export function linesCarried(source: string, citing: string): Carried {
     figuresCarried: 0,
   };
   const figures = new Set<string>();
+  const figuresLost = new Set<string>();
   const spoken = withoutHistory(source).split('\n');
   for (const [i, said] of spoken.entries()) {
     const line = lessContact(said.replace(SAID_AT, '').replace(PAPER, '')).trimEnd();
@@ -265,10 +273,13 @@ export function linesCarried(source: string, citing: string): Carried {
     if (isTableRule(line) || namesColumns(spoken, i)) continue;
     const norm = normName(sameDates(line).replace(/〃/g, ''));
     if (norm.length < CARRIED_LINE_MIN) continue;
-    const numbers = hardNumbers(line, false);
+    const own = withPoints(line, comma);
+    const numbers = hardNumbers(own, false);
+    const lost = numbers.filter((n) => !inText(n, plain) && !otherwise(own, n));
     for (const n of numbers) figures.add(n);
+    for (const n of lost) figuresLost.add(n);
     const script = scriptOf(line);
-    const sameScript = !written || !script || script === written;
+    const sameScript = !abroad && (!written || !script || script === written);
     if (!sameScript && numbers.length === 0) continue;
     const row = isTableRow(line);
     out.lines++;
@@ -283,7 +294,7 @@ export function linesCarried(source: string, citing: string): Carried {
       }
     }
     const worded = !sameScript || all === 0 || hit / all >= CARRIED_PAIRS;
-    if (worded && numbers.every((n) => inText(n, plain))) {
+    if (worded && !lost.length) {
       out.carried++;
       if (row) out.rowsCarried++;
       continue;
@@ -292,7 +303,7 @@ export function linesCarried(source: string, citing: string): Carried {
     out.lost += norm.length;
   }
   out.figures = figures.size;
-  out.figuresCarried = [...figures].filter((n) => inText(n, plain)).length;
+  out.figuresCarried = figures.size - figuresLost.size;
   return out;
 }
 

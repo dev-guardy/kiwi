@@ -196,6 +196,18 @@ describe('a line the verifier passes', () => {
     expect(v.lines).toEqual([`- ${said}[@seg_b]`]);
     expect(v.summary).toBe(`${said}[@seg_b]`);
     expect(v.stats.unquoted).toBe(0);
+
+    // The verifier gave the number of the passage cited, and the words of the one beside it.
+    model.answer = (shown) => ({
+      lines: shown.map((line) => ({
+        line,
+        verdict: 'ok',
+        kind: 'fact',
+        quotes: [{ s: 1, quote: '근무 전에 당직반장에게 신고한다' }],
+      })),
+    });
+    const w = await verify([`- ${said}[@seg_a]`], '', both, docs, new Set(), 'task_test', false);
+    expect(w.lines).toEqual([`- ${said}[@seg_b]`]);
   });
 
   it('is held back without its passage shown where an overview has that passage for a page of its own', async () => {

@@ -127,6 +127,10 @@ const CHROME_TAGS = new Set(['header', 'footer', 'aside']);
 const CHROME_ROLES = new Set(['navigation', 'banner', 'contentinfo', 'search', 'complementary', 'menu', 'menubar']);
 const CHROME_NAMES =
   /^(?:gnb|lnb|snb|tnb|nav|navi|navbar|navigation|menu|topmenu|submenu|sidemenu|breadcrumbs?|location|skip|skipnav|skip-nav|skip_nav|header|footer|sidebar|side|banner|quick|quickmenu|util|utility|sitemap|copyright|cookie|cookies)$/i;
+/** What a page says of itself is not for its print or not for the eye: ways to edit it, boxes of links, words for a screen reader. */
+const ASIDE_NAMES =
+  /^(?:no-?print|print-?hid(?:e|den)|hidden-print|d-print-none|printfooter|mw-editsection|mw-indicators|wb-langlinks-edit|catlinks|navbox|sr-only|visually-?hidden|screen-reader-text)$/i;
+const ASIDE_ROLES = new Set(['navigation', 'search', 'menu', 'menubar']);
 const BLOCK = new Set([
   'p',
   'div',
@@ -487,7 +491,7 @@ const isHigh = (node: HtmlNode): boolean =>
 /** The words under a node; `line` stands where the page begins a new one. */
 const textOfNode = (node: HtmlNode | string, line = ' '): string => {
   if (typeof node === 'string') return line === ' ' ? node : node.replace(/\n/g, ' ');
-  if (SKIP.has(node.name)) return ' ';
+  if (SKIP.has(node.name) || beside(node)) return ' ';
   const inside = node.children.map((c) => textOfNode(c, line));
   if (isHigh(node)) return setHigh(inside.join(''));
   const breaks = BLOCK.has(node.name) || node.name === 'br' || /^h[1-6]$/.test(node.name) || node.name === 'li';
@@ -512,7 +516,7 @@ const headingText = (heading: HtmlNode): string => {
         (edge === 'entered' && NUMBER_ENDS_KO.test(said) && /^\p{L}/u.test(node));
       said += apart ? ` ${node}` : node;
       edge = 'none';
-    } else if (SKIP.has(node.name) || isHigh(node)) {
+    } else if (SKIP.has(node.name) || beside(node) || isHigh(node)) {
       said += textOfNode(node);
       edge = 'none';
     } else if (node.name === 'span' || node.name === 'a') {
@@ -559,6 +563,18 @@ const chrome = (el: HtmlNode) =>
   CHROME_ROLES.has((el.attrs.role ?? '').toLowerCase()) ||
   CHROME_NAMES.test(el.attrs.id ?? '') ||
   (el.attrs.class ?? '').split(/\s+/).some((c) => CHROME_NAMES.test(c));
+
+/** What is no content wherever it stands, in the part a page marks as its content too. */
+const beside = (el: HtmlNode) =>
+  ASIDE_ROLES.has((el.attrs.role ?? '').toLowerCase()) ||
+  (el.attrs.class ?? '').split(/\s+/).some((c) => ASIDE_NAMES.test(c)) ||
+  ((el.name === 'ul' || el.name === 'ol') && leadsToOtherLanguages(el));
+
+/** The same page in other languages: a list of links that each say which one they lead to. */
+function leadsToOtherLanguages(list: HtmlNode): boolean {
+  const items = list.children.filter((c): c is HtmlNode => typeof c !== 'string' && c.name === 'li');
+  return items.length > 1 && items.every((li) => elementsOf(li).some((x) => x.name === 'a' && !!x.attrs.hreflang));
+}
 
 export interface HtmlOptions {
   /** The bytes of a picture that is part of the same file (a mail's inline image, a book's image), by its address. */
@@ -631,12 +647,12 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
   };
 
   const table = (el: HtmlNode, walk: (n: HtmlNode, pre: boolean, list?: Counted) => void) => {
-    const rows: HtmlNode[] = [];
+    const all: HtmlNode[] = [];
     let caption: string | undefined;
     const collect = (n: HtmlNode) => {
       for (const c of n.children) {
         if (typeof c === 'string') continue;
-        if (c.name === 'tr') rows.push(c);
+        if (c.name === 'tr') all.push(c);
         else if (c.name === 'thead' || c.name === 'tbody' || c.name === 'tfoot') collect(c);
         else if (c.name === 'caption') caption = collapse(textOfNode(c));
       }
@@ -646,53 +662,72 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
       tr.children.filter(
         (c): c is HtmlNode => typeof c !== 'string' && (c.name === 'td' || c.name === 'th') && !hidden(c),
       );
-    const width = Math.max(0, ...rows.map((tr) => cellsOf(tr).length));
-    const nested = rows.some((tr) =>
-      cellsOf(tr).some((td) => elementsOf(td).some((x) => x.name === 'table' || /^h[1-6]$/.test(x.name))),
-    );
-    // What a cell holds, for telling a box drawn round text from a table: its words, else a picture of its own.
-    const holds = (td: HtmlNode, i: number) =>
-      collapse(textOfNode(td)) || (elementsOf(td).some((x) => x.name === 'img' && !hidden(x)) ? `\u0000${i}` : '');
-    // A table used to lay out a page, with one column, or with nothing side by side in it, is read as the blocks in its cells.
-    if (
-      nested ||
-      width <= 1 ||
-      rows.length * width > 200_000 ||
-      oneThingEach(rows.map((tr) => cellsOf(tr).map(holds)))
-    ) {
-      // Each cell a block of its own: the words of two cells never run together.
-      for (const tr of rows)
-        for (const td of cellsOf(tr)) {
-          walk(td, false);
-          flush();
+    const holdsMore = (tr: HtmlNode) =>
+      cellsOf(tr).some((td) => elementsOf(td).some((x) => x.name === 'table' || /^h[1-6]$/.test(x.name)));
+    // A box of facts with a map or a list of its own in one row is a table all the same; the rows of a page laid out
+    // in cells mostly hold more.
+    const more = all.filter(holdsMore).length;
+    if (more && all.length - more > Math.max(2, more)) {
+      if (caption) lines.push({ text: caption });
+      caption = undefined;
+      let run: HtmlNode[] = [];
+      for (const tr of [...all, undefined]) {
+        if (tr && !holdsMore(tr)) {
+          run.push(tr);
+          continue;
         }
-      return;
-    }
-    if (caption) lines.push({ text: caption });
-    const grid: TableCell[][] = rows.map((tr, r) => {
-      const worded = cellsOf(tr).some((td) => collapse(textOfNode(td)));
-      return cellsOf(tr).map((td) => {
-        // In a row with words, a cell's pictures stand in it, before its words.
-        const own = worded
-          ? elementsOf(td).flatMap((x) => {
-              if (x.name !== 'img' || hidden(x)) return [];
-              const data = bytesOf(x);
-              inCells.add(x);
-              return data ? [standIns.add(data)] : [];
-            })
-          : [];
-        return {
-          paras: parasOf(own, textOfNode(td, '\n').split('\n').map(collapse).filter(Boolean)),
-          rowSpan: Math.max(1, Math.min(Number(td.attrs.rowspan) || 1, rows.length - r)),
-          colSpan: Math.max(1, Math.min(Number(td.attrs.colspan) || 1, 50)),
-        };
+        if (run.length) rowsOf(run, false);
+        if (tr) rowsOf([tr], true);
+        run = [];
+      }
+    } else rowsOf(all, more > 0);
+
+    function rowsOf(rows: HtmlNode[], nested: boolean): void {
+      const width = Math.max(0, ...rows.map((tr) => cellsOf(tr).length));
+      // What a cell holds, for telling a box drawn round text from a table: its words, else a picture of its own.
+      const holds = (td: HtmlNode, i: number) =>
+        collapse(textOfNode(td)) || (elementsOf(td).some((x) => x.name === 'img' && !hidden(x)) ? `\u0000${i}` : '');
+      // A table used to lay out a page, with one column, or with nothing side by side in it, is read as the blocks in its cells.
+      if (
+        nested ||
+        width <= 1 ||
+        rows.length * width > 200_000 ||
+        oneThingEach(rows.map((tr) => cellsOf(tr).map(holds)))
+      ) {
+        // Each cell a block of its own: the words of two cells never run together.
+        for (const tr of rows)
+          for (const td of cellsOf(tr)) {
+            walk(td, false);
+            flush();
+          }
+        return;
+      }
+      if (caption) lines.push({ text: caption });
+      const grid: TableCell[][] = rows.map((tr, r) => {
+        const worded = cellsOf(tr).some((td) => collapse(textOfNode(td)));
+        return cellsOf(tr).map((td) => {
+          // In a row with words, a cell's pictures stand in it, before its words.
+          const own = worded
+            ? elementsOf(td).flatMap((x) => {
+                if (x.name !== 'img' || hidden(x)) return [];
+                const data = bytesOf(x);
+                inCells.add(x);
+                return data ? [standIns.add(data)] : [];
+              })
+            : [];
+          return {
+            paras: parasOf(own, textOfNode(td, '\n').split('\n').map(collapse).filter(Boolean)),
+            rowSpan: Math.max(1, Math.min(Number(td.attrs.rowspan) || 1, rows.length - r)),
+            colSpan: Math.max(1, Math.min(Number(td.attrs.colspan) || 1, 50)),
+          };
+        });
       });
-    });
-    for (const table of tablesOf(grid)) lines.push(...rowLines(table.map(rowLine)));
-    // Pictures in rows of nothing else follow the table, as figures.
-    for (const tr of rows)
-      for (const td of cellsOf(tr))
-        for (const x of elementsOf(td)) if (x.name === 'img' && !hidden(x) && !inCells.has(x)) picture(x);
+      for (const table of tablesOf(grid)) lines.push(...rowLines(table.map(rowLine)));
+      // Pictures in rows of nothing else follow the table, as figures.
+      for (const tr of rows)
+        for (const td of cellsOf(tr))
+          for (const x of elementsOf(td)) if (x.name === 'img' && !hidden(x) && !inCells.has(x)) picture(x);
+    }
   };
 
   const walk = (node: HtmlNode, pre: boolean, list?: Counted): void => {
@@ -711,7 +746,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
         if (c.name === 'iframe' || c.name === 'frame' || c.name === 'object' || c.name === 'embed') linked++;
         continue;
       }
-      if (!marked && c !== start && chrome(c)) continue;
+      if (c !== start && (beside(c) || (!marked && chrome(c)))) continue;
       const h = /^h([1-6])$/.exec(c.name);
       if (h) {
         flush();

@@ -101,8 +101,11 @@ export function conversation(messages: readonly Message[], level = 1): Line[] {
     day = m.day ?? day;
     const [first = '', ...more] = m.text.filter((t) => t.trim());
     if (!first && !m.name) continue;
-    lines.push({ text: `${m.reply ? '↳ ' : ''}[${m.time}] ${m.name ? `${m.name}: ` : ''}${first}`.trimEnd() });
-    for (const t of more) lines.push({ text: t.trim() });
+    lines.push({
+      text: `${m.reply ? '↳ ' : ''}[${m.time}] ${m.name ? `${m.name}: ` : ''}${first}`.trimEnd(),
+      quality: ['from_conversation'],
+    });
+    for (const t of more) lines.push({ text: t.trim(), quality: ['from_conversation'] });
   }
   return lines;
 }

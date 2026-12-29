@@ -45,6 +45,8 @@ export interface DocInfo {
   unit?: string | null;
   /** What the document is, in one line (ingest/profile.ts): shown with its passages to whoever writes or checks from them. */
   profile?: string;
+  /** It is in another language than the wiki's, by its profile: a table of few words does not say so itself. */
+  foreign?: true;
   /** The year it spoke, of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
   said_in?: string;
   /** It says what was held or found at the time and is not itself the rule: so do the cases it tells, each at its own time. */
@@ -79,10 +81,14 @@ export interface Ev {
   former?: string;
   /** Its numbers or table structure were not read reliably (compile/trust.ts): the writer is told not to restate them. */
   untrusted?: boolean;
+  /** Whether its source writes decimals with a comma ("65,986 km" is under a hundred), told from all of the source at hand (util/notation.ts). */
+  comma?: boolean;
   /** The year of the case it tells, where its source tells several (records/around.ts); null for one of late. Before the source's own year. */
   said_in?: string | null;
   /** Written down by a machine from a recording (compile/trust.ts): the writer is told that it may be misheard. */
   heard?: boolean;
+  /** Messages people wrote one another (compile/trust.ts): owed what they came to, and no line of theirs by itself. */
+  talk?: boolean;
   /** For a clause an amendment reworded, on its passage after: the words that went and those that stand in their place, as the writer is told them (segment/reworded.ts). */
   differs?: string[];
   /** What its tables come to, counted by code (tables/facts.ts): shown under it, and no part of its text. */

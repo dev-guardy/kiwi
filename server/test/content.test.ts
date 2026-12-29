@@ -4,7 +4,15 @@ import { mendTables } from '../src/compile/amend.ts';
 import { localizeCitations, resolveCitations } from '../src/compile/markup.ts';
 import { titleLike } from '../src/compile/patrol.ts';
 import { leadRepeatsBody } from '../src/compile/write/lead.ts';
-import { goneWithTheirList, inheritCites, placeEmbeds, sameWords, showOnce, tidy } from '../src/compile/write/lines.ts';
+import {
+  goneWithTheirList,
+  inheritCites,
+  placeEmbeds,
+  sameWords,
+  showOnce,
+  tidy,
+  withoutSentences,
+} from '../src/compile/write/lines.ts';
 import {
   isNothing,
   isQuoteHeading,
@@ -274,6 +282,18 @@ describe('an English regulation', () => {
 });
 
 describe('what holds whatever the writer said', () => {
+  it('takes a sentence that may not stand out of its paragraph and leaves the others', () => {
+    const rent = 'Rent is 12,800 a month. It is paid by the quarter. It rises by 9% a year.[@seg_a]';
+    const may = (sentence: string) => !sentence.includes('9%');
+    expect(withoutSentences(rent, may)).toBe('Rent is 12,800 a month. It is paid by the quarter.[@seg_a]');
+    expect(withoutSentences(`- ${rent}`, may)).toMatch(/^- Rent .*quarter\.\[@seg_a\]$/);
+    // A sentence with a citation of its own is not given the next one's.
+    const each = 'Rent is 12,800 a month.[@seg_a] It rises by 9% a year.[@seg_b]';
+    expect(withoutSentences(each, may)).toBe('Rent is 12,800 a month.[@seg_a]');
+    // A row of a table is one statement; so is a line of which nothing is left.
+    expect(withoutSentences('| Rent. | 9% [@seg_a] |', may)).toBeNull();
+    expect(withoutSentences('It rises by 9% a year.[@seg_a]', may)).toBeNull();
+  });
   it('gives the rows of an uncited table the citation of the sentence about them', () => {
     // The writer cited the table once, in a sentence under it; the rows are not thrown away for it.
     const table = [
@@ -339,6 +359,50 @@ describe('what holds whatever the writer said', () => {
     expect(sameWords(prior, { ...built, body: '본문이다.[@seg_b]' })).toBe(false);
     expect(sameWords(prior, { ...built, aliases: ['전동킥보드', '킥보드'] })).toBe(false);
     expect(sameWords({ ...prior, meta: null }, { ...built, aliases: [] })).toBe(true);
+  });
+
+  it('cites a table told in the words and the figures of the page to the passage that has them all', () => {
+    const rent = {
+      id: 'seg_rent',
+      text: '| Miete | 01.02.2025 | 12.500,00 | Hafenweg 4 |\n| Strom | 14.02.2025 | 1.402,10 | |',
+      comma: true,
+    };
+    const other = { id: 'seg_other', text: '| Miete | 01.02.2024 | 11.900,00 | Hafenweg 4 |' };
+    const page = [
+      '| Kind | Day | Amount | Remark |',
+      '|---|---|---|---|',
+      '| Rent (Miete) | 1 February 2025 | 12,500.00 | 4 Harbour Way (Hafenweg 4) |',
+      '| Electricity (Strom) | 14 February 2025 | 1,402.10 | |',
+    ];
+    expect(
+      inheritCites(page, [other, rent])
+        .slice(2)
+        .every((l) => l.includes('[@seg_rent]')),
+    ).toBe(true);
+    const wrong = [...page.slice(0, 3), '| Electricity (Strom) | 14 February 2025 | 1,500.10 | |'];
+    expect(inheritCites(wrong, [other, rent]).join()).not.toContain('[@');
+  });
+
+  it('cites what is written of a source of one passage to that passage, code and headings aside', () => {
+    const page = [
+      '## Rent',
+      'Rent is due on the fifth day of every month.',
+      '```',
+      'rent = 12 * 1250',
+      '```',
+      '{{원문:seg_a}}',
+    ];
+    expect(inheritCites(page, [{ id: 'seg_a', text: 'x' }])).toEqual([
+      '## Rent',
+      'Rent is due on the fifth day of every month.[@seg_a]',
+      ...page.slice(2),
+    ]);
+    expect(
+      inheritCites(page, [
+        { id: 'seg_a', text: 'x' },
+        { id: 'seg_b', text: 'y' },
+      ]),
+    ).toEqual(page);
   });
 
   it('gives a row of a table cited nowhere the passage that holds all its cells', () => {

@@ -32,6 +32,7 @@ import { canSee, type Guarded, loadViewer, loadViewerClasses, planVariants, type
 import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
+import { glossedSources } from '../../ingest/glossed.ts';
 import { passagesNow } from '../../ingest/successors.ts';
 import { writerModel } from '../../llm/client.ts';
 import { stopIfPaused } from '../../pause.ts';
@@ -73,7 +74,7 @@ import {
 import { restatementsIn } from '../restated.ts';
 import { keepLockedSections } from '../section-locks.ts';
 import { acrossDocuments, datedAbout, readingWhatWasDecided, synthesisAbout } from '../synthesis.ts';
-import { heardOnly, untrustedNumbers } from '../trust.ts';
+import { heardOnly, messagesOnly, untrustedNumbers } from '../trust.ts';
 import { loadAmendContext } from './amend.ts';
 import { anewFor } from './anew.ts';
 import { build } from './build.ts';
@@ -94,6 +95,7 @@ import {
   sectionEvidence,
   withCaseYears,
   withListings,
+  withNotation,
 } from './evidence.ts';
 import { sameText, sameWords } from './lines.ts';
 import { conceptNames, linkables } from './linkables.ts';
@@ -434,6 +436,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
   let docBlocks: Array<{ title: string; labels: string[] }> = [];
   let docLoose: string[] = [];
   let docFull = true;
+  let docWhole = false;
   let docPages: Array<{ title: string; labels: string[] }> = [];
   // What was learned by reading the whole document first (compile/memo.ts): told to every writer of its pages.
   const memo = topic.document_id && topic.kind !== 'concept' ? await currentMemo(topic.document_id) : undefined;
@@ -482,6 +485,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
         blocks: docBlocks,
         loose: docLoose,
         full: docFull,
+        whole: docWhole,
         pages: docPages,
       } = await docEvidence(topic, memo));
     else {
@@ -502,9 +506,13 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
   // Passages whose numbers were not read reliably are marked, so the writer does not put them back together (compile/trust.ts).
   const untrusted = await untrustedNumbers(ev.map((e) => e.id));
   if (untrusted.size) ev = ev.map((e) => (untrusted.has(e.id) ? { ...e, untrusted: true } : e));
+  ev = withNotation(ev);
   // So are those a machine wrote down from what was said.
   const heard = await heardOnly(ev.map((e) => e.id));
   if (heard.size) ev = ev.map((e) => (heard.has(e.id) ? { ...e, heard: true } : e));
+  // And those that are messages people wrote one another.
+  const talk = await messagesOnly(ev.map((e) => e.id));
+  if (talk.size) ev = ev.map((e) => (talk.has(e.id) ? { ...e, talk: true } : e));
   // And of a source that tells many cases, each is from the year of its own.
   ev = await withCaseYears(ev, docs);
   // And those that list people, whose lines no page writes out.
@@ -589,6 +597,8 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     let about = intro;
     if (topic.kind === 'doc') {
       title = pageTitle(mainDoc) || topic.name;
+      // By the title its source prints and by what that says in the wiki's language, where it is shown by both.
+      fixedAliases = (await glossedSources()).find((s) => s.id === topic.document_id)?.names ?? [];
       const profile = mainDoc?.profile ?? '';
       const counts = new Set(vEv.filter(countsPeople).map((e) => e.label));
       const named = (labels: string[]) => labels.filter((l) => !counts.has(l));
@@ -598,7 +608,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       const held = [listed(docBlocks), docFull && loose.length ? prompts.writer.about.loose(loose) : '']
         .filter(Boolean)
         .join('\n');
-      about += prompts.writer.about.doc(vEv.length, docParts, docRead, profile, held, listed(docPages), docFull);
+      about += docWhole
+        ? prompts.writer.about.doc(vEv.length, docParts, docRead, profile) + prompts.writer.about.whole
+        : prompts.writer.about.doc(vEv.length, docParts, docRead, profile, held, listed(docPages), docFull);
     } else if (topic.kind === 'section') {
       title = `${pageTitle(mainDoc)}/${topic.name}`;
       about += prompts.writer.about.section(pageTitle(mainDoc), topic.descriptor || topic.name);

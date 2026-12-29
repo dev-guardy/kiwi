@@ -13,6 +13,7 @@
  */
 import { canSee, type Viewer } from '../auth/acl.ts';
 import { sql, type Tx, withLock } from '../db.ts';
+import { glossedSources } from '../ingest/glossed.ts';
 import { annexKeys, onlyNamed } from '../segment/annex.ts';
 import { sourceNames } from '../segment/part-refs.ts';
 import { namesOfTitle, namingOf, type PassageRead, plainName, refsOf, standsAlone, underOf } from '../segment/refs.ts';
@@ -176,7 +177,10 @@ export async function connectDocument(documentId: string, alone = false): Promis
       rows.push({ ...r, place, n: said.get(r.segment_id) ?? 0, document_id: documentId, printed: null });
     }
   // What it goes by itself: its title, and the number of a standard or a law.
-  const called = sourceNames(doc.title, doc.filename ?? '');
+  const glossed = (await glossedSources()).find((s) => s.id === documentId);
+  const called = [
+    ...new Set([...sourceNames(doc.title, doc.filename ?? ''), ...(glossed?.names ?? []).map(normName)]),
+  ].filter((n) => n.length >= 2);
   const next = new Map<string, number>();
   for (const r of rows) next.set(r.segment_id, Math.max(next.get(r.segment_id) ?? 0, r.n + 1));
   const parts = await partRows(

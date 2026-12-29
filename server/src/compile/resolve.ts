@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
+import { glossedSources } from '../ingest/glossed.ts';
 import { profileLines } from '../ingest/profile.ts';
 import { chatJson } from '../llm/client.ts';
 import { indexArticle } from '../search/indexer.ts';
@@ -194,6 +195,10 @@ export async function resolveConcepts(
     where title_norm = any(${[...new Set(proposals.map((p) => normName(p.name)))]}) and space_id is not distinct from ${space} order by id`) {
     titled.set(r.title_norm, [...(titled.get(r.title_norm) ?? []), { id: r.id, title: r.title }]);
   }
+  // One shown by what its title says in the wiki's language goes by that, and by the title itself.
+  const glossed = (await glossedSources())
+    .filter((s) => s.space_id === space)
+    .map((s) => ({ id: s.id, title: s.title, norms: s.names.map(unaccented) }));
 
   // Concepts going by a name that may be a shortening of a proposal's, or that it may shorten: a name
   // only begins like another when one shortens the other, so those are the names read.
@@ -213,7 +218,10 @@ export async function resolveConcepts(
   for (const [i, p] of proposals.entries()) {
     const norms = [...new Set([p.name, ...p.aliases].map(normName).filter((n) => n.length >= 2))];
     if (norms.length === 0) continue;
-    const sameTitle = titled.get(normName(p.name)) ?? [];
+    const sameTitle = [...(titled.get(normName(p.name)) ?? [])];
+    const bare = [p.name, ...p.aliases].map(unaccented);
+    for (const s of glossed)
+      if (s.norms.some((n) => bare.includes(n)) && !sameTitle.some((d) => d.id === s.id)) sameTitle.push(s);
     if (sameTitle.some((d) => d.id === documentId)) {
       sources.add(p);
       continue;
@@ -469,6 +477,12 @@ export async function mergePages(fromId: string, intoId: string, kind: 'concept'
   return true;
 }
 
+/** A name without its accents: "Kaikyō" is "Kaikyo" to whoever spells the title out. (Not the vowels of Thai or Hindi, marks too.) */
+const unaccented = (name: string): string =>
+  normName(name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]+/g, '');
+
 /**
  * A concept made before a source of the same title came in: the name may stand for that source,
  * whose overview is then its page (resolveConcepts asks the same question the other way round).
@@ -481,13 +495,16 @@ export async function namedAfterSource(documentId: string, taskId?: string): Pro
     select d.title, d.title_norm, d.space_id, (select t.id from topics t where t.kind = 'doc' and t.document_id = d.id and t.status = 'active' limit 1) as overview
     from documents d where d.id = ${documentId}`;
   if (!doc?.overview || doc.title_norm.length < 2) return [];
+  const glossed = (await glossedSources()).find((s) => s.id === documentId);
+  const names = [...new Set([doc.title_norm, ...(glossed?.names ?? []).map(normName)])];
   const concepts = await sql<
     { id: string; name: string; descriptor: string; first: string | null; drawn: string | null }[]
   >`
     select t.id, t.name, t.descriptor,
       (select te.segment_id from topic_evidence te where te.topic_id = t.id and te.origin <> 'retrieval' order by te.segment_id limit 1) as first,
       (select te.document_id from topic_evidence te where te.topic_id = t.id and te.origin <> 'retrieval' order by te.document_id limit 1) as drawn
-    from topics t where t.kind = 'concept' and t.status = 'active' and t.name_norm = ${doc.title_norm}
+    from topics t where t.kind = 'concept' and t.status = 'active'
+      and (t.name_norm = any(${names}) or regexp_replace(normalize(t.name_norm, NFD), '[\u0300-\u036f]+', '', 'g') = any(${names.map(unaccented)}))
       and t.space_id is not distinct from ${doc.space_id} order by t.id`;
   if (concepts.length === 0) return [];
   const opening = new Map(

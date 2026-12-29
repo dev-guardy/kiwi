@@ -9,24 +9,26 @@
  *
  * What is read is only what is sure to be a value: a number with the marks or the unit that say what it is. Pure.
  */
+import { inCommonYears, MONTH_OF } from '../util/months.ts';
+import { SCALES_ELSEWHERE, scaleElsewhere, withPoints } from '../util/notation.ts';
 import { withoutRaised } from '../util/raised.ts';
 
 /** Values kept of one text, at the most: a page of figures states hundreds, and is asked for by its rows. */
 const MOST = 300;
 
 const YEAR = '(?:19|20)\\d{2}';
-const DAY = new RegExp(`(?<!\\d)(${YEAR})\\s*[.년/-]\\s*(\\d{1,2})\\s*[.월/-]\\s*(\\d{1,2})(?!\\d)`, 'g');
+const DAY = new RegExp(`(?<!\\d)(${YEAR})\\s*[.년年/-]\\s*(\\d{1,2})\\s*[.월月/-]\\s*(\\d{1,2})(?!\\d)`, 'g');
 /** "20260109", and nothing that is part of a longer number. */
 const DAY_RUN = new RegExp(`(?<![\\d.,/-])(${YEAR})(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])(?!\\d|[.,-]\\d)`, 'g');
 /** "'26. 1. 9.", "26년 1월 9일", "26.01.09": a year of two figures, where its marks leave no doubt. */
 const DAY_SHORT =
   /['’‘`](\d{2})\s*[.년/-]\s*(\d{1,2})\s*[.월/-]\s*(\d{1,2})(?!\d)|(?<!\d)(\d{2})년\s*(\d{1,2})월\s*(\d{1,2})일|(?<![\d.,/-])(\d{2})[./](0\d|1[0-2])[./]([0-3]\d)(?![\d./])/g;
 const MONTH = new RegExp(
-  `(?<!\\d)(${YEAR})(?:\\s*년\\s*(\\d{1,2})\\s*월|-(0[1-9]|1[0-2])(?![\\d-])|\\.\\s*(\\d{1,2})\\.(?!\\s*\\d))`,
+  `(?<!\\d)(${YEAR})(?:\\s*[년年]\\s*(\\d{1,2})\\s*[월月]|-(0[1-9]|1[0-2])(?![\\d-])|\\.\\s*(\\d{1,2})\\.(?!\\s*\\d))`,
   'g',
 );
 /** A day with no year: "1월 9일". */
-const DAY_OF_YEAR = /(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/g;
+const DAY_OF_YEAR = /(?<!\d)(\d{1,2})\s*[월月]\s*(\d{1,2})\s*[일日号]/g;
 
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const NAMED =
@@ -39,11 +41,30 @@ const DAY_EN_FIRST = new RegExp(
 /** "1/9/2026" as the United States write it, and "9/1/2026" only where the first can be no month. */
 const DAY_LAST_YEAR = new RegExp(`(?<![\\d./])(\\d{1,2})/(\\d{1,2})/(${YEAR})(?![\\d/])`, 'g');
 const MONTH_EN = new RegExp(`\\b${NAMED},?\\s+(${YEAR})(?!\\d)`, 'gi');
+/** "05.03.2025": with points, the day stands first wherever it is written so. */
+const DAY_FIRST = new RegExp(`(?<![\\d.])(\\d{1,2})\\.\\s?(\\d{1,2})\\.\\s?(${YEAR})(?!\\d)`, 'g');
+/** "15. März 2025", "15 de marzo de 2025", "1er mars 2025", "15 марта 2025"; which words name a month, a list says. */
+const DAY_NAMED = new RegExp(
+  `(?<![\\d.,])(\\d{1,2})(?:\\.|er|º|°)?\\s+(?:de\\s+)?([\\p{L}\\p{M}]{3,16})\\.?,?\\s+(?:de\\s+|del\\s+)?(${YEAR})(?!\\d)`,
+  'giu',
+);
+/** "2025. március 15.", "2025 m. kovo 15 d."; "tháng 3 năm 2025", with its day before it. */
+const DAY_NAMED_LAST = new RegExp(
+  `(?<!\\d)(${YEAR})\\.?\\s+(?:m\\.\\s+)?([\\p{L}\\p{M}]{3,16})\\s+(\\d{1,2})(?=\\.|\\s+d\\.|-)`,
+  'giu',
+);
+const DAY_VIETNAMESE = new RegExp(`(?:(\\d{1,2})\\s+)?tháng\\s+(\\d{1,2})(?:\\s+năm\\s+|,\\s*)(${YEAR})(?!\\d)`, 'gi');
+const MONTH_NAMED = new RegExp(`([\\p{L}\\p{M}]{3,16})\\.?,?\\s+(?:de\\s+|del\\s+)?(${YEAR})(?!\\d)`, 'giu');
 
 /** "02-748-5935", "(02) 748 5935", "+82-2-748-5935"; "1588-1234"; "748-5935"; and typed as one run, "027485935". */
 const PHONE = /(?<![\d-])(?:\+82[-\s]?|\(?0)(\d{1,2})\)?[-\s.]{0,2}(\d{3,4})[-\s.](\d{4})(?![\d-])/g;
 const PHONE_SHORT = /(?<![\d-])(\d{3,4})-(\d{4})(?![\d-])/g;
 const PHONE_RUN = /(?<![\d.,-])(0\d{8,10}|1[568]\d{6})(?![\d.,-]*\d)/g;
+/** "+44 20 7946 0958", "+1 (555) 010-2030": with the code of its country, however it is grouped. */
+const PHONE_ABROAD = /(?<![\d+])\+(\d[\d\s().-]{6,18}\d)(?!\d)/g;
+/** "(555) 010-2030"; "01 42 68 53 00", "030 1234 5678": in groups, and longer than a day is. */
+const PHONE_GROUPS =
+  /(?<![\d.,+-]|\d\s)(?:\(?([2-9]\d{2})\)?[-\s.](\d{3})[-\s.](\d{4})|(0\d{1,4}(?:[\s/-]\d{2,4}){2,4}))(?![\d-]|\s\d)/g;
 /** Two years with a hyphen between them ("2016-2018") are none. */
 const YEARS = new RegExp(`^${YEAR}-${YEAR}$`);
 /** The last figures of a number, which are all that is said of one within its area. */
@@ -68,34 +89,35 @@ const SCALES: Record<string, number> = {
   mn: 1e6,
   thousand: 1e3,
 };
-const SCALE = Object.keys(SCALES).join('|');
+const SCALE = `${SCALES_ELSEWHERE}|${Object.keys(SCALES).join('|')}`;
+const scaleOf = (said: string): number => scaleElsewhere(said) ?? SCALES[said.toLowerCase()] ?? 1;
 const NUMBER = '\\d[\\d,]*(?:\\.\\d+)?';
 const SCALED = new RegExp(
-  `(?<![\\d.,제])(${NUMBER}\\s?(?:${SCALE})(?![a-z])(?:\\s?${NUMBER}\\s?(?:${SCALE})(?![a-z]))*(?:\\s?\\d{1,3}(?:,\\d{3})?(?=\\s?원))?)`,
+  `(?<![\\d.,제])(${NUMBER}\\s?(?:${SCALE})(?![a-z])(?:\\s?${NUMBER}\\s?(?:${SCALE})(?![a-z]))*(?:\\s?\\d{1,3}(?:,\\d{3})?(?=\\s?[원円元]))?)`,
   'gi',
 );
 const STEP = new RegExp(`(${NUMBER})\\s?(${SCALE})?`, 'gi');
 /** A sum or a count written out: it says what it is of, or is set off in thousands. */
 const WRITTEN =
-  /(?<![\d.,제])(\d{1,3}(?:,\d{3})+|\d{4,})(?=\s?(?:원|달러|불|유로|엔|명|건|개|톤|대|주|호|가구|세대|won|dollars|people)(?![가-힣a-z]{3}))/gi;
-const SUM_OF_MONEY = /(?<=[$₩€£]\s?)(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d,.]*\d)/g;
+  /(?<![\d.,제])(\d{1,3}(?:,\d{3})+|\d{4,})(?=\s?(?:원|달러|불|유로|엔|명|건|개|톤|대|주|호|가구|세대|won|dollars|euros?|€|people|[円元圆圓人名件個个台戸户]|zł|kr|₽|руб)(?![가-힣a-z]{3}))/gi;
+const SUM_OF_MONEY = /(?<=[$₩€£¥₹฿₫₺₽₪]\s?)(\d{1,3}(?:,\d{3})+|\d{4,})(?![\d,.]*\d)/g;
 
 /** Units by the name they are kept under. */
 const UNITS: Record<string, string> = {
-  km: 'km|킬로미터|키로미터|kilomet(?:er|re)s?',
-  m: 'm|미터|met(?:er|re)s?',
+  km: 'km|킬로미터|키로미터|kilomet(?:er|re)s?|キロメートル|公里|千米|км|กิโลเมตร|كم',
+  m: 'm|미터|met(?:er|re)s?|メートル|米|м|เมตร|متر',
   cm: 'cm|센티미터|센치미터|센티|센치',
   mm: 'mm|밀리미터|미리',
-  kg: 'kg|킬로그램|키로그램|kilograms?',
+  kg: 'kg|킬로그램|키로그램|kilograms?|キログラム|公斤|千克|кг|กิโลกรัม',
   g: 'g|그램|grams?',
-  t: 't|톤|tons?|tonnes?',
+  t: 't|톤|tons?|tonnes?|トン|吨|噸|ตัน',
   l: 'l|리터|lit(?:er|re)s?',
   ml: 'ml|밀리리터',
   ft: 'ft|피트|feet|foot',
   nm: 'nm|해리|nautical miles?',
   kt: 'kts?|노트|knots?',
-  m2: 'm2|㎡|m²|제곱미터|평방미터|square met(?:er|re)s?',
-  '%': '%|퍼센트|프로(?![가-힣])|percent|per cent',
+  m2: 'm2|㎡|m²|제곱미터|평방미터|square met(?:er|re)s?|平方メートル|平方米|平方公尺',
+  '%': '%|퍼센트|프로(?![가-힣])|percent|per cent|パーセント',
   c: '℃|°c|섭씨',
 };
 const UNIT_OF = Object.entries(UNITS).map(([name, said]) => [name, new RegExp(`^(?:${said})$`, 'i')] as const);
@@ -103,9 +125,11 @@ const UNIT = `(${Object.values(UNITS).join('|')})(?![a-z\\d²])`;
 const MEASURE = new RegExp(`(?<![\\d.,제])(${NUMBER})\\s?${UNIT}`, 'gi');
 const UNIT_AFTER = new RegExp(`^\\s?${UNIT}`, 'i');
 
-/** "오후 6시", "18시 30분", "6:30 pm", "18:30"; not "8시간". */
-const HOUR = /(?:(오전|오후|낮|밤|새벽)\s*)?(?<!\d)(\d{1,2})\s*시(?!간)(?:\s*(\d{1,2})\s*분|\s*(반))?/g;
-const CLOCK = /(?:(오전|오후)\s*)?(?<![\d:.])([01]?\d|2[0-4]):([0-5]\d)(?![\d:])(?:\s*([ap])\.?m\b)?/gi;
+/** "오후 6시", "18시 30분", "午後3時半", "下午3点", "6:30 pm", "18:30"; not "8시간", "8時間". */
+const HOUR =
+  /(?:(오전|오후|낮|밤|새벽|午前|午後|上午|下午|晚上|凌晨)\s*)?(?<!\d)(\d{1,2})\s*(?:시(?!간)|[時时](?![間间點点])|(?<=[午上晨]\s?\d{1,2}\s?)[点點])(?:\s*(\d{1,2})\s*[분分]|\s*([반半]))?/g;
+const CLOCK =
+  /(?:(오전|오후|午前|午後|上午|下午|晚上|凌晨)\s*)?(?<![\d:.])([01]?\d|2[0-4]):([0-5]\d)(?![\d:])(?:\s*([ap])\.?m\b)?/gi;
 
 const two = (n: number | string) => String(n).padStart(2, '0');
 const amount = (written: string) => Number(written.replace(/,/g, ''));
@@ -127,9 +151,13 @@ export const withoutTimes = (text: string): string =>
 
 /** The values a text states, the most telling first: whole dates and telephone numbers, then the rest. */
 export function valuesIn(text: string, most = MOST): string[] {
-  const t = withoutRaised(text)
-    .normalize('NFKC')
-    .replace(/[‐‑‒–—−]/g, '-');
+  const t = inCommonYears(
+    withPoints(
+      withoutRaised(text)
+        .normalize('NFKC')
+        .replace(/[‐‑‒–—−]/g, '-'),
+    ),
+  );
   const sure = new Set<string>();
   const rest = new Set<string>();
   const day = (y: string | undefined, m: string | number, d: string) => {
@@ -151,6 +179,19 @@ export function valuesIn(text: string, most = MOST): string[] {
     day(century((m[1] ?? m[4] ?? m[7])!), (m[2] ?? m[5] ?? m[8])!, (m[3] ?? m[6] ?? m[9])!);
   for (const m of t.matchAll(DAY_EN)) day(m[3], named(m[1]!), m[2]!);
   for (const m of t.matchAll(DAY_EN_FIRST)) day(m[3], named(m[2]!), m[1]!);
+  for (const m of t.matchAll(DAY_FIRST)) day(m[3], m[2]!, m[1]!);
+  for (const m of t.matchAll(DAY_NAMED)) {
+    const its = MONTH_OF.get(m[2]!.toLowerCase());
+    if (its) day(m[3], its, m[1]!);
+  }
+  for (const m of t.matchAll(DAY_NAMED_LAST)) {
+    const its = MONTH_OF.get(m[2]!.toLowerCase());
+    if (its) day(m[1], its, m[3]!);
+  }
+  for (const m of t.matchAll(DAY_VIETNAMESE)) {
+    if (m[1]) day(m[3], m[2]!, m[1]);
+    else month(m[3]!, m[2]!);
+  }
   for (const m of t.matchAll(DAY_LAST_YEAR)) {
     const [first, second] = [m[1]!, m[2]!];
     if (Number(first) > 12) day(m[3], second, first);
@@ -159,12 +200,27 @@ export function valuesIn(text: string, most = MOST): string[] {
   for (const m of t.matchAll(DAY_OF_YEAR)) day(undefined, m[1]!, m[2]!);
   for (const m of t.matchAll(MONTH)) month(m[1]!, (m[2] ?? m[3] ?? m[4])!);
   for (const m of t.matchAll(MONTH_EN)) month(m[2]!, named(m[1]!));
+  for (const m of t.matchAll(MONTH_NAMED)) {
+    const its = MONTH_OF.get(m[1]!.toLowerCase());
+    if (its) month(m[2]!, its);
+  }
 
   const phone = (digits: string, local: string) => {
     sure.add(`tel:${digits}`);
     sure.add(`tel:${local}`);
   };
   for (const m of t.matchAll(PHONE)) phone(`0${m[1]}${m[2]}${m[3]}`, `${m[2]}${m[3]}`);
+  for (const m of t.matchAll(PHONE_ABROAD)) {
+    const digits = m[1]!.replace(/\D/g, '');
+    if (digits.length >= 9 && digits.length <= 15) sure.add(`tel:${digits}`);
+  }
+  for (const m of t.matchAll(PHONE_GROUPS)) {
+    if (m[1]) phone(`${m[1]}${m[2]}${m[3]}`, `${m[2]}${m[3]}`);
+    else {
+      const digits = m[4]!.replace(/\D/g, '');
+      if (digits.length >= 9 && digits.length <= 12) sure.add(`tel:${digits}`);
+    }
+  }
   for (const m of t.matchAll(PHONE_SHORT)) if (!YEARS.test(m[0])) sure.add(`tel:${m[1]}${m[2]}`);
   for (const [run] of t.matchAll(PHONE_RUN)) {
     sure.add(`tel:${run}`);
@@ -177,7 +233,7 @@ export function valuesIn(text: string, most = MOST): string[] {
   };
   for (const m of t.matchAll(SCALED)) {
     let sum = 0;
-    for (const [, n, scale] of m[1]!.matchAll(STEP)) sum += amount(n!) * (scale ? SCALES[scale.toLowerCase()]! : 1);
+    for (const [, n, scale] of m[1]!.matchAll(STEP)) sum += amount(n!) * (scale ? scaleOf(scale) : 1);
     if (sum >= 1000) rest.add(`n:${rounded(sum)}`);
     // "1만 피트" is a measure as "10,000ft" is.
     measured(sum, UNIT_AFTER.exec(t.slice(m.index + m[0].length))?.[1]);
@@ -189,8 +245,8 @@ export function valuesIn(text: string, most = MOST): string[] {
   const time = (half: string | undefined, h: string, min: string | undefined) => {
     let hour = Number(h);
     if (hour > 24) return;
-    if (/^(?:오후|밤|p)$/i.test(half ?? '') && hour < 12) hour += 12;
-    if (/^(?:오전|새벽|a)$/i.test(half ?? '') && hour === 12) hour = 0;
+    if (/^(?:오후|밤|午後|下午|晚上|p)$/i.test(half ?? '') && hour < 12) hour += 12;
+    if (/^(?:오전|새벽|午前|上午|凌晨|a)$/i.test(half ?? '') && hour === 12) hour = 0;
     rest.add(`${two(hour)}:${two(min ?? 0)}`);
   };
   for (const m of t.matchAll(HOUR)) time(m[1], m[2]!, m[4] ? '30' : m[3]);

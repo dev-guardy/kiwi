@@ -22,7 +22,7 @@ import { errorMessage, log } from '../util/log.ts';
 import { sharedByScope } from '../util/scoped.ts';
 import type { Reckoned } from './reckoner.ts';
 import { openReckoner } from './run.ts';
-import { strangeValues, type ToldColumn, withoutEach } from './values.ts';
+import { type DayColumn, monthOfDays, monthsAsDays, strangeValues, type ToldColumn, withoutEach } from './values.ts';
 import {
   type Cell,
   type Column,
@@ -131,7 +131,8 @@ export function describeColumn(c: Column, cells: Cell[], question: string): stri
       if (v < least) least = v;
       if (v > most) most = v;
     }
-    return line(`${least} ~ ${most}`);
+    const month = c.type === 'date' ? monthOfDays(held as string[]) : undefined;
+    return line(`${least} ~ ${most}`, [...(month ? [t.days(c.name, month)] : []), ...rest].join(', '));
   }
   const values = [...new Set(held as string[])];
   const alike = spelledAlike(values);
@@ -188,6 +189,14 @@ export const toldInFull = (t: Pick<WholeTable, 'columns' | 'rows'>): ToldColumn[
     return values.length && values.length <= VALUES_ALL ? [{ name: c.name, values }] : [];
   });
 
+/** The columns of a table that hold dates, with their days. */
+const daysOf = (t: Pick<WholeTable, 'columns' | 'rows'>): DayColumn[] =>
+  t.columns.flatMap((c, k) =>
+    c.type === 'date'
+      ? [{ name: c.name, days: t.rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string') }]
+      : [],
+  );
+
 /** What became of a query, for the model to write it once more: why it did not run, or what it looked for that is not there. */
 export async function cameTo(
   came: (sql: string, error?: string) => string,
@@ -222,15 +231,17 @@ export const comesToNothing = (r: Reckoned): boolean =>
 export const firstOf = ({ first }: Reckoned): string[] =>
   first && (first.level || first.more) ? [prompts.table.result.first(first.level, first.more)] : [];
 
-const cell = (v: Cell): string => (v === null ? '' : typeof v === 'number' ? grouped(v) : v.replace(/\s*\|\s*/g, '/'));
+const cell = (v: Cell, cents: boolean): string =>
+  v === null ? '' : typeof v === 'number' ? grouped(v, cents) : v.replace(/\s*\|\s*/g, '/');
 /** A quantity with its thousands set off; four digits stand as they are: most are a year. */
-const grouped = (v: number): string => {
-  const [whole, fraction] = String(v).split('.');
+const grouped = (v: number, cents: boolean): string => {
+  const [whole, fraction] = (cents && /\.\d$/.test(String(v)) ? v.toFixed(2) : String(v)).split('.');
   const set = whole!.replace('-', '').length > 4 ? whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : whole!;
   return fraction ? `${set}.${fraction}` : set;
 };
-export const asRows = (r: Reckoned): string =>
-  [r.columns, ...r.rows.map((row) => row.map(cell))].map((row) => `| ${row.join(' | ')} |`).join('\n');
+/** `cents`: it is reckoned from sums of money, which are written with both their hundredths. */
+export const asRows = (r: Reckoned, cents = false): string =>
+  [r.columns, ...r.rows.map((row) => row.map((v) => cell(v, cents)))].map((row) => `| ${row.join(' | ')} |`).join('\n');
 
 /**
  * What the tables of these sources (best first) say to a question, reckoned over all their rows; nothing where there is no
@@ -281,12 +292,22 @@ async function reckonFrom(question: string, sources: TableSource[]): Promise<Rec
   try {
     const first = await ask();
     const done = await Promise.all(first.queries.map((x) => tried(reckoner, x)));
-    // A query that fails, or finds nothing, is written once more with what became of it: a name misspelled, a value that is written another way.
-    const again = done.filter((x) => 'error' in x || comesToNothing(x.result));
+    // A query that fails, or finds nothing, is written once more with what became of it: a name misspelled, a value that
+    // is written another way. So is one that took a month for its first day.
+    const days = list.flatMap((l) => daysOf(l.table));
+    const months = new Map(done.map((x) => [x, monthsAsDays(x.sql, days, asked)] as const));
+    const again = done.filter((x) => 'error' in x || comesToNothing(x.result) || months.get(x)!.length);
     const settled = new Map(done.map((x) => [x.sql, x]));
     if (again.length) {
       const known = list.flatMap((l) => toldInFull(l.table));
-      const came = await Promise.all(again.map((x) => cameTo(prompts.table.came, x, known, (q) => reckoner.run(q))));
+      const t = prompts.table;
+      const came = await Promise.all(
+        again.map((x) =>
+          months.get(x)!.length
+            ? [x.sql, '→', ...months.get(x)!.map((m) => t.month(m.column, m.month, m.more))].join(' ')
+            : cameTo(t.came, x, known, (q) => reckoner.run(q)),
+        ),
+      );
       const second = await ask(came.join('\n\n')).catch(() => ({ queries: [] }));
       for (const x of again) settled.delete(x.sql);
       for (const x of await Promise.all(second.queries.map((y) => tried(reckoner, y)))) settled.set(x.sql, x);
@@ -338,6 +359,10 @@ export function setAside(tables: Iterable<Pick<WholeTable, 'columns' | 'rows' | 
   );
 }
 
+/** Whether a query names a column of sums of money. */
+const ofMoney = (tables: Iterable<WholeTable>, query: string): boolean =>
+  [...tables].some((t) => t.columns.some((c) => c.cents && query.includes(c.name)));
+
 /** What came out, told by source: which table it is reckoned from, over how many rows, and what was left aside. */
 function tell(
   list: Array<{ name: string; source: TableSource; table: WholeTable }>,
@@ -374,7 +399,7 @@ function tell(
           [
             [says.trim(), ...setAside(tables, query)].join(' '),
             ...(comesToNothing(result) ? [t.nothing] : []),
-            ...(result.rows.length ? [asRows(result)] : []),
+            ...(result.rows.length ? [asRows(result, ofMoney(tables, query))] : []),
             ...(result.total > result.rows.length ? [t.more(result.total, result.rows.length)] : []),
             ...firstOf(result),
           ]

@@ -47,6 +47,52 @@ export function withoutEach(query: string): Array<{ column: string; query: strin
   }));
 }
 
+/** A column of dates, with its days, each once. */
+export interface DayColumn {
+  name: string;
+  days: readonly string[];
+}
+
+/** The first of a month with other days of a column in it: the month cannot be told from its first day there. */
+export const monthOfDays = (days: readonly string[]): string | undefined => {
+  const seen = new Set<string>();
+  for (const d of new Set(days.map((x) => x.slice(0, 10)))) {
+    if (seen.has(d.slice(0, 7))) return d.slice(0, 7);
+    seen.add(d.slice(0, 7));
+  }
+  return undefined;
+};
+
+/** The first day of a month, said in a question: "on 1 March", "3월 1일"; and not "1분기". */
+const FIRST_DAY = /(?<![\d\p{L}])0?1(?!\d|\s?(?:분기|quart|trim))/iu;
+
+/**
+ * The months a query takes for their first day. Over a column called "Month" that holds days, "what was spent in
+ * February" was written "Month" = '2025-02-01' every time, and the rent, paid on the first, given for all of it. Pure.
+ */
+export function monthsAsDays(
+  query: string,
+  columns: readonly DayColumn[],
+  question: string,
+): Array<{ column: string; month: string; more: number }> {
+  if (FIRST_DAY.test(question)) return [];
+  return columns.flatMap(({ name, days }) => {
+    const column = `"${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\)?`;
+    const first = `'(\\d{4}-\\d{2})-01'`;
+    const taken = [
+      ...query.matchAll(new RegExp(`${column}\\s*(?:={1,2}|<=)\\s*${first}`, 'g')),
+      ...query.matchAll(new RegExp(`${column}\\s+between\\s+${VALUE}\\s+and\\s+${first}`, 'gi')),
+      ...[...query.matchAll(new RegExp(`${column}\\s+in\\s*\\(([^)]*)\\)`, 'gi'))].flatMap((m) => [
+        ...m[1]!.matchAll(new RegExp(first, 'g')),
+      ]),
+    ];
+    return [...new Set(taken.map((m) => m[1]!))].flatMap((month) => {
+      const more = new Set(days.map((d) => d.slice(0, 10)).filter((d) => d.startsWith(month) && !d.endsWith('-01')));
+      return more.size ? [{ column: name, month, more: more.size }] : [];
+    });
+  });
+}
+
 /** The values a query asks of such a column that it does not hold, each once. Pure. */
 export function strangeValues(query: string, columns: readonly ToldColumn[]): Strange[] {
   const out = new Map<string, Strange>();

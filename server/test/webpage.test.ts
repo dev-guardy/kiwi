@@ -8,6 +8,17 @@ import { raised, withoutRaised } from '../src/util/raised.ts';
 
 const text = async (html: string) => (await htmlLines(html)).lines.map((l) => l.text);
 
+describe('what a site puts round a page', () => {
+  it('is no line of it', async () => {
+    const page = `<main><h1>등대</h1><p>등대는 불을 켠다.</p>
+      <span class="mw-editsection">[편집]</span>
+      <ul><li><a hreflang="fr" href="/fr">Français</a></li><li><a hreflang="de" href="/de">Deutsch</a></li></ul>
+      <div class="after"><span class="wb-langlinks-edit wb-langlinks-link"><a href="/edit">링크 편집</a></span></div></main>`;
+    expect((await text(page)).join('\n')).not.toMatch(/편집|Français|Deutsch/);
+    expect((await text(page)).join('\n')).toContain('등대는 불을 켠다.');
+  });
+});
+
 describe('a list of a page', () => {
   it('is numbered as the page numbers it', async () => {
     expect(await text('<ol><li>불을 켠다</li><li>장부를 적는다</li></ol>')).toEqual([
@@ -93,6 +104,38 @@ describe('a table of a page', () => {
       '| 깊이(m) | |',
       '| 가장 깊은 곳 | 12.4 |',
       '| 가장 얕은 곳 | 9.8 |',
+    ]);
+  });
+});
+
+describe('what a saved page has around its content', () => {
+  it('is left out where the page marks its content too: other languages, ways to edit, boxes of links', async () => {
+    const lines = await text(
+      `<main><header><h1>Lighthouse of Carrow</h1>
+        <ul><li><a hreflang="fr" href="#">Français</a></li><li><a hreflang="ko" href="#">한국어</a></li></ul></header>
+        <div role="navigation"><a href="#">Ports of the coast</a></div>
+        <h2>The lamp<span class="mw-editsection">[edit]</span></h2>
+        <p>It burns oil.<span class="sr-only"> opens in a new window</span></p>
+        <ul><li><a href="#">Oil</a></li><li><a hreflang="fr" href="#">Le phare</a> (in French)</li></ul>
+        <div class="box noprint">Help us to write more</div></main>`,
+    );
+    expect(lines).toEqual(['Lighthouse of Carrow', 'The lamp', 'It burns oil.', '- Oil', '- Le phare (in French)']);
+  });
+
+  it('reads a box of facts as a table though one of its rows holds a table of its own', async () => {
+    const lines = await text(
+      `<table><tr><th colspan="2">Carrow Light</th></tr><tr><td>Height</td><td>31 m</td></tr>
+        <tr><td>Place</td><td><table><tr><td>map</td></tr></table></td></tr>
+        <tr><td>Built</td><td>1874</td></tr><tr><td>Lamp</td><td>Oil</td></tr><tr><td>Steps</td><td>142</td></tr></table>`,
+    );
+    expect(lines).toEqual([
+      '| Carrow Light |',
+      '| Height | 31 m |',
+      'Place',
+      'map',
+      '| Built | 1874 |',
+      '| Lamp | Oil |',
+      '| Steps | 142 |',
     ]);
   });
 });

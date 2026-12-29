@@ -52,11 +52,14 @@ interface Span {
 /** What a column of a table holds: a figure with its sign and its unit, a period, or the stroke for none. */
 const PERIOD =
   /^(?:(?:19|20)\d{2}(?:[./-](?:0[1-9]|1[0-2]))?[AEFP]?|FY\d{2,4}[AEFP]?|(?:[1-4][QH])?['’]?\d{2}[AEFP]|[1-4][QH]['’]?\d{2}|['’]\d{2}(?:\.\d{1,2})?|(?:20)?\d{2}\.[01]?\d\.[0-3]?\d\.?)$/i;
-const VALUE = /^[-+−–△▲▼(]*\d[\d,.]*(?:%p?|(?![년월일]\)?$)\p{L}{1,3})?\)?$/u;
+const VALUE = /^(?:(?:[A-Z]{1,3})?[$£€¥₩])?[-+−–△▲▼(]*[$£€¥₩]?\d[\d,.]*(?:%p?|(?![년월일]\)?$)\p{L}{1,3})?\)?$/u;
 const MONEY = /^[-+−–△▲▼(]*\d[\d,.]*[조억만] ?(?:원|달러|위안|엔|유로)\)?$/;
 /** What is written where a figure would stand: none, not known yet, a profit turned into a loss. */
 const NONE = /^(?:[-–—]|n\/?a|n\.?m\.?|tbd|미정|(?:흑자?|적자?)(?:전환?|지속?))$/i;
-const isFigure = (t: string) => isNumberWord(t) || [PERIOD, VALUE, MONEY, NONE].some((p) => p.test(t));
+/** The end of a bracket opened before it, on the line above maybe: "Share of food (1/6 of | $6,000)". */
+const CLOSES = /^[^(（]*[)）]$/;
+const isFigure = (t: string) =>
+  !CLOSES.test(t) && (isNumberWord(t) || [PERIOD, VALUE, MONEY, NONE].some((p) => p.test(t)));
 const isValue = (t: { text: string }) => isFigure(t.text) && !PERIOD.test(t.text);
 
 /** Letters of one word stand closer than this, in heights of the letters; the words of one phrase closer than that. */
@@ -79,11 +82,16 @@ const median = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(li
 const middle = (s: Span) => (s.left + s.right) / 2;
 const overlap = (a: Span, b: Span) => Math.min(a.right, b.right) - Math.max(a.left, b.left);
 
+/** Thousands set apart by a space, not by a mark: "3 005.5", as in French, in the Nordic countries and in ISO 80000. */
+const GROUPED = /^[-+−–(]?\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?[%)]?$/;
+/** A run whose spaces are no wider than those of a phrase: figures of two columns written as one run stand further apart. */
+const isGrouped = ({ str, w, h }: TextRun) => GROUPED.test(str) && w <= str.length * h * 0.56;
+
 /** The words of a run, each where it stands: a program writes "매출액 1,462 1,503" as one run now and then. */
 function partsOf(run: TextRun, next?: TextRun): Part[] {
   const chars = [...run.str];
   const ends = /\s$/.test(run.str) || (!!next && /^\s/.test(next.str) && Math.abs(next.y - run.y) < run.h);
-  if (!/\s/.test(run.str.trim())) {
+  if (!/\s/.test(run.str.trim()) || isGrouped(run)) {
     const str = run.str.trim();
     return str ? [{ ...run, str, of: run, from: 0, to: chars.length, spaced: ends }] : [];
   }
@@ -125,6 +133,58 @@ const joined = (parts: Part[]): Token => ({
   parts,
 });
 
+/** Dots set one after another, which lead the eye from a label to its figures. */
+const LEADERS = /^[.·․…‥]+$/;
+const LED = /[.·․…‥]{3,}$/;
+/** The sign of a currency, set by itself before a figure: "$ 5,428". */
+const SIGN = /^(?:[A-Z]{1,3})?[$£€¥₩]$/;
+
+/**
+ * A line without the leaders between its label and its figures, and the sign of a currency with the figure it is of. An
+ * annual report sets its statements so ("Railroad . . . . . $ 5,087 $ 5,946"): read as words, the dots made a label too
+ * long for a table's and the signs stood between its figures. What is taken off stays a part of the word beside it, of
+ * no width, so that it leaves the text with the row it is of.
+ */
+function withoutLeaders(line: Token[]): Token[] {
+  const out: Token[] = [];
+  const at = (p: Part, x: number, str: string): Part => ({ ...p, x, w: 0, str, spaced: false });
+  for (let i = 0; i < line.length; i++) {
+    let end = i;
+    while (line[end] && LEADERS.test(line[end]!.text)) end++;
+    const last = out.at(-1);
+    if (last && line.slice(i, end).reduce((n, t) => n + t.text.length, 0) >= 3) {
+      const parts = line.slice(i, end).flatMap((t) => t.parts.map((p) => at(p, last.right, '')));
+      out[out.length - 1] = { ...last, parts: [...last.parts, ...parts] };
+      i = end - 1;
+      continue;
+    }
+    const [t, next] = [line[i]!, line[i + 1]];
+    if (next && SIGN.test(t.text) && VALUE.test(next.text)) {
+      const parts = [...t.parts.map((p) => at(p, next.left, p.str)), ...next.parts];
+      out.push({ ...next, text: `${t.text}${next.text}`, parts });
+      i++;
+      continue;
+    }
+    // "Cash.........." is one word: its dots go, and the room they take.
+    const dots = LED.exec(t.text)?.[0];
+    const lastPart = t.parts.at(-1)!;
+    if (dots && dots.length < t.text.length && LED.exec(lastPart.str)?.[0] === dots) {
+      const str = lastPart.str.slice(0, -dots.length);
+      const width = (x: string) => [...x].reduce((n, c) => n + advance(c), 0);
+      const part = { ...lastPart, str, w: (lastPart.w * width(str)) / (width(lastPart.str) || 1) };
+      out.push({
+        ...t,
+        text: t.text.slice(0, -dots.length),
+        parts: [...t.parts.slice(0, -1), part],
+        right: part.x + part.w,
+      });
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
 /** The words of the page by line. Two things over the same place are on two lines, however close those are set. */
 function linesOf(runs: TextRun[]): Token[][] {
   const lines: Array<{ y: number; h: number; parts: Part[] }> = [];
@@ -141,7 +201,7 @@ function linesOf(runs: TextRun[]): Token[][] {
       if (last && !last.spaced && p.x - (last.x + last.w) <= p.h * TOUCHING) words.at(-1)!.push(p);
       else words.push([p]);
     }
-    return words.map(joined);
+    return withoutLeaders(words.map(joined));
   });
 }
 
@@ -281,6 +341,8 @@ const HEAD_LINES = 5;
 /** The lines of one name are set closer to the figures it stands beside than the next row is, in heights of the letters. */
 const HALF = 0.95;
 const HEAD_LINE = 3;
+/** How far past the last column a line runs that is a sentence, not a name of it, in heights of the letters. */
+const RUNS_ON = 8;
 
 const cellsOf = (r: Row) => r.cells.filter((c) => c.length);
 const textIn = (cell: Token[]) => cell.map((t) => t.text).join(' ');
@@ -298,6 +360,9 @@ function countsColumns(row: Row, next: Row | undefined): boolean {
   );
 }
 
+/** Names of two columns stand as far apart as the columns do: closer than this, of that, they are words of one name. */
+const NEARER = 0.7;
+
 /** The words of a head that stand each over a column of its own, though they stand close ("전년동기 전분기"). */
 function overOwn(phrase: Token, words: Token[], { columns, pitch }: Frame): Array<{ i: number; t: Token }> {
   const under = columns.filter((c) => overlap(c, phrase) > 0).length;
@@ -311,6 +376,13 @@ function overOwn(phrase: Token, words: Token[], { columns, pitch }: Frame): Arra
     else at.push({ i, words: [w] });
   }
   const out = at.map(({ i, words }) => ({ i, t: joined(words.flatMap((w) => w.parts)) }));
+  // "Annual Percentage Change" over two columns is one name: its parts stand closer together than the columns do.
+  const one = out.slice(1).some(({ i, t }, k) => {
+    const last = out[k]!;
+    const [apart, off] = [t.left - last.t.right, middle(columns[i] ?? t) - middle(columns[last.i] ?? last.t)];
+    return apart <= t.h * PHRASE && middle(t) - middle(last.t) < off * NEARER;
+  });
+  if (one) return [];
   const own = out.every(
     ({ i, t }) => i >= 0 && !UNIT.test(t.text) && Math.abs(middle(columns[i]!) - middle(t)) <= pitch * 0.3,
   );
@@ -503,7 +575,7 @@ function isTitle(line: Row, frame: Frame, under: Row[]): boolean {
 
 /** The lines over the figures that name their columns: as many as it takes to name most, and those over them in turn. */
 function headOver(frame: Frame, lines: Token[][], top: number, begun: Row[]): Row[] {
-  const { columns, within, h } = frame;
+  const { columns, within, h, right, pitch } = frame;
   const found: Row[] = [];
   let edge = top;
   for (const line of lines.toReversed()) {
@@ -512,6 +584,8 @@ function headOver(frame: Frame, lines: Token[][], top: number, begun: Row[]): Ro
     if (y - edge > HEAD_LINE * h || found.length === HEAD_LINES) break;
     const mine = within(line);
     if (!mine.length) continue;
+    // A sentence that runs on out of the table is the text over it.
+    if (phrases(line).some((t) => t.left < right && t.right > right + Math.max(pitch, RUNS_ON * h))) break;
     const row = rowOf(frame, mine, true);
     if (!row || cellsOf(row).some((c) => c.every((t) => isValue(t) && !COUNTER.test(t.text)))) break;
     if (!cellsOf(row).length && row.labels.length !== 1) break;

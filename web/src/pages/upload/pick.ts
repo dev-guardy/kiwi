@@ -7,6 +7,8 @@ export interface Picked {
   file: File;
   /** "규정/2026/복무규정.hwp": the folders it was in, or only its name. */
   path: string;
+  /** How many of the other files chosen were put into it (gather.ts). */
+  holds?: number;
 }
 
 /** At most this many files are taken from one choice: a folder with tens of thousands of files is a mistake more often than a wish. */

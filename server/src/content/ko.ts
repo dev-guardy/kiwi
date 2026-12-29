@@ -389,7 +389,7 @@ export const ko = {
       cards: {
         calendar: '일정',
         contacts: '연락처',
-        event: ['일정', '날짜', '시간', '반복', '장소', '주최', '참석', '상태', '내용'],
+        event: ['일정', '날짜', '시간', '장소', '주최', '참석', '내용'],
         person: ['이름', '소속', '직책', '전화', '이메일', '주소', '생일', '메모'],
         untitled: '제목 없음',
         cancelled: '취소',
@@ -408,8 +408,8 @@ export const ko = {
           if (!day) return code;
           return `${n ? (n.startsWith('-') ? '마지막 ' : `${Number(n)}번째 `) : ''}${day}요일`;
         },
-        until: (day: string) => `${day}까지`,
-        times: (n: number) => `${n}회`,
+        again: (o: { every: string; on: string; from: string; until?: string; times?: number }) =>
+          `${o.every}${o.on ? ` ${o.on}` : ''}, ${o.from}부터${o.until ? ` ${o.until}까지` : ''}${o.times ? ` ${o.times}회` : ''}`,
       },
       unsupported: (ext: string) => `지원하지 않는 파일 형식${ext ? ` (.${ext})` : ''}`,
       saveAs: (ext: string, as: string) => `.${ext} 파일은 읽을 수 없음. .${as} 파일로 내보내 올리기`,
@@ -499,6 +499,7 @@ export const ko = {
           '(위 표를 코드로 센 값이다. 개수, 가장 크거나 작은 것, 순위를 말하는 문장은 이 값과 맞아야 한다. 확인용이므로 하나하나 문장으로 옮기지 않고, 표의 행은 문장으로 풀지 않고 표로 둔다. 내선 번호나 방 번호처럼 어느 것인지를 말하는 수는 크기를 견주지 않는다.)',
         rows: (n: number, totals: number) => `${n}행${totals ? ` (합계 행 ${totals}개 제외)` : ''}`,
         kinds: (n: number) => `${n}가지`,
+        sum: '합계',
         least: '최소',
         most: '최대',
         rowsOf: (n: number) => `${n}행`,
@@ -624,6 +625,8 @@ JSON 하나만 출력한다:
         `[자료 전체의 짜임] 자료 전체를 먼저 읽고 정리한 것이다. 이번 부분에 없는 부분이 어디에서 무엇을 하는지 참고한다.\n${list}`,
       user: (title: string, part: number, parts: number, size: string, planned: string, pieces: string) =>
         `자료: ${title}${parts > 1 ? ` (전체 ${parts}부분 중 ${part}번째)` : ''}\n${size}${planned ? `\n\n${planned}` : ''}\n\n[조각]\n${pieces}`,
+      /** Follows the passages of a document in another language than the wiki's (plan.ts, attach): told beside them, since the planner otherwise goes on in the language it has just read. */
+      foreign: `[언어] 이 조각들은 한국어가 아니고, 이 위키는 한국어로 쓴다. 제목, 한 문장 설명, 정의, 이유를 모두 한국어로 쓴다. 고유한 이름(사람, 회사, 곳, 제품, 작품)은 한국어로 부르는 이름이 널리 쓰일 때만 한국어로 쓰고, 아니면 원문 그대로 둔다. 소리 나는 대로 지어내지 않는다. 고유한 이름이 아니라 두루 쓰는 말인 개념은 한국어로 쓰고, 원문의 말은 "aliases"에 넣는다.`,
       /** A block planned as one page that is longer than one page carries, divided into the parts a reader looks up separately (plan.ts, divideBlock). */
       divide: {
         system: (
@@ -710,17 +713,25 @@ text, role, note는 짧은 한 문장으로 쓴다. JSON 하나만 출력한다:
 
     /** Checking the passages a first reading marked as about the document itself (compile/aside.ts): marked so, a passage is written on no page. */
     aside: {
-      system: `당신은 이 위키의 편집장이다. 자료를 처음 읽을 때 일부 조각에 "자료의 주제가 아니라 자료 자체에 관한 조각"이라는 표시가 붙었다. 이 표시가 붙은 조각은 위키의 어느 글에도 쓰이지 않으므로 표시가 틀리면 내용을 잃는다. 표시된 조각을 하나씩 끝까지 읽고, 그 조각의 모든 줄이 자료 자체에 관한 것인지 판정한다.
+      system: `당신은 이 위키의 편집장이다. 자료를 처음 읽을 때 일부 조각에 "자료의 주제가 아니라 자료 자체에 관한 조각"이라는 표시가 붙었다. 이 표시가 붙은 조각은 위키의 어느 글에도 쓰이지 않으므로, 표시가 틀리면 그 내용을 잃는다. 표시된 조각을 하나씩 끝까지 읽고 무엇인지 판정한다.
 
-자료 자체에 관한 것: 표지·속표지, 목차, 색인, 이름과 쪽 번호만 있는 그림·약어 목록, 면책 문구와 법적 고지, 준법·투자등급 고지, 작성자·연락처·주소, 인사말과 감사의 글, 저작권·발행 정보, 발행 기관의 자기 소개, 자료의 제정·개정 연혁.
+"kind"는 다음 가운데 하나이다. 조각 전체가 그것일 때에만 고른다.
+- "cover": 표지. 제목, 번호, 날짜, 낸 곳만 있고 정하거나 말한 것이 없다.
+- "contents": 목차, 색인, 쪽 번호나 조 번호가 붙은 그림·서식·별표 목록.
+- "references": 참고 문헌이나 링크의 목록.
+- "notice": 면책 문구, 법적 고지, 준법·투자등급 고지, 상표, 이용 허락, 저작권과 발행 정보.
+- "names": 작성자, 연락처, 주소, 감사의 글, 인사말, 낸 곳의 자기 소개.
+- "history": 언제 몇 호로 제정·개정했는지 적은 연혁, 고친 기록, 언제부터 시행하고 무엇을 폐지하고 다른 법령의 어느 말을 고친다는 것뿐인 부칙.
+- "navigation": 웹 페이지의 메뉴와 단추.
+- "content": 그 밖의 모든 것. 사실, 수치, 규칙, 결정, 결론, 정의, 단계, 사례, 질문, 답이 한 줄이라도 있으면 "content"이다. 주제에 관해 말하는 초록·요약·목적·서문, 판결의 당사자·청구취지·주문·이유, 발의와 표결, 경과조치, 내용이 적힌 서식과 표, 자료가 다루는 사람이나 물건의 목록, 수치·화면·사물을 담은 그림, 뜻을 풀이하는 각주, 영수증, 메모, 편지, 사람들이 주고받은 말은 모두 "content"이다.
 
-주제에 관한 것(겉보기에 형식적이어도): 사실, 수치, 규칙, 결정, 결론, 정의, 단계, 사례를 말하는 것은 모두 주제에 관한 것이다. 특히 자료의 초록·요약·목적, 판결이나 결정의 당사자·청구취지·주문·이유, 규정의 적용 범위와 시행일, 내용이 있는 별표·별지·서식·표, 자료가 다루는 사람·기관·항목의 목록, 자료를 보여 주는 그림이나 도표가 그렇다.
-
-둘이 섞인 조각(내용 끝에 발행 정보가 붙은 조각, 표지이면서 자료가 정한 바를 적은 조각)은 주제에 관한 조각이다. 그 조각을 통째로 빼도 주제에 관해 잃는 것이 하나도 없을 때에만 "aside"를 true로 한다. 망설여지면 false이다.
+앞의 갈래처럼 시작하지만 다른 내용이 이어지는 조각은 "content"이다. 망설여지면 "content"이다.
 
 JSON 하나만 출력한다:
-{"passages":[{"n":조각 번호,"aside":true 또는 false,"says":"조각에 담긴 것을 몇 낱말로"}]}
+{"passages":[{"n":조각 번호,"holds":"조각의 가운데부터 끝까지 무엇을 말하는지 몇 낱말로","kind":"…"}]}
 보여 준 조각을 하나도 빠뜨리지 않는다.`,
+      /** What the memo calls the lists known by their form (compile/aside.ts, listsWorks). */
+      works: '자료가 인용한 문헌.',
       piece: (n: number, label: string) => `[${n}] ${label}`,
       user: (title: string, pieces: string) => `자료: ${title}\n\n[자료 자체에 관한 것으로 표시된 조각]\n${pieces}`,
     },
@@ -871,6 +882,8 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
         block: (title: string, labels: string[]) => `- ${title}${labels.length ? `: ${labels.join(', ')}` : ''}`,
         /** Passages the overview holds that the plan put in no block: carried over like the rest, where they belong. */
         loose: (labels: string[]) => `- (이름 없는 조각. 각각 알맞은 소제목 아래에 모두 옮긴다): ${labels.join(', ')}`,
+        /** The overview of a document no other page is written from, and in which the plan told no parts apart. */
+        whole: `\n[이 글이 맡은 부분] 자료 전체이다. 이 자료에서 따로 쓰는 글은 없다. 조각들이 말하는 내용을 모두 옮긴다: 수치, 날짜, 이름, 요건, 단계, 이유, 표의 행을 빠뜨리지 않고, 조각의 순서가 아니라 독자가 묻는 순서로 정리한다. 조각은 하나도 빠짐없이 근거로 단다. 주제마다 그 내용을 말하는 소제목(##)을 둔다. 주제가 하나이거나 몇 줄뿐인 자료에는 소제목을 두지 않는다. 자료의 이름을 되풀이하거나 "문서", "표", "개요"라고만 하는 소제목도 두지 않는다.`,
         section: (document: string, subject: string) => `자료: ${document}\n이 글이 다룰 내용: ${subject}`,
         changes: (document: string, omitted: number) =>
           `자료: ${document}${omitted ? `\n바뀐 부분이 많아 ${omitted}곳은 [원문]에 싣지 못했다. 실은 부분만 다룬다.` : ''}`,
@@ -945,6 +958,8 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
         `## 자료${unnamed ? ' [출처 비공개]' : `: ${title}`}${info ? ` (${info})` : ''}${profile ? `\n자료 정보: ${profile}` : ''}`,
       /** Above a passage of a source that says what was so at a time years ago (ingest/profile.ts, saidIn). */
       saidIn: (year: string) => `(${year}년에 한 말이다. 여기 적힌 규정·수치·실태는 그 뒤 바뀌었을 수 있다)`,
+      /** Beside a passage that counts years by another calendar (util/months.ts). */
+      years: (list: string[]) => `(서기가 아닌 연도가 있다. 서기로 쓴다: ${list.join(', ')})`,
       /** Under the sources when some of them are such. */
       past: (said: ReadonlyArray<{ mark: string; year: string }>) => `[지난 자료]
 ${said.map((s) => `${s.mark}(${s.year}년)`).join(', ')}: 그해에 답하거나 판단하거나 조사해 적은 것이다. 거기 옮겨 적힌 규정은 그 뒤 바뀌었을 수 있다.
@@ -1019,6 +1034,15 @@ ${said.map((s) => `${s.mark}(${s.year}년)`).join(', ')}: 그해에 답하거나
 - 자료는 사람의 목록이다. "집계표이다"라고 쓰지 않고, 제목에도 "집계"를 넣지 않는다.
 - 전화번호와 메일 주소는 쓰지 않는다. 안내 데스크처럼 사람이 아닌 곳의 번호도 적혀 있으면 번호 없이 어느 곳의 번호가 있는지만 쓴다. 번호의 크기, 이름의 수처럼 뜻이 없는 것은 세거나 비교하지 않는다.
 - 사람을 적은 줄이 아닌 것(알림, 규칙, 바뀐 점)은 빠뜨리지 않고 쓴다.`,
+      /** Said only when messages people wrote one another are among the sources (parse/chat.ts). `list` names them: "S1, S2". */
+      talks: (list: string) => `[대화 안내]
+[원문]의 ${list}은 사람들이 주고받은 메시지이고, 메시지마다 시각과 보낸 사람이 붙어 있다. 독자는 대화를 다시 읽으려고가 아니라 그 대화에서 무엇이 어떻게 되었는지 알려고 이 글을 읽는다.
+- 메시지 순서나 날짜 순서가 아니라 주제별로 쓴다. 주제마다 무엇을 물었거나 무엇이 문제였는지, 무엇을 알아냈거나 제안했는지, 결국 어떻게 정했거나 처리했는지, 무엇이 남아 있고 누가 맡았는지 쓴다. 한 주제를 여러 때에 이야기했으면 한데 모으고, 나중 메시지가 앞의 것을 바꾸었으면 마지막에 어떻게 되었는지를 쓴다.
+- 날짜, 장소, 금액, 물건 이름, 주소처럼 다시 찾아볼 것은 적는다.
+- 한 사람이 한 말은 그 사람의 말로 쓴다("서누리에 따르면 …", "류도담은 …을 제안했다"). 규정이나 확인된 사실처럼 쓰지 않는다. 짐작은 짐작으로, 답이 없는 질문은 답이 없는 질문으로 쓴다.
+- 메시지에 붙여 넣은 프로그램 코드, 로그, 오류 문구, 데이터, 목록은 옮기지 않는다. 무엇을 붙였고 거기서 무엇을 알게 되었는지를, 이야기한 사람들이 말한 만큼 한 문장으로 쓴다.
+- 인사, 감사, 농담, 들어오고 나간 기록, 꺼냈다가 바로 그친 이야기는 쓰지 않는다.
+- 대화의 길이, 메시지 수, 파일의 모양은 쓰지 않는다.`,
       /** Said only when passages from elsewhere in the document are among the sources. `list` names them: "S7, S9". */
       context: (list: string) => `[자료의 다른 부분]
 [원문]에서 "(같은 자료의 다른 부분)"이 붙은 조각(${list})은 이 글의 주제가 아니다. 이 글의 조각이 기대는 정의·예외·조건·표가 자료의 다른 곳에 있어 함께 보인다.
@@ -1036,6 +1060,11 @@ ${said.map((s) => `${s.mark}(${s.year}년)`).join(', ')}: 그해에 답하거나
 [원문]에서 "(개정 전 조항을 옮김: …)"이 붙은 조각(${list})은 다른 자료의 조항을 그 조항이 개정되기 전의 값으로 옮겨 적은 것이다. 그 조항의 지금 원문은 표시된 번호의 조각이다.
 - 그 값은 지금 원문의 값으로 쓰고, 옮긴 조각의 값은 바로 뒤 괄호 안에 개정 날짜와 함께 적으며, 값마다 그 조각을 근거로 단다. 예: "견인 유예시간은 35분[S4](2026-09-01 개정 전에는 50분[S9])이다."
 - 옮긴 조각의 값만 지금도 맞는 것처럼 쓰지 않는다. 값을 취소선이나 "~~"로 지우지 않는다.`,
+      foreign: (list: string) => `[외국어 자료]
+${list}은 한국어가 아니고, 이 글을 읽는 사람은 한국어로 읽는다.
+- 글에 쓰는 말은 모두 한국어로 쓴다. 소제목, 표의 열 이름, 행에 적힌 갈래와 품목, 조문 제목도 그렇다. 원문의 말은 독자가 그것으로 찾아야 하거나 한국어에 꼭 맞는 말이 없을 때만 처음 나오는 자리에 괄호로 한 번 적는다.
+- 사람·회사·제품·장소 이름은 널리 쓰는 한글 표기가 있으면 그것으로 쓰고 처음에 원문 표기를 괄호로 적는다. 없으면 로마자 이름은 그대로 두고, 그 밖의 글자로 된 이름은 소리대로 한글로 옮겨 원문 표기와 함께 적는다.
+- 따옴표로 옮기는 말은 원문 그대로 적고, 무슨 뜻인지 한국어로 말한다.`,
       corrections: (list: string) => `[정정 자료]
 [원문]에서 "(정정 자료: …)"가 붙은 조각(${list})은 이 글의 근거 자료 하나를 바로잡는 자료의 내용이다.
 - 근거 자료의 값이나 내용 가운데 정정 자료가 바로잡은 것은 바로잡은 값으로 쓰고, 정정되었다는 것을 같은 문장에 밝히며 두 조각을 모두 근거로 단다. 예: "…는 1,250건이다(정정 전 1,520건)". 정정 전 값만 지금도 맞는 것처럼 쓰지 않는다.
@@ -1347,6 +1376,11 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 
     /** Reading what a document is (ingest/profile.ts). The labels of the reply are fixed: the code reads them. */
     profile: {
+      /** Names the instructions below use in examples: a reading that has one the source does not is the example and no reading. */
+      examples: ['가람', '보일러실', '서누리'],
+      /** Follows a document in another language than the wiki's (ingest/profile.ts). */
+      foreign: (gloss: boolean) =>
+        `[언어] 이 자료는 한국어가 아니고, 이 위키는 한국어로 쓴다. subjects와, applies_to·excludes의 text는 한국어로 쓴다. 그대로 옮기는 것(제목, 이름, 숫자, 날짜, type_specific의 값)은 자료에 적힌 그대로 둔다.${gloss ? ` 항목 하나를 꼭 더 쓴다. "title_gloss": 제목이 한국어로 무슨 말인지. 그 글자를 모르는 사람이 무슨 자료인지 알게 하는 것이다. {"v":"…","c":0.9,"s":[1]}. 한국어로 널리 부르는 이름이 있는 것이면 그 이름만 쓴다. 그 밖의 제목은 한국어로 옮기되, 문서의 종류만 말하는 제목이면 누구의 것인지 무엇에 관한 것인지를 함께 쓴다. 40자를 넘지 않는다. 제목이 없으면 파일 이름을 같은 방식으로 옮긴다. 연도는 서기로 쓴다.` : ''}`,
       system: `문서 하나를 읽고, 그것이 어떤 문서인지 정리한다. 이 정리는 문서끼리의 관계를 판단하고, 위키 글에서 출처의 성격(누가 냈는지, 언제의 것인지, 누구에게 적용되는지, 누구의 의견인지)을 밝히는 데 쓰인다.
 
 받는 것
@@ -1365,7 +1399,7 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 - kinds: 문서의 종류. 짧은 영어 소문자 이름으로, 가능성이 큰 것부터 1~3개. 흔히 쓰는 이름: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release, policy, standard, specification, court decision, license, article, encyclopedia article, book, thesis, white paper, case study, brochure, datasheet, software documentation, prescribing information, recipe, syllabus, faq, email, transcript, agenda, proposal, resume, survey, financial statement, invoice, receipt, patent, news article, blog post, photo, screenshot, diagram, poster. 들어맞는 것이 없으면 알맞은 이름을 새로 짓는다. 성격이 섞인 문서(부록으로 규정을 단 보고서 등)는 여럿을 쓴다.
 - title: 문서가 스스로 내건 제목. 표지에서 크게 인쇄된 줄이 제목인 경우가 많지만, 회사명이나 쪽 머리글이 더 크게 찍혀 있기도 하다. 보고서는 발행처가 붙인 표제(헤드라인)를 인쇄된 그대로, 앞에 아무것도 붙이지 않고 쓴다. 표제와 따로 인쇄된 대상은 cover_subject에 적는다. 쪽 머리글("COMPANY", "Company Update", "산업분석" 같은 것), 투자의견과 목표주가, 날짜, 글머리표(•, ◼)로 시작하는 요약 문장, 작성자 줄은 제목이 아니다. 발행처와 날짜는 제목에 붙이지 않고 따로 적는다. 표의 머리 행과 목차라는 말("목차", "CONTENTS")은 제목이 아니다. 문서의 한 부분에 붙은 소제목은 문서 전체의 제목이 아니다(강의 계획서 맨 앞의 "수업 시간", 해마다 내는 서한의 첫 장 제목). 전체에 붙은 제목이 인쇄되어 있지 않으면 title을 쓰지 않고 described_title을 쓴다. 웹 페이지의 제목은 막대나 줄표 뒤에 메뉴와 사이트 이름이 이어지는 일이 많다. 그 이름들은 뺀다("이용 시간 | 가람도서관 | 가람시"는 "가람도서관 이용 시간"). 같은 이름의 자료가 여럿 있을 만한 제목은 그것만으로 무엇인지 알 수 없다("사용설명서", "본회의 회의록 제1호", "Publication 12", "고시 제2024-1호", "개요"). 그럴 때는 무엇의 것인지, 몇 회·몇 판인지, 언제 것인지(회의록, 해마다 내는 서한, 월간 보고서), 무엇을 정한 것인지 말하는 표지의 다른 줄을 인쇄된 그대로 이어 하나의 제목으로 쓴다("제12회 가람시의회(임시회) 본회의 회의록 제1호", "가람 세탁기 GR-100 사용설명서"). 그런 줄이 표지에 없으면 그대로 둔다. 곁에 "tells"를 적는다: 문서 천 개의 목록에서 이 제목만 본 사람이 무엇에 관한, 무엇의 문서인지 알면 true("밤에 배를 대는 법", "가람 세탁기 GR-100 사용설명서"), 모르면 false("사용설명서 10066", "항만본부고시 제2024-31호", "주요 정보", "분기 보고서").
 - cover_subject: 표지가 표제와 다른 줄에, 문서가 다루는 하나의 회사·제품·기관을 인쇄했을 때만(흔히 코드와 함께, "NAVER (035420)", "현대차 (005380)"처럼) 그 이름을 표지에 인쇄된 그대로 쓴다. 표지에 그런 이름이 없거나, 여러 대상을 다루는 문서(업종·시장·전략 보고서)이거나, 이름이 표제 안에만 있으면 쓰지 않는다. 본문에서 짐작해 쓰지 않는다.
-- described_title: 제목만으로 무엇에 관한 문서인지 알 수 없을 때, 무엇의 것인지 또는 무엇을 담았는지 말하는 짧은 명사구. 두 경우다. (1) "tells"가 false다(제목이 종류나 번호만 말한다: "사용설명서", "고시 제2024-1호", "회의록"): 무엇의 것인지, 무엇을 정한 것인지를 문서에 적힌 이름과 문서의 언어로 40자 이내로 쓴다("가람 세탁기 GR-100", "방파제 설계기준과 등대 표준시방서 개정"). (2) 스스로 내건 제목이 없다(데이터 파일, 표만 있는 파일, 제목 없는 메모, 편지): 누가 언제 낸 무엇인지, 또는 열이나 줄이 무엇을, 무엇에 대해, 어디에 대해 기록하는지 중립적으로 60자 이내로 쓴다("가람해운 2025년 주주 서한"). 제목이 무엇에 관한 것인지 스스로 말하면 쓰지 않는다.
+- described_title: 제목만으로 무엇에 관한 문서인지 알 수 없을 때, 무엇의 것인지 또는 무엇을 담았는지 말하는 짧은 명사구. 두 경우다. (1) "tells"가 false다(제목이 종류나 번호만 말한다: "사용설명서", "고시 제2024-1호", "회의록"): 무엇의 것인지, 무엇을 정한 것인지를 문서에 적힌 이름과 문서의 언어로 40자 이내로 쓴다("가람 세탁기 GR-100", "방파제 설계기준과 등대 표준시방서 개정"). (2) 스스로 내건 제목이 없다(데이터 파일, 표만 있는 파일, 제목 없는 메모, 편지): 누가 언제 낸 무엇인지("가람해운 2025년 주주 서한"), 또는 한 줄에 하나씩 적힌 것이 무엇이고 어디의, 언제의 것인지("…의 주문 목록", "… 연락처". 어디의 것인지는 문서에 적혀 있을 때만) 중립적으로 60자 이내로 쓴다. 열 이름을 늘어놓지 않고, 파일 이름을 제목으로 쓰지 않는다. 제목이 무엇에 관한 것인지 스스로 말하면 쓰지 않는다.
 - languages: 본문 언어의 ISO 639-1 코드 목록.
 - issuer: 문서를 낸 기관이나 회사(사람이 아니라 조직).
 - authors: 문서에 이름이 인쇄된 작성자.
@@ -1387,13 +1421,15 @@ JSON 하나만 출력한다. 값은 모두 {"v": 값, "c": 확신, "s": [조각 
         pages: number | null;
         segments: number;
         hints: string[];
+        /** Nobody gave it a title: people talking (parse/types.ts). */
+        untitled?: boolean | undefined;
         cover: string;
         outline: string;
         excerpts: string;
         /** Whether one of its passages is what its rows come to (tables/tally.ts), and not words of the file. */
         tallied: boolean;
       }) =>
-        `[파일] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages}쪽` : ''} · 조각 ${o.segments}개\n[파서의 제목 추측] ${o.hints.length ? o.hints.join(' | ') : '(없음)'}\n\n[표지]\n${o.cover || '(없음)'}\n\n[구조]\n${o.outline}\n\n[발췌]\n${o.excerpts}${o.tallied ? `\n\n("[집계]"로 시작하는 조각은 행이 많은 표를 위키가 세어 줄인 것이다. 파일에는 그 표의 행이 그대로 있다. 제목과 종류는 표가 무엇의 목록인지로 정한다. 열 이름을 제목에 늘어놓지 않고, 행에 든 이름을 적용 대상이나 주제로 쓰지 않으며, "집계"는 파일에 적힌 말이 아니므로 쓰지 않는다.)` : ''}`,
+        `[파일] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages}쪽` : ''} · 조각 ${o.segments}개\n[파서의 제목 추측] ${o.untitled ? '(없음: 사람들이 서로에게 쓴 글이고 제목을 붙인 사람이 없다. title은 비우고, 어디서 또는 누구 사이에 무엇에 관해 쓴 것인지를 described_title에 60자 이내로 쓴다: "#보일러실, 보일러 점검과 부품 주문", "서누리가 입주민에게 보낸 승강기 안내". 셋이 넘으면 이름을 적지 않는다)' : o.hints.length ? o.hints.join(' | ') : '(없음)'}\n\n[표지]\n${o.cover || '(없음)'}\n\n[구조]\n${o.outline}\n\n[발췌]\n${o.excerpts}${o.tallied ? `\n\n("[집계]"로 시작하는 조각은 행이 많은 표를 위키가 세어 줄인 것이다. 파일에는 그 표의 행이 그대로 있다. 제목과 종류는 표가 무엇의 목록인지로 정한다. 열 이름을 제목에 늘어놓지 않고, 행에 든 이름을 적용 대상이나 주제로 쓰지 않으며, "집계"는 파일에 적힌 말이 아니므로 쓰지 않는다.)` : ''}`,
     },
 
     /** 긴 표의 숫자 열이 무엇을 나타내는지: 셈하기 전에 묻는다 (tables/meant.ts). */
@@ -2284,6 +2320,12 @@ JSON으로만 답한다: {"queries": [{"sql": "select …", "says": "…"}]}`,
       /** Added to that where a query asked a column for a value it does not hold. */
       strange: (column: string, sought: string, values: string) =>
         `"${column}"에 '${sought}'은(는) 없다. 있는 값: ${values}. 이 가운데 질문이 말하는 것이 있으면 그 값으로 고치고, 없으면 이 조건을 뺀다.`,
+      /** Beside a column of dates with several in one month. */
+      days: (column: string, month: string) =>
+        `하루하루의 날짜이고 한 달에 여러 날이 있다: 어느 달은 substr("${column}", 1, 7) = '${month}'처럼 쓴다`,
+      /** Said of a query that took a month for its first day. */
+      month: (column: string, month: string, n: number) =>
+        `"${column}"에는 하루하루의 날짜가 있고, ${month}에는 1일 말고도 ${n}개 날짜가 더 있다. 질문이 그 달 전체를 말하면 substr("${column}", 1, 7) = '${month}'로 고치고, 1일 하루만 묻는 것이면 그대로 다시 쓴다.`,
       /** And where leaving one condition out finds something. */
       without: (columns: string[]) =>
         `다른 조건은 그대로 두고 ${columns.map((c) => `"${c}"`).join(', ')}의 조건 ${columns.length > 1 ? '가운데 하나' : '하나'}만 빼면 맞는 행이 있다. 질문에 없는 이름이나 값을 짐작해 넣은 조건이면 빼고, 질문이 찾는 것 자체를 말하는 조건이면 두고 다른 말로 찾는다.`,

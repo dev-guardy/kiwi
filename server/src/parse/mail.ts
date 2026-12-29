@@ -376,5 +376,13 @@ export async function parseMail(file: Uint8Array, format: 'eml' | 'msg' | 'mht')
   if (format !== 'mht' && mail.attachments.length)
     lines.push({ text: `${words.parse.mail.attachments}: ${mail.attachments.map((a) => a.name).join(', ')}` });
   warnings.push(...sink.warnings());
-  return { format, lines, titleHint, warnings, media: sink.media, stats };
+  return {
+    format,
+    lines,
+    titleHint,
+    warnings,
+    media: sink.media,
+    stats,
+    ...(format !== 'mht' && !titleHint ? { untitled: true as const } : {}),
+  };
 }

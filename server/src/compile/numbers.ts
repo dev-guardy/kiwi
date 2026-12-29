@@ -21,8 +21,10 @@
 
 import { numberRuns, numbersWithoutTable } from '../parse/quality.ts';
 import { withoutTimes } from '../search/values.ts';
+import { otherTongue } from '../util/tongue.ts';
 import { COMPUTED_MARK as COMPUTED, factualNumbers, numberHaystack, sentencesOf } from './markup.ts';
-import { countsIn, MEASURE, wordNumbers } from './stated.ts';
+import { wordNumbers } from './spelled.ts';
+import { countsIn, MEASURE, writtenOtherwise } from './stated.ts';
 
 /** A computed value as the page states it. */
 export interface Computed {
@@ -148,6 +150,16 @@ export interface CitedPassage {
   text: string;
   /** Its numbers or table structure were not read reliably (compile/trust.ts, parse/quality.ts). */
   untrusted?: boolean;
+  /** Whether its source writes decimals with a comma, where the source says so (util/notation.ts). */
+  comma?: boolean;
+}
+
+/** Its numbers as they are looked up, read once for all the lines that ask. */
+const lookedIn = new WeakMap<CitedPassage, string>();
+function hayOf(p: CitedPassage): string {
+  const known = lookedIn.get(p) ?? numberHaystack([p.text], p.comma);
+  lookedIn.set(p, known);
+  return known;
 }
 
 /** What is wrong with the computed values of a line, if anything. */
@@ -163,7 +175,7 @@ export interface ComputedProblem {
  */
 export function computedProblems(text: string, cited: CitedPassage[]): ComputedProblem[] {
   const out: ComputedProblem[] = [];
-  const hay = cited.map((p) => ({ p, h: numberHaystack([p.text]) }));
+  const hay = cited.map((p) => ({ p, h: hayOf(p) }));
   for (const c of computedIn(text)) {
     const verdict = agrees(c);
     if (verdict !== 'ok') {
@@ -214,8 +226,8 @@ const prose = (text: string): string =>
 export function untrustedFigures(text: string, cited: CitedPassage[]): string[] {
   if (!cited.some((p) => p.untrusted)) return [];
   const hay = cited.map((p) => ({
-    whole: numberHaystack([p.text]),
-    read: numberHaystack([p.untrusted ? prose(p.text) : p.text]),
+    whole: hayOf(p),
+    read: p.untrusted ? numberHaystack([prose(p.text)], p.comma) : hayOf(p),
   }));
   return figures(text).filter((n) => {
     const holders = hay.filter((x) => occurs(n, x.whole));
@@ -223,8 +235,9 @@ export function untrustedFigures(text: string, cited: CitedPassage[]): string[] 
   });
 }
 
-/** What a count is said with: "13개 지점", "7곳", "12 stores". */
-const COUNTED = /^(?:\s?(?:개|곳|명|건|가지|종|팀|대|점|편|권|항목)|\s([a-z]{3,}))/i;
+/** What a count is said with: "13개 지점", "7곳", "12 stores", "20 US cities". */
+const COUNTED =
+  /^(?:\s?(?:개|곳|명|건|가지|종|팀|대|점|편|권|항목)|\s(?:[A-Z]{2,3}\s|(?:non-)?[A-Z][\w-]*\s)?([a-zA-Z]{3,}))/;
 /** What follows a number of a sentence that says how many there are of something, and not how much or how long. */
 const saidAsCount = (text: string, n: string): boolean => {
   const at = new RegExp(`(?<![\\d.,])${n}(?![\\d.,]\\d|\\d)`).exec(text);
@@ -248,14 +261,89 @@ export function countedIn(passages: readonly string[]): (text: string, n: string
   };
 }
 
+/** Figures that go together as a telephone number does, however they are set apart: "+47 555 01 001", "010-5550-0102". */
+const RUN = /(?<![\d.,])\+?\(?\d[\d\s().-]{6,20}\d(?![\d.,]*\d)/g;
+const digits = (said: string): string => said.replace(/\D/g, '');
+/** A line without the telephone numbers its passages hold: "+47 555 01 001" is not 47,555 of anything. */
+const lessPhones = (text: string, cited: readonly CitedPassage[]): string => {
+  let known: Set<string> | undefined;
+  return text.replace(RUN, (said) => {
+    if (digits(said).length < 8) return said;
+    known ??= new Set(cited.flatMap((p) => [...p.text.matchAll(RUN)].map((m) => digits(m[0]))));
+    return known.has(digits(said)) ? ' ' : said;
+  });
+};
+
 /**
  * The figures of a line that none of the passages it cites, nor what is known of their documents, holds: but for a count
- * of what the line itself lists, or the passages do.
+ * of what the line itself lists, or the passages do, and for one they write another way (stated.ts, writtenOtherwise).
  */
 export function missingFigures(text: string, cited: CitedPassage[], about: string[] = []): string[] {
-  const hay = numberHaystack([...cited.map((p) => p.text), ...about]);
+  const hay = [...cited.map(hayOf), numberHaystack(about)].join('\n');
   const counted = countedIn(cited.map((p) => p.text));
-  return figures(text).filter((n) => !occurs(n, hay) && !countsItsList(text, n) && !counted(text, n));
+  const otherwise = writtenOtherwise([...cited, ...about.map((a) => ({ text: a }))]);
+  return figures(lessPhones(text, cited)).filter(
+    (n) => !occurs(n, hay) && !countsItsList(text, n) && !counted(text, n) && !otherwise(asInputs(text), n),
+  );
+}
+
+/** Every place of a figure in a text, with the word before it and the one after: what the figure is said of. */
+const placesOf = (text: string, figure: string): Array<{ before?: string; after?: string }> =>
+  [...text.matchAll(new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g'))].map((m) => ({
+    before: /(\p{L}+)[^\p{L}\p{N}.]{0,3}$/u.exec(text.slice(Math.max(0, m.index - 30), m.index))?.[1],
+    after: /^[^\p{L}\p{N}.]{0,3}(\p{L}+)/u.exec(text.slice(m.index + figure.length, m.index + figure.length + 30))?.[1],
+  }));
+/** A word that names something: capitalised, or of a length no particle or preposition has, or of a script without either. */
+const NAMING = /^(?:\p{Lu}|\p{L}{5,}|\p{Lo})/u;
+/** A figure hardly any two passages of a source share by chance: "17.5", "3,380". */
+const PARTICULAR = /\.\d*[1-9]|^\d{4,}/;
+
+/** What a passage writes another way, read once for all the lines that ask. */
+const otherwiseIn = new WeakMap<CitedPassage, ReturnType<typeof writtenOtherwise>>();
+const saysOtherwise = (p: CitedPassage): ReturnType<typeof writtenOtherwise> => {
+  const known = otherwiseIn.get(p) ?? writtenOtherwise([p]);
+  otherwiseIn.set(p, known);
+  return known;
+};
+
+/**
+ * Of passages a line does not cite, the one that holds most of the figures its own do not, said of the same thing: the
+ * head of a table whose rows go on in the next passage ("S&P 500"), the paragraph that gives a ruling its number. The
+ * figure is no invention then, and the line wants that passage beside the others.
+ *
+ * The same thing is told by the word before or after the figure, and where the source is in another language or says it
+ * in other words by the figure itself: one that stands in two places by no chance, or two of the line's in one place ("17.5 km of
+ * tunnels, 44 wells and 88 pumps"). What the passage says of them the verifier reads after this.
+ */
+export function holderOf(
+  text: string,
+  figuresLeft: readonly string[],
+  others: readonly CitedPassage[],
+): CitedPassage | undefined {
+  const bare = asInputs(text).replace(/\[@[a-z0-9_]+\]/g, ' ');
+  const line = numberHaystack([bare]);
+  const said = figuresLeft.map((n) => ({ n, places: placesOf(line, n) }));
+  const all = [...new Set([...figures(text), ...figuresLeft])];
+  const same = (a: string | undefined, b: string | undefined) => !!a && a === b && NAMING.test(a);
+  let best: { p: CitedPassage; score: number } | undefined;
+  for (const p of others) {
+    if (p.untrusted) continue;
+    const hay = hayOf(p);
+    const named = said.filter(({ n, places }) => {
+      const there = placesOf(hay, n);
+      return places.some((x) => there.some((y) => same(x.before, y.before) || same(x.after, y.after)));
+    }).length;
+    const holds = (n: string) => occurs(n, hay) || saysOtherwise(p)(bare, n);
+    const held = figuresLeft.filter(holds);
+    if (!held.length) continue;
+    const together = all.filter(holds).length;
+    const byItself = (n: string) => PARTICULAR.test(n) || (n.length > 2 && otherTongue(bare, p.text));
+    if (!named && together < 2 && !held.some(byItself)) continue;
+    // What is named first, then how much of what is missing, then how much of the line stands there.
+    const score = named * 10_000 + held.length * 100 + together;
+    if (score > (best?.score ?? 0)) best = { p, score };
+  }
+  return best?.p;
 }
 
 /**
@@ -269,7 +357,10 @@ export function countsUnsaid(text: string, cited: CitedPassage[], about: string[
   const line = withoutTimes(text.replace(/\[@[a-z0-9_]+\]/g, ''));
   const counts = figuresOf(line).filter((n) => saidAsCount(line, n) && !countsItsList(text, n));
   if (!counts.length) return [];
-  const hay = numberHaystack([...cited.map((p) => p.text), ...about].map(withoutTimes));
+  const hay = [
+    ...cited.map((p) => numberHaystack([withoutTimes(p.text)], p.comma)),
+    numberHaystack(about.map(withoutTimes)),
+  ].join('\n');
   const counted = countedIn(cited.map((p) => p.text));
   return counts.filter((n) => !occurs(n, hay) && !counted(line, n));
 }

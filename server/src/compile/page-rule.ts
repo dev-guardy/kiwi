@@ -42,6 +42,7 @@
  */
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
+import { ASIDE_VERSION } from './aside.ts';
 import { restsOnUntrusted } from './trust.ts';
 
 /** Bumped when the rule changes: decisions made under another rule are told apart, and fold proposals are asked anew. */
@@ -236,7 +237,8 @@ export async function heldBlocks(
 
 /**
  * The passages of a document its plan judged to be about the document itself, by the latest decision on each
- * block: the overview holds them and owes them no more than a mention (compile/write/evidence.ts, docEvidence).
+ * block: the overview holds them and owes them no more than a mention (compile/write/evidence.ts, docEvidence). Where
+ * the document's memo has been confirmed under the current instructions it says so itself, these with its own (memo.ts).
  */
 export async function asideSegments(documentId: string): Promise<string[]> {
   if (!documentId) return [];
@@ -244,6 +246,8 @@ export async function asideSegments(documentId: string): Promise<string[]> {
     select segments from (
       select distinct on (lower(title)) segments, why, rule from plan_decisions
       where document_id = ${documentId} order by lower(title), created_at desc
-    ) latest where why = 'aside' and rule >= ${ASIDE_CONFIRMED_SINCE}`;
+    ) latest where why = 'aside' and rule >= ${ASIDE_CONFIRMED_SINCE}
+      and not exists (select 1 from documents d join document_memos m on m.version_id = d.current_version_id
+                      where d.id = ${documentId} and m.status = 'done' and m.stats->>'aside_checked' = ${ASIDE_VERSION})`;
   return [...new Set(rows.flatMap((r) => r.segments))];
 }

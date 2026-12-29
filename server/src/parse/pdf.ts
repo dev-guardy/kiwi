@@ -954,6 +954,10 @@ const HEADED_AGAIN = 2;
 const HEADED_GAP = 3;
 /** A line keeps its place from page to page within this share of the page's height. */
 const SAME_PLACE = 0.012;
+/** How far down its page, as a share of its height, the second line of a head stands at most. */
+const SECOND_LINE = 0.16;
+/** On a small page in the middle of a sheet it stands lower, as far under the first line as elsewhere. */
+const secondLine = (band: EdgeBands) => Math.max(SECOND_LINE, band.top + 0.03);
 /** A head on more of its side's pages than this names the document, not a part of it. */
 const HEADED_ALL = 0.6;
 /** The pages a document's title stands on: its cover, and the title page after it. */
@@ -1000,6 +1004,10 @@ function edgeBands(columns: ReadonlyArray<{ lines: PageLine[] }>): EdgeBands {
  *
  * They leave the text, and are not lost: `over` is the part each page says it belongs to. A report on five companies
  * prints each one's name over its pages and nowhere in its statements.
+ *
+ * The part may be named on the second line of the head, under the name of the whole: a ruling prints "Opinion of the
+ * Court" and then "KAGAN, J., dissenting" below the line that says how it is cited, and all 115 were left standing in
+ * the middle of its sentences.
  */
 function chapterHeads(
   columns: ReadonlyArray<{ page: number; lines: PageLine[] }>,
@@ -1031,13 +1039,19 @@ function chapterHeads(
     if (!counted || counted[1] < HEADED_PAGES) return text;
     return text.replace(BESIDE_NUMBER, (n) => (Number(n) - page === counted[0] ? '' : n)).trim();
   };
+  /** The lines a page may be headed by: those at its edges, and the one under a line at its top. */
+  const headsOf = (lines: PageLine[]): PageLine[] => {
+    const text = lines.filter((l) => !l.table && !l.figure);
+    const under = text[1] && text[0]!.rel <= band.top && text[1].rel <= secondLine(band) ? text[1] : undefined;
+    return text.filter((l) => nearEdge(l) || l === under);
+  };
   type Seen = { page: number; rel: number };
   const by = new Map<string, Seen[]>();
   const pagesOf: [Set<number>, Set<number>] = [new Set(), new Set()];
   for (const { page, lines } of columns) {
     pagesOf[(page % 2) as 0 | 1].add(page);
-    for (const l of lines) {
-      if (l.table || l.figure || !nearEdge(l) || !WORDED.test(l.text)) continue;
+    for (const l of headsOf(lines)) {
+      if (!WORDED.test(l.text)) continue;
       const key = `${page % 2} ${keyOf(l, page)}`;
       const list = by.get(key) ?? [];
       if (list.at(-1)?.page !== page) list.push({ page, rel: l.rel });
@@ -1068,7 +1082,8 @@ function chapterHeads(
     const ofAll = by.get(f.key)!.length > pagesOf[Number(f.key[0]) as 0 | 1].size * HEADED_ALL;
     for (const { page, rel } of f.run) {
       heads.add(`${page} ${f.key}`);
-      if (!ofAll && rel <= band.top && NAMED.test(name) && !titled(name) && !over.has(page)) over.set(page, name);
+      if (!ofAll && rel <= secondLine(band) && NAMED.test(name) && !titled(name) && !over.has(page))
+        over.set(page, name);
     }
   }
   // A page without its head, between two pages of one part, is of that part. The page a part opens with carries no head
@@ -1782,7 +1797,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   const anywhere = new Map<string, number>();
   const places = new Map<string, number[]>();
   const banded = new Map<string, number>();
-  const inBand = (l: PageLine) => l.rel <= 0.16 || l.rel >= 0.84;
+  const inBand = (l: PageLine) => l.rel <= SECOND_LINE || l.rel >= 1 - SECOND_LINE;
   for (const { lines } of columns) {
     const seen = new Set<string>();
     for (const l of lines) {
@@ -1837,7 +1852,11 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       [[...text].reverse(), false],
     ] as const) {
       for (const l of order) {
-        if (isFurniture(l, ends, page) || (out.size > 0 && (top ? l.rel <= 0.16 : l.rel >= 0.84) && again(l)))
+        if (
+          isFurniture(l, ends, page) ||
+          (out.size > 0 && (top ? l.rel <= SECOND_LINE : l.rel >= 1 - SECOND_LINE) && again(l)) ||
+          (top && out.size === 1 && ofChapter.is(l, page))
+        )
           out.add(l);
         else break;
       }

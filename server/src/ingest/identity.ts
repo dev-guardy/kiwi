@@ -24,6 +24,7 @@ import { BAND } from '../tasks/schedule.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { nameKey, spaces, type TitleCandidate, type TitleRecord, type TitleSource } from './cover.ts';
+import { shownTitle } from './glossed.ts';
 import { contentDate, displayKind } from './profile.ts';
 import { realDate, type StoredProfile } from './profile-check.ts';
 
@@ -292,7 +293,11 @@ export async function sourceDisplay(
       : e?.profile
         ? displayKind(e.profile)
         : (e?.meta?.doc_type ?? 'document');
-  return { title: i.title.value ?? documentId, issuer: i.issuer.value, doc_type: kind };
+  return {
+    title: (i.title.by === 'person' ? i.title.value : shownTitle(i.title.value, e?.profile)) ?? documentId,
+    issuer: i.issuer.value,
+    doc_type: kind,
+  };
 }
 
 export interface Retitled {

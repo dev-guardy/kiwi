@@ -13,6 +13,7 @@ import { prompts } from '../content/index.ts';
 import { chatStream } from '../llm/client.ts';
 import { languageName } from '../search/languages.ts';
 import type { Group } from '../tables/crossed.ts';
+import { withoutGuessedCurrency } from '../util/currency.ts';
 import { leftOut } from './left-out.ts';
 import { marksOf, restsOn } from './rests-on.ts';
 import { Spelled, spellingOf } from './spelled.ts';
@@ -239,10 +240,11 @@ export async function writeAnswer(
     let given = '';
     const spelled = new Spelled(spellingOf(asked.question, from.passages), show);
     const counted = marksOf(asked.counted ?? []);
+    const inItsMoney = withoutGuessedCurrency([asked.question, ...from.notes, ...from.passages]);
     const checked = new Checked(
       figureCheck(from.passages, [asked.question, asked.today, ...from.notes]),
       (sentence) => {
-        const text = sentence.replace(PART_CITED, counted);
+        const text = inItsMoney(sentence.replace(PART_CITED, counted));
         // What a sentence left out leaves behind, a blank line or a lone mark, begins no answer; the mark of a list does,
         // with the item after it.
         if (!shown && NO_WORDS.test(text)) {

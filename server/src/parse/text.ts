@@ -488,5 +488,7 @@ export function letterLines(text: string, flowed: { delsp: boolean } | undefined
 
 export function parsePlain(data: Uint8Array): ParsedFile {
   const text = decodeText(data).replace(/^\uFEFF/, '');
-  return { format: 'txt', lines: chatLines(splitLines(text)) ?? plainLines(text), warnings: [] };
+  const said = chatLines(splitLines(text));
+  if (said) return { format: 'txt', lines: said, untitled: true, warnings: [] };
+  return { format: 'txt', lines: plainLines(text), warnings: [] };
 }

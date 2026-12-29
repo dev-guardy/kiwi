@@ -23,7 +23,7 @@ const UNREAD = /^(?:tikzpicture|pgfpicture|comment|picture|filecontents|CCSXML)$
 /** Commands with so much in braces after them that is told to the program, and to no reader. */
 const TOLD: Record<string, number> = Object.fromEntries(
   [
-    'documentclass usepackage vspace hspace bibliographystyle pagestyle thispagestyle input include graphicspath label nocite hypersetup pagenumbering addcontentsline:3 setlength:2 addtolength:2 setcounter:2 addtocounter:2 definecolor:3 color rule:2 fontsize:2 renewcommand:2 providecommand:2 DeclareMathOperator:2 newtheorem:2 theoremstyle hyphenation selectlanguage pageref index vskip markboth:2 captionsetup lstset cmidrule cline phantom hphantom vphantom raisebox:1 resizebox:2 scalebox:1 rotatebox:1 textcolor:1 colorbox:1 cellcolor rowcolor columncolor linespread',
+    'documentclass usepackage vspace hspace bibliographystyle pagestyle thispagestyle input include graphicspath label nocite hypersetup pagenumbering addcontentsline:3 setlength:2 addtolength:2 setcounter:2 addtocounter:2 includepdf definecolor:3 color rule:2 fontsize:2 renewcommand:2 providecommand:2 DeclareMathOperator:2 newtheorem:2 theoremstyle hyphenation selectlanguage pageref index vskip markboth:2 captionsetup lstset cmidrule cline phantom hphantom vphantom raisebox:1 resizebox:2 scalebox:1 rotatebox:1 textcolor:1 colorbox:1 cellcolor rowcolor columncolor linespread',
   ]
     .join(' ')
     .split(/\s+/)

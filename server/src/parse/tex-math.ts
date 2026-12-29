@@ -35,7 +35,7 @@ const SYMBOLS = new Map<string, string>([
 ]);
 /** Commands that only set how what follows is drawn. */
 const DRAWN =
-  /^(?:left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits|nonumber|notag|mathstrut|strut|hfill|allowbreak|rm|bf|it|cal|sf|tt|boldmath|protect|hline)$/;
+  /^(?:left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits|nonumber|notag|mathstrut|strut|hfill|allowbreak|rm|bf|it|cal|sf|tt|boldmath|protect|hline|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)$/;
 /** Commands that keep what is in their braces, and only set it in another face. */
 const FACE =
   /^(?:text\w*|math\w+|mbox|hbox|operatorname\*?|boldsymbol|bm|pmb|ensuremath|overline|underline|overbrace|underbrace|widehat|widetilde|phantom|smash|boxed|fbox|cancel|style)$/;
@@ -215,11 +215,16 @@ function said(text: string, kind: string, depth: number): string {
 }
 
 /** A formula in TeX, without the marks it stands between, as a line of text. */
-export const mathText = (tex: string): string =>
-  closedUp(run(tex, 0))
+export function mathText(tex: string): string {
+  const said = closedUp(run(tex, 0))
     .replace(/(?:;\s*)+$/, '')
     .replace(/\s+([,.;])/g, '$1')
     .trim();
+  // One that only lowers or raises the end of a word of the text: "H$_2$O", "BERT$_{\text{LARGE}}$", "the 7$^{th}$".
+  const [, sign, end] = /^([_^])\(?([\p{L}\p{N}][\p{L}\p{N} -]*)\)?$/u.exec(said) ?? [];
+  if (sign === '_') return /^\d+$/.test(end!) ? end! : /^\p{L}{2}/u.test(end!) ? ` ${end}` : said;
+  return sign && /^(?:st|nd|rd|th)$/.test(end!) ? end! : said;
+}
 
 /** Whether what stands between two dollar signs is a formula, and no two prices. */
 const FORMULA = /[\\^_=<>+]|^\s*[a-zA-Z](?:\s*\([^)]*\))?\s*$|^[\d.]*[a-zA-Z]$/;
@@ -238,6 +243,7 @@ export function mathIn(text: string, shown: (said: string, own: boolean) => stri
       .replace(/(?<!\\)\\\(([^\n]+?)\\\)/g, (m, f: string) =>
         /\\[a-zA-Z]|[\^_=]|^\s*[a-zA-Z]\s*$/.test(f) ? put(f, false) : m,
       )
+      .replace(/(?<=[\p{L}\p{N})])\$([_^][^$\n]*[^\s$\\])\$/gu, (_m, f: string) => put(f, false))
       .replace(/(?<![\\$\p{L}\p{N}])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![\d$])/gu, (m, f: string) =>
         FORMULA.test(f) ? put(f, false) : m,
       )

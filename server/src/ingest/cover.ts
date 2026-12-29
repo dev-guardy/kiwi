@@ -368,6 +368,24 @@ const SURENESS: Record<Exclude<TitleSource, 'model' | 'case'>, number> = {
   hint: 0.3,
   filename: 0.2,
 };
+
+/** Names a file has before anybody names it, or that say the same of every folder. */
+const NO_NAME =
+  /^(?:read ?me|minutes|meeting(?: notes| minutes)?|회의록?|보고서|report|index|home|main|untitled|overview|introduction|intro|contents|document|new (?:note|document)|notes?|draft|temp|test|제목 ?없음|무제|새 ?(?:노트|문서|메모)|메모|노트|개요|소개|목차)(?:[ (]*\d+\)?)?$/iu;
+
+/**
+ * What a note is called: in programs that keep notes as files the name of the file is the note's, and the note itself
+ * begins with what it says ("How to link to notes …" in "Internal links.md"). Nothing for a file a program or a
+ * programmer named ("api-v2_final", "README", "2026-12-30").
+ */
+export function noteName(filename: string): string | undefined {
+  const name = filename
+    .replace(/\.[^.]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const written = /\p{Ll}|[^\p{Script=Latin}\P{L}]/u.test(name) && !/[_/\\]|^[a-z\d.]+(?:-[a-z\d.]+)*$/.test(name);
+  return written && !NO_NAME.test(name) && shapedLikeTitle(name, TITLE_MOST) ? name : undefined;
+}
 const MAX_CANDIDATES = 6;
 
 /** The title-shaped lines of the cover, most prominent first. */
@@ -398,11 +416,12 @@ function printedLine(title: string, cover: CoverLine[]): string | undefined {
  *
  *   1. A title block the statute grammar read (segment/segmenter.ts, readHeader: an issuing
  *      number, an enactment history): the document's own record of its name.
- *   2. The model's title, when the cover or the passages it cites hold it.
- *   3. The most prominent line of the cover.
- *   4. For a source with no title of its own, what the model says it holds: a data file's
+ *   2. The name of a file of notes, where the note gives none (noteName).
+ *   3. The model's title, when the cover or the passages it cites hold it.
+ *   4. The most prominent line of the cover.
+ *   5. For a source with no title of its own, what the model says it holds: a data file's
  *      header row is no title, and its file name is often no better.
- *   5. What the parser guessed (file metadata, the first line), then the file name.
+ *   6. What the parser guessed (file metadata, the first line), then the file name.
  */
 export function chooseTitle(o: {
   statuteTitle?: string;
@@ -422,13 +441,17 @@ export function chooseTitle(o: {
   /** The names of the file's parts (its sheets' tabs): what the model may read as a heading, never the file's title. */
   parts?: string[];
   filename: string;
+  /** It gives itself no title, whatever its lines look like (parse/types.ts). */
+  untitled?: boolean | undefined;
+  /** The file's name, where that is what it is called (noteName). */
+  called?: string | undefined;
 }): TitleChoice {
   const covered = [...o.cover.map((l) => l.text), ...o.supportingText];
   const tidyTitle = (t: string) => tidy(t, covered);
-  const modelTitle = o.modelTitle && withinRoom(barless(o.modelTitle), o.cover);
+  const modelTitle = o.untitled ? undefined : o.modelTitle && withinRoom(barless(o.modelTitle), o.cover);
   const fromFile = o.filename.replace(/\.[^.]+$/, '');
   const banners = bannerLines(o.recurrence);
-  const prominent = prominentLines(o.cover).filter((t) => !isBanner(t, banners));
+  const prominent = prominentLines(o.untitled ? [] : o.cover).filter((t) => !isBanner(t, banners));
   // A title that is the file's own top heading may be as long as a headline is, whoever read it there.
   const headlines = new Set(o.cover.filter((l) => l.heading === 1).map((l) => normForHash(l.text)));
   const titleShaped = (t: string) => shapedLikeTitle(t, headlines.has(normForHash(t)) ? HEADLINE_MOST : TITLE_MOST);
@@ -467,6 +490,7 @@ export function chooseTitle(o: {
   let choice: Pick<TitleChoice, 'title' | 'from' | 'printed' | 'confidence' | 'subject'>;
   if (o.statuteTitle)
     choice = { title: o.statuteTitle, from: 'header', printed: o.statuteTitle, confidence: SURENESS.header };
+  else if (o.called) choice = { title: o.called, from: 'filename', confidence: TITLE_SURE };
   else if (read)
     choice = {
       ...read,
@@ -483,7 +507,7 @@ export function chooseTitle(o: {
       confidence: SURENESS.described,
     };
   else {
-    const hint = o.hints.find((t) => titleShaped(t) && !ofParts.has(normForHash(t)));
+    const hint = !o.untitled && o.hints.find((t) => titleShaped(t) && !ofParts.has(normForHash(t)));
     choice = hint
       ? { title: tidyTitle(hint), from: 'hint', printed: hint, confidence: SURENESS.hint }
       : { title: fromFile, from: 'filename', confidence: SURENESS.filename };

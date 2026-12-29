@@ -56,6 +56,7 @@ import { factLines } from '../tables/facts.ts';
 import { type FromTables, reckon } from '../tables/reckon.ts';
 import { used } from '../usage.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { yearsElsewhere } from '../util/months.ts';
 import { estimateTokens, normName } from '../util/text.ts';
 import { comesInTime } from '../util/within-time.ts';
 import { decodeEntities } from '../view/svg.ts';
@@ -1383,6 +1384,12 @@ export const textGiven = (x: Given): { text: string; cut: boolean } => ({
   cut: inPart(x),
 });
 
+/** What a text's years come to where it counts them by another calendar, on a line of its own under it. */
+export const withYears = (text: string): string => {
+  const years = yearsElsewhere(text);
+  return years.length ? `${text}\n${prompts.evidence.years(years)}` : text;
+};
+
 const MARK = /\[@([a-z0-9_]+)\]/g;
 /** The passages a marked text cites, in the order their marks first stand. */
 const markedIds = (marked: string): string[] => [...new Set([...marked.matchAll(MARK)].map((m) => m[1]!))];
@@ -1770,7 +1777,7 @@ export function searchText(
           ),
           p.part,
         )
-      : textGiven(x).text;
+      : withYears(textGiven(x).text);
     return [
       `[${first + i}] ${title}${heading}`,
       facts.join(' · '),

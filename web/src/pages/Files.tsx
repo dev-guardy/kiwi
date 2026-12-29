@@ -638,7 +638,11 @@ function CandidateRow({
     <li className="up-item">
       <div className="up-item-main">
         <span className="up-item-name">{c.file.name}</span>
-        <span className="meta">{[folder, fmtBytes(c.file.size), extOf(c.file.name)].filter(Boolean).join(' · ')}</span>
+        <span className="meta">
+          {[folder, fmtBytes(c.file.size), extOf(c.file.name), c.holds && t.n('files.check.holds', c.holds)]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
       </div>
       <div className="up-item-verdict">
         {pending ? (

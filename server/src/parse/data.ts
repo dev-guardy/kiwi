@@ -118,6 +118,7 @@ interface Reading {
   warnings: string[];
   records: Records[];
   limits: SheetLimits;
+  untitled?: true;
 }
 
 async function say(v: Value, r: Reading, level: number, name = ''): Promise<void> {
@@ -142,6 +143,7 @@ async function say(v: Value, r: Reading, level: number, name = ''): Promise<void
       const messages = messagesOf(v);
       if (messages) {
         r.lines.push(...conversation(messages, Math.min(HEADINGS, level)));
+        r.untitled = true;
         return;
       }
       head(name);
@@ -207,8 +209,8 @@ async function sayRecord(record: Fields, r: Reading, level: number, n: number): 
 async function read(v: Value, format: 'json' | 'xml'): Promise<ParsedFile> {
   const r: Reading = { lines: [], stats: {}, warnings: [], records: [], limits: sheetLimits() };
   await say(v, r, 1);
-  const { lines, stats, warnings, records } = r;
-  return { format, lines, stats, warnings, ...(records.length ? { records } : {}) };
+  const { lines, stats, warnings, records, untitled } = r;
+  return { format, lines, stats, warnings, ...(records.length ? { records } : {}), ...(untitled ? { untitled } : {}) };
 }
 
 export async function parseJson(data: Uint8Array): Promise<ParsedFile> {

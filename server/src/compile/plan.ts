@@ -13,12 +13,13 @@ import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { someOf } from '../util/schema.ts';
 import { listingLike, normName } from '../util/text.ts';
-import { confirmAside } from './aside.ts';
+import { notOurs } from '../util/tongue.ts';
+import { confirmAside, listsWorks, unlessMost } from './aside.ts';
 import { ATTACH_REPLY_MAX, attachPassages } from './attach.ts';
 import { attachContext } from './context.ts';
 import { editionName, settleEditionNames } from './edition-names.ts';
 import { relink } from './links.ts';
-import { ensureMemo, type Memo, namedByMemo } from './memo.ts';
+import { ensureMemo, keepAside, type Memo, namedByMemo } from './memo.ts';
 import { scanDocumentForConcepts } from './mentions.ts';
 import {
   type Block,
@@ -210,10 +211,11 @@ function render(
   return out.join('\n\n');
 }
 
-/** What no page is made of: what the memo found to be about the document itself, and the titles of appendices whose text the file does not have. */
+/** What no page is made of: what the memo found to be about the document itself, the works it cites, and the titles of appendices whose text the file does not have. */
 const asideOf = (memo: Memo | null | undefined, segs: readonly Seg[]): Set<string> =>
   new Set([
     ...(memo?.aside ?? []).flatMap((i) => i.segments),
+    ...unlessMost(new Set(segs.filter((s) => listsWorks(s.text)).map((s) => s.id)), segs),
     ...segs.filter((s) => onlyNamed(s.text)).map((s) => s.id),
   ]);
 
@@ -355,6 +357,16 @@ export function byLength(
   return runs.map((r, i) => ({ title: runs.length > 1 ? `${title} (${i + 1})` : title, summary, segs: new Set(r) }));
 }
 
+/** What a planner is given to read, with a word on the language to answer in where the passages are in another than the wiki's. */
+function inOurLanguage(given: string, segs: readonly Seg[]): string {
+  // What a picture was read as is in the wiki's language, whatever the document around it is in.
+  const text = segs
+    .filter((s) => s.kind !== 'figure')
+    .map((s) => s.text)
+    .join('\n');
+  return notOurs(text) ? `${given}\n\n${prompts.outline.foreign}` : given;
+}
+
 /** A block longer than one page carries, divided by a model into the parts a reader looks up separately; undefined when it could not be. */
 async function divideBlock(
   docTitle: string,
@@ -372,11 +384,14 @@ async function divideBlock(
         taskId,
         maxTokens: 2000,
         system: prompts.outline.divide.system(budget),
-        user: prompts.outline.divide.user(
-          docTitle,
-          sec.title,
-          sec.summary,
-          render(segs, (x) => local.get(x.ordinal)!, 1500, untrusted),
+        user: inOurLanguage(
+          prompts.outline.divide.user(
+            docTitle,
+            sec.title,
+            sec.summary,
+            render(segs, (x) => local.get(x.ordinal)!, 1500, untrusted),
+          ),
+          segs,
         ),
       },
       Divide,
@@ -474,6 +489,8 @@ async function fullOutline(
   skipped: Set<number>;
   held: Set<number>;
   decisions: Decision[];
+  /** Passages it found to be about the document itself which the memo did not mark. */
+  about: string[];
 }> {
   // A page of its own carries as much as the overview does: more, and it says less of each passage.
   const budget = config.compile.pageCarryTokens;
@@ -550,7 +567,10 @@ async function fullOutline(
             taskId,
             maxTokens: 8000,
             system,
-            user: prompts.outline.user(docTitle, part, parts, size, planned, render(win, numberOf, 6000, untrusted)),
+            user: inOurLanguage(
+              prompts.outline.user(docTitle, part, parts, size, planned, render(win, numberOf, 6000, untrusted)),
+              win,
+            ),
           },
           Outline,
         ),
@@ -575,6 +595,7 @@ async function fullOutline(
   // here, passage by passage (aside.ts): a block it calls aside that holds a passage of the subject is not one.
   const memoAside = asideOf(memo, segs);
   const plans = [...merged.values()];
+  const about: string[] = [];
   const claimed = [...new Set(plans.filter((p) => p.aside).flatMap((p) => [...p.segs]))]
     .map((o) => byOrdinal.get(o)!)
     .filter((x) => !memoAside.has(x.id));
@@ -584,7 +605,10 @@ async function fullOutline(
       claimed.map((x) => ({ id: x.id, label: x.label, text: x.text })),
       taskId,
     );
-    for (const id of confirmed) memoAside.add(id);
+    const all = unlessMost(new Set([...memoAside, ...confirmed]), material);
+    const added = [...confirmed].filter((id) => all.has(id));
+    for (const id of added) memoAside.add(id);
+    about.push(...added);
   }
   // A document that fits one page, without what is about itself, is its overview alone (page-rule.ts, 'whole').
   const whole = fitsOnePage(material, memoAside, hold);
@@ -652,7 +676,7 @@ async function fullOutline(
     });
   }
   sections = await splitOversized(docTitle, sections, byOrdinal, budget, taskId, untrusted);
-  return { sections, concepts: [...concepts.values()], skipped, held: new Set(held), decisions };
+  return { sections, concepts: [...concepts.values()], skipped, held: new Set(held), decisions, about };
 }
 
 /**
@@ -1016,6 +1040,7 @@ export async function planTask(
     }
     await holdByOverview([...plan.held].map((o) => byOrdinal.get(o)!.id).filter((id) => !stays.has(id)));
     await recordDecisions({ documentId, versionId, taskId: task.id, decisions: plan.decisions, topics: made });
+    await keepAside(versionId, plan.about);
     stats.held = plan.held.size;
     stats.blocks = plan.decisions.length;
     for (const o of plan.skipped)
@@ -1055,10 +1080,13 @@ export async function planTask(
             taskId: task.id,
             maxTokens: ATTACH_REPLY_MAX,
             system: prompts.attach.system(config.compile.pageCarryTokens),
-            user: prompts.attach.user(
-              doc.title,
-              pages.map((p, i) => prompts.attach.page(i + 1, p.name, p.descriptor, p.tokens)).join('\n'),
-              render(passages, numberOf, 6000, untrusted),
+            user: inOurLanguage(
+              prompts.attach.user(
+                doc.title,
+                pages.map((p, i) => prompts.attach.page(i + 1, p.name, p.descriptor, p.tokens)).join('\n'),
+                render(passages, numberOf, 6000, untrusted),
+              ),
+              passages,
             ),
           },
           Attach,

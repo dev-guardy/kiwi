@@ -14,7 +14,10 @@
  * decides what a document is: that is the model's reading, only checked.
  */
 import { z } from 'zod';
+import { prompts } from '../content/index.ts';
+import { yearsOfName } from '../util/months.ts';
 import { normForHash } from '../util/text.ts';
+import { notOurs, unreadable } from '../util/tongue.ts';
 import { namesOnlyItsKind, writtenIn } from './cover.ts';
 
 /** Below this the model says it is guessing, and a guess is not kept. */
@@ -57,6 +60,8 @@ export interface StoredProfile {
   cover_subject?: StoredField<string>;
   /** For a source that gives itself no title, or one that does not tell what it is of: what it is, in the model's words. Never shown as printed. */
   described_title?: StoredField<string>;
+  /** What a title in letters the wiki's readers do not read says in their language. The source is shown by it, with its own title after it (identity.ts). */
+  title_gloss?: StoredField<string>;
   languages?: StoredField<string[]>;
   issuer?: StoredField<string>;
   authors?: StoredField<string[]>;
@@ -100,6 +105,8 @@ export interface CheckInput {
   segments: Array<{ ordinal: number; text: string }>;
   /** Lines of the cover, which a title may also be read from. */
   cover: string[];
+  /** What the file is called: a day may stand there alone ("KakaoTalk_20261201.txt"). */
+  filename?: string;
 }
 
 // ───────────────────────── the reply's shape ─────────────────────────
@@ -191,6 +198,83 @@ function onCover(name: string, cover: string[]): boolean {
   return n.length >= 2 && cover.some((l) => normForHash(l).includes(n));
 }
 
+/** How many things a text sets out one after the other. */
+const itemsOf = (s: string) => s.split(/[,、·/]\s*/).length;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const NAMED_MONTH = `(${MONTHS.join('|')})[a-z]*\\.?`;
+
+/** The days a text names, each as its month and day. */
+function daysIn(text: string): Array<[number, number]> {
+  const month = (name: string) => MONTHS.indexOf(name.toLowerCase()) + 1;
+  const all = (source: string) => [...text.matchAll(new RegExp(source, 'gi'))];
+  return [
+    ...all('\\d{4}\\s?[-./]\\s?(\\d{1,2})\\s?[-./]\\s?(\\d{1,2})(?!\\d)').map(
+      (m) => [Number(m[1]), Number(m[2])] as [number, number],
+    ),
+    ...all('(\\d{1,2})\\s?[월月]\\s?(\\d{1,2})\\s?[일日]').map((m) => [Number(m[1]), Number(m[2])] as [number, number]),
+    ...all(`\\b${NAMED_MONTH}\\s(\\d{1,2})\\b(?!:)`).map((m) => [month(m[1]!), Number(m[2])] as [number, number]),
+    ...all(`\\b(\\d{1,2})\\s${NAMED_MONTH}\\b`).map((m) => [month(m[2]!), Number(m[1])] as [number, number]),
+  ];
+}
+
+/** Whether a source prints a day of the year in any of the ways one is written. */
+function dayPrinted(month: number, day: number, text: string): boolean {
+  if (daysIn(text).some(([m, d]) => m === month && d === day)) return true;
+  const [m, d] = [`0?${month}`, `0?${day}`];
+  const two = (n: number) => String(n).padStart(2, '0');
+  return new RegExp(
+    `(?<!\\d)(?:${m}\\s?[-./]\\s?${d}|${d}\\s?[-./]\\s?${m})(?!\\d)|\\d{4}${two(month)}${two(day)}(?!\\d)`,
+  ).test(text);
+}
+
+/**
+ * A description of a source without what the model puts in it that is no part of a name: a day or a year the source does
+ * not have (a chat log with nothing but the times of the day was one "of March 2026"), and the names of its columns
+ * strung together ("contacts with names, organisations, posts, numbers and notes"). Undefined where nothing is left. Pure.
+ */
+export function plainlyDescribed(said: string, shown: readonly string[]): string | undefined {
+  const text = shown.join('\n');
+  // A year in two digits is one within a day ("12/1/26") or after a mark ("'26", "FY26"): "10:26" is none.
+  const printed = (y: string) =>
+    text.includes(y) ||
+    new RegExp(`(?:\\d\\s?[./-]\\s?|['’]|FY)${y.slice(2)}(?![\\d:])|(?<![\\d:])${y.slice(2)}\\s?[./-]\\s?\\d`).test(
+      text,
+    );
+  const parts = said
+    .split(/,\s+/)
+    .filter(
+      (part) =>
+        (part.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? []).every(printed) &&
+        daysIn(part).every(([month, day]) => dayPrinted(month, day, text)),
+    );
+  const out = parts
+    .join(', ')
+    .replace(/\s*[(（]([^()（）]+)[)）]\s*$/, (whole, list: string) => (itemsOf(list) > 2 ? '' : whole))
+    .replace(/\s+with\s+(.+)$/i, (whole, list: string, at: number) => (itemsOf(list) > 2 && at > 8 ? '' : whole))
+    .trim();
+  return /\p{L}/u.test(out) ? out : undefined;
+}
+
+/** The names in what may be several ("Mara Quill and Teo Lind", "서누리와 류도담"). */
+const namesOf = (s: string): string[] => {
+  const parts = s
+    .split(/\s*[,&·、]\s*|\s+(?:and|및)\s+|(?<=\p{Script=Hangul})[와과]\s+/u)
+    .filter((n) => n.trim().length > 1);
+  return parts.length ? parts : [s];
+};
+
+const LATIN = /\p{Script=Latin}/gu;
+/**
+ * Whether a name is in letters the source is not written in: the wiki's own spelling of one the source has in others
+ * ("Seo Nuri" for 서누리). Nobody made it up, and it cannot be looked for there.
+ */
+function spelledAnew(name: string, shown: string[]): boolean {
+  const text = shown.join('\n');
+  const latin = (s: string) => (s.match(LATIN)?.length ?? 0) / Math.max(1, s.match(/\p{L}/gu)?.length ?? 0);
+  return Math.abs(latin(name) - latin(text)) > 0.8;
+}
+
 export function checkProfile(reply: unknown, input: CheckInput): { profile: StoredProfile; dropped: Dropped[] } {
   const dropped: Dropped[] = [];
   const known = new Map(input.segments.map((s) => [s.ordinal + 1, s]));
@@ -241,8 +325,14 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
   const shown = [...input.segments.map((s) => s.text), ...input.cover];
   const madeUp = list(r.stance)
     .map((s) => shapes.stance.safeParse(s).data?.whose ?? '')
-    .filter((w) => normForHash(w).length > 1 && !writtenIn(w, shown));
+    .filter(
+      (w) => normForHash(w).length > 1 && !namesOf(w).every((n) => writtenIn(n, shown)) && !spelledAnew(w, shown),
+    );
   const ofNobody = (said: string) => !madeUp.some((w) => normForHash(said).includes(normForHash(w)));
+
+  // Nor one the instructions gave as an example: "Orders of the Garam parts shop" was said of a shop nobody had named.
+  const ofNoExample = (said: string) =>
+    !prompts.profile.examples.some((w) => normForHash(said).includes(normForHash(w)) && !writtenIn(w, shown));
 
   const profile: StoredProfile = {
     kinds: [],
@@ -277,9 +367,30 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
   // A description is the model's own words, so it is not looked for in the source; it stands only where no title does.
   // A title that does not tell which document this is stands with what the model says it is of (cover.ts, chooseTitle).
   // Nor is a title that no line of the source holds lost where there is no description: it is one ("GDP by country").
-  const described = (raw: unknown) => asField(keep('described_title', raw, shapes.text(120), (v) => ofNobody(v.v)));
-  if (!profile.title || profile.title.tells === false || namesOnlyItsKind(profile.title.value))
-    profile.described_title = described(r.described_title) ?? (profile.title ? undefined : described(r.title));
+  const described = (raw: unknown) => {
+    const kept = asField(keep('described_title', raw, shapes.text(120), (v) => ofNobody(v.v) && ofNoExample(v.v)));
+    const value = kept && plainlyDescribed(kept.value, input.filename ? [...shown, input.filename] : shown);
+    if (kept && !value) dropped.push({ field: 'described_title', reason: 'not_in_source' });
+    return value ? { ...kept!, value } : undefined;
+  };
+  if (!profile.title || profile.title.tells === false || namesOnlyItsKind(profile.title.value)) {
+    const said = described(r.described_title);
+    const instead = profile.title ? undefined : described(r.title);
+    // Of two, the one that does not go on to what the source has of each thing it lists.
+    profile.described_title = said && instead && itemsOf(said.value) > 3 ? instead : (said ?? instead);
+  }
+  // A name in the wiki's language and letters for one that is not: "Akashi Kaikyo Bridge" for 明石海峡大橋.
+  const own = profile.title?.value ?? input.filename?.replace(/\.[^.]+$/, '') ?? '';
+  if (unreadable(own))
+    profile.title_gloss = asField(
+      keep(
+        'title_gloss',
+        r.title_gloss,
+        shapes.text(120),
+        (v) => ofNobody(v.v) && ofNoExample(v.v) && !unreadable(v.v) && !notOurs(v.v) && !v.v.includes('/'),
+      ),
+    );
+  if (profile.title_gloss) profile.title_gloss.value = yearsOfName(profile.title_gloss.value, own);
   const languages = keep('languages', r.languages, shapes.list(8, 6), (v) =>
     v.v.every((l) => /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(l)),
   );

@@ -22,6 +22,7 @@
 import { isNothing, LOCAL_CALC, LOCAL_EMBED, STRAY_EMBED, words } from '../content/index.ts';
 import { PICTURE } from '../parse/cell-pictures.ts';
 import { withParticle } from '../util/hangul.ts';
+import { withPoints } from '../util/notation.ts';
 import { asPageTitle } from '../util/text.ts';
 
 export interface ParsedArticle {
@@ -491,10 +492,16 @@ export function factualNumbers(text: string): string[] {
 /**
  * Source text prepared for looking numbers up: thousands separators removed and
  * dotted dates ("2021.3.4.") spread out, so that 3 and 4 are found as numbers and
- * are not mistaken for the fraction of a decimal.
+ * are not mistaken for the fraction of a decimal. A source that writes its numbers another way ("1.234,50 €",
+ * "12 345") is looked through in the notation of the page too (util/notation.ts). `comma`: whether it writes decimals
+ * with a comma, where the sources are too short to tell.
  */
-export function numberHaystack(sources: string[]): string {
-  return spreadDates(sources.join('\n').replace(/(\d),(?=\d{3})/g, '$1'));
+export function numberHaystack(sources: string[], comma?: boolean): string {
+  const told = sources.flatMap((s) => {
+    const own = withPoints(s, comma);
+    return own === s ? [s] : [s, own];
+  });
+  return spreadDates(told.join('\n').replace(/(\d),(?=\d{3})/g, '$1'));
 }
 
 /**
@@ -504,6 +511,10 @@ export function numberHaystack(sources: string[]): string {
  */
 export const spreadDates = (text: string): string =>
   text
+    // "05.03.2025": the day first, as most of Europe writes it.
+    .replace(/(?<![\d.])(0?[1-9]|[12]\d|3[01])\.\s?(0?[1-9]|1[0-2])\.\s?((?:19|20)\d{2})(?!\d)/g, (_, d, m, y) =>
+      [+d, +m, y, ''].join(' '),
+    )
     .replace(/(\d{2,4})\.\s?(\d{1,2})\.\s?(\d{1,2})\.?/g, '$1 $2 $3 ')
     // "2025-03-05" in a sheet is "2025년 3월 5일" in a sentence: the 3 is no other number than the 03.
     .replace(/(?<![\d-])((?:19|20)\d{2})-(0?[1-9]|1[0-2])(?:-(0?[1-9]|[12]\d|3[01]))?(?![\d-])/g, (_, y, m, d) =>

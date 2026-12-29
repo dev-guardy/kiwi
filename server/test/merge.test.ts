@@ -345,6 +345,73 @@ describe.skipIf(!db)('one thing under two names', () => {
     });
   });
 
+  describe('a source titled in letters its readers do not read', () => {
+    /** A source printed "明石海峡大橋", which its profile says is the "Akashi Kaikyo Bridge". */
+    const bridge = async () => {
+      await doc('d1');
+      await sql`insert into document_versions (id, document_id, collection_id, sha256, filename, format, bytes, storage_key, title, status) values ('v1', 'd1', 'col_all', 'x', 'bridge.html', 'html', 1, 'k', '明石海峡大橋', 'linked')`;
+      await sql`insert into document_profiles (version_id, profile, input_hash, prompt_version) values ('v1', ${sql.json({ kinds: [], title_gloss: { value: 'Akashi Kaikyo Bridge', segments: [], confidence: 1 } } as never)}, 'h', '1')`;
+      await sql`update documents set current_version_id = 'v1', title = 'Akashi Kaikyo Bridge (明石海峡大橋)', title_norm = 'akashikaikyobridge(明石海峡大橋)' where id = 'd1'`;
+      await sql`insert into topics (id, kind, document_id, name, name_norm) values ('t_doc', 'doc', 'd1', 'Akashi Kaikyo Bridge (明石海峡大橋)', 'akashikaikyobridge(明石海峡大橋)')`;
+    };
+
+    it('is asked about under either of its names, however its accents are spelled', async () => {
+      await bridge();
+      await doc('d2');
+      await seg('s2', 'd2', 'The Akashi Kaikyō Bridge opened in 1998.');
+      model.match = 1;
+      const out = await resolve.resolveConcepts('d2', [
+        { name: 'Akashi Kaikyō Bridge', aliases: [], summary: 'A bridge in Japan', segmentIds: ['s2'] },
+        { name: '明石海峡大橋', aliases: [], summary: 'A bridge in Japan', segmentIds: ['s2'] },
+      ]);
+      expect(model.asked).toHaveLength(1);
+      expect(out.created).toBe(0);
+    });
+
+    it('takes in the concept made of it before it came', async () => {
+      await bridge();
+      await doc('d2');
+      await seg('s2', 'd2', 'The Akashi Kaikyō Bridge opened in 1998.');
+      await concept('t_bridge', 'Akashi Kaikyō Bridge', [['s2', 'd2']]);
+      await sql`update topics set name_norm = 'akashikaikyōbridge' where id = 't_bridge'`;
+      model.match = 1;
+      expect(await resolve.namedAfterSource('d1')).toEqual(['t_bridge']);
+    });
+  });
+
+  describe('taking a source out', () => {
+    it('leaves nothing of what only it named, and keeps a concept other sources tell of under a name they use', async () => {
+      const { removeDocument } = await import('../src/ingest/remove.ts');
+      await doc('d1');
+      await doc('d2');
+      await seg('s1', 'd1', 'The deposit is 2,500.');
+      await seg('s2', 'd1', 'The lamp post is replaced.');
+      await seg('s3', 'd2', 'A street light is out.');
+      await concept('t_deposit', 'Deposit', [['s1', 'd1']]);
+      await concept('t_lamp', 'Lamp post', [
+        ['s2', 'd1'],
+        ['s3', 'd2'],
+      ]);
+      await sql`update topics set descriptor = 'Said of the removed source.' where id in ('t_deposit', 't_lamp')`;
+      await sql`insert into topic_names (topic_id, name, norm, document_id) values ('t_lamp', 'Street light', 'streetlight', 'd2')`;
+      // One a person left instructions on stays, whatever it rests on.
+      await concept('t_kept', 'Yard gate', [['s1', 'd1']]);
+      await sql`insert into pins (id, topic_id, kind, body, author) values ('p1', 't_kept', 'instruction', 'Say which gate.', 'u')`;
+      await sql`insert into tasks (kind, key, status, result) values ('write', 't_lamp', 'done', ${sql.json({ variants: [{ claims: { dropped: 1, held_lines: [{ why: 'unquoted', line: 'The lamp post is replaced.' }] } }] } as never)})`;
+      await removeDocument('d1', 'test');
+      const left = await sql<{ id: string; name: string; descriptor: string }[]>`
+        select id, name, descriptor from topics where kind = 'concept' order by id`;
+      expect(left).toEqual([
+        { id: 't_kept', name: 'Yard gate', descriptor: '' },
+        { id: 't_lamp', name: 'Street light', descriptor: '' },
+      ]);
+      const [task] = await sql<
+        { result: unknown }[]
+      >`select result from tasks where key = 't_lamp' and status = 'done'`;
+      expect(task?.result).toEqual({ variants: [{ claims: { dropped: 1 } }] });
+    });
+  });
+
   describe('joining two concepts', () => {
     it('moves passages, names and links, withdraws the page and queues the other', async () => {
       await duty();

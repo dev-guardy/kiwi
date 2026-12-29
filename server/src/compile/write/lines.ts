@@ -6,7 +6,8 @@
 import { words } from '../../content/index.ts';
 import { PICTURE } from '../../parse/cell-pictures.ts';
 import { isHollow, mendTables } from '../amend.ts';
-import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, spreadDates } from '../markup.ts';
+import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, sentencesOf, spreadDates } from '../markup.ts';
+import { missingFigures } from '../numbers.ts';
 import { isLabel } from '../shape.ts';
 import type { Built, Prior } from './types.ts';
 import { type UnitsOf, unitRow } from './unit-rows.ts';
@@ -15,7 +16,7 @@ export const CITE = /\[@[a-z0-9_]+\]/g;
 
 // Units of every language pages are written in: a quantity is one whichever language states it.
 const HARD_NUMBER =
-  /(\d[\d,]*(?:\.\d+)?)\s*(?:일|개월|월|년|시간|분|초|원|만\s*원|천\s*원|억|%|퍼센트|세|명|인|회|배|호|조|항|급|점|㎞|km|매|부|주|건|차|(?:days?|weeks?|months?|years?|hours?|minutes?|seconds?|percent|times|people|persons?|members?|copies|dollars?|euros?|pounds?|won|miles?|kg)\b)|(\d{4,}(?:\.\d+)?)|[$€£₩]\s?(\d[\d,]*(?:\.\d+)?)/gi;
+  /(\d[\d,]*(?:\.\d+)?)\s*(?:일|개월|월|년|시간|분|초|원|만\s*원|천\s*원|억|%|퍼센트|세|명|인|회|배|호|조|항|급|점|㎞|km|매|부|주|건|차|(?:days?|weeks?|months?|years?|hours?|minutes?|seconds?|percent|times|people|persons?|members?|copies|dollars?|euros?|pounds?|won|miles?|kg|prozent|pour ?cent|por ?cien?to|per ?cento|jahren?|monaten?|wochen?|tagen?|stunden?|ans|années?|mois|semaines?|jours?|heures?|meses|horas|anni|mesi|giorni)\b)|(\d{4,}(?:\.\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)|[$€£₩]\s?(\d[\d,]*(?:\.\d+)?)/gi;
 
 /** Numbers with a unit, or long numbers: the kind a reader acts on. */
 export function hardNumbers(text: string, references = true): string[] {
@@ -112,7 +113,7 @@ const ACROSS_MAX = 8;
  */
 export function inheritCites(
   lines: string[],
-  passages: ReadonlyArray<UnitsOf & { document_id?: string }> = [],
+  passages: ReadonlyArray<UnitsOf & { document_id?: string; comma?: boolean }> = [],
 ): string[] {
   const out = [...lines];
   // Cells compared with spacing, thousands separators and emphasis evened out.
@@ -128,6 +129,16 @@ export function inheritCites(
     const cells = row.replace(CITE, '').split('|').slice(1, -1).map(flat).filter(Boolean);
     if (cells.length < 2 || cells.join('').length < 6) return undefined;
     return held.find((p) => cells.every((c) => p.text.includes(c)))?.id;
+  };
+  /** The one passage that has every figure of these rows; of rows without figures, the only passage there is. */
+  const passageOf = (rows: string[]): string | undefined => {
+    if (passages.length > 1 && !rows.some((r) => /\d{2}/.test(r))) return undefined;
+    // Not of a list of people: how many a unit has is looked up by its name (unit-rows.ts).
+    const all = passages.filter(
+      (p) =>
+        !p.units && rows.every((r) => missingFigures(r, [{ ...p, document_id: p.document_id ?? p.id }]).length === 0),
+    );
+    return all.length === 1 ? all[0]!.id : undefined;
   };
   /** A row's cells as written, in their columns (an empty cell keeps its place). */
   const cellsOf = (row: string): string[] => row.replace(CITE, '').split('|').slice(1, -1).map(flat);
@@ -185,12 +196,15 @@ export function inheritCites(
     }
     return found;
   };
+  /** Whether a line is one that states something: no heading, no row, no passage shown whole. */
+  const statement = (l: string) => !!l.trim() && !/^\s*(?:#|\||\{\{|>|```|\$\$)/.test(l);
   const citesOf = (l: string | undefined) => [...(l ?? '').matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => m[1]!);
   const onlyCites = (l: string) => /^\s*(?:\[@[a-z0-9_]+\]\s*)+$/.test(l);
   const neighbour = (from: number, step: number) => {
     for (let k = from; k >= 0 && k < out.length; k += step) if (out[k]!.trim()) return k;
     return -1;
   };
+  let code = false;
   for (let i = 0; i < out.length; ) {
     if (isTableRow(out[i]!) && i + 1 < out.length && isTableRule(out[i + 1]!)) {
       let end = i + 2;
@@ -225,6 +239,11 @@ export function inheritCites(
         rows.filter((r) => citesOf(out[r]).length === 0).map((r) => ({ at: r, cells: cellsOf(out[r]!) })),
       );
       for (const [r, ids] of across) out[r] = setCites(out[r]!, ids);
+      // Rows put in the page's words ("Hafenstraße 4, new rent (neue Miete)") or in its notation are held nowhere word
+      // for word: they are the passage's that has all their figures.
+      const left = rows.filter((r) => citesOf(out[r]).length === 0);
+      const holds = left.length ? passageOf(left.map((r) => cellsOf(out[r]!).join(' | '))) : undefined;
+      if (holds) for (const r of left) out[r] = setCites(out[r]!, [holds]);
       i = end;
       continue;
     }
@@ -238,6 +257,16 @@ export function inheritCites(
       const prevCites = prev >= 0 && !/^#/.test(out[prev]!) && !isTableRow(out[prev]!) ? citesOf(out[prev]) : [];
       if (prevCites.length && prevCites.length <= 2) out[i] = setCites(out[i]!, prevCites);
     }
+    if (/^\s*(?:```|~~~)/.test(out[i]!)) code = !code;
+    // Of a source of one passage there is nothing else a statement could rest on.
+    if (
+      passages.length === 1 &&
+      !code &&
+      statement(out[i]!) &&
+      citesOf(out[i]).length === 0 &&
+      !exempt(out[i]!, out[i + 1])
+    )
+      out[i] = setCites(out[i]!, [passages[0]!.id]);
     i++;
   }
   return out;
@@ -413,6 +442,27 @@ export function linesOfHeadings(lines: string[], headings: Set<string>): Set<num
     else if (inside) out.add(i);
   });
   return out;
+}
+
+/**
+ * A line without those of its sentences that may not stand, or null when none is left. The other sentences of a
+ * paragraph are as true as they were: an article on rent of four sentences went as a whole because the last one gave
+ * a rate its source writes in characters. What the removed sentences cited stays with the paragraph where one citation
+ * at its end stood for all of it. A row of a table is one statement.
+ */
+export function withoutSentences(line: string, may: (sentence: string) => boolean): string | null {
+  if (/^\s*\|/.test(line)) return may(line) ? line : null;
+  const lead = /^\s*(?:(?:[-*+]|\d{1,2}[.)])\s+)?/.exec(line)![0];
+  const sentences = sentencesOf(line.slice(lead.length));
+  const kept = sentences.filter(may);
+  if (kept.length === sentences.length) return line;
+  if (!kept.length) return null;
+  const cited = new Set(citedIds(kept.join(' ')));
+  // The last sentence kept is covered by the citations that closed the paragraph after it.
+  const uncovered = !citedIds(kept.at(-1)!).length;
+  const after = sentences.slice(sentences.lastIndexOf(kept.at(-1)!) + 1);
+  const closing = uncovered ? citedIds(after.find((s) => citedIds(s).length) ?? '').filter((id) => !cited.has(id)) : [];
+  return `${lead}${kept.join(' ')}${closing.map((id) => `[@${id}]`).join('')}`;
 }
 
 /** The words of a line or a lead: no citations, no amendment marks, no list marker, spacing evened out. */

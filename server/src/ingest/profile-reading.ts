@@ -15,6 +15,7 @@
  * Passages are numbered from 1 in the order of the edition (ordinal + 1); the model cites them.
  */
 
+import { words } from '../content/index.ts';
 import { estimateTokens, truncate } from '../util/text.ts';
 import type { CoverLine } from './cover.ts';
 
@@ -68,6 +69,10 @@ function spreadEvenly<T>(items: T[], n: number): T[] {
   return Array.from({ length: n }, (_, i) => items[Math.round((i * (items.length - 1)) / Math.max(1, n - 1))]!);
 }
 
+/** The name of a passage as the model is shown it: "Part 2" is what the wiki calls one its source gave no name. */
+export const nameOf = (s: Pick<ProfileSegment, 'label'>): string =>
+  s.label === words.segment.body(Number(/\d+/.exec(s.label)?.[0])) ? '' : s.label;
+
 export function readingOf(segments: ProfileSegment[], cover: CoverLine[]): Reading {
   const numbers = coverNumbers(cover, segments);
   const coverText = cover
@@ -91,7 +96,7 @@ export function readingOf(segments: ProfileSegment[], cover: CoverLine[]): Readi
     .map((s) => {
       const head = tableHead(s.text);
       const path = s.path.length ? ` (${s.path.slice(-2).join(' > ')})` : '';
-      return `[${s.ordinal + 1}] ${s.label}${path}${pages(s)} — ${firstWords(s.text)}${head ? ` ‖ ${truncate(head, 120)}` : ''}`;
+      return `[${s.ordinal + 1}] ${nameOf(s)}${path}${pages(s)} — ${firstWords(s.text)}${head ? ` ‖ ${truncate(head, 120)}` : ''}`;
     })
     .join('\n');
 
@@ -124,7 +129,7 @@ export function readingOf(segments: ProfileSegment[], cover: CoverLine[]): Readi
   const excerpts = chosen
     .map(({ s, max }) => {
       const text = s.tokens <= max ? s.text : cutToTokens(s.text, max);
-      return `[${s.ordinal + 1}] ${s.label}${pages(s)}\n${text}`;
+      return `[${s.ordinal + 1}] ${nameOf(s)}${pages(s)}\n${text}`;
     })
     .join('\n\n');
   return { cover: coverText, outline, excerpts, shown: chosen.map((c) => c.s.ordinal) };

@@ -1,6 +1,6 @@
 // A value a query looks for that its column does not hold (tables/values.ts).
 import { describe, expect, it } from 'vitest';
-import { strangeValues, withoutEach } from '../src/tables/values.ts';
+import { monthOfDays, monthsAsDays, strangeValues, withoutEach } from '../src/tables/values.ts';
 
 const kind = { name: 'Kind', values: ['ticket', 'finding', 'complaint'] };
 const site = { name: '장소', values: ['본관', '별관'] };
@@ -40,5 +40,36 @@ describe('a query that found nothing', () => {
     ]);
     expect(withoutEach(`select 1 from t1 where "Kind" = 'fault'`)).toEqual([]);
     expect(withoutEach('select count(*) from t1')).toEqual([]);
+  });
+});
+
+describe('a month taken for its first day', () => {
+  const month = { name: 'Monat', days: ['2025-01-01', '2025-02-01', '2025-02-14', '2025-02-28', '2025-03-01'] };
+  const asked = '¿Cuánto se gastó en febrero de 2025?';
+
+  it('is told where the column has other days of that month', () => {
+    const took = [{ column: 'Monat', month: '2025-02', more: 2 }];
+    for (const where of [
+      `"Monat" = '2025-02-01'`,
+      `"Monat" in ('2025-01-01', '2025-02-01')`,
+      `"Monat" between '2025-01-01' and '2025-02-01'`,
+      `date("Monat") <= '2025-02-01'`,
+    ])
+      expect(monthsAsDays(`select sum("Betrag") from t1 where ${where}`, [month], asked)).toEqual(took);
+  });
+
+  it('is no mistake over a column of months, by its letters, or where that day is asked for', () => {
+    const one = `select sum("Betrag") from t1 where "Monat" = '2025-02-01'`;
+    expect(monthsAsDays(one, [{ name: 'Monat', days: ['2025-01-01', '2025-02-01'] }], asked)).toEqual([]);
+    expect(monthsAsDays(`select 1 from t1 where substr("Monat", 1, 7) = '2025-02'`, [month], asked)).toEqual([]);
+    expect(monthsAsDays(`select 1 from t1 where "Monat" < '2025-02-01'`, [month], asked)).toEqual([]);
+    for (const q of ['What was paid on 1 February 2025?', '2월 1일에 나간 돈은?', 'Was wurde am 1. Februar bezahlt?'])
+      expect(monthsAsDays(one, [month], q)).toEqual([]);
+    expect(monthsAsDays(one, [month], '1분기의 첫 두 달에 나간 돈은?')).toHaveLength(1);
+  });
+
+  it('is told of the column beforehand, where it has several days in a month', () => {
+    expect(monthOfDays(month.days)).toBe('2025-02');
+    expect(monthOfDays(['2025-01-01', '2025-02-01', '2025-02-01'])).toBeUndefined();
   });
 });

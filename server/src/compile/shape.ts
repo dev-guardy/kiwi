@@ -533,7 +533,8 @@ export function foldThin(body: string): Folded {
     const above = all.filter((x) => x.line < h.line).pop();
     const next = all.find((x) => x.line === h.end);
     if (h.line === opening && !ownText(undefined).trim()) plans.push({ h, to: 'here' });
-    else if (shares(ownText(above))) {
+    // A heading left with the source's own words shown under it names another matter: nothing is told there to go on from.
+    else if (units(ownText(above)).length && shares(ownText(above))) {
       // The heading its text would be read under, those taken away above it left aside.
       const over = all.filter((x) => x.line < h.line && !plans.some((p) => p.h === x)).pop();
       plans.push({ h, to: over && over.level >= h.level && parentOf(h) ? 'up' : 'here' });

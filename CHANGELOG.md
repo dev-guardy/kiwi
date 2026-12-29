@@ -117,6 +117,10 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   FLAC, MP4, MOV and WebM files are written down, searched and written up like any other source. Hours of them are cut
   into stretches and joined again where the words are the same. Each paragraph has its moment, and a citation plays the
   recording from it; what a machine may have misheard is marked, and a figure that makes no sense is left out of a page.
+- Numbers as each country writes them. "1.234,50 €", "3,5 Millionen", "12 345,6", "CHF 1’234.50" and "٣٫٥" are read as
+  what they say: in checking a page against its sources, in adding up a table, and in a search, which finds "1,250 euros"
+  and "15 March 2025" in a lease that has "1.250 Euro" and "15.03.2025". Every line with such a figure had been taken off
+  a page as resting on a number that was not in its source. A page writes them all in its own way.
 - `PLATFORM_ACCOUNTS=make`: a trusted platform brings its people with it. The first request it makes for somebody KiWi
   does not know makes their account, with no password and no more rights than any signed-in person.
 - Whether administrators read every source is a setting. A new installation lets them; one in use keeps each
@@ -127,6 +131,39 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Pages about sources in other languages read as pages of this wiki. Their headings, the names of columns, the kinds and
+  items in a table are in the wiki's language, with the source's own word in brackets once; a rent ledger in German had
+  kept "Miete" and "Reinigung" in an English table. So are the titles and summaries the pages are planned with.
+- A source titled in letters most readers cannot read is shown by what the title says, with the title after it:
+  "Akashi Kaikyo Bridge (明石海峡大橋)". By either name it is found, linked and asked for, and it is one page and not two.
+- Days, years and amounts of other countries. Months in 32 languages, "令和7年4月14日", the Buddhist year 2568, "45万円",
+  "1.2억", telephone numbers with a country's code, shares said in ten thousandths ("万分之五") are read as what they
+  come to. A page or an answer gives the common year, and says so beside the source's own.
+- What a ledger comes to. A sheet of payments that has no row of totals is told its sum, and the sum of each kind, by code:
+  a page of a year's costs had named the largest payment and not what the year had cost. What came in is never added to
+  what went out, and a balance, a meter's readings or the lengths of bridges are not added up. Sums of money are given to
+  the cent.
+- A paragraph loses only the sentence that does not hold. One figure its source writes in another way, a rent that rises
+  by "百分之四", took the whole article on rent off the page of a contract. The other sentences stay with their citation,
+  that share is read as 4 per cent, and a passage told only in an opening that was then taken away is asked for again.
+- The rows of a table written in the page's language keep their source. A sheet in another language, translated without
+  a citation on each row, lost its rows one after another at the last check; each is given the passage that has its
+  figures. A year given by a reign ("令和7年", "平成10年") is the same year as the page's 2025 or 1998.
+- No currency is guessed. Amounts of a sheet that names none were given in baht because it was in Thai, and in pounds
+  because a meeting was held in English; the amount stays, and the guess goes.
+- Deleting a source also deletes the names that only it gave: concepts nobody else mentions, other names of concepts,
+  what the wiki says a concept is, and lines held back from a page. Twenty-one empty subjects had been left in one wiki of
+  72 sources, with sentences of sources long gone.
+- A page made from a conversation tells what it came to: what was asked and answered, what was decided and by whom, what is
+  still to do. It had gone through what was said, one after another.
+- Notes, conversations and files of data are called by what they hold or by the name they were kept under, no longer by
+  their first line.
+- Annual reports and budgets that lead from a label to its figures with a row of dots are read as tables: a list of 59
+  years of returns, and the statements beside it, had been lines of text, and pages told a few of the years. The sign of
+  a currency set apart from its sum goes with it, and thousands set apart by a space stay one figure in one cell.
+- A web page saved whole is read without the list of its other languages, the links to edit it and what it says of itself
+  is not for print; and a box of facts beside an article is a table, though one of its rows holds a map.
+- The upload page says how many of the files dropped go into a note as its pictures.
 - PDFs in two columns with little room between them are read down each column: papers in the form of the IEEE, the US
   Code of Federal Regulations, pocket editions. Where the space between the columns was no wider than one between two
   words of a justified line, each line ran on into the one beside it. Against the order `pdftotext` reads, 54% and 61% of
@@ -982,6 +1019,27 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Right lines are no longer taken off a page for their figures. A source that says "eighteen thousand four hundred",
+  "December" or "$106.8 million" holds 18,400, 12월 and 1억 680만 달러; the minutes of a meeting that settled on a sum in
+  words had kept its list of who came and lost what was decided. Of 103 such lines in one wiki of 52 sources, six are left.
+- Parts of a source are not taken for front matter that are its content: the decisions of a meeting, the items of a
+  receipt, a whole note. A small model asked whether a passage is only about the document said yes too easily; it now says
+  which kind of front matter it is, or that it is none, and passages set aside before are looked at again.
+- A figure or a quotation that stands in the passage beside the one a line cites is cited where it stands. The line had
+  been taken off: of 57 lines of one wiki, 36 come back.
+- More ways of saying a figure are known: Roman numerals, centuries as Italian counts them, halves in German and English,
+  numbers in words in Italian, Portuguese and Dutch, tens in Russian, Arabic, Turkish, Polish, Hebrew and Thai, and a
+  telephone number grouped otherwise.
+- "What was spent in February" is asked of the whole month, and no longer of its first day.
+- A list of the works an article cites is no part of what a page is written from. The overview of a bridge had 32 lines
+  of footnotes. Nor does a source lose most of its text by being called front matter: minutes of one passage had been
+  set aside whole.
+- The page of a short source has no heading "Part 1", and does not say its own title over again.
+- A quotation is found where the head of a page, a reference or a word cut at the end of a line stands in the middle of it.
+  Lines had been held back though their source said just that.
+- The head of a page set in two lines, whose second names the part ("Opinion of the Court"), is off the text. It had stood
+  in the middle of sentences on 113 pages of one ruling.
+- A page in one European language about a source in another is no longer told that it left out every line of it.
 - The community's boards are made once. Two members who came to ask at the same moment each made a set, and eleven boards
   stood where eight were meant, "Licenses" beside "Software Licenses". And a wiki that has grown past its first files gets
   a board for a question that fits none: a question about a court's ruling had gone under software licenses.

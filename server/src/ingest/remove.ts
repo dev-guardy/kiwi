@@ -44,6 +44,47 @@ export async function dropStored(keys: string[]): Promise<void> {
 }
 
 /**
+ * What the wiki called things by when only the removed document said so. A concept no other source tells of goes, with
+ * its name and the sentence said of it: "Deposit: 2,500, returned within 60 days" stayed behind a contract that was gone,
+ * was read to the model whenever a concept was looked for, and drew the passages of the next edition to itself. One that
+ * other sources tell of too keeps its passages, and goes by a name they use; the sentence is left out, since it may be
+ * the removed document's (the words around the name stand in for it, compile/resolve.ts).
+ *
+ * Not one a person left instructions on or whose pages have a history left. `named` are those the document gave a name.
+ */
+async function forgetNames(tx: Tx, touched: string[], named: string[]): Promise<string[]> {
+  // Those left by earlier removals too; a new one may be waiting for its passages.
+  const gone = await tx<{ id: string }[]>`
+    delete from topics t where t.kind in ('concept', 'synthesis') and t.status = 'active'
+      and (t.id = any(${[...touched, ...named]}) or t.created_at < now() - interval '1 day')
+      and not exists (select 1 from topic_evidence e where e.topic_id = t.id)
+      and not exists (select 1 from topic_names n where n.topic_id = t.id)
+      and not exists (select 1 from pins p where p.topic_id = t.id)
+      and not exists (select 1 from articles a join revisions r on r.article_id = a.id where a.topic_id = t.id)
+    returning t.id`;
+  // One that had become part of a page now gone.
+  await tx`
+    delete from topics t where t.status = 'merged' and t.merged_into is not null
+      and not exists (select 1 from topics x where x.id = t.merged_into)
+      and not exists (select 1 from articles a join revisions r on r.article_id = a.id where a.topic_id = t.id)`;
+  await tx`
+    update topics t set descriptor = '', updated_at = now()
+    where t.id = any(${named}) and t.kind = 'concept'
+      and not exists (select 1 from topic_names n where n.topic_id = t.id and n.norm = t.name_norm)`;
+  const lent = await tx<{ id: string; name: string; norm: string }[]>`
+    select t.id, n.name, n.norm from topics t
+    join lateral (select min(x.name) as name, x.norm from topic_names x where x.topic_id = t.id group by x.norm order by count(*) desc, length(x.norm) desc, x.norm limit 1) n on true
+    where t.id = any(${named}) and t.kind = 'concept' and t.status = 'active'
+      and not exists (select 1 from topic_names x where x.topic_id = t.id and x.norm = t.name_norm)`;
+  for (const l of lent)
+    await tx`
+      update topics t set name = ${l.name}, name_norm = ${l.norm}, updated_at = now()
+      where t.id = ${l.id} and not exists (
+        select 1 from topics o where o.kind = 'concept' and o.status = 'active' and o.name_norm = ${l.norm} and o.space_id is not distinct from t.space_id)`;
+  return gone.map((r) => r.id);
+}
+
+/**
  * `before` runs inside the removal, once the document is locked and before anything of it is deleted:
  * for whoever must keep a record of what it was (the trash keeps its files).
  */
@@ -88,6 +129,9 @@ export async function removeDocument(
           and (t.id in (select topic_id from articles where id = any(${shared}))
                or exists (select 1 from topic_evidence te join segments s on s.id = te.segment_id where te.topic_id = t.id and s.document_id = ${documentId}))`
     ).map((r) => r.id);
+    const named = (
+      await tx<{ topic_id: string }[]>`select distinct topic_id from topic_names where document_id = ${documentId}`
+    ).map((r) => r.topic_id);
     const linkedTo = (
       await tx<
         { to_topic_id: string }[]
@@ -128,9 +172,14 @@ export async function removeDocument(
         insert into removed_files (collection_id, sha256, filename, removed_by) values (${doc.collection_id}, ${v.sha256}, ${v.filename}, ${by})
         on conflict (collection_id, sha256) do update set removed_at = now(), removed_by = excluded.removed_by`;
     }
+    // The lines left out of a page are kept with the task that wrote it, some of them the document's own words.
+    await tx`
+      update tasks set result = jsonb_set(result, '{variants}', (select jsonb_agg(v #- '{claims,held_lines}') from jsonb_array_elements(result->'variants') v))
+      where kind = 'write' and key = any(${[...ownTopics, ...sharedTopics]}) and jsonb_typeof(result->'variants') = 'array' and jsonb_array_length(result->'variants') > 0`;
     // What the community said resting on it, and what people said under its pages (social/threads.ts).
     const social = await forgetSource(tx, documentId, ownTopics);
     await tx`delete from documents where id = ${documentId}`; // editions, segments, topics, pages and citations go with it
+    const forgotten = await forgetNames(tx, sharedTopics, named);
 
     await tx`
       update topics set dirty = true, updated_at = now(), dirty_reasons = dirty_reasons || ${tx.json([{ type: 'source_removed' }] as never)}
@@ -163,7 +212,8 @@ export async function removeDocument(
       ownTopics,
       social,
       shared,
-      sharedTopics,
+      sharedTopics: sharedTopics.filter((id) => !forgotten.includes(id)),
+      forgotten,
       keys: [
         ...fileKeys.filter((k) => !stillUsed.has(k)),
         ...freeMedia.flatMap((m) => [m.storage_key, ...THUMB_WIDTHS.map((w) => thumbKey(m.id, w))]),
@@ -182,7 +232,7 @@ export async function removeDocument(
   forgetSearchResults();
   for (const id of done.sharedTopics) await enqueueWrite(id);
   // Links that pointed at the pages that went: to another page of the same name, or nowhere.
-  await relink({ topicIds: done.ownTopics, articleIds: done.shared }).catch((e) =>
+  await relink({ topicIds: [...done.ownTopics, ...done.forgotten], articleIds: done.shared }).catch((e) =>
     log.warn('links not brought up to date after a removal', { document: documentId, error: errorMessage(e) }),
   );
   await dropStored(done.keys);

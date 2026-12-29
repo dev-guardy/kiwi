@@ -146,6 +146,7 @@ describe('flags of a passage', () => {
       'figure_unread',
       'from_picture',
       'from_recording',
+      'from_conversation',
     ]);
   });
 });

@@ -15,6 +15,7 @@ import {
   coverOf,
   isBanner,
   namesOnlyItsKind,
+  noteName,
   partNames,
   prominentLine,
   type Recurrence,
@@ -23,8 +24,73 @@ import {
   titleWorthReplacing,
   withItsTime,
 } from '../src/ingest/cover.ts';
-import { checkProfile, realDate } from '../src/ingest/profile-check.ts';
+import { checkProfile, plainlyDescribed, realDate } from '../src/ingest/profile-check.ts';
 import { retitleWanted } from '../src/ingest/profile-task.ts';
+
+describe('what a source without a title is said to be', () => {
+  const log = ['[09:02] mara: the pump trips again', '[10:26] teo: which one?'];
+
+  it('names no day or year the source does not have', () => {
+    expect(plainlyDescribed('#pump-room, 2026-03-26', log)).toBe('#pump-room');
+    expect(plainlyDescribed('#pump-room IRC channel, March 2026', log)).toBe('#pump-room IRC channel');
+    expect(plainlyDescribed('Log of 2026', log)).toBeUndefined();
+    expect(plainlyDescribed('#pump-room, March 2026', [...log, '3/14/26'])).toBe('#pump-room, March 2026');
+    expect(plainlyDescribed('서누리와 류도담, 2026년 12월 1일', ['[오전 9:02] …', 'KakaoTalk_20261201.txt'])).toBe(
+      '서누리와 류도담, 2026년 12월 1일',
+    );
+  });
+
+  it('names a day only as the source has it', () => {
+    expect(plainlyDescribed('#pump-room, 2026-05-11', ['5/11/26 9:02 AM - mara: it trips again'])).toBe(
+      '#pump-room, 2026-05-11',
+    );
+    expect(plainlyDescribed('#pump-room, 2026-05-11', ['pump-room-2026.log', '[05:11] mara: it trips again'])).toBe(
+      '#pump-room',
+    );
+    expect(plainlyDescribed('Mail to the tenants, 4 October 2012', ['Date: 2012-10-04 09:20'])).toBe(
+      'Mail to the tenants, 4 October 2012',
+    );
+  });
+
+  it('is no example of the instructions', () => {
+    const orders = [{ ordinal: 0, text: '| order | item | price |\n|---|---|---|\n| 1 | hinge | 4.20 |' }];
+    const read = (said: string) =>
+      checkProfile({ described_title: { v: said, c: 0.8, s: [1] } }, { segments: orders, cover: [] }).profile
+        .described_title?.value;
+    expect(read('가람 부품점 주문')).toBeUndefined();
+    expect(read('부품 주문 목록')).toBe('부품 주문 목록');
+  });
+
+  it('does not string its columns together', () => {
+    expect(plainlyDescribed('contact list of people with organisations, posts, numbers and notes', log)).toBe(
+      'contact list of people',
+    );
+    expect(plainlyDescribed('부품 재고 목록 (품목, 창고, 수량, 단가)', log)).toBe('부품 재고 목록');
+    expect(plainlyDescribed('Mara Quill with Teo Lind about the pump', log)).toBe(
+      'Mara Quill with Teo Lind about the pump',
+    );
+    expect(plainlyDescribed('store data by prefecture (Tokyo and Osaka)', log)).toBe(
+      'store data by prefecture (Tokyo and Osaka)',
+    );
+  });
+
+  it('may spell a name in the letters of the wiki', () => {
+    const chat = [
+      {
+        ordinal: 0,
+        text: '[오전 9:02] 서누리: 보일러 점검 목요일 10시로 옮김\n[오전 9:03] 류도담: 안내는 누가 하나요?',
+      },
+    ];
+    const read = (whose: string, said: string) =>
+      checkProfile(
+        { described_title: { v: said, c: 0.8, s: [1] }, stance: [{ kind: 'facts', whose, c: 0.8, s: [1] }] },
+        { segments: chat, cover: [] },
+      ).profile.described_title?.value;
+    expect(read('Seo Nuri', 'Seo Nuri and Ryu Dodam about the boiler')).toBe('Seo Nuri and Ryu Dodam about the boiler');
+    expect(read('서누리 and 류도담', '서누리 and 류도담 about the boiler')).toBe('서누리 and 류도담 about the boiler');
+    expect(read('가람관리', '가람관리 직원들의 보일러 대화')).toBeUndefined();
+  });
+});
 
 // A short analyst report: passages are shown to the model numbered from 1 (ordinal + 1).
 const passages = [
@@ -515,6 +581,60 @@ describe('a title that says only what kind of a document it is', () => {
       filename: 'a.pdf',
     }).title;
     expect(title).toBe(lines.join(' '));
+  });
+});
+
+describe('a note its writer keeps as a file', () => {
+  const choose = (filename: string) =>
+    chooseTitle({
+      modelTitle: 'How to link to notes from your notes.',
+      modelConfidence: 0.9,
+      supportingText: ['How to link to notes from your notes.'],
+      cover: [{ text: 'How to link to notes from your notes.' }],
+      hints: [],
+      filename,
+      called: noteName(filename),
+    });
+
+  it('is called what the file is, and not by its first sentence', () => {
+    expect(choose('Internal links.md')).toMatchObject({ title: 'Internal links', from: 'filename', uncertain: false });
+    expect(choose('README.md').from).toBe('model');
+    expect(retitleWanted('How to link to notes from your notes.', choose('Internal links.md'))).toBe(true);
+  });
+
+  it('is not where the name is one nobody gave', () => {
+    const named = ['Tags.md', '휴가 정하기.md', '2026-12-03 Standup.md', '会議メモ.md', 'iOS.md'];
+    expect(named.map(noteName)).toEqual(['Tags', '휴가 정하기', '2026-12-03 Standup', '会議メモ', 'iOS']);
+    for (const name of [
+      'index.md',
+      'CHANGELOG.md',
+      '2026-12-30.md',
+      'api_v2_final.md',
+      'how-we-sail.md',
+      '새 노트 2.md',
+      'Untitled 3.md',
+      '회의록.md',
+    ])
+      expect(noteName(name), name).toBeUndefined();
+  });
+});
+
+describe('a conversation', () => {
+  const choose = (describedTitle?: string) =>
+    chooseTitle({
+      modelTitle: 'sam is now known as sammy',
+      modelConfidence: 0.9,
+      supportingText: ['sam is now known as sammy'],
+      cover: [{ text: '2026-03-04', heading: 1 }, { text: 'sam is now known as sammy' }],
+      hints: ['sam is now known as sammy'],
+      untitled: true,
+      filename: 'harbour chat.txt',
+      ...(describedTitle ? { describedTitle } : {}),
+    });
+
+  it('is called by what it is, or by its file, and not by what was said first', () => {
+    expect(choose('Chat about the harbour lamps').title).toBe('Chat about the harbour lamps');
+    expect(choose().title).toBe('harbour chat');
   });
 });
 

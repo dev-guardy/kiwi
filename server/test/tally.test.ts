@@ -97,6 +97,20 @@ describe('what is counted of a column', () => {
     for (const much of ['판매', '사용']) expect(line(much), much).toMatch(/합계/);
   });
 
+  it('adds up no balance, and never what came in to what went out', () => {
+    let left = 1_000_000;
+    const rows = Array.from({ length: 200 }, (_, i) => {
+      const [way, sum] = i % 4 ? ['지출', 1200 + ((i * 37) % 90) * 10] : ['수입', 30_000 + i * 100];
+      left += way === '수입' ? sum : -sum;
+      return [`2025-${String((i % 12) + 1).padStart(2, '0')}-10`, `적요 ${i + 1}`, way, `${sum}`, `${left}`];
+    });
+    const text = tallyIn(['일자', '적요', '구분', '금액', '잔액'], rows);
+    expect(text).toMatch(/- 금액: 평균/);
+    expect(text).toMatch(/- 잔액: 평균/);
+    expect(text).toContain('금액 합계');
+    expect(text).not.toContain('잔액 합계');
+  });
+
   it('adds up no rate, no price and no number that says which', () => {
     const rows = Array.from({ length: 200 }, (_, i) => [
       `${7000 + i * 3}`,

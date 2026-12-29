@@ -38,7 +38,7 @@ export interface Line {
   figure?: Figure /** This text stands in for the picture with this hash until the picture has been read; then the reading replaces it. */;
   fallbackFor?: string;
   /** How this line was read, where that bears on how far it is to be trusted, as passage flags (parse/quality.ts). */
-  quality?: Array<'table_flattened' | 'value_missing' | 'from_recording'>;
+  quality?: Array<'table_flattened' | 'value_missing' | 'from_recording' | 'from_conversation'>;
 }
 
 /** A picture found in the file, kept as bytes in `ParsedFile.media` under its hash. */
@@ -104,6 +104,8 @@ export interface ParsedFile {
   titleHint?: string;
   /** The title a PDF's first page prints in a face of its own, all its lines together. */
   printedTitle?: string;
+  /** Messages people sent one another, or a mail without a subject: nobody gave it a title, and its first line is only what was said first. */
+  untitled?: true;
   warnings: string[];
   /** Bytes of every figure in `lines`, by hash. */
   media?: Map<string, StoredImage>;

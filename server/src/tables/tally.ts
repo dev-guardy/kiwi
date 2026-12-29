@@ -10,6 +10,7 @@
  *
  * Pure: the tables are put together from the passages (whole.ts), and the words come from the content.
  */
+import { runsOn, wayColumn } from './ledger.ts';
 import { type Cell, type Column, spelledAlike, type WholeTable } from './whole.ts';
 
 /** A table is a register from so many rows on, where they do not stand in one passage: a shorter one is written out as it is. */
@@ -97,11 +98,19 @@ export const isRegister = (t: WholeTable): boolean =>
 const shortened = (v: string) => ([...v].length > VALUE_CHARS ? `${[...v].slice(0, VALUE_CHARS).join('')}…` : v);
 export const cellOf = (v: string) => shortened(v).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 
-/** A number as people read it: thousands apart, and no more places than it needs. */
-export function figure(n: number, unit = ''): string {
+/**
+ * A number as people read it: thousands apart, and no more places than it needs. `of`: the column it is from, or adds
+ * up; it has that column's decimals then, all of them: a bill of 52,891.80 is not 52,892.
+ */
+export function figure(n: number, unit = '', of?: Pick<Column, 'places' | 'cents'>): string {
   const size = Math.abs(n);
-  const places = Number.isInteger(n) || size >= 1000 ? 0 : size >= 100 ? 1 : size >= 0.1 ? 2 : 4;
-  const said = n.toLocaleString('en-US', { maximumFractionDigits: places }).replace(/^-0$/, '0');
+  const places = of?.places ?? (Number.isInteger(n) || size >= 1000 ? 0 : size >= 100 ? 1 : size >= 0.1 ? 2 : 4);
+  const said = n
+    .toLocaleString('en-US', {
+      minimumFractionDigits: of?.cents && Math.abs(n - Math.round(n)) >= 0.005 ? 2 : 0,
+      maximumFractionDigits: places,
+    })
+    .replace(/^-0$/, '0');
   return /^[₩$€£¥]$/.test(unit) ? `${unit}${said}` : `${said}${unit}`;
 }
 const shareOf = (n: number, all: number) => `${((n / all) * 100).toFixed(1)}%`;
@@ -110,18 +119,19 @@ const YEAR = (v: Cell) => typeof v === 'number' && Number.isInteger(v) && v >= 1
 /** What a rate, a price or a mark is written with, or called: a column of these is averaged and never added up. */
 const RATE = /^(?:%|℃|°c?|점|배|도)$/i;
 const RATED =
-  /(?:단가|비율|비중|[가-힣](?:율|률)|평균|점수|평점|나이|연령|온도|기온)$|\b(?:price|rate|ratio|average|avg|mean|score|age|temperature|percent(?:age)?)$|%/i;
+  /(?:단가|비율|비중|[가-힣](?:율|률)|평균|점수|평점|나이|연령|온도|기온|[単单單][価价價]|[比率歳]率?|平均|得点|分数|分數|年[齢龄齡]|[温溫]度)$|(?<!\p{L})(?:price|rate|ratio|average|avg|mean|score|age|temperature|percent(?:age)?|(?:einzel|stück)?preis|\p{L}*quote|\p{L}*satz|anteil|durchschnitt|alter|temperatura?|prix(?:\sunitaire)?|taux|moyenne|âge|note|precio(?:\sunitario)?|tasa|promedio|edad|prezzo(?:\sunitario)?|tasso|età|preço(?:\sunitário)?|taxa|idade|цена|ставка|доля|среднее|возраст|температура|cena|wiek|fiyat|oran|yaş)$|%/iu;
 export const addsUp = (c: Read) =>
   c.column.means
     ? c.column.means === 'total'
     : !RATE.test(c.column.unit ?? '') && !RATED.test(c.name.replace(/\s*\([^)%]*\)$/, ''));
 /** A column of figures that say which and not how many, by its name ("사업 번호", "Project ID", "No."). */
 const NUMBERED =
-  /(?:번호|코드|순번|연번|식별자|등급|순위|차수|면수|페이지|(?:^|[^a-z])(?:id|no\.?|nr\.?|number|code|zip|key|index|rank|level|page))$|^#$/i;
+  /(?:번호|코드|순번|연번|식별자|등급|순위|차수|면수|페이지|番号|编号|編號|コード|代码|代碼|序号|序號|排名|順位|(?:^|[^a-z])(?:id|no\.?|nr\.?|number|code|zip|key|index|rank|level|page))$|^#$/i;
 /** What says which one and not how many: the third month, the second round, the fifth floor. */
-const IN_ORDER = /^(?:월|분기|차|호|위|번|등급|학년|층|쪽)$/;
+const IN_ORDER = /^(?:월|분기|차|호|위|번|등급|학년|층|쪽|月|季度?|四半期|号|號|位|番|階|楼|頁|页|年生)$/;
 /** What things are counted and measured in, where a column is named by it alone. */
-const COUNTED = /^(?:명|인|개|건|회|대|원|권|부|매|장|점|세|일|분|초|시간|년|kg|km|cm|mm|m|g|t|l)$/i;
+const COUNTED =
+  /^(?:명|인|개|건|회|대|원|권|부|매|장|점|세|일|분|초|시간|년|[人名件個个回次台元円枚本冊册部歳岁日分秒年]|kg|km|cm|mm|m|g|t|l)$/i;
 /** From here on up a few numbers that follow one another are no amounts: buildings 101 to 106, rooms 301 to 304. */
 const BAND_FROM = 100;
 /**
@@ -252,10 +262,10 @@ function eachOnce(t: WholeTable, columns: Read[]): Read[] {
   return columns.filter((c, i) => !c.counts.length || !columns.slice(0, i).some((b) => same(b, c)));
 }
 
-function amountLine(t: WholeTable, c: Read, w: TallyWords, by: Read | undefined): string[] {
+function amountLine(t: WholeTable, c: Read, w: TallyWords, by: Read | undefined, comesTo: boolean): string[] {
   const held = t.rows.flatMap((r, i) => (typeof r[c.at] === 'number' ? [{ v: r[c.at] as number, i }] : []));
   const unit = c.column.unit ?? '';
-  if (c.counts.length === 1) return [`${figure(held[0]!.v, unit)} (${w.rowsOf(held.length)})`];
+  if (c.counts.length === 1) return [`${figure(held[0]!.v, unit, c.column)} (${w.rowsOf(held.length)})`];
   const sum = held.reduce((n, x) => n + x.v, 0);
   let [least, most] = [held[0]!.v, held[0]!.v];
   for (const { v } of held) {
@@ -269,15 +279,15 @@ function amountLine(t: WholeTable, c: Read, w: TallyWords, by: Read | undefined)
     return names.length ? ` (${names.map(cellOf).join(', ')})` : '';
   };
   return [
-    ...(addsUp(c) ? [`${w.sum} ${figure(sum, unit)}`] : []),
-    `${w.average} ${figure(sum / held.length, unit)}`,
-    `${w.least} ${figure(least, unit)}${whose(least)}`,
-    `${w.most} ${figure(most, unit)}${whose(most)}`,
+    ...(comesTo ? [`${w.sum} ${figure(sum, unit, c.column)}`] : []),
+    `${w.average} ${figure(sum / held.length, unit, c.column.cents ? c.column : undefined)}`,
+    `${w.least} ${figure(least, unit, c.column)}${whose(least)}`,
+    `${w.most} ${figure(most, unit, c.column)}${whose(most)}`,
     ...(c.counts.length <= VALUES_TOLD && c.counts.length * 4 <= held.length
       ? [
           `${w.values}: ${[...c.counts]
             .sort((a, b) => Number(a[0]) - Number(b[0]))
-            .map(([v, n]) => `${figure(Number(v), unit)} (${figure(n)})`)
+            .map(([v, n]) => `${figure(Number(v), unit, c.column)} (${figure(n)})`)
             .join(', ')}`,
         ]
       : []),
@@ -312,7 +322,7 @@ function dayLine(t: WholeTable, c: Read, w: TallyWords): string[] {
 }
 
 /** The entries of each kind, with what their amounts come to, as a table. */
-function breakdown(t: WholeTable, c: Read, amounts: Read[], w: TallyWords): string[] {
+function breakdown(t: WholeTable, c: Read, amounts: Read[], adds: (c: Read) => boolean, w: TallyWords): string[] {
   const of = new Map<string, { n: number; sums: number[]; held: number[] }>();
   for (const r of t.rows) {
     const kind = said(r[c.at] ?? null);
@@ -331,14 +341,15 @@ function breakdown(t: WholeTable, c: Read, amounts: Read[], w: TallyWords): stri
     const unit = a.column.unit ?? '';
     const average = {
       head: `${a.name} ${w.average}`,
-      of: (x: { sums: number[]; held: number[] }) => (x.held[k] ? figure(x.sums[k]! / x.held[k]!, unit) : ''),
+      of: (x: { sums: number[]; held: number[] }) =>
+        x.held[k] ? figure(x.sums[k]! / x.held[k]!, unit, a.column.cents ? a.column : undefined) : '',
     };
-    return !addsUp(a)
+    return !adds(a)
       ? [average]
       : [
           {
             head: `${a.name} ${w.sum}`,
-            of: (x: { sums: number[]; held: number[] }) => (x.held[k] ? figure(x.sums[k]!, unit) : ''),
+            of: (x: { sums: number[]; held: number[] }) => (x.held[k] ? figure(x.sums[k]!, unit, a.column) : ''),
           },
           average,
         ];
@@ -365,6 +376,8 @@ export function tallyOf(t: WholeTable, around: string[], w: TallyWords): string 
     kinds.filter((c) => c.counts.length > 1 && c.counts.length <= KINDS_TABLED && filled(c)).slice(0, BREAKDOWNS_MOST),
   );
   const by = naming(columns, t.rows.length);
+  const adds = (c: Read) => addsUp(c) && !runsOn(t, c, amounts);
+  const way = wayColumn(columns);
   const line = (c: Read): string => {
     const alike = c.is === 'kind' ? spelledAlike(c.counts.map(([v]) => v)) : [];
     const rest = [
@@ -373,7 +386,9 @@ export function tallyOf(t: WholeTable, around: string[], w: TallyWords): string 
     ];
     const told = (() => {
       if (!c.counts.length) return [];
-      if (c.is === 'amount') return amountLine(t, c, w, by);
+      // What came in and what went out are no sum of anything, unless one of them is written with a minus.
+      if (c.is === 'amount')
+        return amountLine(t, c, w, by, adds(c) && !(way && c.counts.every(([v]) => Number(v) >= 0)));
       if (c.is === 'day') return dayLine(t, c, w);
       if (c.is === 'name') return [w.distinct(c.counts.length)];
       if (tabled.has(c)) return [w.kinds(c.counts.length)];
@@ -400,7 +415,7 @@ export function tallyOf(t: WholeTable, around: string[], w: TallyWords): string 
     w.columns(all.map((c) => c.name)),
     '',
     ...columns.map(line),
-    ...[...tabled].flatMap((c) => ['', ...breakdown(t, c, amounts, w)]),
+    ...[...tabled].flatMap((c) => ['', ...breakdown(t, c, amounts, adds, w)]),
     ...(t.totals.length ? ['', w.totals, ...t.totals.slice(0, 6)] : []),
     '',
     w.examples,

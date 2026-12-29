@@ -76,7 +76,7 @@ export const FLAGS: PassageFlag[] = [
   'from_recording',
 ];
 /** A flag that says the passage may be wrong, rather than only how it was read. */
-export const isProblem = (f: PassageFlag) => f !== 'from_picture' && f !== 'from_recording';
+export const isProblem = (f: PassageFlag) => !f.startsWith('from_');
 export const flagName = (t: Translate, f: PassageFlag) => t(`flag.${f}` as Key);
 export const flagWhy = (t: Translate, f: PassageFlag) => t(`flag.${f}.why` as Key);
 

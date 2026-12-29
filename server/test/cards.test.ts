@@ -48,10 +48,10 @@ describe('a calendar', () => {
     expect(read).toEqual({
       title: 'Harbour works',
       rows: [
-        '| 일정 | 날짜 | 시간 | 반복 | 주최 | 참석 | 상태 | 내용 |',
-        '| Safety round | 2026-01-06 | 09:00–09:30 (Europe/Oslo) | 매주, 화요일, 2026-06-30까지 |  |  | 취소 |  |',
-        '| Crane inspection, quay 4 | 2026-03-14 | 09:00–10:30 (Europe/Oslo) |  | Holm, Ida | Per Lund, siv@example.test |  | Bring the certificates. Out of use until the inspector has signed. |',
-        '| Quay 2 closed | 2026-04-01 – 2026-04-03 |  |  |  |  |  |  |',
+        '| 일정 | 날짜 | 시간 | 주최 | 참석 | 내용 |',
+        '| Safety round (취소) | 매주 화요일, 2026-01-06부터 2026-06-30까지 | 09:00–09:30 (Europe/Oslo) |  |  |  |',
+        '| Crane inspection, quay 4 | 2026-03-14 | 09:00–10:30 (Europe/Oslo) | Holm, Ida | Per Lund, siv@example.test | Bring the certificates. Out of use until the inspector has signed. |',
+        '| Quay 2 closed | 2026-04-01 – 2026-04-03 |  |  |  |  |',
       ],
     });
   });

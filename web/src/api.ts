@@ -1146,7 +1146,8 @@ export type PassageFlag =
   | 'order_uncertain'
   | 'figure_unread'
   | 'from_picture'
-  | 'from_recording';
+  | 'from_recording'
+  | 'from_conversation';
 
 /** A value as shown: what the source says, what a person set, and which is in force (ingest/identity.ts). */
 export interface Valued<T> {

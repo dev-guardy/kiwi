@@ -232,4 +232,69 @@ describe('alignedTables', () => {
     expect(tables[0]!.at(-1)).toBe('| 자원봉사 | 19 | 20 | 21 |');
     expect(rest).toEqual(['문을', '여는', '시간은', '9시부터']);
   });
+
+  it('reads a statement whose labels are led to their figures by dots, with the sign of its currency set apart', () => {
+    const two = [300, 360];
+    const led = (y: number, label: string, figures: string[]) => [
+      from(40, label, y),
+      from(40 + width(label) + 4, '. . . . . . . . . . . .', y),
+      ...figures.map((f, i) => to(two[i]!, f, y)),
+    ];
+    const { tables, rest } = read([
+      from(40, 'Earnings of the harbour company by its lines of work, in thousands, as the board was told', 730),
+      ...row(700, '', two, ['2023', '2022']),
+      ...led(686, 'Ferries', ['$ 5,428', '$ (30)']),
+      ...led(672, 'Warehouses and cranes', ['9,567', '6,484']),
+      ...led(658, 'Fuel', ['5,087', '5,946']),
+    ]);
+    expect(tables).toEqual([
+      [
+        '| | 2023 | 2022 |',
+        '| Ferries | $5,428 | $(30) |',
+        '| Warehouses and cranes | 9,567 | 6,484 |',
+        '| Fuel | 5,087 | 5,946 |',
+      ],
+    ]);
+    expect(rest).toEqual(['Earnings of the harbour company by its lines of work, in thousands, as the board was told']);
+  });
+
+  it('keeps thousands set apart by a space in one cell', () => {
+    const three = [200, 260, 320];
+    const { tables } = read([
+      ...row(700, 'Region', three, ['2019', '2020', '2021']),
+      ...row(686, 'North', three, ['1 612.4', '1 817.0', '2 307.2']),
+      ...row(672, 'South', three, ['544.8', '650.6', '1 012.5']),
+    ]);
+    expect(tables[0]!.slice(1)).toEqual([
+      '| North | 1 612.4 | 1 817.0 | 2 307.2 |',
+      '| South | 544.8 | 650.6 | 1 012.5 |',
+    ]);
+  });
+
+  it('takes no sentence over a table for its head, nor the end of a bracket for a figure', () => {
+    const two = [260, 320];
+    const { tables, rest } = read([
+      from(40, 'Delivery', 720),
+      from(200, 'The lamp will be kept in stock until at least the end of the year after next', 720),
+      ...row(700, 'Price', two, ['1GB', '$45']),
+      ...row(686, '', two, ['2GB', '$77.50']),
+      ...row(672, '', two, ['4GB', '$110']),
+    ]);
+    expect(tables.flat().join(' ')).not.toMatch(/lamp/);
+    expect(rest.join(' ')).toMatch(/The lamp will be kept in stock until/);
+    const led = read([
+      ...row(700, 'Share', two, ['Ann', 'Ben']),
+      ...row(686, 'Rent', two, ['1,000', '1,000']),
+      ...row(672, 'Food (1/6 of', two, ['', '']),
+      ...row(658, '$6,000)', two, ['900', '950']),
+      ...row(644, 'Fares', two, ['120', '80']),
+      ...row(630, 'Total', two, ['2,020', '2,030']),
+    ]);
+    expect(led.tables[0]!.slice(2)).toEqual([
+      '| Food (1/6 of |',
+      '| $6,000) | 900 | 950 |',
+      '| Fares | 120 | 80 |',
+      '| Total | 2,020 | 2,030 |',
+    ]);
+  });
 });

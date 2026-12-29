@@ -143,6 +143,7 @@ export async function verify(
     const e = ev[n - 1];
     return e && { id: e.id, label: e.label, text: e.text, shown: e.shown };
   };
+  const shownAll = ev.flatMap((_, i) => passage(i + 1) ?? []);
   const idsOf = (ns: number[]) => ns.map((n) => ev[n - 1]?.id).filter((x): x is string => !!x);
   // What code says of a line's numbers before the model reads it: the model is not asked to compare digits.
   const docFacts = (id: string) => {
@@ -152,7 +153,9 @@ export async function verify(
   const numbersOf = (text: string, ids: string[]) => {
     const cited = ids.flatMap((id) => {
       const e = byId.get(id);
-      return e ? [{ id, document_id: e.document_id, text: numberSource(e), untrusted: e.untrusted }] : [];
+      return e
+        ? [{ id, document_id: e.document_id, text: numberSource(e), untrusted: e.untrusted, comma: e.comma }]
+        : [];
     });
     const apart = isTableRow(text)
       ? []
@@ -210,7 +213,7 @@ export async function verify(
 
   /** The line with the citations words were quoted from, and those words; null when none was quoted from. */
   const quoted = (text: string, v: Verdict): { text: string; quotes: Quote[] } | null => {
-    const cites = citedIds(text);
+    let cites = citedIds(text);
     let quotes = validQuotes(
       v.quotes,
       new Set(cites),
@@ -224,7 +227,15 @@ export async function verify(
       const passages = cites.flatMap((id) => {
         const e = byId.get(id);
         return e
-          ? [{ id, text: e.text, counted: e.untrusted ? undefined : e.counted, about: docFacts(e.document_id) }]
+          ? [
+              {
+                id,
+                text: e.text,
+                counted: e.untrusted ? undefined : e.counted,
+                about: docFacts(e.document_id),
+                comma: e.comma,
+              },
+            ]
           : [];
       });
       quotes =
@@ -237,6 +248,13 @@ export async function verify(
         [];
     }
     if (quotes.length === 0) quotes = quotedApart(v, new Set(cites));
+    // Its words stand in a passage the line does not cite: it rests on that one, whatever number the verifier gave it.
+    let moved = false;
+    if (quotes.length === 0) {
+      quotes = validQuotes(v.quotes, new Set(byId.keys()), passage, shownAll);
+      moved = quotes.length > 0;
+      if (moved) cites = [...new Set([...cites, ...quotes.map((q) => q.segment_id)])];
+    }
     const kept = cites.filter((id) => quotes.some((q) => q.segment_id === id));
     if (kept.length === 0) return null;
     // A citation the verifier quoted nothing from still stands for a figure of the line that only it
@@ -245,7 +263,7 @@ export async function verify(
     const asPassages = (ids: string[]): CitedPassage[] =>
       ids.flatMap((id) => {
         const e = byId.get(id);
-        return e ? [{ id, document_id: e.document_id, text: numberSource(e) }] : [];
+        return e ? [{ id, document_id: e.document_id, text: numberSource(e), comma: e.comma }] : [];
       });
     const unheld = (ids: string[]) => {
       const p = asPassages(ids);
@@ -269,7 +287,7 @@ export async function verify(
     }
     kept.sort((a, b) => cites.indexOf(a) - cites.indexOf(b));
     stats.cites_unquoted += cites.length - kept.length;
-    return { text: kept.length === cites.length ? text : setCites(text, kept), quotes };
+    return { text: !moved && kept.length === cites.length ? text : setCites(text, kept), quotes };
   };
   const keep = (text: string, v: Verdict, quotes: Quote[]) => {
     const key = lineKey(text);

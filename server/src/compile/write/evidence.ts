@@ -20,7 +20,11 @@ import { tableFacts } from '../../tables/facts.ts';
 import { columnsOfTally, isTallyText } from '../../tables/tally.ts';
 import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
 import { localDay } from '../../util/day.ts';
+import { yearsElsewhere } from '../../util/months.ts';
+import { decimalComma } from '../../util/notation.ts';
 import { normName } from '../../util/text.ts';
+import { notOurs } from '../../util/tongue.ts';
+import { listsWorks, unlessMost } from '../aside.ts';
 import { overviewEvidence, pagePassage } from '../context.ts';
 import { citedIds } from '../markup.ts';
 import type { Memo } from '../memo.ts';
@@ -49,6 +53,13 @@ const isDeck = (d: Pick<DocInfo, 'format' | 'unit'> | undefined): boolean =>
 export const numberSource = (e: Pick<Ev, 'label' | 'text' | 'counted' | 'untrusted'>): string =>
   isFigureText(e.text) ? e.text : `${e.label.replace(/\s\(\d+\/\d+\)$/, '')}\n${e.text}${countedOf(e)}`;
 
+/** Each passage with the way its source writes its numbers, where that is not the page's: a table alone does not say it. */
+export function withNotation(ev: Ev[]): Ev[] {
+  const whole = new Map<string, string>();
+  for (const e of ev) whole.set(e.document_id, `${whole.get(e.document_id) ?? ''}${e.text}\n`);
+  return ev.map((e) => (decimalComma(e.text, whole.get(e.document_id)) ? { ...e, comma: true } : e));
+}
+
 /** What the tables of a passage come to, where they were read reliably. */
 const countedOf = (e: Pick<Ev, 'counted' | 'untrusted'>): string => (e.counted && !e.untrusted ? `\n${e.counted}` : '');
 
@@ -74,6 +85,9 @@ export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
           ...r,
           ...(kept.has(r.id) ? { title: '', rule_no: null, issuer: null, kept: r.title } : {}),
           ...(profile ? { profile } : {}),
+          ...(read?.languages?.value.length && !read.languages.value.some((l) => l.startsWith(config.contentLang))
+            ? { foreign: true as const }
+            : {}),
           ...(year ? { said_in: year } : {}),
           ...(read && !kept.has(r.id) && tellsItsTime(read) ? { tells_its_time: true as const } : {}),
         },
@@ -351,6 +365,8 @@ export async function docEvidence(
   blocks: Array<{ title: string; labels: string[] }>;
   loose: string[];
   full: boolean;
+  /** Whether no other page is written from the document and the plan told no parts of it apart. */
+  whole: boolean;
   pages: Array<{ title: string; labels: string[] }>;
 }> {
   const rows = await sql<SegRow[]>`
@@ -391,9 +407,12 @@ export async function docEvidence(
       written.map((p) => p.passage),
     ),
   );
-  const ev = rows.filter((r) => chosen.has(r.id));
+  // The works it cites are told of on no page (aside.ts).
+  const works = unlessMost(new Set(rows.filter((r) => listsWorks(r.text)).map((r) => r.id)), rows);
+  const ev = rows.filter((r) => chosen.has(r.id) && !works.has(r.id));
   // The blocks the planner left to the overview (page-rule.ts), each to be a part of it under its own title.
-  const label = new Map(ev.map((r) => [r.id, r.label]));
+  const every = rows.map((r) => r.label);
+  const label = new Map(ev.map((r) => [r.id, namesNothing(r.label, every) ? '' : r.label]));
   const blocks = (
     await heldBlocks(
       topic.document_id ?? '',
@@ -419,9 +438,9 @@ export async function docEvidence(
   const owed = new Set(full ? holds : []);
   // Held passages the planner put in no block have no name of their own: the writer is told of them all the same.
   const inBlock = new Set(blocks.flatMap((b) => b.segments));
-  const loose = [...new Set(ev.filter((r) => owed.has(r.id) && !inBlock.has(r.id)).map((r) => r.label))].filter(
-    Boolean,
-  );
+  const loose = [
+    ...new Set(ev.filter((r) => owed.has(r.id) && !inBlock.has(r.id)).map((r) => label.get(r.id) ?? '')),
+  ].filter(Boolean);
   // The overview owes each page a mention, resting on that page's passage (a coverage group of its own).
   const shownPages = written.filter((p) => chosen.has(p.passage));
   const groupOf = new Map(shownPages.map((p) => [p.passage, `${PAGE_GROUP}${p.id}`]));
@@ -432,6 +451,7 @@ export async function docEvidence(
     blocks: blocks.map((b) => ({ title: b.title, labels: b.labels })),
     loose,
     full,
+    whole: full && owed.size > 0 && written.length === 0 && blocks.length <= 1,
     pages: shownPages.map((p) => ({ title: p.name, labels: [label.get(p.passage) ?? ''].filter(Boolean) })),
   };
 }
@@ -558,8 +578,10 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
     const year = yearOf(e, docs);
+    const years = yearsElsewhere(e.shown);
     const notes = [
       year ? prompts.evidence.saidIn(year) : '',
+      years.length ? prompts.evidence.years(years) : '',
       loose ? looseNote : '',
       e.untrusted ? prompts.evidence.untrusted : '',
       e.heard ? prompts.evidence.heard : '',
@@ -579,5 +601,7 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
     return year ? [{ mark: `S${i + 1}`, year }] : [];
   });
   if (past.length) out.push(prompts.evidence.past(past));
+  const foreign = ev.flatMap((e, i) => (docs.get(e.document_id)?.foreign || notOurs(e.shown) ? [`S${i + 1}`] : []));
+  if (foreign.length) out.push(prompts.evidence.foreign(foreign.join(', ')));
   return out.join('\n\n');
 }

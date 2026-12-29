@@ -128,21 +128,18 @@ function whenOf(part: Part, zone: string): { day: string; time: string; at: numb
   };
 }
 
-/** How often it comes again: "weekly, TU, until 2026-06-30". */
-function againOf(rule: string): string {
+/** When one that comes again does: "every week on Tuesday, from 2026-01-06 until 2026-06-30". */
+function againOf(rule: string, from: string): string {
   const r = Object.fromEntries(rule.split(';').map((p) => p.split('=') as [string, string]));
   const w = words.parse.cards;
   const until = /^(\d{4})(\d\d)(\d\d)/.exec(r.UNTIL ?? '');
-  return [
-    w.every(r.FREQ ?? '', Number(r.INTERVAL ?? 1) || 1),
-    r.BYDAY?.split(',')
-      .map((d) => w.weekday(d))
-      .join(', '),
-    until && w.until(until.slice(1).join('-')),
-    r.COUNT && w.times(Number(r.COUNT)),
-  ]
-    .filter(Boolean)
-    .join(', ');
+  return w.again({
+    every: w.every(r.FREQ ?? '', Number(r.INTERVAL ?? 1) || 1),
+    on: (r.BYDAY ? r.BYDAY.split(',').map((d) => w.weekday(d)) : []).join(', '),
+    from,
+    ...(until ? { until: until.slice(1).join('-') } : {}),
+    ...(r.COUNT ? { times: Number(r.COUNT) } : {}),
+  });
 }
 
 /** The columns that say something, and the rows. */
@@ -174,14 +171,13 @@ export async function parseCalendar(data: Uint8Array): Promise<ParsedFile> {
       return {
         at: when?.at ?? Number.POSITIVE_INFINITY,
         cells: [
-          said('SUMMARY') || w.untitled,
-          when?.day ?? '',
+          // One called off is told so where its name is: a row is read by the name in it.
+          `${said('SUMMARY') || w.untitled}${said('STATUS').toUpperCase() === 'CANCELLED' ? ` (${w.cancelled})` : ''}`,
+          when && all('RRULE')[0] ? againOf(all('RRULE')[0]!.value, when.day) : (when?.day ?? ''),
           when?.time ?? '',
-          all('RRULE')[0] ? againOf(all('RRULE')[0]!.value) : '',
           said('LOCATION'),
           all('ORGANIZER').map(person).join(', '),
           all('ATTENDEE').map(person).join(', '),
-          said('STATUS').toUpperCase() === 'CANCELLED' ? w.cancelled : '',
           said('DESCRIPTION').replace(/<[^>]{1,200}>/g, ' '),
         ],
       };

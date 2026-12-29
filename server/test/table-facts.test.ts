@@ -4,6 +4,8 @@ import { countedSupport, rowSupport, tableSupport } from '../src/compile/claims.
 import { missingFigures } from '../src/compile/numbers.ts';
 import { words } from '../src/content/index.ts';
 import { factLines, tableFacts } from '../src/tables/facts.ts';
+import { asRows } from '../src/tables/reckon.ts';
+import { figure } from '../src/tables/tally.ts';
 
 const table = (...rows: string[]) => rows.map((r) => `| ${r} |`).join('\n');
 const facts = (text: string, label = '본문') => tableFacts({ label, text }, words.parse.facts);
@@ -40,6 +42,84 @@ describe('the facts of a table', () => {
   it('counts the kinds, and the losses', () => {
     expect(told).toContain('지역: 2가지 — 동부 3, 서부 3');
     expect(told).toContain('손익: 최대 420 (새벽점), 최소 -236 (나래점), 0보다 작은 값 3행');
+  });
+
+  it('gives sums of money to the cent, and other figures as exactly as they are written', () => {
+    const bills = facts(
+      table(
+        '거래처 | 분류 | 금액 | 무게',
+        '가람 | 임차 | $12,500.00 | 6.6 kg',
+        '나래 | 임차 | $12,750.00 | 65.986 kg',
+        '다온 | 수도 | $1,348.70 | 5.885 kg',
+        '라온 | 수도 | $1,402.10 | 4 kg',
+        '바람 | 수선 | $3,975.50 | 1 kg',
+        '새벽 | 수선 | $86.40 | 2 kg',
+        '합계 | | $32,062.70 | 85.471 kg',
+      ),
+    )!;
+    expect(bills).toContain('금액: 최대 $12,750 (나래), 최소 $86.40 (새벽)');
+    expect(figure(52891.8, '€', { places: 2, cents: true })).toBe('€52,891.80');
+    expect(figure(4407.65, '€')).toBe('€4,408');
+    expect(bills).toContain('무게: 최대 65.986kg (나래)');
+    expect(asRows({ columns: ['합계', '건수'], rows: [[52891.8, 12]], total: 1 }, true)).toContain(
+      '| 52,891.80 | 12 |',
+    );
+    expect(asRows({ columns: ['평균'], rows: [[5.5]], total: 1 })).toContain('| 5.5 |');
+  });
+
+  it('adds up the money of a ledger whose author did not, in all and by kind', () => {
+    const rows = [
+      '임차 | 2025-01-01 | 12,500.00',
+      '전기 | 2025-01-15 | 1,348.75',
+      '청소 | 2025-01-31 | 2,150.00',
+      '임차 | 2025-02-01 | 12,750.00',
+      '전기 | 2025-02-15 | 1,402.10',
+      '청소 | 2025-02-28 | 1,900.00',
+    ];
+    const told = facts(table('항목 | 일자 | 금액', ...rows))!;
+    expect(told).toContain('금액: 최대 12,750 (');
+    expect(told).toContain('합계 32,050.85');
+    expect(told).toContain('항목별 금액 합: 임차 25,250 > 청소 4,050 > 전기 2,750.85');
+  });
+
+  it('never adds what came in to what went out', () => {
+    const rows = [
+      '회비 | 2025-01-02 | 수입 | 300,000원',
+      '간식 | 2025-01-09 | 지출 | 45,500원',
+      '인쇄 | 2025-01-20 | 지출 | 120,000원',
+      '회비 | 2025-02-03 | 수입 | 310,000원',
+      '대관 | 2025-02-11 | 지출 | 200,000원',
+      '간식 | 2025-02-27 | 지출 | 38,200원',
+    ];
+    const told = facts(table('내용 | 일자 | 구분 | 금액', ...rows))!;
+    expect(told).not.toContain('합계');
+    expect(told).toContain('구분별 금액 합: 수입 610,000원 > 지출 403,700원');
+  });
+
+  it('adds up no balance, no reading of a meter and no length', () => {
+    const balance = [
+      '회비 | 2025-01-02 | 300.00 | 1,300.00',
+      '간식 | 2025-01-09 | -45.50 | 1,254.50',
+      '인쇄 | 2025-01-20 | -120.00 | 1,134.50',
+      '회비 | 2025-02-03 | 310.00 | 1,444.50',
+      '대관 | 2025-02-11 | -200.00 | 1,244.50',
+      '간식 | 2025-02-27 | -38.20 | 1,206.30',
+    ];
+    const told = facts(table('내용 | 일자 | 입출금 | 잔액', ...balance))!;
+    expect(told).toContain('합계 206.30');
+    expect(told.match(/합계/g)).toHaveLength(1);
+    const meter = ['가', '나', '다', '라', '마'].map(
+      (n, i) => `${n}동 점검 | 2025-0${i + 1}-01 | ${1200 + i * i * 37}.50`,
+    );
+    expect(facts(table('점검 | 일자 | 요금 지침', ...meter)) ?? '').not.toContain('합계');
+    const bridges = [
+      '가람교 | 1998-04-05 | 1,991 m',
+      '나래교 | 2004-12-16 | 2,460 m',
+      '다온교 | 2002-09-20 | 475 m',
+      '라온교 | 1998-03-29 | 17,185 m',
+      '바람교 | 2016-07-01 | 2,682 m',
+    ];
+    expect(facts(table('다리 | 개통 | 길이', ...bridges))).not.toContain('합계');
   });
 
   it('calls no telephone number of its source the largest', () => {

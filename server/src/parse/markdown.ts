@@ -242,10 +242,12 @@ export async function parseMarkdown(data: Uint8Array): Promise<ParsedFile> {
     said(html).replace(/(<img src=")data:,(\d+)(?=")/g, (_m, tag: string, n: string) => tag + pictures[Number(n)]),
     { ordinal: '.' },
   );
+  // Several headings of the first order, and none at the top, are the parts of a note.
+  const titled = r.lines[0]?.heading === 1 || r.lines.filter((l) => l.heading === 1).length === 1;
   return {
     format: 'md',
     lines: [...(fields?.lines ?? []), ...r.lines],
-    titleHint: fields?.title ?? r.titleHint,
+    titleHint: fields?.title ?? (titled ? r.titleHint : undefined),
     ...warningsOf(r),
   };
 }

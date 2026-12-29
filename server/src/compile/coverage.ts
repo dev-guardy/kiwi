@@ -11,7 +11,8 @@
  *   rows      of those lines, the rows of tables;
  *   figures   of their figures a reader acts on (an amount, a period, a rate), those the citing lines state.
  *
- * What is about the document itself (its cover, notices, contacts: the memo's `aside` and the plan's) is
+ * Messages people wrote one another (parse/chat.ts) are owed what they came to: each of their passages is one line,
+ * carried where a page cites it. What is about the document itself (its cover, notices, contacts: the memo's `aside` and the plan's) is
  * owed a mention at most and is counted apart.
  *
  * The measure is kept for every document (document_coverage) and is never a run that is over. Whatever
@@ -41,11 +42,13 @@ import { getSetting } from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND, budgetState, collectionOf, enqueueWrite } from '../tasks/schedule.ts';
 import { log } from '../util/log.ts';
+import { ASIDE_VERSION } from './aside.ts';
 import { confirmedAside } from './memo.ts';
 import { ASIDE_CONFIRMED_SINCE, PAGE_RULE_VERSION } from './page-rule.ts';
 import { overviewHold } from './plan.ts';
 import { KIND_VERSION, PROMPT_VERSION } from './prompts.ts';
 import { oversizedPages, replan } from './replan.ts';
+import { messagesOnly } from './trust.ts';
 import { linesCarried } from './write/carried.ts';
 
 export interface Counts {
@@ -108,7 +111,7 @@ export function together(docs: Counts[]): Counts {
  * for a passage, the text of every published line that cites it, and `shown` says a page shows it whole. Pure.
  */
 export function coverageOf(
-  passages: Array<{ id: string; text: string; aside: boolean }>,
+  passages: Array<{ id: string; text: string; aside: boolean; talk?: boolean }>,
   citing: (id: string) => string | undefined,
   shown: (id: string) => boolean,
 ): Counts & { each: PassageCarried[] } {
@@ -123,6 +126,14 @@ export function coverageOf(
     const said = citing(p.id);
     const whole = shown(p.id);
     if (said !== undefined || whole) out.cited++;
+    // Messages people wrote one another are owed what they came to, as one thing said.
+    if (p.talk) {
+      const carried = said !== undefined || whole ? 1 : 0;
+      out.lines++;
+      out.carried += carried;
+      each.push({ id: p.id, lines: 1, carried });
+      continue;
+    }
     // A passage shown whole is carried word for word.
     const c = linesCarried(p.text, whole ? p.text : (said ?? ''));
     out.lines += c.lines;
@@ -173,6 +184,7 @@ interface Passage {
   text: string;
   tokens: number;
   aside: boolean;
+  talk: boolean;
 }
 
 export interface Measured extends Counts {
@@ -197,7 +209,7 @@ export async function measure(documentIds: string[]): Promise<Measured[]> {
            (select count(*) from topics t where t.kind = 'section' and t.status = 'active' and t.document_id = d.id)::int as pages
     from documents d left join document_coverage c on c.document_id = d.id where d.id = any(${ids})`;
   const oversized = await oversizedPages(ids);
-  const rows = await sql<Omit<Passage, 'aside'>[]>`
+  const rows = await sql<Omit<Passage, 'aside' | 'talk'>[]>`
     select d.id as document_id, s.id, vs.label, s.text, s.tokens
     from documents d join version_segments vs on vs.version_id = d.current_version_id join segments s on s.id = vs.segment_id
     where d.id = any(${ids}) and s.material order by d.id, vs.ordinal`;
@@ -206,16 +218,21 @@ export async function measure(documentIds: string[]): Promise<Measured[]> {
   for (const set of (await confirmedAside(ids)).values()) for (const id of set) aside.add(id);
   for (const p of await sql<{ segments: string[] }[]>`
     select segments from (
-      select distinct on (document_id, lower(title)) segments, why, rule from plan_decisions
+      select distinct on (document_id, lower(title)) document_id, segments, why, rule from plan_decisions
       where document_id = any(${ids}) order by document_id, lower(title), created_at desc
-    ) latest where why = 'aside' and rule >= ${ASIDE_CONFIRMED_SINCE}`)
+    ) latest where why = 'aside' and rule >= ${ASIDE_CONFIRMED_SINCE}
+      -- A memo confirmed under the current instructions says so itself (page-rule.ts, asideSegments).
+      and not exists (select 1 from documents d join document_memos m on m.version_id = d.current_version_id
+                      where d.id = latest.document_id and m.status = 'done' and m.stats->>'aside_checked' = ${ASIDE_VERSION})`)
     for (const id of p.segments) aside.add(id);
   // Whoever a list of people names is looked up: a page owes nothing of their lines (people/listed.ts).
   const lists = await listedIn(rows.map((r) => r.id));
+  const talk = await messagesOnly(rows.map((r) => r.id));
   const passages: Passage[] = rows.map((r) => ({
     ...r,
     text: withoutListed(r.text, lists.get(r.id)?.people),
     aside: aside.has(r.id),
+    talk: talk.has(r.id),
   }));
   const current = new Set(passages.map((p) => p.id));
 

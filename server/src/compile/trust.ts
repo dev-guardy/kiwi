@@ -23,6 +23,10 @@ export const untrustedNumbers = (segmentIds: string[]): Promise<Set<string>> => 
 export const heardOnly = (segmentIds: string[]): Promise<Set<string>> =>
   flagged(segmentIds, new Set(['from_recording']));
 
+/** Of these segments, those that are messages people wrote one another: a page tells what they came to, and not each of them. */
+export const messagesOnly = (segmentIds: string[]): Promise<Set<string>> =>
+  flagged(segmentIds, new Set(['from_conversation']));
+
 async function flagged(segmentIds: string[], flags: ReadonlySet<PassageFlag>): Promise<Set<string>> {
   if (segmentIds.length === 0) return new Set();
   const [table] = await sql<{ here: boolean }[]>`select to_regclass('public.passage_quality') is not null as here`;

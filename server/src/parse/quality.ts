@@ -20,6 +20,7 @@
  *   informational
  *     from_picture     transcribed by the vision model from a picture of the page
  *     from_recording   what was said in a recording, as a transcription service heard it: names and numbers may be misheard
+ *     from_conversation messages people wrote one another (parse/chat.ts): what one of them says is theirs, and no rule
  *
  * The names are an interface (compile/ and the claims check read them): add, never rename.
  */
@@ -34,6 +35,7 @@ export const PASSAGE_FLAGS = [
   'figure_unread',
   'from_picture',
   'from_recording',
+  'from_conversation',
 ] as const;
 export type PassageFlag = (typeof PASSAGE_FLAGS)[number];
 

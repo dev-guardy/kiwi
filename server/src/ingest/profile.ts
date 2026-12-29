@@ -24,6 +24,7 @@ import { stopIfPaused } from '../pause.ts';
 import { isTallyText } from '../tables/tally.ts';
 import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { notOurs, unreadable } from '../util/tongue.ts';
 import type { CoverLine } from './cover.ts';
 import {
   checkProfile,
@@ -36,7 +37,7 @@ import {
   type StoredField,
   type StoredProfile,
 } from './profile-check.ts';
-import { type ProfileSegment, readingOf } from './profile-reading.ts';
+import { nameOf, type ProfileSegment, readingOf } from './profile-reading.ts';
 
 export type { ProfileSegment, StoredProfile };
 
@@ -65,6 +66,8 @@ export interface DocumentProfile {
   cover_subject?: ProfileField<string>;
   /** What a source with no title of its own holds, in the model's words. */
   described_title?: ProfileField<string>;
+  /** What a title the wiki's readers cannot read says in their language. */
+  title_gloss?: ProfileField<string>;
   languages?: ProfileField<string[]>;
   issuer?: ProfileField<string>;
   authors?: ProfileField<string[]>;
@@ -137,6 +140,7 @@ async function withSegmentIds(rows: ProfileRow[]): Promise<DocumentProfile[]> {
       title: f(p.title),
       cover_subject: f(p.cover_subject),
       described_title: f(p.described_title),
+      title_gloss: f(p.title_gloss),
       languages: f(p.languages),
       issuer: f(p.issuer),
       authors: f(p.authors),
@@ -306,6 +310,8 @@ export interface ProfileInput {
   cover: CoverLine[];
   /** What the parser guessed the title to be: shown as a hint, never taken for the answer. */
   hints: string[];
+  /** It gives itself no title (parse/types.ts). */
+  untitled?: boolean | undefined;
   /** What the title block of a rule says of it: its dates are the rule's own, whatever the model made of them. */
   header?: { rule_no?: string; issued_date?: string; effective_date?: string };
   taskId?: string | number;
@@ -330,12 +336,16 @@ export function profileRequest(input: Omit<ProfileInput, 'versionId' | 'taskId' 
     pages: input.pages,
     segments: input.segments.length,
     hints: input.hints,
+    untitled: input.untitled,
     cover: reading.cover,
     outline: reading.outline,
     excerpts: reading.excerpts,
     tallied: input.segments.some((s) => isTallyText(s.text)),
   });
-  return { system: prompts.profile.system, user };
+  // Its subjects are what a count of the sources goes by, and a wiki's sources are not all in one language.
+  const text = input.segments.map((s) => s.text).join('\n');
+  const foreign = notOurs(text) ? `\n\n${prompts.profile.foreign(unreadable(text))}` : '';
+  return { system: prompts.profile.system, user: `${user}${foreign}` };
 }
 
 /**
@@ -388,8 +398,9 @@ export async function readProfile(input: ProfileInput, tx: Tx | typeof sql = sql
   if (reply === undefined) return undefined;
 
   const checked = checkProfile(reply, {
-    segments: input.segments.map((s) => ({ ordinal: s.ordinal, text: `${s.label}\n${s.text}` })),
+    segments: input.segments.map((s) => ({ ordinal: s.ordinal, text: `${nameOf(s)}\n${s.text}` })),
     cover: input.cover.map((l) => l.text),
+    filename: input.filename,
   });
   const { dropped } = checked;
   const profile = datesOfRule(checked.profile, input.header ?? {});

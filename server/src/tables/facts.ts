@@ -10,8 +10,9 @@
  */
 
 import { normName } from '../util/text.ts';
+import { near, toAddUp, wayColumn } from './ledger.ts';
 import { addsUp, asWritten, cellOf, figure, hasHeads, type Read, readColumns, said } from './tally.ts';
-import { GAP, numberOf, PART, TIME, type WholeTable, wholeTables } from './whole.ts';
+import { GAP, isTime, numberOf, PART, type WholeTable, wholeTables } from './whole.ts';
 
 /** Fewer rows than this a reader sees at a glance. */
 const ROWS_LEAST = 5;
@@ -56,6 +57,8 @@ export interface FactWords {
   rowsOf: (n: number) => string;
   /** How many are less than nothing, in a column of gains and losses. */
   below: (n: number) => string;
+  /** What a column of amounts comes to. */
+  sum: string;
   /** The amounts of a column added up for each value of another. */
   sumOf: (amount: string, by: string) => string;
   /** Before the largest and the least of each row, at which time. */
@@ -79,17 +82,16 @@ function comparable(t: WholeTable, columns: Read[], call: (row: number) => strin
 export function headed(t: WholeTable, columns: Read[]): boolean {
   if (columns.length < 2) return false;
   const own = columns.map((c) => c.name.replace(/\s\d+$/, ''));
-  if (new Set(own).size < own.length - columns.filter((c) => TIME.test(c.name)).length) return false;
+  if (new Set(own).size < own.length - columns.filter((c) => isTime(c.name)).length) return false;
   // A value that is its column's name: the head is an entry like the others.
   if (columns.some((c) => t.rows.some((r) => r[c.at] === c.name))) return false;
   // Nor may its last words be: a page's lines put together have the first entry in the cells of the head ("상태 고체").
   const swallowed = (c: Read) =>
     c.counts.some(([v]) => c.name.endsWith(` ${v}`)) || (c.is === 'amount' && /[^\d\s]\s[\d.,]+$/.test(c.name));
-  if (columns.some((c) => !TIME.test(c.name) && swallowed(c))) return false;
-  return columns.every((c, k) => (UNNAMED.test(c.name) ? k === 0 : /\p{L}/u.test(c.name) || TIME.test(c.name)));
+  if (columns.some((c) => !isTime(c.name) && swallowed(c))) return false;
+  return columns.every((c, k) => (UNNAMED.test(c.name) ? k === 0 : /\p{L}/u.test(c.name) || isTime(c.name)));
 }
 
-const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-6, Math.abs(b) * 1e-4);
 /** Small counts add up to one another by chance. */
 const TOTAL_LEAST = 10;
 
@@ -123,24 +125,28 @@ function hidesTotal(t: WholeTable, amounts: Read[]): boolean {
   return [...held.values()].some((n) => n >= Math.max(2, sums.length / 2));
 }
 
-/** What the amounts of each kind add up to, the largest first, in a table whose rows its author added up. */
-function byKind(t: WholeTable, columns: Read[], amounts: Read[], w: FactWords): string[] {
-  if (!t.totals.length) return [];
-  const kind = columns.find((c) => c.is === 'kind' && c.counts.length > 2 && c.counts.length <= KINDS_MOST && !c.empty);
+/** What the amounts of each kind add up to, the largest first. */
+function byKind(t: WholeTable, columns: Read[], adding: Read[], w: FactWords): string[] {
+  const kind =
+    wayColumn(columns) ??
+    columns.find(
+      (c) =>
+        (c.is === 'kind' || c.column.type === 'text') &&
+        c.counts.length > 2 &&
+        c.counts.length <= Math.min(KINDS_MOST, t.rows.length * KINDS_SHARE) &&
+        !c.empty,
+    );
   if (!kind) return [];
-  return amounts
-    .filter(addsUp)
-    .slice(0, SUMS_MOST)
-    .map((c) => {
-      const sums = new Map<string, number>();
-      for (const r of t.rows)
-        if (typeof r[c.at] === 'number') {
-          const k = said(r[kind.at] ?? null)!;
-          sums.set(k, (sums.get(k) ?? 0) + (r[c.at] as number));
-        }
-      const order = [...sums].sort((a, b) => b[1] - a[1]);
-      return `${w.sumOf(c.name, kind.name)}: ${order.map(([k, n]) => `${cellOf(k)} ${figure(n, c.column.unit ?? '')}`).join(' > ')}`;
-    });
+  return adding.slice(0, SUMS_MOST).map((c) => {
+    const sums = new Map<string, number>();
+    for (const r of t.rows)
+      if (typeof r[c.at] === 'number') {
+        const k = said(r[kind.at] ?? null)!;
+        sums.set(k, (sums.get(k) ?? 0) + (r[c.at] as number));
+      }
+    const order = [...sums].sort((a, b) => b[1] - a[1]);
+    return `${w.sumOf(c.name, kind.name)}: ${order.map(([k, n]) => `${cellOf(k)} ${figure(n, c.column.unit ?? '', c.column)}`).join(' > ')}`;
+  });
 }
 
 /** How a row is called: by the column that tells the rows apart, with those before it that say which group it is of. */
@@ -178,15 +184,16 @@ function factsOf(t: WholeTable, w: FactWords, numbers?: ReadonlySet<string>): st
   const filled = columns.filter((c) => c.is === 'amount' && c.empty * 5 <= t.rows.length);
   if (hidesTotal(t, filled)) return [];
   // Under names of times, the rows are often accounts, each of its own kind; where they add up, they are not.
-  const times = filled.filter((c) => TIME.test(c.name)).length > 1;
+  const times = filled.filter((c) => isTime(c.name)).length > 1;
   const amounts =
     call && comparable(t, columns, call) && (!times || t.totals.length > 0)
       ? filled.filter((c) => !ANYTHING.test(c.name) && !c.column.odd)
       : [];
+  const adding = toAddUp(t, columns, amounts);
   const out: string[] = [w.rows(t.rows.length, t.totals.length)];
   // "The largest: 106" says nothing where eleven rows have it, and is read as the one there are most of.
   const byValue = (c: Read): string | undefined => {
-    if (c.column.type !== 'number' || TIME.test(c.name)) return;
+    if (c.column.type !== 'number' || isTime(c.name)) return;
     if (c.counts.length < 2 || c.counts.length > VALUES_MOST || c.counts.length > t.rows.length * KINDS_SHARE) return;
     if (c.empty * 5 > t.rows.length || !c.counts.every(([v]) => Number.isInteger(Number(v)))) return;
     const counts = [...c.counts].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]));
@@ -212,8 +219,17 @@ function factsOf(t: WholeTable, w: FactWords, numbers?: ReadonlySet<string>): st
         return rows.length > TIES_MOST ? w.rowsOf(rows.length) : rows.map((x) => call(x.i)).join(', ');
       };
       out.push(
-        `${c.name}: ${w.most} ${figure(most, unit)} (${whose(most)}), ${w.least} ${figure(least, unit)} (${whose(least)})${
+        `${c.name}: ${w.most} ${figure(most, unit, c.column)} (${whose(most)}), ${w.least} ${figure(least, unit, c.column)} (${whose(least)})${
           least < 0 && most > 0 ? `, ${w.below(values.filter((v) => v < 0).length)}` : ''
+        }${
+          // Where its author added it up, the total stands in the table.
+          !t.totals.length && adding.includes(c) && !(wayColumn(columns) && least >= 0)
+            ? `, ${w.sum} ${figure(
+                values.reduce((n, v) => n + v, 0),
+                unit,
+                c.column,
+              )}`
+            : ''
         }`,
       );
       continue;
@@ -230,7 +246,7 @@ function factsOf(t: WholeTable, w: FactWords, numbers?: ReadonlySet<string>): st
     out.push(`${c.name}: ${w.kinds(c.counts.length)} — ${c.counts.map(([v, n]) => `${cellOf(v)} ${n}`).join(', ')}`);
   }
   if (few && out.length === 1) return [];
-  return [...out, ...(call ? byKind(t, columns, amounts, w) : [])];
+  return [...out, ...(call ? byKind(t, columns, adding, w) : [])];
 }
 
 /** What length of time a column is of: a quarter is not less than the year it is in. */
@@ -241,7 +257,7 @@ const lengthOf = (name: string) => LENGTHS.findIndex((r) => r.test(name));
 function acrossTimes(t: WholeTable, w: FactWords, asked?: string): string[] {
   const columns = readColumns(t);
   if (!headed(t, columns) || t.rows.length > (asked ? TIMED_ASKED : TIMED_MOST)) return [];
-  const all = columns.filter((c) => TIME.test(c.name) && c.column.type === 'number');
+  const all = columns.filter((c) => isTime(c.name) && c.column.type === 'number');
   const words = columns.filter((c) => !all.includes(c));
   // Under a question a row may be called as another is: "서비스" once with its amounts and once with its growth.
   const first = asked ? words.find((c) => c.column.type === 'text') : undefined;
@@ -268,7 +284,10 @@ function acrossThese(
   if (times.length < TIMES_LEAST) return [];
   const all = t.rows.flatMap((_, i) => {
     const cells = times.map((c) => ({ c, written: t.written(i, c.at) }));
-    const read = numberOf(cells.some((x) => x.written.startsWith('▼')));
+    const read = numberOf(
+      cells.some((x) => x.written.startsWith('▼')),
+      t.comma,
+    );
     const held = cells.flatMap(({ c, written }) => {
       const n = read(written);
       return n ? [{ ...n, c, written }] : [];

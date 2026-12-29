@@ -44,6 +44,16 @@ describe('the coverage of a document', () => {
     expect(c).toMatchObject({ cited: 1, lines: 1, carried: 0 });
   });
 
+  it('counts the messages of a conversation as one thing said, carried where a page cites them', () => {
+    const talk = { ...p('t', `[09:02] 서누리: ${contact}\n[09:03] 류도담: ${leave}`), talk: true };
+    const c = coverageOf(
+      [talk, { ...talk, id: 'u' }],
+      (id) => (id === 't' ? '서누리는 휴가 중 연락처를 알려 달라고 했다.[@t]' : undefined),
+      () => false,
+    );
+    expect(c).toMatchObject({ passages: 2, cited: 1, lines: 2, carried: 1 });
+  });
+
   it('adds documents together', () => {
     const one = coverageOf(
       [p('a', leave)],
