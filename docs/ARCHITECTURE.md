@@ -48,6 +48,7 @@ file ─▶ parse (+ read figures) ─▶ split into passages ─▶ link passag
 | votes | One vote a voter on a post, a thread or a comment, a person's or an agent's |
 | people_said / people_readings / people_settled / people_name_forms | Who works where and who does what, row by row as each edition says it; which editions were read; what an administrator settled about two people; other forms of given names ([People](#people)) |
 | records / record_themes / record_readings | The cases sources report one by one, what they are about, and which editions were read for them ([Cases](#cases)) |
+| case_subjects | Of a word people ask after, which cases are about it, by what the case says |
 | document_relations | How two sources stand: the kind, whether it is confirmed, uncertain or rejected, who decided (a rule, a model, a person), and the evidence |
 | relation_judgements | A model's verdict on a pair of versions, kept by the pair and by what it was shown, so the pair is not asked about again |
 | document_overrides | A value a person set for a field of a source (its title, issuer, a date), kept apart from what reading gives |
@@ -718,6 +719,7 @@ Much of what an organisation keeps is a record of one thing after another: a que
 - **Nothing is counted that the source does not print** (`records/check.ts`). A name, a day and a figure are each looked for in the passages of the case; a day is cut back to as much of it as they say. What came with a case (a table, a photograph, an enclosure, a note under it) is kept by what it is, whatever the source calls it.
 - **One case is counted once** (`records/same.ts`). Its own paper, a yearly compilation and a row of the register tell the same one: by the same person, on the same day, of a like matter. One source never tells a case twice.
 - **What a case is about** is named within one set of readers (`records/themes.ts`), from names in use where one fits, so that cases can be counted by it.
+- **"How many are about refunds?" has one answer** (`tables/about.ts`). A case with the word in its title or theme is counted by code. One with the word inside a longer one, or only in what was asked, is put to a model by itself, and from those that never say it a model picks twice the ones that say it in other words. The verdicts are kept (`case_subjects`) by what a case says, so the count stays the same from one asking to the next and a model sees only the cases that are new. Where no answer comes the letters decide, for that once.
 - **Every reader has their own list** (`records/store.ts`), made of the sources that reader may read. It is a table beside the list of sources (above), so a question in words is answered from it, here or from a connected assistant; the web app shows it at `/cases`, by person, matter, month, office and state, with a table to download; and a page or a search that names a person or a matter says how many cases there are of it.
 
 A paper whose own heading would stand over any ("Reply to an enquiry") is called by its case, so that thirty of them can be told apart.

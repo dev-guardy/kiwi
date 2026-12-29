@@ -65,7 +65,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   (`degraded`: `lists`) and can ask again a moment later. It took the few passages it was given for all there are.
 - "How many are about refunds?" counts the cases that are about refunds: also one that asks for its money back and never
   says the word, and not one that only names the refunds office, nor one with the word inside a longer one that names
-  something else ("the swimmingpool roof leaks" is not about swimming).
+  something else ("the swimmingpool roof leaks" is not about swimming). Asked again it gives the same count: a case that
+  has the word only in what was asked is looked at by itself, and what was made of a case is kept until the case changes.
 - "What does each office mostly ask about?" is answered office by office, the busiest first, with what each asks about
   most. An answer that names the first few of a count says how many it leaves out and what they come to.
 - A page or a thread of the wiki saved as a picture or a PDF and handed in as a source goes to the trash with the reason

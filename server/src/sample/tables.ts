@@ -68,6 +68,7 @@ export const CARRIED = [
  */
 export const OF_USE = [
   'agent_trials',
+  'case_subjects',
   'click_log',
   'coverage_history',
   'demand_terms',

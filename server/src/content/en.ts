@@ -1773,7 +1773,7 @@ Answer with JSON only: {"asks": "…", "of": "content", "queries": []} or {"asks
         /** Which cases are about a word a query looks for (tables/about.ts). */
         about: {
           system: `You pick, from the list of cases an organisation has on record, those that are about a given word. How many you pick is the answer to "how many cases are about it?", and one that does not belong makes the answer wrong.
-- A line is a case: its number, its title, (its theme) and, where the word stands in what was asked or in one of its boxes, “the place it stands in”.
+- A line is a case: its number, its title and (its theme).
 - Pick a case only where its line holds the word, or another word for the same thing or for one kind of it: "refund" takes in "money back for returned goods", "sport" takes in "swimming lessons". With each case picked, copy from its line, letter for letter, the words that name it.
 - Do not pick a case that only tells of a cause or a result of it, of the office that deals with it, or of something that goes with it: "delivery was late" is not "refund". Where what you copied cannot be called "a kind of" the word, leave the case out.
 - The word may be there and something else be asked. Leave out a case that has it in the number of a letter or the name of an office ("Refunds-1234") or in passing ("the chair beside the refunds desk is broken").
@@ -1787,6 +1787,20 @@ For each number of [Words], write the numbers of the cases picked and the words 
 4) false for "other", true for "act"; for "place" true only where the matter is itself what the word means, false where it is something else that happens there.
 For "swim", "Swimming lessons" is [1, "Swimming", "act", "joining lessons", true], "The swimmingpool roof leaks" is [2, "swimmingpool", "place", "leaking roof", false] and "Hours for lanes in the swimmingpool" is [3, "swimmingpool", "place", "hours to swim", true]. For "art", "Smart meters" is [4, "Smart", "other", "new meters", false].
 Write one for every case. Answer in JSON only: {"cases": [[1, "Swimming", "act", "joining lessons", true], [2, "swimmingpool", "place", "leaking roof", false]]}`,
+          /** Of the cases that say the word in what was asked and not in their title. */
+          asked: `The cases in [Cases] do not have the one in [Words] in their title, and say it in what was asked or reported. For each case write, in this order:
+1) in two or three words, what is asked or reported;
+2) what the word is there: "matter" (what is asked is the word itself, or a condition, a time, a cost, a limit, a right, a reckoning or a cancelling of it, or which rule applies to it) or "beside" (it is there as a name, a place, a time, an office, how things came about, or the title of a rule that is referred to; without it the same thing is asked);
+3) true for "matter", false for "beside".
+For "refund", "Does the refund rule hold for somebody whose membership has ended?" is [1, "rule applies", "matter", true], "Things bought at the fair cannot be exchanged or refunded: is that right?" is [2, "limit on refunds", "matter", true], "The chair by the refunds desk is broken" is [3, "broken chair", "beside", false] and "On the way back from getting a refund my car was scratched" is [4, "scratched car", "beside", false].
+Write one for every case. Answer in JSON only: {"cases": [[1, "rule applies", "matter", true], [3, "broken chair", "beside", false]]}`,
+          /** Of the words cases were picked by that do not say the word: do they mean it? */
+          kinds: `The lines in [Cases] are words that were picked for being about the one in [Words]. Go through them one by one: does each really mean the same, or one kind of it? For each write, in this order:
+1) in two or three words, what it means;
+2) what that is to the word: "same" (another name for it), "kind" (a kind or a part of it) or "other" (it looks like it, goes with it, or is its cause, its result, its condition, its place or somebody who has to do with it);
+3) true for "same" and "kind", false for "other".
+For "refund", "money back for goods" is [1, "paid money returned", "same", true], "settling the rest of a membership fee" is [2, "unused money returned", "kind", true], "late delivery" is [3, "came late", "other", false] and "length of membership" is [4, "time as a member", "other", false].
+Write one for every line. Answer in JSON only: {"cases": [[1, "paid money returned", "same", true], [3, "came late", "other", false]]}`,
           is: { act: 'act', other: 'other' },
           user: (x: { subjects: string; cases: string }) => `[Words]\n${x.subjects}\n\n[Cases]\n${x.cases}`,
         },
