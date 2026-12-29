@@ -9,6 +9,7 @@
  */
 import { crc32, inflateRawSync } from 'node:zlib';
 import { words } from '../content/index.ts';
+import { damagedFile } from './types.ts';
 
 export interface Zip {
   /** Entry names in directory order, with forward slashes and no leading slash. */
@@ -46,7 +47,7 @@ interface Entry {
 }
 
 const { zip: damage } = words.parse;
-const broken = (why: string) => new Error(words.parse.zipBroken(why));
+const broken = (why: string) => damagedFile(words.parse.zipBroken(why));
 
 export function openZip(data: Uint8Array, opts: ZipOptions = {}): Zip {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

@@ -8,25 +8,27 @@ import { canSee, ensureAudience, guestViewer, type Viewer } from '../auth/acl.ts
 import { readsWith, recordAccessChange } from '../auth/audit.ts';
 import { FIRST_ADMIN_PASSWORD_MIN, makeFirstAdmin, wantsFirstAdmin } from '../auth/first-admin.ts';
 import { oidcEnabled } from '../auth/oidc.ts';
-import { readableVersions } from '../auth/readable.ts';
-import { login, logout, SESSION_COOKIE, viewerFromLogin, viewerFromToken } from '../auth/session.ts';
+import { platformViewer } from '../auth/platform.ts';
+import { readableRefs, readableVersions } from '../auth/readable.ts';
+import { login, logout, SESSION_COOKIE, viewerFromToken } from '../auth/session.ts';
 import { isAccessToken, viewerFromAccessToken } from '../auth/tokens.ts';
 import { config } from '../config.ts';
-import { prompts } from '../content/index.ts';
 import { DATABASE_RETRY_AFTER_S, databaseUnavailable, sql } from '../db.ts';
 import { ensurePath } from '../drive/store.ts';
-import { trashDays, trashSource } from '../drive/trash.ts';
+import { trashDays, trashFile, trashSource } from '../drive/trash.ts';
 import { defaultLocale } from '../i18n/index.ts';
 import { type PreflightFile, type PreflightItem, preflight } from '../ingest/preflight.ts';
 import { removeUpload } from '../ingest/remove.ts';
 import { retryExtraction } from '../ingest/retry.ts';
 import { registerUpload } from '../ingest/upload.ts';
 import { statusOf } from '../knowledge/status.ts';
-import { chatStream, recordingHealth, rerankEnabled, rerankHealth, writerSet } from '../llm/client.ts';
+import { recordingHealth, rerankEnabled, rerankHealth, writerSet } from '../llm/client.ts';
 import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import { acceptedExtensions, formatList } from '../parse/registry.ts';
 import { UnsupportedFormat } from '../parse/types.ts';
+import { casesFor, hasCases, kindsHeld } from '../records/store.ts';
 import { searchChoices } from '../search/choices.ts';
+import { otherWords } from '../search/elsewhere.ts';
 import { plainText } from '../search/indexer.ts';
 import { SearchError } from '../search/os.ts';
 import { filtersOf } from '../search/queries.ts';
@@ -34,9 +36,12 @@ import { search } from '../search/query.ts';
 import { requestPage } from '../search/query-log.ts';
 import { FORMER_VERTICALS, VERTICALS } from '../search/results.ts';
 import { suggest } from '../search/suggest.ts';
+import { inTurn } from '../search/turns.ts';
 import { amendedNote } from '../segment/amended.ts';
 import { mayEdit, mayHandIn, mayUpload } from '../settings.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
+import { fileCount } from '../spaces/files.ts';
+import { enterSpace, mayMakeSpaces, spaceRules, spacesOf } from '../spaces/store.ts';
 import { heaviest, THUMB_WIDTHS, thumbnail } from '../storage.ts';
 import { enqueueWrite } from '../tasks/schedule.ts';
 import { used } from '../usage.ts';
@@ -50,8 +55,19 @@ import { drawnPage, findInPages, locateInPages, PagesFailure, pagePicture, pages
 import { account } from './account.ts';
 import { admin, audienceName } from './admin.ts';
 import { adminOps } from './admin-ops.ts';
-import { agentOpen, agentSearch, agentSearchText, HOLE_NOTE, passagesFor, placeNotes, textGiven } from './agent.ts';
+import {
+  agentOpen,
+  agentSearch,
+  agentSearchText,
+  asFound,
+  HOLE_NOTE,
+  passagesFor,
+  placeNotes,
+  textGiven,
+} from './agent.ts';
+import { REPLY_TOKENS, writeAnswer } from './answer.ts';
 import { mayAsk } from './asks.ts';
+import { cases, casesNamedIn } from './cases.ts';
 import { clientAddress, requestHost, requestProto } from './client.ts';
 import { type Env, Refuse, refuse, refused, speak, worded } from './context.ts';
 import { listDisagreements } from './disagreements.ts';
@@ -75,8 +91,10 @@ import { sampleAdmin } from './sample.ts';
 import { baseUrl, pages } from './seo.ts';
 import { social } from './social.ts';
 import { sourcesAdmin } from './sources-admin.ts';
+import { plainPath, spaceOf } from './space-path.ts';
+import { spaceMay, spaces, spacesAdmin } from './spaces.ts';
 import { opensFile, sendStored } from './stored.ts';
-import { pdfjsAsset, printedForm, viewOf } from './view.ts';
+import { pdfjsAsset, playedAs, printedForm, viewOf } from './view.ts';
 import {
   articleHistory,
   collectionsParam,
@@ -105,7 +123,8 @@ const COOKIE = SESSION_COOKIE;
 /** A megabyte, for saying a limit given in bytes the way it was set (PARSE_MAX_FILE_MB). */
 const MB = 1024 * 1024;
 
-export const app = new Hono<Env>();
+// What is asked inside a space (/s/<id>/api/…) is answered by the same routes as the wiki's own (api/spaces.ts).
+export const app = new Hono<Env>({ getPath: plainPath });
 
 app.onError((e, c) => {
   if (e instanceof Refuse) return refused(c, e);
@@ -156,13 +175,18 @@ function headerText(value: string | undefined): string | undefined {
  */
 const PLATFORM_READS = [
   /^\/api\/agent\//,
-  /^\/api\/(?:search|suggest|answer|me|collections|health)$/,
+  /^\/api\/(?:search|suggest|answer|me|collections|cases|spaces|health)$/,
+  /^\/api\/spaces\/(?:people|[\w-]+)$/,
   /^\/api\/(?:articles|documents|segments|media|versions|community)\//,
 ];
-const PLATFORM_WRITES = [/^\/api\/collections\/[^/]+\/(?:upload|preflight)$/];
-export function platformMay(method: string, path: string): boolean {
+const PLATFORM_WRITES = [/^\/api\/collections\/[^/]+\/(?:upload|preflight)$/, /^\/api\/versions\/[^/]+\/reparse$/];
+export function platformMay(method: string, path: string, inside = false): boolean {
   if (path === '/mcp') return true;
+  // Inside a space, all a member may do in it (spaces.ts, spaceMay): that is asked for the person named, by their role.
+  if (inside) return true;
   if (method === 'GET' || method === 'HEAD') return PLATFORM_READS.some((r) => r.test(path));
+  // A person's own spaces are theirs to keep through the platform: made, named, shared, filled and taken away.
+  if (/^\/api\/spaces(?:\/|$)/.test(path)) return true;
   return method === 'POST' && PLATFORM_WRITES.some((r) => r.test(path));
 }
 
@@ -296,10 +320,18 @@ app.post('/api/auth/setup', async (c) => {
 });
 
 const publicUser = (v: Viewer) =>
-  v.guest ? null : { id: v.userId, login: v.login, name: v.name, is_admin: v.isAdmin, clearance: v.clearance };
+  v.guest
+    ? null
+    : {
+        id: v.userId,
+        login: v.login,
+        name: v.name,
+        is_admin: v.isAdmin,
+        ...(v.readsAll ? { reads_all: true } : { clearance: v.clearance }),
+      };
 
 /** What only a signed-in person may ask for, whatever the method. */
-const MEMBERS_ONLY = /^\/api\/(?:pipeline|collections|admin|account|auth\/logout)(?:\/|$)/;
+const MEMBERS_ONLY = /^\/api\/(?:pipeline|collections|spaces|admin|account|auth\/logout)(?:\/|$)/;
 
 /**
  * Whether this request may be served to someone who has not signed in: reading, and
@@ -340,16 +372,21 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
   let viewer: Viewer | undefined;
   let token = bearer || getCookie(c, COOKIE);
   const platform = !!bearer && isServiceToken(bearer);
+  const space = spaceOf(c);
   if (platform) {
     // A browser never holds the service token; a request carrying it from a web page is not the platform.
     if (origin) return refuse(c, 403, 'auth.forbidden');
     const onBehalfOf = headerText(c.req.header('x-kiwi-user'));
     // The platform names the user it acts for. With no name it is asking as a guest, never as itself.
-    viewer = onBehalfOf ? await viewerFromLogin(onBehalfOf) : openToGuests(c) ? await guestViewer() : undefined;
+    viewer = onBehalfOf
+      ? await platformViewer(onBehalfOf, headerText(c.req.header('x-kiwi-name')))
+      : openToGuests(c)
+        ? await guestViewer()
+        : undefined;
     if (!viewer) return refuse(c, 403, onBehalfOf ? 'auth.unknownUser' : 'auth.nameUser');
     // What a platform does for its users, and only that: whoever holds the token cannot reach the console, the drive,
     // the exports or anyone's account, as no person it names, administrators included.
-    if (!platformMay(c.req.method, c.req.path)) return refuse(c, 403, 'auth.forbidden');
+    if (!platformMay(c.req.method, c.req.path, !!space)) return refuse(c, 403, 'auth.forbidden');
     token = '';
   } else if (bearer && isAccessToken(bearer)) {
     if (foreign || !config.personalTokens || !tokenMay(c.req.method, c.req.path))
@@ -370,6 +407,13 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
     if (foreign && (c.req.path === '/mcp' || (!bearer && c.req.method !== 'GET' && c.req.method !== 'HEAD')))
       return refuse(c, 403, 'auth.forbidden');
   }
+  if (space) {
+    // Inside a space: the same person, who reads what is in it and nothing else (auth/acl.ts, inSpace). To anyone who
+    // may not go in, it is not there; nor is what the wiki has and a space does not.
+    const inside = viewer.guest ? undefined : await enterSpace(viewer, space);
+    if (!inside || !spaceMay(c.req.method, c.req.path)) return refuse(c, 404, 'error.notFound');
+    viewer = inside;
+  }
   c.set('viewer', viewer);
   c.set('token', token);
   c.set('platform', platform);
@@ -388,6 +432,16 @@ app.post('/api/auth/logout', async (c) => {
 
 // A person's own password and tokens: see account.ts.
 app.route('/api/account', account);
+// Their spaces: see spaces.ts. What is inside one is asked for at /s/<id>/api/….
+app.route('/api/spaces', spaces);
+app.route('/api/admin/spaces', spacesAdmin);
+
+/** The space a request is made in, or else whether there is anything to show under "spaces". */
+async function spacesNow(viewer: Viewer) {
+  if (viewer.space) return { space: viewer.space };
+  if (viewer.guest) return {};
+  return { spaces: (await mayMakeSpaces(viewer)) || (await spacesOf(viewer)).length > 0 };
+}
 
 app.get('/api/me', async (c) =>
   c.json({
@@ -399,6 +453,10 @@ app.get('/api/me', async (c) =>
     can_edit: await mayEdit(c.get('viewer')),
     // Whether there is a model to write the short answer beside the results with.
     answers: writerSet(),
+    // Whether any of their sources reports a case (api/cases.ts): the bar has that place only for those who do.
+    cases: await hasCases(c.get('viewer')),
+    // The space the page is in, and whether the person has any, or may make one: the bar has that place only then.
+    ...(await spacesNow(c.get('viewer'))),
     locale: defaultLocale(),
     ...(c.get('viewer').guest ? await firstAdminWanted() : {}),
   }),
@@ -450,12 +508,14 @@ app.get('/api/search', async (c) => {
     );
   const brief = (hits: typeof res.hits) =>
     hits.map((h) => ({ ...h, passages: h.passages.map(({ text: _t, cites: _c, marked: _m, ...p }) => p) }));
+  const named = vertical === 'all' && page === 1 && q.trim() ? await casesNamedIn(viewer, q) : null;
   // Passage text is for agents and answers; the result page needs only the snippets. The page
   // also gets what it can offer to narrow the search to, so its controls arrive with the results.
   return c.json({
     ...found,
     hits: brief(res.hits),
     ...(posts?.length || threads?.hits.length ? { social: { posts: posts ?? [], threads: threads?.hits ?? [] } } : {}),
+    ...(named ? { cases: named } : {}),
     choices: await searchChoices(viewer),
   });
 });
@@ -482,9 +542,19 @@ app.route('/api', reader);
 app.route('/api', social);
 app.route('/api', knowledge);
 app.route('/api', wiki);
+app.route('/api', cases);
 
-/** How much source text the answer above the results is written from, in characters. */
-const ANSWER_CONTEXT_CHARS = 9000;
+/**
+ * How much source text the answer above the results is written from, in characters. Of 236
+ * questions put as people put them, the place of the answer was in the first nine thousand for 91.9% and in twelve
+ * thousand for 93.2%; more brought nothing until twice as much. A model with a short context window is given what fits beside the
+ * instructions and the reply: a token is about a letter and a half of Korean.
+ */
+const ANSWER_CONTEXT_CHARS = 12_000;
+const answerRoom = () =>
+  Math.min(ANSWER_CONTEXT_CHARS, Math.max(3000, (config.llm.contextTokens - REPLY_TOKENS - 2600) * 1.5));
+/** How much more is read when what was found does not answer and other words are tried (search/elsewhere.ts). */
+const WIDER_CONTEXT_CHARS = 8000;
 /** How much of each source a reader is shown at its number in the answer, in characters: a glance, not the passage. */
 const ANSWER_EXCERPT_CHARS = 280;
 /** The day it is where this server stands, as an answer is told it: a rule may hold until a date. */
@@ -510,12 +580,9 @@ app.get('/api/answer', (c) => {
       // again (the search that drew the page was), so one search never counts twice as demand.
       // The passages an assistant would be given for the question (api/agent.ts, passagesFor): judged one by one,
       // best first, each whole or as the part that matched, under whose its source is. As many as the room holds.
-      const { passages, places } = await passagesFor(viewer, q, {
-        size: 6,
-        locale: c.get('locale'),
-        filters: filtersOf((name) => c.req.query(name)),
-        record: false,
-      });
+      const filters = filtersOf((name) => c.req.query(name));
+      const locale = c.get('locale');
+      const found = await passagesFor(viewer, q, { size: 6, locale, filters, record: false });
       const sources: Array<{
         n: number;
         type: string;
@@ -528,65 +595,94 @@ app.get('/api/answer', (c) => {
       }> = [];
       // An article asked for by number that the source does not have, or whose source is not held, is said first: the
       // passages nearest to it would otherwise be answered from as if they were it.
-      const notes = placeNotes(places);
+      const notes = [...(found.catalogue ? [found.catalogue] : []), ...placeNotes(found.places)];
       const blocks: string[] = [];
-      let budget = ANSWER_CONTEXT_CHARS;
-      for (const x of passages) {
-        const given = textGiven(x).text;
-        // With what the last amendment changed in it, where one did: the answer to "what changed" stands there.
-        const text = `${given}${x.amended ? `\n${amendedNote(x.amended)}` : ''}`;
-        // One too long for the room left gives way to the shorter ones after it.
-        if (text.length > budget) continue;
-        budget -= text.length;
-        const n = sources.length + 1;
-        sources.push({
-          n,
-          type: x.h.type,
-          id: x.h.id,
-          title: x.h.short_title,
-          heading: x.p.heading,
-          anchor: x.p.anchor,
-          segment_id: x.p.segment_id,
-          excerpt: openingWords(plainText(given), ANSWER_EXCERPT_CHARS),
-        });
-        if (x.hole) notes.push(`${x.h.title} › ${x.p.heading}: ${HOLE_NOTE}`);
-        blocks.push(
-          `[${n}] ${[x.p.source, x.h.title].filter(Boolean).join(' · ')}${x.p.heading ? ` › ${x.p.heading}` : ''}\n${text}`,
-        );
-      }
+      /** The numbers of those the wiki's own list came to: what a count told in the notes was counted from. */
+      const counted: number[] = [];
+      const given = new Set<string>();
+      // With what the last amendment changed in it, where one did: the answer to "what changed" stands there.
+      const withNote = (x: (typeof found.passages)[number]) =>
+        `${textGiven(x).text}${x.amended ? `\n${amendedNote(x.amended)}` : ''}`;
+      /** The passages told under the next numbers, as many as the room holds; whether there were any. */
+      const tell = (passages: typeof found.passages, room: number): boolean => {
+        let budget = room;
+        const before = sources.length;
+        for (const p of passages) {
+          // One too long for the room left comes as the part that answers, and where that is too long as well it gives way
+          // to the shorter ones after it.
+          const x = [p, asFound(p)].find((y) => y && withNote(y).length <= budget);
+          if (!x) continue;
+          const text = withNote(x);
+          if (given.has(text)) continue;
+          given.add(text);
+          budget -= text.length;
+          const n = sources.length + 1;
+          sources.push({
+            n,
+            type: x.h.type,
+            id: x.h.id,
+            title: x.h.short_title,
+            heading: x.p.heading,
+            anchor: x.p.anchor,
+            segment_id: x.p.segment_id,
+            excerpt: openingWords(plainText(textGiven(x).text), ANSWER_EXCERPT_CHARS),
+          });
+          if (x.listed) counted.push(n);
+          if (x.hole) notes.push(`${x.h.title} › ${x.p.heading}: ${HOLE_NOTE}`);
+          if (x.note && !notes.includes(x.note)) notes.push(x.note);
+          blocks.push(
+            `[${n}] ${[x.p.source, x.h.title].filter(Boolean).join(' · ')}${x.p.heading ? ` › ${x.p.heading}` : ''}\n${text}`,
+          );
+        }
+        return sources.length > before;
+      };
+      tell(found.passages, answerRoom());
       await stream.writeSSE({ event: 'sources', data: JSON.stringify(sources) });
-      for (const key of new Set(sources.map((x) => `${x.type}:${x.id}`)))
-        used(key.startsWith('article:') ? 'article' : 'document', key.slice(key.indexOf(':') + 1), 'answer');
       if (sources.length === 0) {
         await stream.writeSSE({ event: 'done', data: JSON.stringify({ empty: true }) });
         return;
       }
-      // The prompt names one sentence for "the sources do not answer this". The reply is held back
-      // for as long as it could still be that sentence, so that it is never shown and then taken away.
-      const none = prompts.answer.none;
-      const bare = (text: string) => text.trim().replace(/^["“”]+|["“”]+$/g, '');
-      let held: string | null = '';
-      await chatStream(
+      // What was found does not answer: looked for once more in other words (search/elsewhere.ts), and what is new told
+      // under the numbers after those given.
+      const widen = async () => {
+        void stream.writeSSE({ event: 'widening', data: '{}' });
+        const ways = await otherWords(
+          q,
+          found.searches,
+          found.passages.map((p) => p.h.title),
+        );
+        const more = await Promise.all(
+          ways.map((way) =>
+            passagesFor(viewer, way, { size: 4, locale, filters, record: false, plan: false, listed: false }),
+          ),
+        );
+        const passages = inTurn(
+          more.map((m) => m.passages),
+          (p) => textGiven(p).text,
+          Number.POSITIVE_INFINITY,
+        );
+        if (!tell(passages, WIDER_CONTEXT_CHARS)) return undefined;
+        await stream.writeSSE({ event: 'sources', data: JSON.stringify(sources) });
+        return { passages: blocks, notes };
+      };
+      const { empty } = await writeAnswer(
         {
-          purpose: 'answer',
-          system: prompts.answer.system,
-          user: prompts.answer.user({ passages: blocks.join('\n\n'), notes, question: q, today: today() }),
-          maxTokens: 900,
-          temperature: 0.1,
+          passages: [...blocks],
+          notes: [...notes],
+          question: q,
+          today: today(),
+          brief: found.brief,
+          counted,
+          groups: found.groups,
         },
-        (delta) => {
-          if (held !== null) {
-            held += delta;
-            if (none.startsWith(bare(held))) return;
-            delta = held;
-            held = null;
-          }
-          void stream.writeSSE({ event: 'delta', data: JSON.stringify(delta) });
-        },
+        (text) => void stream.writeSSE({ event: 'delta', data: JSON.stringify(text) }),
+        // What was shown is written anew: a reader of the stream starts over (web, AnswerBox).
+        () => void stream.writeSSE({ event: 'again', data: '{}' }),
         abort.signal,
+        widen,
       );
-      const empty = held !== null && [none, none.replace(/[.。]$/, '')].includes(bare(held));
-      if (held && !empty) await stream.writeSSE({ event: 'delta', data: JSON.stringify(held) });
+      for (const key of new Set(sources.map((x) => `${x.type}:${x.id}`)))
+        used(key.startsWith('article:') ? 'article' : 'document', key.slice(key.indexOf(':') + 1), 'answer');
       await stream.writeSSE({ event: 'done', data: JSON.stringify(empty ? { empty: true } : {}) });
     } catch (e) {
       // A reader who leaves before the answer is written is no failure; anything else is.
@@ -615,7 +711,9 @@ app.get('/api/articles/:id', async (c) => {
   // How the page stands against the sources in force (knowledge/status.ts): shown with it, not after it.
   const type = a.kind === 'post' ? 'post' : 'page';
   const knowledge = seq ? null : ((await statusOf(viewer, type, [a.id])).get(a.id) ?? null);
-  return c.json({ ...a, knowledge });
+  // The cases of the person or the matter a page is about: counted from the reader's own, now.
+  const named = !seq && a.kind === 'concept' ? await casesNamedIn(viewer, a.title, true) : null;
+  return c.json({ ...a, knowledge, cases: named });
 });
 
 app.get('/api/articles/:id/history', async (c) => {
@@ -728,7 +826,8 @@ app.delete('/api/documents/:id', async (c) => {
   });
 });
 
-// Take back an upload that never became a document (failed, or still waiting).
+// Take one file out: an upload that never became a document (failed, or still waiting) is taken back; an edition of a
+// source, or a source's only file, goes to the trash, and what is left of the source goes on without it.
 app.delete('/api/versions/:id', async (c) => {
   const viewer = c.get('viewer');
   const [v] = await sql<
@@ -741,7 +840,15 @@ app.delete('/api/versions/:id', async (c) => {
     !(await readableVersions(viewer, [c.req.param('id')])).size
   )
     return notFound(c);
-  if (v.document_id) return refuse(c, 409, 'upload.alreadyDocument');
+  if (v.document_id) {
+    const trashed = await trashFile(c.req.param('id'), viewer.userId);
+    if (!trashed) return notFound(c);
+    forgetKept();
+    return c.json({
+      removed: { title: trashed.title, articles: trashed.pages, rewritten: trashed.rewritten },
+      trash: { id: trashed.id, days: await trashDays() },
+    });
+  }
   return c.json({ removed: await removeUpload(c.req.param('id'), viewer.userId) });
 });
 
@@ -770,7 +877,7 @@ app.get('/api/pdfjs/:kind/:name', pdfjsAsset);
 
 /**
  * A file as a reader is shown it (view.ts): a PDF as it is, a file LibreOffice can print as the PDF it prints, a
- * picture as itself. 415 for a file with no printed form here: its text is shown instead.
+ * picture as itself, a recording to be played. 415 for a file with no printed form here: its text is shown instead.
  */
 app.get('/api/versions/:id/view', async (c) => {
   const viewer = c.get('viewer');
@@ -795,6 +902,10 @@ app.get('/api/versions/:id/view', async (c) => {
     if (!type) return c.json({ view: 'text' }, 415);
     used('document', v.document_id, 'view');
     return (await sendStored(c, v.storage_key, { ...headers, 'content-type': type })) ?? notFound(c);
+  }
+  if (how === 'recording') {
+    if (opensFile(c)) used('document', v.document_id, 'view');
+    return (await sendStored(c, v.storage_key, { ...headers, 'content-type': playedAs(v) })) ?? notFound(c);
   }
   const pdf = how === 'pdf' ? await printedForm(v) : undefined;
   if (!pdf) return c.json({ view: 'text' }, 415);
@@ -1131,8 +1242,11 @@ app.post('/api/collections/:id/upload', async (c) => {
     members?: Result[];
   };
   const results: Result[] = [];
+  // A space holds so many files (spaces/store.ts): what would be one too many is refused, and said, file by file.
+  let room = viewer.space ? (await spaceRules()).files - (await fileCount(viewer.space.id)) : Number.POSITIVE_INFINITY;
   for (const f of files) {
     try {
+      if (room <= 0) throw new Refuse(409, 'space.full', { most: (await spaceRules()).files });
       // The largest file the reader will open (PARSE_MAX_FILE_MB): a larger one could never become a source.
       if (f.size > config.parse.maxFileBytes)
         throw new Refuse(400, 'upload.tooLarge', { mb: Math.round(config.parse.maxFileBytes / MB) });
@@ -1142,7 +1256,8 @@ app.post('/api/collections/:id/upload', async (c) => {
         data: new Uint8Array(await f.arrayBuffer()),
         userId: viewer.userId,
         mime: f.type || undefined,
-        ...(placed ? { folderId, filedBy: 'person' as const } : {}),
+        // What a person puts in a space lies where they put it: no agent files there.
+        ...(placed || viewer.space ? { folderId, filedBy: 'person' as const } : {}),
         ...(into?.area === 'inbox' ? { folderId, security: into.security } : {}),
         ...(arranges ? {} : { handIn: true }),
         ...(c.get('platform') ? { platform: true } : {}),
@@ -1165,6 +1280,7 @@ app.post('/api/collections/:id/upload', async (c) => {
               : m.error,
         }),
       );
+      if (!r.duplicate) room -= Math.max(1, r.members?.filter((m) => m.ok && !m.duplicate).length ?? 1);
       results.push({
         filename: f.name,
         ok: true,
@@ -1243,6 +1359,8 @@ app.post('/api/collections/:id/preflight', async (c) => {
       notes.push(t(out.vision_available ? 'upload.preflight.visionPages' : 'upload.preflight.visionMissing'));
     if (i.supported && i.vision === 'unknown' && !i.members) notes.push(t('upload.preflight.visionUnknown'));
     if (i.supported && i.converter) notes.push(t('upload.preflight.converter', { to: i.converter.to.toUpperCase() }));
+    if (i.supported && i.transcribed)
+      notes.push(t(i.format === 'video' ? 'upload.preflight.transcribedVideo' : 'upload.preflight.transcribed'));
     const why = i.reason
       ? t(
           i.reason in UNREADABLE
@@ -1290,7 +1408,7 @@ app.get('/api/events', async (c) => {
 });
 
 app.get('/api/pipeline', async (c) => c.json(await pipelineStatus(c.get('viewer'))));
-app.get('/api/pipeline/reading', async (c) => c.json({ reading: await readingNow() }));
+app.get('/api/pipeline/reading', async (c) => c.json({ reading: await readingNow(c.get('viewer').space?.id) }));
 
 // What can be uploaded: every format the server reads (parse/registry.ts), for the upload form's accept list.
 app.get('/api/formats', (c) =>
@@ -1323,6 +1441,9 @@ app.get('/api/home', async (c) => {
   return c.json({ ...overview, events, collections: choices });
 });
 
+/** The sorts of cases the person's sources report (records/store.ts): what a platform may be asked about without a word that says so. */
+app.get('/api/agent/records', async (c) => c.json({ records: kindsHeld(await casesFor(c.get('viewer'))) }));
+
 // ───────────────────────── agents ─────────────────────────
 
 /**
@@ -1336,10 +1457,11 @@ app.get('/api/agent/search', async (c) => {
     filtersOf((name) => c.req.query(name)),
   ];
   // The question the query was made of, as the MCP tool takes it (search/results.ts, `question`).
-  const question = c.req.query('question')?.trim().slice(0, 300);
+  const question = c.req.query('question')?.trim();
   // Read by the model while the reader has questions left this minute; past that, searched as asked (api/asks.ts).
   const opts = {
     ...(question ? { question } : {}),
+    ...(c.req.query('tables') === 'false' ? { tables: false } : {}),
     ...(mayAsk(c.get('viewer'), clientAddress(c)) ? {} : { plan: false }),
   };
   // As text a model reads (`format=text`, what the MCP tool gives), or as data.
@@ -1354,6 +1476,12 @@ app.get('/api/agent/search', async (c) => {
 app.get('/api/agent/open', async (c) => {
   const opened = await agentOpen(c.get('viewer'), c.req.query('ref') ?? '', baseUrl(c));
   return opened ? c.json(opened) : notFound(c);
+});
+
+/** Which of these refs the person may read: for a platform that keeps what somebody else was given (docs/API.md). */
+app.get('/api/agent/readable', async (c) => {
+  const refs = (c.req.query('refs') ?? '').split(',').filter(Boolean).slice(0, 200);
+  return c.json({ readable: await readableRefs(c.get('viewer'), refs) });
 });
 
 app.post('/mcp', (c) => mcpPost(c, c.get('viewer'), () => mayAsk(c.get('viewer'), clientAddress(c))));

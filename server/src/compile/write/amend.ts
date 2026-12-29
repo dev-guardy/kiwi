@@ -7,6 +7,7 @@ import { prompts, unlabel, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
 import { chatJson } from '../../llm/client.ts';
 import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
+import { isTallyText } from '../../tables/tally.ts';
 import { type Applied, applyEdits, keptLead, type SourceChange, withoutQuoteSection } from '../amend.ts';
 import { citedIds, isTombstone, MARK, resolveCitations } from '../markup.ts';
 import { amendSystem } from '../prompts.ts';
@@ -305,6 +306,10 @@ export async function amendDraft(
     c.kind !== 'removed' && c.to && isFigureText(c.to.text) ? [`S${numberOf.get(c.to.id)}`] : [],
   );
   const figureNote = newFigures.length ? `\n\n${prompts.evidence.figures(newFigures.join(', '))}` : '';
+  const newTallies = changes.flatMap((c) =>
+    c.kind !== 'removed' && c.to && isTallyText(c.to.text) ? [`S${numberOf.get(c.to.id)}`] : [],
+  );
+  const tallyNote = newTallies.length ? `\n\n${prompts.evidence.tallies(newTallies.join(', '))}` : '';
   const article = [
     `L0 (${prompts.verify.lead}): ${local(prior.summary ?? '')}`,
     ...priorLines.flatMap((l, i) => (l.trim() && !isTombstone(l) ? [`L${i + 1}: ${local(l)}`] : [])),
@@ -318,7 +323,7 @@ export async function amendDraft(
       maxTokens: 8000,
       temperature: 0.1,
       // A reviewer's reasons go first: the request itself is read in the order it is laid out.
-      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}`)}`,
+      user: `${notes.length ? `${prompts.writer.instructions(notes.map((p) => `- ${p}`).join('\n'))}\n\n` : ''}${prompts.amend.user(title, article.join('\n'), `${shown.join('\n\n')}${figureNote}${tallyNote}`)}`,
     },
     AmendReply,
   );

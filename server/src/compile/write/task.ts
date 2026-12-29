@@ -71,7 +71,7 @@ import {
 import { restatementsIn } from '../restated.ts';
 import { keepLockedSections } from '../section-locks.ts';
 import { acrossDocuments, datedAbout, readingWhatWasDecided, synthesisAbout } from '../synthesis.ts';
-import { untrustedNumbers } from '../trust.ts';
+import { heardOnly, untrustedNumbers } from '../trust.ts';
 import { loadAmendContext } from './amend.ts';
 import { anewFor } from './anew.ts';
 import { build } from './build.ts';
@@ -156,6 +156,7 @@ export function describeCause(
     else if (type === 'added') text = to ? say.added(to) : '';
     else if (type === 'removed') text = say.removed;
     else if (type === 'figure_read') text = say.figureRead(to);
+    else if (type === 'table_read') text = say.tableRead(to);
     else if (type === 'evidence_added' || type === 'mention' || type === 'editorial') {
       const name = named(r.document_id);
       if (name && !brought.includes(name)) brought.push(name);
@@ -468,6 +469,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
   // Passages whose numbers were not read reliably are marked, so the writer does not put them back together (compile/trust.ts).
   const untrusted = await untrustedNumbers(ev.map((e) => e.id));
   if (untrusted.size) ev = ev.map((e) => (untrusted.has(e.id) ? { ...e, untrusted: true } : e));
+  // So are those a machine wrote down from what was said.
+  const heard = await heardOnly(ev.map((e) => e.id));
+  if (heard.size) ev = ev.map((e) => (heard.has(e.id) ? { ...e, heard: true } : e));
   const keep = new Set(variants.map((v) => v.variant_key));
   await retire(existing.filter((a) => !keep.has(a.variant_key)).map((a) => a.id));
   // The memo names passages by id; the writer is told their labels.
@@ -710,7 +714,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     report('researching', { subject });
     const offered = await linkables(topic, from, vDocs, title);
     // A forced rebuild and an editor's instruction ask for a fresh article; a change in the sources asks for an amendment.
-    // A picture read anew has no "before" to amend from: the sections that cite it are written again, the rest carried over.
+    // A picture or a table read anew has no "before" to amend from: the sections that cite it are written again, the rest carried over.
     // So does a correction: the lines it corrects cite passages that did not change, which an amendment leaves as they are.
     // A page people edited is amended or left alone, whatever the reason for this pass.
     const newCorrection = vEv.some(
@@ -721,7 +725,7 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       !!prior?.body &&
       (!!human ||
         (!newCorrection &&
-          !vReasons.some((r) => ['instruction', 'figure_read', 'corrected'].includes(String(r.type)))));
+          !vReasons.some((r) => ['instruction', 'figure_read', 'table_read', 'corrected'].includes(String(r.type)))));
     const anew = amendable && !human && topic.kind === 'section' ? await anewFor(prior!, readBefore, vEv) : undefined;
     const amendCtx = amendable && !anew ? await loadAmendContext(prior!, vEv, from) : undefined;
     if (amendCtx && rejections.length) amendCtx.notes = rejections;

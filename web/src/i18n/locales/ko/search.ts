@@ -12,6 +12,7 @@ export const search: Record<keyof typeof en, string> = {
 
   'search.answer.title': 'AI 요약',
   'search.answer.note': '검색 결과만으로 작성 · 원문 확인 필요',
+  'search.answer.wider': '다른 말로 다시 찾는 중',
   'search.answer.mark': '출처 {n}: {where}',
   'search.answer.openPage': '글 보기',
   'search.answer.openSource': '원문 보기',

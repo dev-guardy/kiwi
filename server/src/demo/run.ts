@@ -63,8 +63,8 @@ async function spend(since?: string) {
 async function collection(name: string, audience: string): Promise<string> {
   await sql`insert into collections (id, name, description, audience_id, level)
             values (${randomId('col')}, ${name}, ${'KiWi demo corpus (fictional documents written for this project)'}, ${audience}, 0)
-            on conflict (name) do nothing`;
-  return (await sql<{ id: string }[]>`select id from collections where name = ${name}`)[0]!.id;
+            on conflict (name) where kind = 'shared' do nothing`;
+  return (await sql<{ id: string }[]>`select id from collections where kind = 'shared' and name = ${name}`)[0]!.id;
 }
 
 async function snapshot(): Promise<PageSnapshot> {

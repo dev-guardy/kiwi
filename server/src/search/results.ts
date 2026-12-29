@@ -97,12 +97,19 @@ export interface PassageHit {
   /** What the cross-encoder made of this passage against the query, 0 to 1, where it was asked. */
   relevance?: number;
   /**
+   * Where the cross-encoder was not asked: how the passage itself stood in the lists the searches brought, fused as
+   * results are (more is better). Passages of several results are put in one order by it (api/agent.ts).
+   */
+  stands?: number;
+  /**
    * Found by the search narrowed to the source the question names (`SearchRequest.named`). A source's passages are all
    * of it; a page across sources holds that source's passages only in the sections that cite it.
    */
   named?: true;
   /** The passage is the place the query asks for by its number, or by its heading (search/clause.ts). */
   asked?: true;
+  /** The words by which it defines the term whose meaning the query asks for (segment/defined.ts). */
+  defines?: string;
   /** Who issued what the passage is from, and as of when ("Ninefold Research, 2026-05-11"), where the sources say. */
   source?: string;
   /** For a long passage: which of its parts `text` is, and how many it has (search/parts.ts). The part is the one that answered the query best; `also`, the part given with it where another answered about as well. */
@@ -161,6 +168,8 @@ export interface SearchHit extends Partial<ResultFacts> {
    * results page folds it away.
    */
   weak?: true;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
 }
 
 /** The reranker's judgement a result must reach for those beside it to be weighed against it: one that answers. */
@@ -266,6 +275,7 @@ export interface OsHit<T> {
 }
 export interface OsSearch<T> {
   hits?: { hits: Array<OsHit<T>> };
+  aggregations?: Record<string, { buckets?: Record<string, { doc_count: number }> }>;
   error?: unknown;
 }
 export interface PassageSrc {
@@ -278,6 +288,7 @@ export interface PassageSrc {
   heading: string;
   text: string;
   kind: string;
+  title?: string;
   issuers?: string[];
   as_of?: string;
   /** For a passage of a source: the names of the wiki's sections written from it. */
@@ -293,9 +304,10 @@ export interface PassageSrc {
 /**
  * A passage among a result's: where the retrievers ranked it, and the passage it is (a part of), by which the parts of
  * one passage are told from other passages. `words`: for a part of a long passage whose parts were all read (`deepen`),
- * how well the query's words match this part beside the other parts of the same passage.
+ * how well the query's words match this part beside the other parts of the same passage. `fused`: what it earned in each
+ * list it was found in, added up.
  */
-export type Ranked = PassageHit & { rank: number; of: string; words?: number };
+export type Ranked = PassageHit & { rank: number; of: string; words?: number; fused?: number };
 
 export interface Suggestion {
   text: string;

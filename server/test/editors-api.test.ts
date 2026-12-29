@@ -35,6 +35,8 @@ describe.skipIf(!db)('the agents API', () => {
     sql = dbm.sql;
     await assertThrowaway(sql);
     await dbm.migrate();
+    // An administrator held to the read rule as anyone else is (settings.ts, adminsRead).
+    await (await import('../src/settings.ts')).setSetting('access.admins', 'own', null);
     await (await import('../src/seed.ts')).seed();
     ({ app } = await import('../src/api/app.ts'));
     const { createUser, login } = await import('../src/auth/session.ts');

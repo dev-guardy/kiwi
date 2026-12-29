@@ -5,8 +5,8 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { CellStandIns, cellPicture, PICTURE, picturesIn } from '../src/parse/cell-pictures.ts';
+import { parseDocx } from '../src/parse/docx.ts';
 import { parseHtml } from '../src/parse/html.ts';
-import { parseDocx } from '../src/parse/text.ts';
 import { makeZip } from './helpers/formats.ts';
 
 /** A small portrait-shaped picture with something on it, in a colour of its own. */

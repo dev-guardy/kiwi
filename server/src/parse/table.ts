@@ -1,11 +1,54 @@
 /** Table helpers shared by the formats that can tell where a table's cells are. */
-import { withoutPictures } from './cell-pictures.ts';
+import { picturesIn, withoutPictures } from './cell-pictures.ts';
+import type { Line } from './types.ts';
 
 export interface TableCell {
   /** Paragraphs of the cell, in order. */
   paras: string[];
   rowSpan: number;
   colSpan: number;
+}
+
+/** A cell where it reaches on the grid: whether this is its first row and its first column. */
+interface Place {
+  cell: TableCell;
+  top: boolean;
+  left: boolean;
+}
+
+/** The cells on the grid their spans make, each in every place it covers. A place no cell reaches is left undefined. */
+function layOut(rows: TableCell[][]): Array<Array<Place | undefined>> {
+  const grid: Array<Array<Place | undefined>> = [];
+  /** Row `i` of the grid, begun when no cell has reached it yet. */
+  const rowAt = (i: number) => {
+    grid[i] ??= [];
+    return grid[i];
+  };
+  rows.forEach((row, r) => {
+    const line = rowAt(r);
+    let c = 0;
+    for (const cell of row) {
+      while (line[c] !== undefined) c++;
+      for (let dr = 0; dr < cell.rowSpan; dr++) {
+        const target = rowAt(r + dr);
+        for (let dc = 0; dc < cell.colSpan; dc++) target[c + dc] = { cell, top: dr === 0, left: dc === 0 };
+      }
+      c += cell.colSpan;
+    }
+  });
+  const width = grid.reduce((n, r) => Math.max(n, r.length), 0);
+  return grid.map((r) => Array.from({ length: width }, (_, i) => r[i]));
+}
+
+const valueOfCell = (cell: TableCell) => cell.paras.join(' ');
+/** What a cell says in a place it covers: all of it where it begins, and its label, or "〃" for a long text, in the rest. */
+function said(place: Place | undefined): string {
+  if (!place) return '';
+  const value = valueOfCell(place.cell);
+  if (place.top && place.left) return value;
+  // A picture is shown once, where its cell starts; the places it also covers repeat only its words.
+  const words = withoutPictures(value).trim();
+  return words.length <= 30 ? words : '〃';
 }
 
 /**
@@ -17,31 +60,205 @@ export interface TableCell {
  * A short label is repeated in every cell it spans; a long text is given once and
  * the cells it also covers hold "〃".
  */
-export function expandCells(rows: TableCell[][]): string[][] {
-  const grid: string[][] = [];
-  /** Row `i` of the grid, begun when no cell has reached it yet. */
-  const rowAt = (i: number): string[] => {
-    grid[i] ??= [];
-    return grid[i];
+export const expandCells = (rows: TableCell[][]): string[][] => layOut(rows).map((r) => r.map(said));
+
+/** The cells of a grid's row, each once, in order. */
+const cellsOnce = (row: Array<Place | undefined>): Array<Place | undefined> =>
+  row.filter((p, i) => !p || i === 0 || row[i - 1]?.cell !== p.cell);
+
+/** Where one cell of a grid's row ends and the next begins, as columns of the grid. */
+const endsIn = (row: Array<Place | undefined>): number[] =>
+  row.flatMap((p, i) => (i > 0 && (!p || row[i - 1]?.cell !== p.cell) ? [i] : []));
+
+/** A column begins where the cells of one row in this many do. */
+const ONE_IN = 4;
+/** A head that names more columns than this names a table's, whatever its last cell says. */
+const HEADS_NAMED = 3;
+/** A form's grid is this many times as wide as its rows have cells. */
+const FORM_WIDTH = 1.5;
+
+/** A figure as a bar carries it on its top: "56.8%", "1,200명", "▲3.1". */
+const ON_A_BAR = /^[-+△▲▼]?\s?\d[\d,.]*\s?(?:%p?|배|[만억조천]?원?|[명건개점세회])?$/;
+
+/**
+ * A bar chart drawn with the cells of a table, as the table it says: the cells under a figure are one, as tall as its
+ * bar, and hold what the bar is of. Read row by row, "56.8%" stood over "초등학생", and beside "초등학생" stood the
+ * "36.8%" on top of the next bar, which was told as the share of the pupils. Every column holds a figure and under it a
+ * label and nothing else, and the figures stand at different heights.
+ */
+function drawnAsBars(grid: string[][]): string[][] | undefined {
+  const bars: Array<{ label: string; figure: string; height: number }> = [];
+  for (let c = 0; c < (grid[0]?.length ?? 0); c++) {
+    const column = grid.map((r) => (r[c] ?? '').trim());
+    const said = [...new Set(column.filter((t) => t && t !== '〃'))];
+    if (said.length === 0) continue;
+    const [figure, label] = said;
+    if (said.length !== 2 || !ON_A_BAR.test(figure!) || ON_A_BAR.test(label!)) return undefined;
+    const last = bars.at(-1);
+    if (last?.label !== label || last?.figure !== figure)
+      bars.push({ label: label!, figure: figure!, height: column.indexOf(figure!) });
+  }
+  if (bars.length < 2 || new Set(bars.map((b) => b.height)).size < 2) return undefined;
+  return [bars.map((b) => b.label), bars.map((b) => b.figure)];
+}
+
+/**
+ * The rows of a table as they are written: each the cells of the grid (expandCells), but
+ *
+ * - a cell as wide as the table is written once. It is the table's title, a section of it or a note in it, and stands
+ *   under no column: "| 이용 신청서 |", not the title sixteen times over;
+ * - a column is one where cells of the first row, or of a good part of the rows, begin. A grid has more: a box drawn a
+ *   little narrower in one row made two columns of one, and every other row said its cell twice;
+ * - a form has no columns: its rows are laid out each on its own, and where the cells of one end is nothing to the
+ *   others. Its cells are written once each ("접수번호 | 접수일 | 처리기간", which came to ten across the grid). Told by
+ *   its rows not fitting the columns there are, or by a first row that names none, with fields left empty.
+ *
+ * Rows that say nothing are left out.
+ */
+export function tableRows(cells: TableCell[][]): string[][] {
+  const bars = drawnAsBars(expandCells(cells));
+  if (bars) return bars;
+  const rows = layOut(sideBySide(cells)).map((row) => ({ row, once: cellsOnce(row) }));
+  const across = rows.filter(({ once }) => once.length > 1);
+  const begins = new Map<number, number>();
+  for (const { row } of across) for (const at of endsIn(row)) begins.set(at, (begins.get(at) ?? 0) + 1);
+  const first = across[0];
+  const columns = [
+    0,
+    ...[...begins]
+      .filter(([at, n]) => n * ONE_IN >= across.length || (first && endsIn(first.row).includes(at)))
+      .map(([at]) => at)
+      .sort((a, b) => a - b),
+  ];
+  const width = rows[0]?.row.length ?? 0;
+  /**
+   * What stands in each column of a row: the cells that begin in it, else the one that goes on through it. A cell that
+   * begins behind another in its column and goes on into the next was drawn a little wide, and stands in the next.
+   */
+  const inColumns = (row: Array<Place | undefined>): Place[][] => {
+    const standing = columns.map((from, k) => {
+      const to = columns[k + 1] ?? width;
+      const places = row
+        .slice(from, to)
+        .filter((p, i, all): p is Place => !!p && all[i - 1]?.cell !== p.cell && !!valueOfCell(p.cell).trim());
+      const own = places.length === 1 ? places : places.filter((p) => p.left && row[to]?.cell !== p.cell);
+      return { places, own: own.length ? own : places.slice(0, 1) };
+    });
+    // One that neither column has as its own stays where it begins.
+    const placed = new Set(standing.flatMap(({ own }) => own.map((p) => p.cell)));
+    const seen = new Set<TableCell>();
+    return standing.map(({ places, own }) =>
+      places
+        .filter((p) => own.includes(p) || (p.left && !placed.has(p.cell)))
+        .map((p) => {
+          const left = !seen.has(p.cell);
+          seen.add(p.cell);
+          return { ...p, left };
+        }),
+    );
   };
-  rows.forEach((row, r) => {
-    const line = rowAt(r);
-    let c = 0;
-    for (const cell of row) {
-      while (line[c] !== undefined) c++;
-      const value = cell.paras.join(' ');
-      // A picture is shown once, where its cell starts; the rows it also covers repeat only its words.
-      const words = withoutPictures(value).trim();
-      for (let dr = 0; dr < cell.rowSpan; dr++) {
-        const target = rowAt(r + dr);
-        for (let dc = 0; dc < cell.colSpan; dc++)
-          target[c + dc] = dr === 0 && dc === 0 ? value : words.length <= 30 ? words : '〃';
-      }
-      c += cell.colSpan;
-    }
+  const crowded = across.filter(({ row }) => inColumns(row).some((c) => c.length > 1)).length;
+  const cellsIn = across.reduce((n, { once }) => n + once.length, 0);
+  // A narrow column left without a name at the end of a head that names all others is no field to fill in.
+  const heads = first?.once.slice(1).map((p) => !!p && !!valueOfCell(p.cell).trim()) ?? [];
+  const unnamed = heads.slice(0, heads.length > HEADS_NAMED ? -1 : undefined).includes(false);
+  const form = crowded * ONE_IN > across.length || (!!unnamed && columns.length * across.length > FORM_WIDTH * cellsIn);
+  return rows
+    .map(({ row, once }) => {
+      if (once.length > 1 && !form) return inColumns(row).map(together);
+      const written = once.map((p) => said(p && { ...p, left: true }));
+      // Fields left to be filled in at the end of a form's row are one.
+      while (written.length > 2 && !written.at(-1) && !written.at(-2)) written.pop();
+      return written;
+    })
+    .filter((row) => row.some((c) => c && c !== '〃'));
+}
+
+/** What stands in one column of a row: a label drawn in two boxes is one, and two figures are kept from running together ("12 / 18"). */
+function together(own: Place[]): string {
+  const cells = own.map(said).filter(Boolean);
+  return cells.join(cells.length > 1 && cells.every((c) => /^[-+(]?\d/.test(c)) ? ' / ' : ' ');
+}
+
+/** A cell that holds a figure, a code or a date and little else. */
+const FIGURE = /^(?=.{1,24}$)(?=.*\d)[^가-힣]*(?:[가-힣]{1,3}[^가-힣]*)?$/;
+/** What a comparison of an old text and a new one writes where one has nothing the other has, or says the same. */
+const COMPARED = /^[<〈(（]\s*(?:신\s*설|삭\s*제|생\s*략|좌\s*동|현행과\s*같음)\s*[>〉)）]$/;
+/** As many paragraphs side by side as are no accident. */
+const ROWS_IN_CELLS = 3;
+/** The end of a span of time or of a range, on a line of its own under where it begins ("2026.4.1." over "~ 2026.9.30."). */
+const OF_A_RANGE = /^[~∼–-]\s*\d|[~∼]$/;
+
+/** Whether a cell holds figures only, each on a line of its own, and no range that takes two. */
+const figuresIn = (c: TableCell): boolean => c.paras.every((p) => FIGURE.test(p) && !OF_A_RANGE.test(p.trim()));
+
+/** A line that says more of the one over it: a unit under a name, a share under its count. */
+const OF_THE_ONE_OVER = /^\s*[(（[]/;
+
+/** A row of two in one: what the two are called over each other in its first cell, and their figures in every other cell that has any. */
+function inPairs(row: TableCell[]): boolean {
+  const [label, ...rest] = row;
+  const filled = rest.filter((c) => c.paras.length > 0);
+  return (
+    label?.paras.length === 2 &&
+    !figuresIn(label) &&
+    !OF_THE_ONE_OVER.test(label.paras[1]!) &&
+    !filled.every((c) => OF_THE_ONE_OVER.test(c.paras[1] ?? '')) &&
+    row.every((c) => c.rowSpan === 1) &&
+    filled.length > 0 &&
+    filled.every((c) => c.paras.length === 2) &&
+    filled.filter(figuresIn).length > 0 &&
+    filled.every((c) => figuresIn(c) || c.paras.some((p) => FIGURE.test(p)))
+  );
+}
+
+/**
+ * A row whose first cell opens with the name of what the lines under it are of ("수심(m) / 최고 / 최저" beside "12.4 /
+ * 9.8"): the name has no figures of its own, so that the cells beside it are a line short. They are given it, empty.
+ */
+function groupApart(row: TableCell[]): TableCell[] {
+  const [label, ...rest] = row;
+  const n = (label?.paras.length ?? 0) - 1;
+  const filled = rest.filter((c) => c.paras.length > 0);
+  if (n < 2 || !filled.length || !filled.every((c) => c.paras.length === n) || !filled.some(figuresIn)) return row;
+  if (row.some((c) => c.rowSpan !== 1)) return row;
+  return [label!, ...rest.map((c) => (c.paras.length ? { ...c, paras: ['', ...c.paras] } : c))];
+}
+
+/**
+ * Rows a table keeps inside one: lists typed side by side in neighbouring cells, one paragraph to a line ("화물구역 /
+ * 선실 / 기관구역" beside "60 / 95 / 85"), told by each cell of the row that holds more than one paragraph holding as many,
+ * and one of them holding only figures, or the marks of an old text set beside a new one. Each line is made the row it
+ * is read as, so that a value stands beside what it is the value of.
+ */
+function sideBySide(given: TableCell[][]): TableCell[][] {
+  const rows = given.map(groupApart);
+  const lines = rows.map((row) => {
+    if (inPairs(row)) return 2;
+    const many = row.filter((c) => c.paras.length > 1);
+    const n = many[0]?.paras.length ?? 1;
+    const lists =
+      n >= ROWS_IN_CELLS &&
+      many.length > 1 &&
+      row.every((c) => c.rowSpan === 1) &&
+      many.every((c) => c.paras.length === n) &&
+      many.some((c) => c.paras.every((p) => !p || FIGURE.test(p)) || c.paras.some((p) => COMPARED.test(p)));
+    return lists ? n : 1;
   });
-  const width = grid.reduce((n, r) => Math.max(n, r.length), 0);
-  return grid.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+  if (lines.every((n) => n === 1)) return rows;
+  return rows.flatMap((row, r) => {
+    const n = lines[r]!;
+    // A cell that reaches down over a row now several reaches over each of them.
+    const grown = row.map((c) => {
+      let rowSpan = 0;
+      for (let k = 0; k < c.rowSpan; k++) rowSpan += lines[r + k] ?? 1;
+      return { ...c, rowSpan };
+    });
+    if (n === 1) return [grown];
+    return Array.from({ length: n }, (_, k) =>
+      grown.flatMap((c) => (c.paras.length > 1 ? [{ ...c, paras: [c.paras[k]!], rowSpan: 1 }] : k === 0 ? [c] : [])),
+    );
+  });
 }
 
 /**
@@ -52,9 +269,83 @@ export function expandCells(rows: TableCell[][]): string[][] {
 export const oneThingEach = (rows: string[][]): boolean =>
   rows.every((row) => new Set(row.map((c) => c.trim()).filter((c) => c && c !== '〃')).size <= 1);
 
+/**
+ * What numbers a title set in a ruled box: "Ⅰ", "2", "3-1", "제2장", "질문 4", "붙임", "참고 2". Korean offices set the headings
+ * of a plan or a notice so, the number in one cell and the name in the next.
+ */
+const TITLE_NUMBER =
+  /^(?:(?:(?:붙\s*임|별\s*첨|참\s*고|\p{L}{1,4})\s?)?\d{1,2}(?:-\d{1,2})?|[Ⅰ-Ⅻ]|[IVX]{1,4}|제\s?\d{1,2}\s?[편장절관과]|붙\s*임|별\s*첨|별\s*지|참\s*고|부\s*록)[.)]?$/u;
+/** What is put after the text it belongs to, under a name of its own. */
+export const APPENDED = /^[[(<〈【]?\s*(?:붙\s*임|별\s*첨|별\s*지|참\s*고|부\s*록)(?=[\s\d\])>〉】]|$)/u;
+/** A title in a box is this long at the most. */
+const TITLE_LONGEST = 80;
+
+/**
+ * The title a table is when it holds a number and a name side by side and nothing else ("| Ⅰ | | 추진 근거 |"), with the cell
+ * the name is in: a heading, and not a row of values. `rows` gives the text of each cell.
+ */
+export function titleInRow<C>(rows: C[][], said: (cell: C) => string): { text: string; name: C } | undefined {
+  const cells = rows.flat().filter((c) => said(c).trim());
+  if (cells.length !== 2 || !rows.some((r) => r.includes(cells[0]!) && r.includes(cells[1]!))) return undefined;
+  const [number, name] = cells.map((c) => said(c).trim()) as [string, string];
+  if (!TITLE_NUMBER.test(number) || name.length > TITLE_LONGEST || picturesIn(name).length) return undefined;
+  if ((name.match(/\p{L}/gu)?.length ?? 0) < 2 || /(?:[.。]|[가-힣]다)$/u.test(name)) return undefined;
+  // "붙 임", its letters set apart to fill the box.
+  const close = number.replace(/^(\p{Script=Hangul})\s+(?=\p{Script=Hangul})/u, '$1');
+  return { text: `${close} ${name}`.replace(/\s+/g, ' '), name: cells[1]! };
+}
+
 /** The one thing each row of a box drawn round text holds (oneThingEach), its rows of nothing left out. */
 export const boxedLines = (rows: string[][]): string[] =>
   rows.flatMap((row) => row.map((c) => c.trim()).find((c) => c && c !== '〃') ?? []);
+
+/**
+ * A table taken apart at the rows that are one cell across it holding a table of their own: that cell is a box drawn
+ * round what it holds, which is read as it stands, and not a row of the table round it. The rows between such boxes stay
+ * tables. `holds` says whether a cell holds a table.
+ */
+export function apartAtBoxes<C extends { rowSpan: number; colSpan: number }>(
+  rows: C[][],
+  holds: (cell: C) => boolean,
+): C[][][] {
+  const width = rows.reduce(
+    (n, row) =>
+      Math.max(
+        n,
+        row.reduce((w, c) => w + c.colSpan, 0),
+      ),
+    0,
+  );
+  const box = (row: C[]) => row.length === 1 && row[0]!.colSpan >= width && row[0]!.rowSpan === 1 && holds(row[0]!);
+  const out: C[][][] = [];
+  let open = false;
+  for (const row of rows) {
+    if (box(row)) {
+      out.push([row]);
+      open = false;
+    } else if (open) out.at(-1)!.push(row);
+    else {
+      out.push([row]);
+      open = true;
+    }
+  }
+  return out;
+}
+
+/** A table set inside a cell of another, in its cell's text: its rows, one after another. */
+export const inCell = (cells: TableCell[][]): string =>
+  tableRows(cells)
+    .map((row) => row.filter(Boolean).join(' / '))
+    .join(' ; ');
+
+/** The rows of a table as lines, the first marked as where the table begins. */
+export const rowLines = (rows: string[], page?: number): Line[] =>
+  rows.map((text, i) => ({
+    text,
+    table: true,
+    ...(i === 0 ? { begins: true } : {}),
+    ...(page === undefined ? {} : { page }),
+  }));
 
 /** A table row as one line of text. The same form is used in articles. */
 export const rowLine = (cells: string[]) => `| ${cells.map((c) => c.replace(/\|/g, '/')).join(' | ')} |`;

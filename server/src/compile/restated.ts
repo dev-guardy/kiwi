@@ -134,11 +134,13 @@ export async function amendedClauses(documentIds: string[]): Promise<AmendedClau
   return out;
 }
 
-/** Documents named in these texts that have been amended, other than `except`. */
-async function amendedDocumentsNamed(texts: string[], except: Set<string>): Promise<string[]> {
+/** Documents named in these texts that have been amended, other than `except`: of the wiki, or of the space `beside` is in. */
+async function amendedDocumentsNamed(texts: string[], except: Set<string>, beside: string): Promise<string[]> {
   const docs = await sql<{ id: string; title: string }[]>`
     select d.id, d.title from documents d
-    where exists (select 1 from document_versions v where v.document_id = d.id and v.status = 'linked' and v.version_seq > 1)`;
+    where exists (select 1 from document_versions v where v.document_id = d.id and v.status = 'linked' and v.version_seq > 1)
+      -- What a space holds speaks for that space alone (spaces/store.ts).
+      and d.space_id is not distinct from (select x.space_id from documents x where x.id = ${beside})`;
   const all = normName(texts.join('\n'));
   return docs
     .filter((d) => !except.has(d.id) && normName(d.title).length >= 4 && all.includes(normName(d.title)))
@@ -149,9 +151,11 @@ async function amendedDocumentsNamed(texts: string[], except: Set<string>): Prom
 export async function restatementsIn(
   passages: Array<{ id: string; document_id: string; text: string }>,
 ): Promise<Restatement[]> {
+  if (passages.length === 0) return [];
   const named = await amendedDocumentsNamed(
     passages.map((p) => p.text),
     new Set(),
+    passages[0]!.document_id,
   );
   if (named.length === 0) return [];
   const clauses = await amendedClauses(named);
@@ -178,7 +182,8 @@ export async function restatingPassages(documentId: string): Promise<Restatement
   const rows = await sql<{ id: string; document_id: string; text: string }[]>`
     select s.id, s.document_id, s.text from segments s
     join documents d on d.id = s.document_id join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
-    where s.document_id <> ${documentId} and position(${title} in regexp_replace(s.text, '\\s', '', 'g')) > 0`;
+    where s.document_id <> ${documentId} and d.space_id is not distinct from (select x.space_id from documents x where x.id = ${documentId})
+      and position(${title} in regexp_replace(s.text, '\\s', '', 'g')) > 0`;
   const out: Restatement[] = [];
   for (const p of rows) {
     for (const c of clauses) {

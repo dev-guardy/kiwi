@@ -17,6 +17,7 @@ import { useT } from '../../i18n';
 import { Reveal } from '../../motion';
 import { useRead } from '../../reads';
 import { type DocumentsWant, documentsAddress } from '../../routes';
+import { at } from '../../space';
 import { fmtBytes, fmtNum } from '../../util';
 import { contentDateText, kindName, STATE_TONE, stateName } from '../source/words';
 import { FileGlyph, FolderGlyph } from './glyphs';
@@ -236,7 +237,7 @@ function SourceInfo({
           <Doc size={15} /> {t('drive.open.source')}
         </Link>
         {row.version_id && (
-          <a className="btn small" href={`/api/versions/${encodeURIComponent(row.version_id)}/file`} download>
+          <a className="btn small" href={at(`/api/versions/${encodeURIComponent(row.version_id)}/file`)} download>
             <Download size={15} /> {t('drive.original')}
           </a>
         )}

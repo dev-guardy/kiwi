@@ -39,7 +39,7 @@ async function collectionId(ref: string | undefined): Promise<string | undefined
   if (!ref) return undefined;
   const [c] = await sql<
     { id: string }[]
-  >`select id from collections where id = ${ref} or lower(name) = lower(${ref}) order by id = ${ref} desc limit 1`;
+  >`select id from collections where kind = 'shared' and (id = ${ref} or lower(name) = lower(${ref})) order by id = ${ref} desc limit 1`;
   return c?.id;
 }
 

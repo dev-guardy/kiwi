@@ -81,6 +81,7 @@ export type AdminTab =
   | 'groups'
   | 'audit'
   | 'collections'
+  | 'spaces'
   | 'usage'
   | 'relations'
   | 'disagreements'

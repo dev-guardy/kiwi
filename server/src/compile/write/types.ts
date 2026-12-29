@@ -67,8 +67,12 @@ export interface Ev {
   restates?: { clause: string; name: string; date: string | null; taken: string[]; brought: string[] };
   /** Its numbers or table structure were not read reliably (compile/trust.ts): the writer is told not to restate them. */
   untrusted?: boolean;
+  /** Written down by a machine from a recording (compile/trust.ts): the writer is told that it may be misheard. */
+  heard?: boolean;
   /** For a clause an amendment reworded, on its passage after: the words that went and those that stand in their place, as the writer is told them (segment/reworded.ts). */
   differs?: string[];
+  /** What its tables come to, counted by code (tables/facts.ts): shown under it, and no part of its text. */
+  counted?: string;
   /** The passage's kind as the segmenter gave it (a clause, a paragraph, a table, a picture …). */
   kind?: string;
 }

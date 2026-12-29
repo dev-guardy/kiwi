@@ -14,11 +14,14 @@ import {
   chooseTitle,
   coverOf,
   isBanner,
+  namesOnlyItsKind,
+  partNames,
   prominentLine,
   type Recurrence,
   tidy,
   titleShaped,
   titleWorthReplacing,
+  withItsTime,
 } from '../src/ingest/cover.ts';
 import { checkProfile, realDate } from '../src/ingest/profile-check.ts';
 import { retitleWanted } from '../src/ingest/profile-task.ts';
@@ -387,6 +390,97 @@ describe('title of a source', () => {
     // A shorter title read later does not replace a fuller one.
     expect(retitleWanted('가람시 정보보안 관리 지침', { title: '정보보안 관리 지침', from: 'model' })).toBe(false);
     expect(titleWorthReplacing('가람시 기록관리 규정', '가람시 기록관리 규정')).toBe(false);
+  });
+});
+
+describe('a title that says only what kind of a document it is', () => {
+  const cover = (...said: string[]) => said.map((text, i) => ({ text, scale: i ? 1 : 2 }));
+  const chosen = (modelTitle: string, describedTitle?: string, coverSubject?: string) =>
+    chooseTitle({
+      modelTitle,
+      modelConfidence: 0.9,
+      describedTitle,
+      coverSubject,
+      supportingText: [],
+      cover: cover(modelTitle, '가람 등대', '등대과'),
+      hints: [],
+      filename: 'a.pdf',
+    }).title;
+
+  it('is told from one that says which', () => {
+    for (const t of ['사용설명서', '항만본부고시 제2024-31호', 'Minutes No. 3', '회의록 제12회'])
+      expect(namesOnlyItsKind(t)).toBe(true);
+    for (const t of ['가람 세탁기 사용설명서', '계선(mooring)', 'Harbour lights and their keepers'])
+      expect(namesOnlyItsKind(t)).toBe(false);
+  });
+
+  it('has what it is of set after it, in the words of the model', () => {
+    expect(chosen('사용설명서', '가람 세탁기 GR-100')).toBe('사용설명서(가람 세탁기 GR-100)');
+    expect(chosen('사용설명서')).toBe('사용설명서');
+    // One that says which is left alone.
+    expect(chosen('등대 유리를 닦는 법', '등대 유리 청소')).toBe('등대 유리를 닦는 법');
+  });
+
+  it('is cut to the printed lines it begins with where it runs on into the text', () => {
+    const lines = ['LUMENOR lamps', 'for harbour use', 'Lit since 1926'];
+    const text =
+      'Keepers shall read all of this before the first lamp is lit and keep it by the lamp for whoever has the next watch.';
+    const title = chooseTitle({
+      modelTitle: `${lines.join(' ')} ${text}`,
+      modelConfidence: 0.9,
+      supportingText: [],
+      cover: [...lines.map((t) => ({ text: t, scale: 1.6 })), { text }],
+      hints: [],
+      filename: 'a.pdf',
+    }).title;
+    expect(title).toBe(lines.join(' '));
+  });
+});
+
+describe('the title of a workbook', () => {
+  const line = (page: number, text: string, more: { part?: boolean; table?: boolean } = {}) => ({
+    page,
+    text,
+    ...more,
+  });
+  const monthly = [1, 2, 3].flatMap((m) => [
+    line(m, `${m}월`, { part: true }),
+    line(m, `2025년 ${m}월 별빛도서관 이용 현황`),
+    line(m, '| 일자 | 이용자 |', { table: true }),
+    line(m, `| 2025-0${m}-02 | ${m}0 |`, { table: true }),
+    line(m, `2025년 ${m}월 말 기준`),
+  ]);
+
+  it('is not what heads the first of its sheets, where the others are headed alike', () => {
+    expect(partNames(monthly)).toEqual([
+      '1월',
+      '2월',
+      '3월',
+      '2025년 1월 별빛도서관 이용 현황',
+      '2025년 2월 별빛도서관 이용 현황',
+      '2025년 3월 별빛도서관 이용 현황',
+    ]);
+    const cover = [{ text: '2025년 1월 별빛도서관 이용 현황' }];
+    const read = {
+      modelTitle: '2025년 1월 별빛도서관 이용 현황',
+      modelConfidence: 0.9,
+      supportingText: [],
+      cover,
+      hints: ['2025년 1월 별빛도서관 이용 현황'],
+      filename: '별빛도서관 이용 현황 2025.xlsx',
+    };
+    expect(chooseTitle({ ...read, parts: partNames(monthly) }).title).toBe('별빛도서관 이용 현황 2025');
+    // A workbook of one sheet, or whose sheets have titles of their own, is called what it is headed.
+    const [one] = [monthly.filter((l) => l.page === 1)];
+    expect(partNames(one)).toEqual(['1월']);
+    expect(chooseTitle({ ...read, parts: partNames(one) }).title).toBe('2025년 1월 별빛도서관 이용 현황');
+  });
+
+  it("keeps the year the file's name says, and nothing else of it", () => {
+    expect(withItsTime('매장별 월 매출 (만원)', '매장별 월 매출 2025 (만원)')).toBe('매장별 월 매출 2025 (만원)');
+    expect(withItsTime('부서별 인원 현황', '부서별 인원 현황 2025-10')).toBe('부서별 인원 현황 2025-10');
+    expect(withItsTime('매장별 월 매출', '매장별 월 매출 최종 v2')).toBe('매장별 월 매출');
+    expect(withItsTime('구별 견인 대수와 보관료', 'towing 2025')).toBe('구별 견인 대수와 보관료');
   });
 });
 

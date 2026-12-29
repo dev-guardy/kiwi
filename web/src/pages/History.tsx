@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useAgentLink } from '../agentLink';
+import { AgentLink } from '../agentLink';
 import {
   ApiError,
   type Article,
@@ -62,7 +62,6 @@ function Delta({ r }: { r: Revision }) {
 export function HistoryPage() {
   const { id = '' } = useParams();
   const t = useT();
-  const agentLink = useAgentLink();
   const { canEdit } = useSession();
   const [params, setParams] = useSearchParams();
   const by: By = params.get('by') === 'people' ? 'people' : params.get('by') === 'ai' ? 'ai' : 'all';
@@ -177,9 +176,9 @@ export function HistoryPage() {
                 title={r.agent?.then ? `${who} · ${t('history.agentThen', { name: r.agent.then })}` : who}
               >
                 {agentId ? (
-                  <Link className="agent-name" to={agentLink(agentId)}>
+                  <AgentLink className="agent-name" id={agentId}>
                     {who}
-                  </Link>
+                  </AgentLink>
                 ) : (
                   who
                 )}
@@ -489,7 +488,6 @@ const stored = (a: Article) => `${a.summary}\n\n${a.body}`;
 function RevisionHead({ id, a, entry, nav }: { id: string; a: Article; entry?: Revision; nav: ReactNode }) {
   const t = useT();
   const r = a.revision;
-  const agentLink = useAgentLink();
   const who = r.author_type === 'user' ? (r.author_name ?? t('people.editor')) : (entry?.agent?.name ?? t('edit.ai'));
   const agentId = r.author_type !== 'user' ? entry?.agent?.id : null;
   const kind = REVISION_KIND[r.change_kind] ?? REVISION_KIND.update!;
@@ -506,9 +504,9 @@ function RevisionHead({ id, a, entry, nav }: { id: string; a: Article; entry?: R
         </Link>
         <span className="td-who">
           {agentId ? (
-            <Link className="agent-name" to={agentLink(agentId)}>
+            <AgentLink className="agent-name" id={agentId}>
               {who}
-            </Link>
+            </AgentLink>
           ) : (
             who
           )}

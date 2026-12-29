@@ -1,6 +1,7 @@
 import { config } from '../config.ts';
 import { sql, type Tx } from '../db.ts';
 import { defaultLocale, translator } from '../i18n/index.ts';
+import { adminsRead } from '../settings.ts';
 import { randomId, shortHash } from '../util/ids.ts';
 
 /**
@@ -13,12 +14,34 @@ import { randomId, shortHash } from '../util/ids.ts';
  *   model chose to cite.
  * - Principals: "all" (everyone the server answers: signed-in users, and guests when
  *   guest access is on), "members" (anyone signed in), "group:<id>", "user:<id>".
+ * - An administrator reads everything unless the setting says they read as anyone else does (settings.ts, adminsRead):
+ *   they are then given every audience there is, so that the one test below holds for them too. The agents never read
+ *   as an administrator: they read as the classes of reader the groups make (loadViewerClasses).
+ * - A space (spaces/, migrations/062_spaces.sql) is a wiki apart from the one everybody reads. Its audience names the
+ *   space itself, and nobody holds it by being who they are, an administrator who reads everything no more than anyone:
+ *   a request made inside the space is given a viewer who holds that audience and no other (inSpace). So what is in a
+ *   space is never among the wiki's own, and what is in the wiki never among a space's.
  * - A viewer is reduced to: the set of audience ids they satisfy, and a clearance.
  *   `canSee` is then a subset test plus a level comparison. The same test is pushed
  *   into the search engine as a filter, so results are never fetched and then hidden.
  */
 
 export const ALL_AUDIENCE_ID = 'aud_all';
+
+/** Above any level a source can have (an integer column): the clearance of an administrator who reads everything. */
+const EVERY_LEVEL = 2_147_483_647;
+
+/** What the id of a space's audience begins with: told from the wiki's own without looking it up. */
+const SPACE_AUDIENCE = 'spa_';
+/** The audience of everything in a space (spaces/store.ts makes it with the space). */
+export const spaceAudience = (spaceId: string): string => `${SPACE_AUDIENCE}${spaceId}`;
+export const ofSpace = (audience: string): boolean => audience.startsWith(SPACE_AUDIENCE);
+/** The same in a query, for a column of required audiences: rows that are the wiki's own. */
+export const notOfSpace = (column: string) =>
+  sql`not exists (select 1 from unnest(${sql(column)}) x where left(x, ${SPACE_AUDIENCE.length}) = ${SPACE_AUDIENCE})`;
+
+/** What a member of a space may do in it: all of it and who is in it; add, change and take away; read. */
+export type SpaceRole = 'owner' | 'editor' | 'reader';
 
 export interface Viewer {
   userId: string;
@@ -29,8 +52,12 @@ export interface Viewer {
   principals: string[];
   /** Ids of every audience this viewer satisfies. */
   audiences: string[];
+  /** An administrator where administrators read everything (settings.ts, adminsRead): holds every audience, at every level. */
+  readsAll?: boolean;
   /** Not signed in. Holds only the principal "all", at clearance 0. */
   guest?: boolean;
+  /** The request is made inside this space: the viewer holds its audience and no other (inSpace). */
+  space?: { id: string; name: string; role: SpaceRole };
 }
 
 /**
@@ -47,11 +74,23 @@ export interface Guarded {
 }
 
 export function canSee(viewer: Viewer, item: Guarded): boolean {
-  if (item.level > viewer.clearance) return false;
   if (item.required_audiences.length === 0) return false; // no rule means no access (fail closed)
+  // An audience made since this viewer was looked up is theirs too. What is in a space is read inside it, by them as well.
+  if (viewer.readsAll) return !item.required_audiences.some(ofSpace);
+  if (item.level > viewer.clearance) return false;
   for (const a of item.required_audiences) if (!viewer.audiences.includes(a)) return false;
   return true;
 }
+
+/**
+ * Whether what this viewer may read is kept from others: a list says so beside it, so that nobody passes on what they
+ * took for everybody's. In a space everything is its members' alone, which is said once, of the space.
+ */
+export const isRestricted = (viewer: Viewer, item: Guarded): boolean =>
+  !viewer.space && (item.level > 0 || item.required_audiences.some((a) => a !== ALL_AUDIENCE_ID));
+/** The same in a query, for a row called `alias` that carries required_audiences and level. */
+export const restrictedIn = (viewer: Viewer, alias: string) =>
+  sql`(${!viewer.space}::boolean and (${sql(alias)}.level > 0 or not ${sql(alias)}.required_audiences <@ ${[ALL_AUDIENCE_ID]}::text[]))`;
 
 export function audienceKey(principals: string[]): string {
   return shortHash([...new Set(principals)].sort().join('\n'), 24);
@@ -80,17 +119,37 @@ export async function loadViewer(userId: string): Promise<Viewer | undefined> {
   if (!u || u.disabled) return undefined;
   const groups = await sql<{ group_id: string }[]>`select group_id from group_members where user_id = ${userId}`;
   const principals = ['all', 'members', `user:${u.id}`, ...groups.map((g) => `group:${g.group_id}`)];
-  const auds = await sql<{ id: string }[]>`select id from audiences where principals && ${principals}`;
+  const readsAll = u.is_admin && (await adminsRead()) === 'all';
+  const auds = await sql<
+    { id: string }[]
+  >`select id from audiences where ${readsAll ? sql`left(id, ${SPACE_AUDIENCE.length}) <> ${SPACE_AUDIENCE}` : sql`principals && ${principals}`}`;
   return {
     userId: u.id,
     login: u.login,
     name: u.name,
     isAdmin: u.is_admin,
-    clearance: u.clearance,
+    clearance: readsAll ? EVERY_LEVEL : u.clearance,
     principals,
     audiences: auds.map((a) => a.id),
+    ...(readsAll ? { readsAll: true } : {}),
   };
 }
+
+/**
+ * The same person inside a space: they read what is in it and nothing else, and those who may change what is in it are
+ * to it what the administrators are to the wiki. What is an administrator's of the wiki itself is not reached from a
+ * space, whoever asks (spaces/routes.ts, spaceMay).
+ */
+export const inSpace = (viewer: Viewer, space: { id: string; name: string; role: SpaceRole }): Viewer => ({
+  userId: viewer.userId,
+  login: viewer.login,
+  name: viewer.name,
+  isAdmin: space.role !== 'reader',
+  clearance: EVERY_LEVEL,
+  principals: [`user:${viewer.userId}`, `space:${space.id}`],
+  audiences: [spaceAudience(space.id)],
+  space,
+});
 
 let guestCache: { at: number; viewer: Viewer } | undefined;
 

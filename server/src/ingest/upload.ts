@@ -1,7 +1,7 @@
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { safeName, unpackZip } from '../parse/archive.ts';
+import { openArchives, safeName, type Unpacked, unpack } from '../parse/archive.ts';
 import { detectFormat, type FileFormat } from '../parse/index.ts';
 import { mailAttachments } from '../parse/mail.ts';
 import { formatSpec, sniffedMime } from '../parse/registry.ts';
@@ -134,9 +134,9 @@ export interface Intake {
  * Accept a file into a collection. The bytes are stored unmodified and addressed
  * by their hash; everything else is derived later and can be rebuilt from them.
  *
- * A ZIP of documents is not one document: each document in it is taken in as an upload
- * of its own (parse/archive.ts says how safely). A mail is a document, and each of its
- * attachments is taken in beside it. Neither goes deeper than one level.
+ * An archive of documents is not one document: each document in it, or in an archive in
+ * it, is taken in as an upload of its own (parse/archive.ts says how safely). A mail is a
+ * document, and each of its attachments is taken in beside it.
  */
 export async function registerUpload(input: UploadInput): Promise<UploadResult> {
   const format = detectFormat(input.data, input.filename);
@@ -144,8 +144,8 @@ export async function registerUpload(input: UploadInput): Promise<UploadResult> 
   if (spec.container === 'archive') return registerArchive(input);
   const own = await registerOne(input, format);
   if (spec.container === 'attachments' && !own.duplicate && !own.removed) {
-    const files = mailAttachments(input.data);
-    if (files.length) own.members = await registerMembers(input, 'mail', files, config.parse.mailAttachments);
+    const members = await registerAttachments(input);
+    if (members.length) own.members = members;
   }
   return own;
 }
@@ -202,11 +202,27 @@ async function registerOne(input: UploadInput, format: FileFormat): Promise<Uplo
 /** A picture attached this small is a signature's logo or an icon, not a document. */
 const SMALL_PICTURE = 20 * 1024;
 
+/** What is attached to a mail; the documents of an archive among it, each on its own. */
+async function registerAttachments(input: UploadInput, depth = 1): Promise<MemberResult[]> {
+  const files = openArchives(mailAttachments(input.data).map((f) => ({ ...f, path: f.name })));
+  return [
+    ...(await registerMembers(input, 'mail', files.members, config.parse.mailAttachments, depth)),
+    ...leftOut(files.skipped),
+  ];
+}
+
+const leftOut = (skipped: Unpacked['skipped']): MemberResult[] =>
+  skipped.map((s) => ({ filename: safeName(s.name), ok: false, error: s.why, reason: s.reason }));
+
+/** A mail attached to a mail in an archive: as deep as mails are followed for what is attached to them. */
+const MAIL_DEPTH = 3;
+
 async function registerMembers(
   input: UploadInput,
   kind: 'archive' | 'mail',
   files: Array<{ name: string; data: Uint8Array; path?: string }>,
   limit: number,
+  depth = 1,
 ): Promise<MemberResult[]> {
   const out: MemberResult[] = [];
   let taken = 0;
@@ -228,10 +244,6 @@ async function registerMembers(
     }
     try {
       const format = detectFormat(f.data, filename);
-      if (formatSpec(format)!.container === 'archive') {
-        out.push({ filename, ok: false, error: words.parse.archiveNested, reason: 'nested' });
-        continue;
-      }
       if (format === 'image' && f.data.byteLength < SMALL_PICTURE) continue;
       const r = await registerOne(
         { ...input, filename, data: f.data, mime: undefined, container: { ...from, path: f.path ?? f.name } },
@@ -245,6 +257,8 @@ async function registerMembers(
         versionId: r.versionId || undefined,
         ...(r.removed ? { removed: true } : {}),
       });
+      if (formatSpec(format)!.container === 'attachments' && !r.duplicate && !r.removed && depth < MAIL_DEPTH)
+        out.push(...(await registerAttachments({ ...input, filename, data: f.data }, depth + 1)));
     } catch (e) {
       out.push({
         filename,
@@ -258,9 +272,9 @@ async function registerMembers(
 }
 
 async function registerArchive(input: UploadInput): Promise<UploadResult> {
-  const { members, skipped } = unpackZip(input.data);
+  const { members, skipped } = unpack(input.data, input.filename);
   const results = await registerMembers(input, 'archive', members, config.parse.archiveFiles);
-  for (const s of skipped) results.push({ filename: safeName(s.name), ok: false, error: s.why, reason: s.reason });
+  results.push(...leftOut(skipped));
   const taken = results.filter((r) => r.ok && r.versionId);
   if (!taken.length) {
     if (results.some((r) => r.removed)) return { versionId: '', duplicate: true, removed: true, members: results };

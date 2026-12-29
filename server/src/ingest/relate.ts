@@ -179,7 +179,12 @@ export async function candidatesFor(
       found.set(r.document_id, c);
     }
   };
-  const inCollection = o.collection ? sql`and d.collection_id = ${o.collection}` : sql``;
+  // Never across a space's edge (migrations/062_spaces.sql): what a person keeps in a space is not read against the
+  // wiki's sources, nor theirs against it.
+  const [home] = await tx<{ space_id: string | null }[]>`
+    select case when kind = 'space' then id end as space_id from collections where id = ${e.collectionId}`;
+  const sameWiki = sql`and d.space_id is not distinct from ${home?.space_id ?? null}`;
+  const inCollection = o.collection ? sql`and d.collection_id = ${o.collection}` : sameWiki;
   type Row = { document_id: string; version_id: string | null; collection_id: string };
 
   add(

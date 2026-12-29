@@ -1,0 +1,294 @@
+/* Cases read from the sources, one by one (pages/Cases.tsx), and the line that leads to them (components/CasesNamed). */
+.cases-narrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-8);
+}
+.cases-narrow search {
+  flex: 0 1 16rem;
+}
+.cases-narrow .chip.on {
+  color: var(--text);
+}
+.cases-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.cases-clear:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.cases-facet .cases-clear {
+  padding: var(--sp-3) var(--sp-5);
+}
+
+/* How many in each month or year: one bar each, standing on one line. */
+.cases-most {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.cases-bars {
+  display: flex;
+  margin: 0;
+  padding: var(--sp-12) var(--sp-8) var(--sp-4);
+  list-style: none;
+}
+.cases-bars > li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.cases-bars a {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 5rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+.cases-bar {
+  width: min(60%, 1.5rem);
+  border-radius: var(--r-1) var(--r-1) 0 0;
+  background: var(--accent);
+  transition: background var(--dur-1) var(--ease-out);
+}
+.cases-bars a.off .cases-bar {
+  background: var(--line-strong);
+}
+.cases-bars a:hover {
+  background: var(--bg-soft);
+}
+.cases-tip {
+  position: absolute;
+  bottom: calc(100% + var(--sp-2));
+  z-index: 2;
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.cases-tip b {
+  color: var(--text);
+  font-weight: 500;
+}
+.cases-bars li:first-child .cases-tip {
+  left: 0;
+}
+.cases-bars li:last-child .cases-tip {
+  right: 0;
+}
+.cases-bars a:hover .cases-tip,
+.cases-bars a:focus-visible .cases-tip {
+  opacity: 1;
+}
+.cases-tick {
+  display: block;
+  height: 1.25rem;
+  margin-top: var(--sp-2);
+  overflow: visible;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A case: a line of when and who, what it was about, and a line of what was asked. */
+.case.skeleton {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+}
+.case-head {
+  position: relative;
+  display: grid;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-6) var(--sp-20) var(--sp-6) var(--sp-8);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.case-head:hover {
+  background: var(--bg-soft);
+}
+.case-head > svg {
+  position: absolute;
+  top: var(--sp-8);
+  right: var(--sp-8);
+  color: var(--text-4);
+  transition: rotate var(--dur-2) var(--ease-out);
+}
+.case[data-open] .case-head > svg {
+  rotate: 90deg;
+}
+.case-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.case-who {
+  color: var(--text-2);
+}
+.case-open {
+  color: var(--warn);
+}
+.case-title {
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.case-dek {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.case-body {
+  display: grid;
+  gap: var(--sp-8);
+  padding: var(--sp-2) var(--sp-8) var(--sp-10);
+}
+.case-told h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  letter-spacing: var(--ls-0);
+}
+.case-told p {
+  max-width: var(--w-measure);
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.case-told p.none {
+  color: var(--text-3);
+}
+.case-links {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+}
+.case-links li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.case-links svg {
+  flex: none;
+  color: var(--text-4);
+}
+.case-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.case-pictures a {
+  display: grid;
+  gap: var(--sp-2);
+  width: 11rem;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.case-pictures img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg);
+  object-fit: contain;
+}
+.case-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-5) var(--sp-16);
+  margin: 0;
+  font-size: var(--fs-ui);
+}
+.case-facts dt {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.case-facts dd {
+  margin: 0;
+}
+.case-same {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+/* The line that leads to the cases of a person or a matter, among the results and on their page. */
+.cases-named {
+  display: flex;
+  gap: var(--sp-5);
+  margin: 0 0 var(--sp-10);
+  padding: var(--sp-6) var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.cases-named > svg {
+  flex: none;
+  margin-top: var(--sp-1);
+  color: var(--text-4);
+}
+.cases-named-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  margin: 0;
+}
+.cases-named-head > a {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.cases-named ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-6);
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cases-named li a {
+  color: var(--text-2);
+}
+.cases-named li a:hover {
+  color: var(--text);
+}
+.cases-named li span {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

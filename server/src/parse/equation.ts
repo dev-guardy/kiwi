@@ -120,9 +120,18 @@ const STYLE = new Set([
 ]);
 
 /** A group that needs no brackets to be read as one: a number, a letter or a word, a symbol before one. */
-const SIMPLE = /^(?:√?[\p{L}\p{N}.′°]+|[\p{S}\p{P}])$/u;
+export const SIMPLE = /^(?:√?[\p{L}\p{N}.′°]+|[\p{S}\p{P}])$/u;
 
-/** A run of the script without groups: "a over b" set as "a/b", spaces closed up around what joins two things. */
+/** Spaces closed up around what joins two things ("a + b" is "a+b"). */
+export const closedUp = (text: string): string =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s*([+\-=×÷/<>≤≥≠±^_→←])\s*/g, '$1')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')');
+
+/** A run of the script without groups: "a over b" set as "a/b". */
 function flat(text: string): string {
   let t = text.replace(/\s+/g, ' ').trim();
   for (let guard = 0; guard < 50 && /(?:^|\s)over(?:\s|$)/.test(t); guard++) {
@@ -130,10 +139,7 @@ function flat(text: string): string {
     if (next === t) break;
     t = next;
   }
-  return t
-    .replace(/\s*([+\-=×÷/<>≤≥≠±^_→←])\s*/g, '$1')
-    .replace(/\(\s+/g, '(')
-    .replace(/\s+\)/g, ')');
+  return closedUp(t);
 }
 
 export function equationText(script: string): string {

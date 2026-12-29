@@ -14,7 +14,17 @@ import { GROUP_COLORS, groupColor } from '../drive/security.ts';
 import { defaultLocale, type Translate, translator } from '../i18n/index.ts';
 import { retryExtraction, versionsToRetry } from '../ingest/retry.ts';
 import type { ExtractionStatus } from '../parse/types.ts';
-import { editBy, setSetting, UPLOAD_BY, type UploadBy, uploadBy } from '../settings.ts';
+import {
+  ADMINS_READ,
+  ADMINS_READ_KEY,
+  type AdminsRead,
+  adminsRead,
+  editBy,
+  setSetting,
+  UPLOAD_BY,
+  type UploadBy,
+  uploadBy,
+} from '../settings.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { taskCounts } from '../tasks/retention.ts';
 import { BAND, backlog, getBudget, RESERVE_MAX_PERCENT, setBudget } from '../tasks/schedule.ts';
@@ -71,8 +81,8 @@ admin.get('/overview', async (c) => {
            (select count(*)::int from users where disabled) as users_disabled,
            (select count(*)::int from users where is_admin and not disabled) as admins,
            (select count(*)::int from groups) as groups,
-           (select count(*)::int from collections) as collections,
-           (select count(*)::int from documents) as documents`;
+           (select count(*)::int from collections where kind = 'shared') as collections,
+           (select count(*)::int from documents where space_id is null) as documents`;
   const articles = await sql<
     { status: string; n: number }[]
   >`select status, count(*)::int as n from articles group by status order by status`;
@@ -486,6 +496,7 @@ admin.delete('/groups/:id', async (c) => {
         : new Refuse(409, 'admin.group.inUse', { names });
     }
     await tx`delete from groups where id = ${id}`; // memberships go with it
+    await tx`delete from space_members where principal = ${`group:${id}`}`;
     await recordAccessChange(tx, viewer, {
       action: 'group.deleted',
       subject: { type: 'group', id, name: g.name },
@@ -598,7 +609,7 @@ async function listCollections(viewer: Viewer, t: Translate, id?: string) {
     select c.id, c.name, c.description, c.level, c.audience_id, a.principals, c.created_at,
            (select count(*)::int from documents d where d.collection_id = c.id) as documents
     from collections c join audiences a on a.id = c.audience_id
-    where ${id ? sql`c.id = ${id}` : sql`true`} order by c.created_at, c.name`;
+    where c.kind = 'shared' and ${id ? sql`c.id = ${id}` : sql`true`} order by c.created_at, c.name`;
   const all = rows.flatMap((r) => r.principals);
   const groupIds = [...new Set(all.filter((p) => p.startsWith('group:')).map((p) => p.slice(6)))];
   const userIds = [...new Set(all.filter((p) => p.startsWith('user:')).map((p) => p.slice(5)))];
@@ -656,7 +667,8 @@ export function audienceName(principals: string[], collection: string): string {
 }
 
 async function collectionNameTaken(name: string, exceptId = ''): Promise<boolean> {
-  const [row] = await sql`select 1 from collections where lower(name) = lower(${name}) and id <> ${exceptId}`;
+  const [row] =
+    await sql`select 1 from collections where kind = 'shared' and lower(name) = lower(${name}) and id <> ${exceptId}`;
   return !!row;
 }
 
@@ -673,7 +685,7 @@ admin.post('/collections', async (c) => {
     const audienceId = await ensureAudience(principals, audienceName(principals, name), tx);
     const rows = await tx`
       insert into collections (id, name, description, audience_id, level) values (${id}, ${name}, ${description}, ${audienceId}, ${lv})
-      on conflict (name) do nothing returning id`;
+      on conflict (name) where kind = 'shared' do nothing returning id`;
     if (rows.length === 0) throw new Refuse(409, 'admin.collection.nameTaken');
     const readers = { principals, level: lv };
     await recordAccessChange(tx, viewer, {
@@ -692,7 +704,8 @@ admin.patch('/collections/:id', async (c) => {
   const id = c.req.param('id');
   const b = await readBody(c);
   const [col] = await sql<{ name: string; level: number; principals: string[] }[]>`
-    select c.name, c.level, a.principals from collections c join audiences a on a.id = c.audience_id where c.id = ${id}`;
+    select c.name, c.level, a.principals from collections c join audiences a on a.id = c.audience_id
+    where c.id = ${id} and c.kind = 'shared'`;
   if (!col) throw new Refuse(404, 'admin.collection.missing');
   const name = b.name === undefined ? null : text(b.name, 'field.collectionName', 1, 80);
   const description = b.description === undefined ? null : text(b.description, 'field.description', 0, 300);
@@ -1020,6 +1033,7 @@ admin.get('/settings', async (c) => {
   return c.json({
     upload_by: await uploadBy(),
     edit_by: await editBy(),
+    admins_read: await adminsRead(),
     agents: { enabled: seats?.enabled ?? 0, live: seats?.live ?? 0, max: config.agents.max },
     budget: await budgetSettings(),
   });
@@ -1031,6 +1045,12 @@ admin.patch('/settings', async (c) => {
     if (!UPLOAD_BY.includes(b.upload_by as UploadBy)) throw new Refuse(400, 'admin.settings.uploadBy');
     await setSetting('upload.by', b.upload_by, c.get('viewer').userId);
     log.info('upload rule changed', { upload_by: b.upload_by, by: c.get('viewer').login });
+  }
+  if (b.admins_read !== undefined) {
+    if (!ADMINS_READ.includes(b.admins_read as AdminsRead)) throw new Refuse(400, 'admin.settings.adminsRead');
+    await setSetting(ADMINS_READ_KEY, b.admins_read, c.get('viewer').userId);
+    readRightsChanged();
+    log.info('what administrators read changed', { admins_read: b.admins_read, by: c.get('viewer').login });
   }
   // Only administrators edit pages (settings.ts, mayEdit): there is no rule to change.
   if (b.edit_by !== undefined && b.edit_by !== 'admins') throw new Refuse(400, 'admin.settings.editBy');
@@ -1058,7 +1078,12 @@ admin.patch('/settings', async (c) => {
     await setSetting(COVER_KEY, n, c.get('viewer').userId);
     log.info('coverage repairs per round changed', { per_round: n, by: c.get('viewer').login });
   }
-  return c.json({ upload_by: await uploadBy(), edit_by: await editBy(), budget: await budgetSettings() });
+  return c.json({
+    upload_by: await uploadBy(),
+    edit_by: await editBy(),
+    admins_read: await adminsRead(),
+    budget: await budgetSettings(),
+  });
 });
 
 const budgetSettings = async () => {

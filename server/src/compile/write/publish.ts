@@ -11,7 +11,10 @@ import { indexArticle, plainText } from '../../search/indexer.ts';
 import { randomId } from '../../util/ids.ts';
 import { normName } from '../../util/text.ts';
 import type { ClaimStats } from '../claims.ts';
+import { type HumanRecord, lineKey, standing } from '../human.ts';
 import { relink } from '../links.ts';
+import { keepLocked } from '../section-locks.ts';
+import { withWhole } from '../whole.ts';
 import type { Built, Ev, Topic, Variant } from './types.ts';
 
 /** A revision ready to be stored, whoever wrote it. */
@@ -41,15 +44,49 @@ export interface RevisionDraft {
 }
 
 /**
+ * A body with the rows and lists it speaks of (compile/whole.ts), the lines people wrote and the sections they locked
+ * left as they are. The passages are read only where some line of it has lost what it led to.
+ */
+export async function madeWhole(d: {
+  body: string;
+  meta: Record<string, unknown>;
+  topic: { id: string };
+  variant: { variant_key: string };
+}): Promise<string> {
+  const asked = new Set<string>();
+  const human = new Set((standing(d.meta as HumanRecord, d.body)?.lines ?? []).map((l) => l.h));
+  const theirs = (line: string) => human.has(lineKey(line));
+  const look = withWhole(d.body, {
+    textOf: (id) => {
+      asked.add(id);
+      return undefined;
+    },
+    theirs,
+  });
+  if (look.body === d.body && asked.size === 0) return d.body;
+  const passages = await sql<
+    { id: string; text: string }[]
+  >`select id, text from segments where id = any(${[...asked]})`;
+  const texts = new Map(passages.map((p) => [p.id, p.text]));
+  const { body } = withWhole(d.body, { textOf: (id) => texts.get(id), theirs });
+  if (body === d.body) return body;
+  const [page] = await sql<{ id: string }[]>`
+    select id from articles where topic_id = ${d.topic.id} and variant_key = ${d.variant.variant_key}`;
+  return page ? keepLocked(page.id, d.body, body) : body;
+}
+
+/**
  * Store a revision and make it the page's current one: the text, what it cites, the
  * links it makes, the names it answers to, and the entry in recent changes. The one
- * place a revision is written, for the writer and for people alike.
+ * place a revision is written, for the writer and for people alike. A text no person wrote is stored with every table
+ * and list it speaks of (madeWhole), whichever step took their lines out.
  *
  * Returns null when `ifCurrent` was given and the page has moved on since.
  */
 export async function storeRevision(
-  d: RevisionDraft,
+  given: RevisionDraft,
 ): Promise<{ articleId: string; revisionId: string; seq: number } | null> {
+  const d = given.author.type === 'user' ? given : { ...given, body: await madeWhole(given) };
   const titleNorm = normName(d.title);
   const counts = new Map<string, number>();
   for (const m of `${d.summary}\n${d.body}`.matchAll(/\[@([a-z0-9_]+)\]|\{\{원문:([a-z0-9_]+)\}\}/g)) {
@@ -91,14 +128,18 @@ export async function storeRevision(
         summary = ${plainText(d.summary)}, required_audiences = ${d.variant.required_audiences}, level = ${d.variant.level},
         status = coalesce(${d.status ?? null}, status), quality = ${tx.json(d.stats as never)}, updated_at = now()
       where id = ${a.id}`;
-    await tx`delete from links where from_article_id = ${a.id}`;
+    // The pages the text only names stay with it until its names are read again (compile/named.ts, keepNamed).
+    await tx`delete from links where from_article_id = ${a.id} and not named`;
     const links = d.links.map((l) => ({
       from_article_id: a!.id,
       target_norm: normName(l.target),
       target_text: l.target,
       to_topic_id: l.topicId ?? null,
     }));
-    if (links.length) await tx`insert into links ${tx(links)} on conflict do nothing`;
+    if (links.length)
+      await tx`
+        insert into links ${tx([...new Map(links.map((l) => [l.target_norm, l])).values()])}
+        on conflict (from_article_id, target_norm) do update set target_text = excluded.target_text, to_topic_id = excluded.to_topic_id, named = false`;
     await tx`delete from article_names where article_id = ${a.id} and kind in ('title', 'alias')`;
     const names = [{ name: d.title, kind: 'title' }, ...d.aliases.map((name) => ({ name, kind: 'alias' }))];
     if (!isNew && normName(a.title) !== titleNorm) names.push({ name: a.title, kind: 'former' });

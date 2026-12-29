@@ -126,6 +126,16 @@ describe('the office in a viewer’s language', () => {
     expect(viewOf(raw, viewer([]), 'en').feed[0]!.text).toBe('Read a restricted source');
   });
 
+  it('tells nobody outside a space that there is work in it, an administrator who reads everything included', () => {
+    const inside = { ...raw, agents: [{ ...raw.agents[0]!, required_audiences: ['spa_1'] }] };
+    inside.feed = raw.feed.map((e) => ({ ...e, required_audiences: ['spa_1'] }));
+    for (const who of [viewer(['aud_staff']), { ...viewer([]), isAdmin: true, readsAll: true } as Viewer]) {
+      const seen = viewOf(inside, who, 'en');
+      expect(seen.agents[0]).toMatchObject({ label: 'Reading', subject: null, restricted: false, task: null });
+      expect(seen.feed.map((e) => e.text)).toEqual(['Finished a patrol · nothing to report']);
+    }
+  });
+
   it('does not tell a guest that restricted work exists, nor how much work there is', () => {
     const guest = { ...viewer([]), userId: null, guest: true } as unknown as Viewer;
     const seen = viewOf(raw, guest, 'en');

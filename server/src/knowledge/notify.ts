@@ -1,12 +1,13 @@
 /**
- * What a person is told (notifications, migration 050): an old question of theirs that new material answers, and the
- * like. A notification carries the permission of what it speaks of and is shown only to the person while they may read
+ * What a person is told (notifications, migration 050): an old question of theirs that new material answers, files they
+ * put into a space that can be used now, a space they were asked into, and the like. A notification carries the permission of what it speaks of and is shown only to the person while they may read
  * it; it says where to go and what happened, in facts the app words in the reader's language.
  */
 import { canSee, type Guarded, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
+import { spacesOf } from '../spaces/store.ts';
 
-export const NOTIFICATION_KINDS = ['evidence_found', 'answered'] as const;
+export const NOTIFICATION_KINDS = ['evidence_found', 'answered', 'space_ready', 'space_asked'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export interface NotificationFacts {
@@ -16,15 +17,18 @@ export interface NotificationFacts {
   days?: number;
   /** The source that answered it, by its title. */
   source?: string;
-  /** The agent that answered. */
+  /** The agent that answered, or the person who asked them in. */
   by?: string;
+  /** Files of a space that can be used now, and those that could not be read. */
+  files?: number;
+  failed?: number;
 }
 
 /** Tell a person something. A user that is not there (an agent, a deleted account) is told nothing. */
 export async function notify(n: {
   userId: string;
   kind: NotificationKind;
-  subjectType: 'page' | 'thread';
+  subjectType: 'page' | 'thread' | 'space';
   subjectId: string;
   title: string;
   facts: NotificationFacts;
@@ -57,7 +61,11 @@ export async function notificationsOf(
   const rows = await sql<(NotificationView & Guarded & { read_at: Date | null })[]>`
     select id::int, kind, subject_type, subject_id, title, facts, created_at, read_at, required_audiences, level
     from notifications where user_id = ${viewer.userId} order by created_at desc limit ${Math.min(100, limit * 2)}`;
-  const seen = rows.filter((r) => canSee(viewer, r));
+  // What is in a space is read inside it, so its audience is nobody's out here: who is in it is asked instead.
+  const inside = rows.some((r) => r.subject_type === 'space')
+    ? new Set((await spacesOf(viewer)).filter((s) => !s.removed_at).map((s) => s.id))
+    : undefined;
+  const seen = rows.filter((r) => (r.subject_type === 'space' ? inside?.has(r.subject_id) : canSee(viewer, r)));
   return {
     items: seen
       .slice(0, limit)

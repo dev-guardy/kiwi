@@ -10,6 +10,7 @@ export const search = {
 
   'search.answer.title': 'AI summary',
   'search.answer.note': 'Written from the search results only · check the sources',
+  'search.answer.wider': 'Looking again in other words',
   'search.answer.mark': 'Source {n}: {where}',
   'search.answer.openPage': 'Open the page',
   'search.answer.openSource': 'Open the source',

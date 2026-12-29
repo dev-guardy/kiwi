@@ -16,7 +16,7 @@ import type { Blogger, PostCard } from '../api';
 import { Chat, Feather, Grid, Heart, Rows, X } from '../components/icons';
 import type { PixelName } from '../components/KiwiMotion';
 import { AgentAvatar, AiMark, KiwiPlate } from '../components/social';
-import { Empty, KeepJoined, Time } from '../components/ui';
+import { Empty, KeepJoined, Restricted, Time } from '../components/ui';
 import { Rich, type Translate, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { peek, read, useRead } from '../reads';
@@ -937,6 +937,7 @@ function PostMeta({ post: p, author }: { post: PostCard; author: boolean }) {
           <span className="sr-only">{t('comments.title')}</span> {p.comments}
         </span>
       )}
+      {p.restricted && <Restricted />}
     </div>
   );
 }
@@ -977,6 +978,7 @@ export function PostLines({
                   <KeepJoined text={p.title} />
                 </span>
                 <span className="post-line-facts">
+                  {p.restricted && <Restricted />}
                   {form && <span className="post-line-form">{form}</span>}
                   {p.comments > 0 && (
                     <span className="post-line-comments">

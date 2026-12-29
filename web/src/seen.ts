@@ -4,8 +4,11 @@
  * answer, and it still leaves when the result is opened in this tab.
  */
 import { activeLocale } from './i18n';
+import { SPACE } from './space';
 
 function beacon(path: string, body: Record<string, unknown>): void {
+  // What is read in a space is its members' own business, and orders nobody's results.
+  if (SPACE) return;
   const data = new Blob([JSON.stringify(body)], { type: 'application/json' });
   if (navigator.sendBeacon?.(path, data)) return;
   void fetch(path, {

@@ -4,7 +4,8 @@
  * A PDF is shown as it is. A file LibreOffice can print (Word, PowerPoint, Excel, their OpenDocument kin, HWP 3.0)
  * is printed to PDF once, the first time it is asked for, and kept beside its original (`views/<key>.pdf`), so the
  * reader's page is drawn by the same viewer whatever the file was. HWP 5 and HWPX, which LibreOffice cannot open,
- * are drawn page by page by the HWP engine as the reader comes to each page (view/pages.ts). A picture is a picture.
+ * are drawn page by page by the HWP engine as the reader comes to each page (view/pages.ts). A picture is a picture, and
+ * a recording is played.
  * Anything else (text, web pages, mail) has no printed form here: the reader is shown its text, laid out as a
  * document (web: pages/source/reader.tsx).
  *
@@ -25,15 +26,37 @@ import { PAGED } from '../view/pages.ts';
 /** Formats LibreOffice prints to PDF for a reader to see as printed. */
 const PRINTABLE = new Set(['docx', 'doc', 'odt', 'rtf', 'pptx', 'ppt', 'odp', 'xlsx', 'xls', 'ods', 'hwp3']);
 
-/** How a reader is shown a file of this format: as printed (a PDF), as pages drawn here, as a picture, or as its text. */
-export type ViewKind = 'pdf' | 'pages' | 'image' | 'text';
+/** How a reader is shown a file of this format: as printed (a PDF), as pages drawn here, as a picture, played, or as its text. */
+export type ViewKind = 'pdf' | 'pages' | 'image' | 'recording' | 'text';
 export function viewOf(format: string): ViewKind {
   if (format === 'pdf') return 'pdf';
   if (format === 'image') return 'image';
+  if (format === 'audio' || format === 'video') return 'recording';
   if (PAGED.has(format)) return 'pages';
   if (PRINTABLE.has(format) && officeEnabled()) return 'pdf';
   return 'text';
 }
+
+/** What a browser is told a recording is, by its name's ending. A player goes by the bytes where the ending is another. */
+const PLAYED: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  m4b: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+  amr: 'audio/amr',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  '3gp': 'video/3gpp',
+};
+export const playedAs = (v: { filename: string; format: string }): string =>
+  PLAYED[v.filename.toLowerCase().split('.').pop() ?? ''] ?? (v.format === 'audio' ? 'audio/mpeg' : 'video/mp4');
 
 /** One printing a file at a time: a second reader asking while it is printed waits for the same result. */
 const printing = new Map<string, Promise<string>>();

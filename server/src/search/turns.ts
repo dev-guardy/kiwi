@@ -3,6 +3,7 @@
  * them fills what an assistant reads before the others have been heard, and none is heard for what it holds
  * badly before the others are heard for what they hold well. Pure.
  */
+import { bigrams, normName } from '../util/text.ts';
 
 /**
  * Several lists taken in turn: the first of each, then the second of each, and so on, each item once
@@ -108,4 +109,41 @@ export function sourcesInTurn<T>(list: T[], source: (item: T) => string, key: (i
   const bySource = new Map<string, T[]>();
   for (const x of list) bySource.set(source(x), [...(bySource.get(source(x)) ?? []), x]);
   return inTurn([...bySource.values()], key, list.length);
+}
+
+/** Of places longer than this together, in characters, whoever answers is seldom given all. */
+const PLACES_LONG = 6000;
+/** What tells one part of a place from the others: two pairs of letters that it alone has, a word of three. */
+const TELLS_LEAST = 2;
+
+/**
+ * The passages of the places a question asks for by number, as they are given: in their order where they are short.
+ * Of long ones the first of each place, then the second of each, so that an annex of seven parts does not keep out the
+ * other annex asked about; and of one place those first that have what the question says besides its name ("별표 1에서
+ * 안개 신호를 맡은 부서"), the part that has a word few of its parts have before the rest.
+ */
+export function placesInTurn<T extends { text: string }>(
+  places: Array<{ named: string; parts: T[] }>,
+  question: string,
+): T[] {
+  const whole = places.flatMap((p) => p.parts);
+  if (whole.reduce((n, p) => n + p.text.length, 0) <= PLACES_LONG) return whole;
+  const lists = places.map(({ named, parts }) => {
+    if (parts.length < 2) return parts;
+    const own = parts.map((p) => bigrams(normName(p.text)));
+    const name = bigrams(normName(named));
+    const asked = [...bigrams(normName(question)).keys()].filter((g) => !name.has(g));
+    const worth = own.map(() => 0);
+    for (const g of asked) {
+      const having = own.flatMap((o, i) => (o.has(g) ? [i] : []));
+      if (having.length < own.length) for (const i of having) worth[i]! += 1 / having.length;
+    }
+    if (Math.max(...worth) < TELLS_LEAST) return parts;
+    return parts
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => worth[b.i]! - worth[a.i]! || a.i - b.i)
+      .map((x) => x.p);
+  });
+  const longest = Math.max(...lists.map((l) => l.length));
+  return Array.from({ length: longest }, (_, k) => lists.flatMap((l) => l.slice(k, k + 1))).flat();
 }

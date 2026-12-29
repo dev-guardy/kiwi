@@ -30,7 +30,7 @@ import { ApiError, type Article, type DocumentView, get, type Segment, type Sour
 import { copyText } from '../clipboard';
 import { useT } from '../i18n';
 import { cardWait, REST_MS, useCard, usePresence } from '../motion';
-import { kindName } from '../pages/source/words';
+import { formatName, kindName } from '../pages/source/words';
 import {
   meaningfulPath,
   type PlaceUnit,
@@ -40,10 +40,12 @@ import {
   sourcedName,
   unitOfFormat,
 } from '../passage';
+import { at } from '../space';
 import { fmtDate } from '../util';
 import type { CiteApi } from './ArticleBody';
 import { Check, Chevron, Doc, External, Link2, Lock, Quote as QuoteIcon } from './icons';
 import { KiwiMotion } from './KiwiMotion';
+import { momentOf, momentsIn, type Playing, RecordingPlayer, usePlaying, withMoments } from './Recording';
 import { Figure, SegText } from './SegText';
 import { Sheet } from './Sheet';
 import { SourceRef } from './SourceRef';
@@ -58,7 +60,21 @@ export type Quote = NonNullable<Article['quotes']>[number];
  * screenshot of a post shows the post as it looked). What a reader checks a citation against is the source as it
  * was made; the text read out of it comes below. Nothing for an older edition, or a file with no printed form.
  */
-function Original({ s, doc, onShown }: { s: Segment; doc: SourceDoc | undefined; onShown: (shown: boolean) => void }) {
+function Original({
+  s,
+  doc,
+  said,
+  playing,
+  onShown,
+}: {
+  s: Segment;
+  doc: SourceDoc | undefined;
+  /** The words of the passage the reader came for: a recording is played from the moment they were said. */
+  said: string | undefined;
+  /** A recording's player, which the moments of the text below move. */
+  playing: Playing;
+  onShown: (shown: boolean) => void;
+}) {
   const t = useT();
   const [failed, setFailed] = useState(false);
   // Read at the size it was printed, over the page, without leaving the article.
@@ -66,9 +82,24 @@ function Original({ s, doc, onShown }: { s: Segment; doc: SourceDoc | undefined;
   const id = doc?.version_id;
   const view = s.current && id && !failed ? doc?.view : undefined;
   useEffect(() => onShown(view === 'pdf' || view === 'pages' || view === 'image'), [view, onShown]);
+  // Heard where it was said; its words stay beside it, for they are what is cited.
+  if (id && view === 'recording')
+    return (
+      <div className="src-original">
+        <RecordingPlayer
+          key={s.id}
+          src={at(`/api/versions/${encodeURIComponent(id)}/view`)}
+          title={doc?.title ?? s.doc_title}
+          video={doc?.format === 'video'}
+          from={momentOf(s.text, said)}
+          playing={playing}
+          compact
+        />
+      </div>
+    );
   if (!id || (view !== 'pdf' && view !== 'pages' && view !== 'image')) return null;
   const title = doc?.title ?? s.doc_title;
-  const file = `/api/versions/${encodeURIComponent(id)}/view`;
+  const file = at(`/api/versions/${encodeURIComponent(id)}/view`);
   const mark = { page: s.page, end: s.page_end, text: s.text };
   const open = (
     <button
@@ -356,17 +387,27 @@ function Opened({
       ]),
     [own, others],
   );
+  // What was said is read with its moments, and each plays from there.
+  const playing = usePlaying(useMemo(() => momentsIn(s.text), [s.text]));
+  const { now, play } = playing;
+  const recorded = s.current && doc?.view === 'recording';
+  const drawn = useMemo(
+    () => (recorded ? withMoments({ now, play }, (moment) => t('recording.playFrom', { moment }), mark) : mark),
+    [recorded, now, play, mark, t],
+  );
   // The line above says the source, the part and the place; here, the headings above the part and the page number printed on the page.
   const where = printedText(t, s);
   const path = meaningfulPath(s.path);
   const file =
-    doc?.version_id && doc.format?.toLowerCase() === 'pdf' && s.current ? `/api/versions/${doc.version_id}/file` : null;
+    doc?.version_id && doc.format?.toLowerCase() === 'pdf' && s.current
+      ? at(`/api/versions/${doc.version_id}/file`)
+      : null;
   return (
     <div className="src-open">
       {(where || path.length > 0) && (
         <div className="src-where">{[path.join(' › '), where].filter(Boolean).join(' · ')}</div>
       )}
-      <Original s={s} doc={doc} onShown={setOriginal} />
+      <Original s={s} doc={doc} said={own[0]?.quote} playing={playing} onShown={setOriginal} />
       {own.length > 0 && (
         <blockquote className="src-quote">
           <span className="src-quote-label">{t('article.panel.quote')}</span>
@@ -420,7 +461,7 @@ function Opened({
             {s.media ? (
               <Figure id={s.id} media={s.media} text={s.text} mark={mark} compact />
             ) : (
-              <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
+              <SegText text={s.text} label={s.label} mark={drawn} id={s.id} />
             )}
           </div>
           {ctx.after.length > 0 && (
@@ -764,7 +805,7 @@ export const CitePopover = forwardRef<
       {seg.media ? (
         <img
           className="cite-pop-figure"
-          src={`/api/media/${seg.id}?w=480`}
+          src={at(`/api/media/${seg.id}?w=480`)}
           alt={seg.label}
           width={seg.media.width}
           height={seg.media.height}
@@ -915,7 +956,7 @@ export function SourceInfobox({
   const pages = file?.page_count ?? doc.pages ?? null;
   const issued = doc.issued ? fmtDate(doc.issued) : '';
   const dates = [issued, effective && effective !== doc.issued ? fmtDate(effective) : ''].filter(Boolean);
-  const format = (file?.format ?? doc.format ?? '').toUpperCase();
+  const format = formatName(t, file?.format ?? doc.format);
   return (
     <div className="infobox">
       <table>

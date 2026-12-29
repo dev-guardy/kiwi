@@ -11,6 +11,7 @@
  * Few and short: they are there to finish the page's own sentences, not to bring a second subject into it.
  */
 import { sql } from '../../db.ts';
+import { bareOf, ruleIn, tag } from '../../search/linked.ts';
 import { readableWith } from '../corrections.ts';
 import { asEv, docInfos, type SegRow } from './evidence.ts';
 import type { DocInfo, Ev } from './types.ts';
@@ -84,8 +85,10 @@ export async function linkedEvidence(
       where vs.segment_id = any(${own})
     ), named as (
       -- A name two sources go by names neither of them surely.
-      select r.segment_id as at, r.said, r.place, min(dn.document_id) as document_id
+      select r.segment_id as at, r.said, r.place || min(${tag}) as place, min(dn.document_id) as document_id
       from passage_refs r join document_names dn on dn.name = r.name
+      join documents saying on saying.id = r.document_id
+      join documents called on called.id = dn.document_id and called.space_id is not distinct from saying.space_id
       where r.segment_id = any(${own}) and r.place is not null
       group by r.segment_id, r.n, r.said, r.place having count(*) = 1
     ), joined as (
@@ -94,8 +97,8 @@ export async function linkedEvidence(
       join version_segments vs on vs.version_id = d.current_version_id and vs.key in (n.place, n.place || '#1')
       union
       select m.at, 'from' as way, r.said, r.segment_id, r.document_id
-      from mine m join document_names dn on dn.document_id = m.document_id
-      join passage_refs r on r.name = dn.name and r.place = m.place
+      from mine m join document_names dn on dn.document_id = m.document_id and greatest(dn.rule, 1) = ${ruleIn(sql`m.place`)}
+      join passage_refs r on r.name = dn.name and r.place = ${bareOf(sql`m.place`)}
     )
     select j.at, j.way, j.said, s.id, d.id as document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal,
            d.authority, d.audience_id, d.level, ('all' = any(a.principals)) as open

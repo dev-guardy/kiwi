@@ -16,11 +16,12 @@ import Markdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { Amendment, Article, HumanLine, Segment } from '../api';
+import { remarkAsMeant } from '../as-meant';
 import { type Key, useT } from '../i18n';
 import { usePresence } from '../motion';
 import { passageName, sourcedName, unitOfFormat } from '../passage';
 import { PICTURE, pictureSources } from '../pictures';
-import { rehypeKeepDots } from '../typeset';
+import { rehypeKeepTogether } from '../unparted';
 import { fmtDate, normName, slug, stripMarkup } from '../util';
 import { Alert, Chevron, Pencil } from './icons';
 import { headingsIn, numberHeadings, type OutlineItem, setFolded, useFoldContext } from './Outline';
@@ -91,6 +92,30 @@ export function citationOrder(...texts: string[]): string[] {
 }
 
 /**
+ * The columns of a table that held nothing but marks ("근거"), once the marks went up to its head: an empty column under
+ * a heading reads as something missing. Lines are the head, the rule and the rows.
+ */
+function withoutMarkColumns(table: string[], rows: readonly string[]): string[] {
+  const cells = (row: string) =>
+    row
+      .trim()
+      .replace(/^\||\|$/g, '')
+      .split('|');
+  const before = rows.map(cells);
+  const width = cells(table[1]!).length;
+  if (![table[0]!, ...rows].every((r) => cells(r).length === width)) return table;
+  const only = (c: string) => c.includes('[@') && !c.replace(/\[@[a-z0-9_]+\]/g, '').trim();
+  const gone = Array.from({ length: width }, (_, c) => before.every((r) => only(r[c]!)));
+  if (!gone.includes(true) || !gone.includes(false)) return table;
+  return table.map(
+    (row) =>
+      `|${cells(row)
+        .filter((_, c) => !gone[c])
+        .join('|')}|`,
+  );
+}
+
+/**
  * A table whose rows all rest on exactly the same sources, and each on them alone, carries the marks once, at the end
  * of its head: the same mark at the end of every row ("공사 39기¹", "육사 47기¹", …) says nothing the one mark does not,
  * and reads as if each row had a note of its own. A row that cites anything else keeps every mark where it was.
@@ -110,8 +135,9 @@ export function collapseTableCitations(text: string): string {
       const carried = new Map<string, number[]>();
       for (const r of body) for (const m of marksOf(r)) carried.set(m.id, [...(carried.get(m.id) ?? []), ...m.marks]);
       const run = [...carried].map(([id, marks]) => `[@${id}${marks.length ? `__${marks.join('_')}` : ''}]`).join('');
+      const kept = withoutMarkColumns(lines.slice(i, end), body);
+      for (const [k, row] of kept.entries()) lines[i + k] = k < 2 ? row : row.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
       lines[i] = lines[i]!.replace(/\s*\|\s*$/, ` ${run} |`);
-      for (let k = i + 2; k < end; k++) lines[k] = lines[k]!.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
     }
     i = end - 1;
   }
@@ -517,9 +543,9 @@ const Chunk = memo(function Chunk({
     <Markdown
       // Only ~~double tildes~~ strike through. A single tilde is ordinary text in the sources: Korean
       // writes ranges with it ("5~10조원", "3~5년"), and two of those in a line must not strike the words between.
-      remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
+      remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkAsMeant]}
       // A word and the middle dot after it on one line: no line starts with the dot (typeset.tsx).
-      rehypePlugins={[rehypeKeepDots]}
+      rehypePlugins={[rehypeKeepTogether]}
       urlTransform={(url) => url}
       components={{
         a({ href, children }) {

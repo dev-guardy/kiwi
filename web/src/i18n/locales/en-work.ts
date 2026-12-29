@@ -12,6 +12,7 @@ import { files } from './en/work/files';
 import { mock } from './en/work/mock';
 import { office } from './en/work/office';
 import { review } from './en/work/review';
+import { spaces } from './en/work/spaces';
 import { web } from './en/work/web';
 
 export const enWork = {
@@ -25,6 +26,7 @@ export const enWork = {
   ...office,
   ...mock,
   ...review,
+  ...spaces,
   ...web,
   ...agents,
   ...editing,

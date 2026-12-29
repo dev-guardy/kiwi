@@ -67,6 +67,8 @@ describe.skipIf(!db)('fold proposals answered by source', () => {
     sql = dbm.sql;
     await assertThrowaway(sql);
     await dbm.migrate();
+    // An administrator held to the read rule as anyone else is (settings.ts, adminsRead).
+    await (await import('../src/settings.ts')).setSetting('access.admins', 'own', null);
     const openCol = (await (await import('../src/seed.ts')).seed()).collectionId;
     ({ app } = await import('../src/api/app.ts'));
     const acl = await import('../src/auth/acl.ts');

@@ -13,6 +13,7 @@ import { useSyncExternalStore } from 'react';
 import { languageHeader } from '../../api';
 import type { Key } from '../../i18n';
 import { staleAll } from '../../reads';
+import { at } from '../../space';
 
 export type SendStatus = 'waiting' | 'sending' | 'sent' | 'duplicate' | 'failed' | 'cancelled';
 
@@ -139,7 +140,7 @@ function start(item: Sending): void {
     requests.delete(item.id);
     pump();
   };
-  xhr.open('POST', `/api/collections/${encodeURIComponent(item.collection.id)}/upload`);
+  xhr.open('POST', at(`/api/collections/${encodeURIComponent(item.collection.id)}/upload`));
   for (const [k, v] of Object.entries(languageHeader())) xhr.setRequestHeader(k, v);
   xhr.responseType = 'json';
   // Progress events come many times a second; a line moving by less than a percent is not redrawn.

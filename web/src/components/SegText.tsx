@@ -1,8 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, Fragment, type ReactNode } from 'react';
 import { useT } from '../i18n';
+import { withinRule } from '../item-names';
 import { noteMarks } from '../note-marks';
 import { withoutPlace } from '../passage';
 import { PICTURE, pictureUrl, withoutPictures } from '../pictures';
+import { at } from '../space';
+import { keepTogether } from '../typeset';
 import { TableWrap } from './ui';
 
 /**
@@ -10,7 +13,7 @@ import { TableWrap } from './ui';
  *
  * Table rows arrive as "| a | b |" lines, with merged cells written out in every
  * row and column they cover. Equal neighbours are joined again here, so a table
- * reads as it does on paper instead of repeating "육군" down forty rows.
+ * reads as it does on paper instead of repeating "동부" down forty rows.
  */
 
 interface Cell {
@@ -24,12 +27,19 @@ const squash = (s: string) => s.replace(/\s+/g, '');
 /** A cell that holds a figure and nothing else ("1,270,020", "-9.8", "45.8%", "(3.2)", "2026F"): set to the right, as figures are. */
 const FIGURE = /^[-+▲▼△▽]?\(?[-+]?\d[\d,]*(?:\.\d+)?\)?(?:%p?|배|x|[FE])?$/;
 
+/** A text longer than this is written once and marked "〃" where its cell goes on (the server's parse/table.ts). */
+const WRITTEN_ONCE = 30;
+
+/** A table's title is a line; a row of one cell with more in it is a note. */
+const TITLE_LONGEST = 120;
+
 /** Joins equal cells across a row: a heading that spans columns is written once. */
 function joinColumns(row: string[]): Cell[] {
   const out: Cell[] = [];
   for (const text of row) {
     const last = out[out.length - 1];
-    if (last && text && text !== '〃' && squash(last.text) === squash(text)) last.colSpan++;
+    if (last && text && (text === '〃' ? last.text.length > WRITTEN_ONCE : squash(last.text) === squash(text)))
+      last.colSpan++;
     else out.push({ text, rowSpan: 1, colSpan: 1 });
   }
   return out;
@@ -37,17 +47,55 @@ function joinColumns(row: string[]): Cell[] {
 
 /**
  * Joins equal cells down the leading columns. A cell joins the one above only if
- * every column to its left joined too, so "전방사단" under 육군 and "전방사단"
- * under 해군 stay apart. Only short labels are joined: prose that happens to
- * repeat is content, not a merged cell.
+ * every column to its left joined too, so "제1지점" under 동부 and "제1지점"
+ * under 서부 stay apart. Only short labels are joined: prose that happens to
+ * repeat is content, not a merged cell. A long text is written once and marked
+ * where its cell goes on, and is one cell again.
  */
 function joinRows(rows: string[][]): Array<Array<Cell | null>> {
   const grid: Array<Array<Cell | null>> = rows.map((r) => r.map((text) => ({ text, rowSpan: 1, colSpan: 1 })));
   const width = Math.max(0, ...rows.map((r) => r.length));
+  // A long text that goes on across the row: its marks are its cell's, unless they stand under a text that goes on down.
+  for (let y = 0; y < rows.length; y++) {
+    let from: Cell | null = null;
+    for (const [x, text] of rows[y]!.entries()) {
+      const down = (rows[y - 1]?.[x] ?? '').length > WRITTEN_ONCE || rows[y - 1]?.[x] === '〃';
+      if (text === '〃' && from && !(down && rows[y - 1]!.length === rows[y]!.length)) {
+        from.colSpan++;
+        grid[y]![x] = null;
+      } else from = text.length > WRITTEN_ONCE ? grid[y]![x]! : null;
+    }
+    // A title or a section of the table is one cell as wide as it is, and the last cell of a form's row ends where the form does.
+    const last = grid[y]!.findLast((c) => c !== null);
+    if (last) last.colSpan += width - rows[y]!.length;
+  }
+  // A long text that goes on down: the marks under it are its cell's, as wide as it is.
+  const taken = new Set<string>();
+  const long: Array<Cell | null> = Array.from({ length: width }, () => null);
+  for (let y = 0; y < rows.length; y++) {
+    const same = y > 0 && rows[y]!.length === rows[y - 1]!.length;
+    for (let x = 0; x < rows[y]!.length; ) {
+      const cell = grid[y]![x];
+      const over = same ? long[x] : null;
+      const wide = over ? rows[y]!.slice(x, x + over.colSpan) : [];
+      if (over && wide.every((t) => t === '〃')) {
+        over.rowSpan++;
+        for (let k = x; k < x + wide.length; k++) {
+          grid[y]![k] = null;
+          taken.add(`${y}:${k}`);
+        }
+      } else {
+        long[x] = cell && cell.text.length > WRITTEN_ONCE ? cell : null;
+        for (let k = x + 1; k < x + (cell?.colSpan ?? 1); k++) long[k] = null;
+      }
+      x += over && wide.every((t) => t === '〃') ? wide.length : Math.max(1, cell?.colSpan ?? 1);
+    }
+  }
   const anchor: Array<Cell | null> = Array.from({ length: width }, () => null);
   for (let y = 0; y < rows.length; y++) {
     let joined = true;
     for (let x = 0; x < width - 1; x++) {
+      if (taken.has(`${y}:${x}`)) continue;
       const cell = grid[y]![x];
       const above = anchor[x];
       const same =
@@ -72,7 +120,12 @@ function joinRows(rows: string[][]): Array<Array<Cell | null>> {
   return grid;
 }
 
-function Table({ rows, mark, head: given }: { rows: string[][]; mark: (s: string) => ReactNode; head?: boolean }) {
+function Table({ rows: all, mark, head: given }: { rows: string[][]; mark: (s: string) => ReactNode; head?: boolean }) {
+  const width = Math.max(...all.map((r) => r.length));
+  // Rows of one cell over the rest are the table's title; what names its columns comes under them.
+  const untitled = width > 1 ? all.findIndex((r) => r.length > 1 || r[0]!.length > TITLE_LONGEST) : 0;
+  const titles = all.slice(0, untitled).map((r) => r[0]!);
+  const rows = all.slice(untitled);
   const [head, ...body] = rows;
   const headed = given ?? (body.length > 0 && head!.every((c) => c.length <= 24));
   const grid = joinRows(headed ? body : rows);
@@ -82,7 +135,6 @@ function Table({ rows, mark, head: given }: { rows: string[][]; mark: (s: string
     return cells.length > 0 && cells.filter((c) => FIGURE.test(c)).length >= cells.length * 0.6;
   };
   // Two statements printed side by side: a column of names between columns of figures starts the second, and is ruled off.
-  const width = Math.max(...rows.map((r) => r.length));
   const side = (x: number) => x > 0 && x < width - 1 && !figures(x) && figures(x - 1) && figures(x + 1);
   let at = 0;
   const heads = headed
@@ -92,23 +144,32 @@ function Table({ rows, mark, head: given }: { rows: string[][]; mark: (s: string
         return { ...c, num: c.colSpan === 1 && figures(x), side: c.colSpan === 1 && side(x) };
       })
     : [];
+  if (heads.length) heads.at(-1)!.colSpan += width - at;
   return (
     <TableWrap>
       <table className="seg-table">
-        {headed && (
+        {(headed || titles.length > 0) && (
           <thead>
-            <tr>
-              {heads.map((c, k) => (
-                <th
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a heading is known by its column
-                  key={k}
-                  colSpan={c.colSpan}
-                  className={[c.num ? 'num' : '', c.side ? 'side' : ''].join(' ').trim() || undefined}
-                >
-                  {mark(c.text)}
-                </th>
-              ))}
-            </tr>
+            {titles.map((title, k) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a title is known by its row
+              <tr key={k}>
+                <th colSpan={width}>{mark(title)}</th>
+              </tr>
+            ))}
+            {headed && (
+              <tr>
+                {heads.map((c, k) => (
+                  <th
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a heading is known by its column
+                    key={k}
+                    colSpan={c.colSpan}
+                    className={[c.num ? 'num' : '', c.side ? 'side' : ''].join(' ').trim() || undefined}
+                  >
+                    {mark(c.text)}
+                  </th>
+                ))}
+              </tr>
+            )}
           </thead>
         )}
         <tbody>
@@ -121,20 +182,33 @@ function Table({ rows, mark, head: given }: { rows: string[][]; mark: (s: string
                     // biome-ignore lint/suspicious/noArrayIndexKey: a cell is known by its column
                     key={j}
                     rowSpan={c.rowSpan}
+                    colSpan={c.colSpan}
                     className={
                       [
                         c.text === '〃' ? 'ditto' : '',
-                        c.rowSpan > 1 ? 'span' : '',
+                        c.rowSpan > 1 && c.text.length <= WRITTEN_ONCE ? 'span' : '',
                         withoutPictures(c.text).length <= 12 ? 'short' : '',
                         c.text !== withoutPictures(c.text) ? 'pictured' : '',
                         FIGURE_CELL(c.text) ? 'num' : '',
                         side(j) ? 'side' : '',
+                        // Beside a cell that began rows above, or above none: its own edge, not the table's.
+                        r.findLastIndex((o) => o !== null) === j && j + c.colSpan < width ? 'inner' : '',
+                        c.rowSpan > 1 && k + c.rowSpan === grid.length ? 'foot' : '',
                       ]
                         .join(' ')
                         .trim() || undefined
                     }
                   >
-                    {mark(c.text)}
+                    {itemsOf(c.text).map((item, n, all) =>
+                      all.length > 1 ? (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: the items of one cell, in order
+                        <span key={n} className="seg-item">
+                          {mark(item)}
+                        </span>
+                      ) : (
+                        mark(item)
+                      ),
+                    )}
                   </td>
                 ) : null,
               )}
@@ -168,7 +242,7 @@ export function Figure({
   const [first = '', ...rest] = text.split('\n');
   const caption = first.replace(/^\[그림\]\s*/, '').trim();
   const reading = rest.join('\n').trim();
-  const src = `/api/media/${id}`;
+  const src = at(`/api/media/${id}`);
   // Shown at the width of a column of text; the link opens the picture as stored.
   return (
     <figure className={`seg-figure${compact ? ' compact' : ''}`}>
@@ -205,6 +279,15 @@ const NOTES = /^(?:발표자 노트|Speaker notes):\s*/;
  * no space after it; it cannot be drawn as it is, and is shown as a square.
  */
 const BULLET = /^(?:([-–—•∙◦○●□■◆◇▶▷►▸▪▫·ㅇ])\s+|([\uE000-\uF8FF])\s*)(?=\S)/;
+/**
+ * Items a source sets one under the other, run into one line where a cell or a column was read as one: "▪ … ▪ …" with
+ * the same mark, each on a line of its own again. A dash between words is no mark of an item.
+ */
+function itemsOf(text: string): string[] {
+  const mark = /^([•∙◦○●□■◆◇▶▷►▸▪▫])\s+\S/.exec(text)?.[1];
+  return mark ? text.split(new RegExp(`\\s+(?=${mark}\\s+\\S)`)) : [text];
+}
+
 /**
  * "가." to "하.", the letters Korean documents number their items with, and no other syllable ("미. DAU과정").
  * A letter opens an item only in turn ("다." after "나."): a sentence wrapped after its stem starts "다." too.
@@ -391,9 +474,16 @@ function blocksOf(lines: string[]): Block[] {
 
 /** The label taken off the first line when the line opens with it (spaces aside); the line goes if nothing else was on it. */
 function withoutLabel(lines: string[], label: string): string[] {
+  const named = withoutPlace(label);
+  const left = afterName(lines, named);
+  return left ?? afterName(lines, withinRule(named)) ?? lines;
+}
+
+/** The lines past `name`, where the first of them opens with it. */
+function afterName(lines: string[], name: string): string[] | undefined {
   const first = lines[0];
-  const want = squash(withoutPlace(label));
-  if (first === undefined || !want) return lines;
+  const want = squash(name);
+  if (first === undefined || !want) return undefined;
   let i = 0;
   let seen = 0;
   while (i < first.length && seen < want.length) {
@@ -404,7 +494,7 @@ function withoutLabel(lines: string[], label: string): string[] {
     }
     i++;
   }
-  if (seen !== want.length) return lines;
+  if (seen !== want.length) return undefined;
   const rest = first.slice(i).trim();
   return rest ? [rest, ...lines.slice(1)] : lines.slice(1);
 }
@@ -419,6 +509,12 @@ function withoutLabel(lines: string[], label: string): string[] {
 /** Whether a passage holds anything besides its own name: one that is only its heading has nothing to show. */
 export const holdsMoreThanName = (seg: { text: string; label?: string | null }): boolean =>
   (seg.label ? withoutLabel(seg.text.split('\n'), seg.label) : seg.text.split('\n')).some((l) => l.trim());
+
+/** Whether a passage opens with this name on a line of its own, as a heading stands: not with one its first sentence goes on from. */
+export const opensWith = (text: string, name: string): boolean => {
+  const lines = text.split('\n');
+  return !!squash(name) && withoutLabel(lines, name).length < lines.length;
+};
 
 /** A picture that stood in a table cell, from the passage that holds it: nothing without the passage. */
 export function CellPicture({ segment, picture }: { segment?: string; picture: string }) {
@@ -472,8 +568,17 @@ export function SegText({
   id?: string;
 }) {
   const t = useT();
-  const lines = label ? withoutLabel(text.split('\n'), label) : text.split('\n');
-  const given = mark ?? ((s: string) => s);
+  const lines = (label ? withoutLabel(text.split('\n'), label) : text.split('\n')).flatMap(itemsOf);
+  // What a line's end must not part (20%면) is kept in the runs left as they are; marked words are drawn by who marks them.
+  const given = (s: string): ReactNode => {
+    const drawn = mark ? mark(s) : s;
+    if (typeof drawn === 'string') return keepTogether(drawn);
+    if (!Array.isArray(drawn)) return drawn;
+    return drawn.map((part, i) =>
+      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one line, in order
+      typeof part === 'string' ? <Fragment key={`t${i}`}>{keepTogether(part)}</Fragment> : part,
+    );
+  };
   const plainMark = (s: string) => withNoteMarks(s, given);
   const m = (s: string) => withPictures(s, id, plainMark);
   return (

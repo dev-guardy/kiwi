@@ -52,6 +52,9 @@ export const document = {
   'doc.failed.title': 'The source could not be loaded',
   'doc.failed.body': 'The server did not answer.',
   'doc.restricted': 'Restricted',
+  'doc.format.audio': 'Recording',
+  'doc.format.video': 'Video',
+  'doc.format.image': 'Picture',
   'doc.original': 'Original ({format}, {size})',
   'doc.overview': 'Overview page',
   'doc.notCurrent': 'You are looking at an earlier version. <a>Show the current version</a>',
@@ -111,6 +114,7 @@ export const document = {
   'doc.text.emptyWhy': 'The processing tab says why.',
   'doc.text.contents': 'Contents',
   'doc.text.noHeadings': 'No headings were found. Passages are listed by their place in the file.',
+  'doc.text.rowsLeft': 'Only the first rows of a long sheet are listed. Search for any other row to open it.',
   'doc.text.figure': 'Figure',
   'doc.text.openOriginal': 'Show this page in the original',
   'doc.text.anchor': 'Link to this passage',
@@ -141,6 +145,8 @@ export const document = {
   'flag.figure_unread.why': 'A picture, chart or scanned page here has not been read yet.',
   'flag.from_picture': 'Read from a picture',
   'flag.from_picture.why': 'Transcribed from a picture of the page.',
+  'flag.from_recording': 'Transcribed from a recording',
+  'flag.from_recording.why': 'Written down by a machine from what was said. Names and numbers may be misheard.',
 
   // structure and tables
   'doc.structure.outline': 'Headings',
@@ -293,7 +299,7 @@ export const document = {
   'doc.proc.via.upload': 'Upload',
   'doc.proc.via.platform': 'Connected chat service',
   'doc.proc.via.watch': 'Watched folder',
-  'doc.proc.via.archive': 'ZIP archive',
+  'doc.proc.via.archive': 'Archive',
   'doc.proc.via.mail': 'Mail attachment',
   'doc.proc.reread': 'Read again',
   'doc.proc.reread.title': 'Read the stored original again',
@@ -316,6 +322,9 @@ export const document = {
   'doc.loss.pages_low_quality': 'Pages read with low quality',
   'doc.loss.pages_order_uncertain': 'Pages read across side-by-side columns',
   'doc.loss.little_text': 'Pages with almost no text',
+  'doc.loss.seconds_unheard': 'Seconds of the recording not heard',
+  'doc.loss.transcription_missing': 'This server has no transcription service',
+  'doc.loss.recording_too_large': 'A recording larger than the transcription service takes',
   'doc.loss.text_only': 'Read as text only, without layout',
   'doc.loss.tables_lost': 'Tables lost',
   'doc.loss.figures_unread': 'Pictures not read',
@@ -337,7 +346,7 @@ export const document = {
   'doc.loss.scans_unread': 'Pages of pictures not read',
   'doc.loss.password': 'Protected by a password',
   'doc.loss.drm': 'Protected by DRM',
-  'doc.loss.converter_missing': 'No converter (LibreOffice) on this server',
+  'doc.loss.converter_missing': 'This server lacks the converter this format needs',
   'doc.loss.conversion_failed': 'The converter could not convert it',
   'doc.loss.conversion_timeout': 'The conversion took too long',
   'doc.loss.conversion_too_large': 'The converted file was too large',
@@ -345,6 +354,7 @@ export const document = {
   'doc.loss.memory': 'Reading needed too much memory',
   'doc.loss.too_large': 'It unpacks to more than is allowed',
   'doc.loss.no_text': 'No text in it',
+  'doc.loss.damaged': 'Damaged, or not the kind of file its name says',
   'doc.loss.error': 'The reader stopped with an error',
 
   'extraction.ok': 'The whole file was read.',
@@ -427,6 +437,10 @@ export const document = {
   'reader.newTab': 'Open in a new tab',
   'reader.used_one': '{n} page written from it',
   'reader.used_other': '{n} pages written from it',
+  'recording.unplayable': 'This browser cannot play this kind of file. Download the original to listen to it',
+  'recording.playFrom': 'Play from {moment}',
+  'recording.note':
+    'Written down by a machine from what was said. Press a time to listen, and check names and numbers there',
   'reader.asText':
     '{format} files cannot be shown as printed here, so the content is laid out as a document. Download the original to see it as printed',
 } as const;

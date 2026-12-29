@@ -21,7 +21,9 @@ import { withoutSecrets } from '../util/env.ts';
 import { log } from '../util/log.ts';
 import { layoutEnabled, type PdfLayout, pdfLayout } from './layout.ts';
 import type { Probe } from './probe.ts';
+import type { CutLimits, Taken } from './recording.ts';
 import type { FileFormat } from './registry.ts';
+import { type Transcript, transcribeEnabled, transcriptOf } from './transcribe.ts';
 import { type ParsedFile, ParseFailure, UnsupportedFormat } from './types.ts';
 
 export interface IsolateOptions {
@@ -54,11 +56,15 @@ const execArgv = (memoryMb: number) => [
 
 /** What the parent asks of the reading process. */
 export interface ReaderJob {
-  job: 'parse' | 'probe';
+  job: 'parse' | 'probe' | 'cut';
   data: Uint8Array;
   format: FileFormat;
   /** PDF: where a layout model found the tables of its pages, asked for here and not in the reading process. */
   layout?: PdfLayout;
+  /** A recording: what the transcription service heard in it, asked for here in the same way. */
+  transcript?: Transcript;
+  /** A recording to be taken apart: how large a piece may be. */
+  limits?: CutLimits;
 }
 
 export type ReaderMessage =
@@ -87,7 +93,16 @@ export async function parseIsolated(
     format === 'pdf' && layoutEnabled()
       ? await pdfLayout(data, async () => (await probeIsolated(data)).pages)
       : undefined;
-  return isolated<ParsedFile>({ job: 'parse', data, format, ...(layout ? { layout } : {}) }, format, opts);
+  // What is said in a recording, the same way: a process of its own takes the file apart, this one asks the service.
+  const transcript =
+    (format === 'audio' || format === 'video') && transcribeEnabled()
+      ? await transcriptOf(data, (limits) => isolated<Taken>({ job: 'cut', data, format, limits }, format, opts))
+      : undefined;
+  return isolated<ParsedFile>(
+    { job: 'parse', data, format, ...(layout ? { layout } : {}), ...(transcript ? { transcript } : {}) },
+    format,
+    opts,
+  );
 }
 
 /** A quick look at a PDF (parse/probe.ts), under a short time limit. */

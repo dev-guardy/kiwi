@@ -32,7 +32,7 @@ export const officeEnabled = (): boolean => (found ??= !!config.office.soffice &
 /** Every slide becomes a page, hidden ones too: the pages must answer to the slides the parser counts, one to one. */
 const PDF_WITH_HIDDEN = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}';
 
-export type ConvertTarget = 'pdf' | 'docx' | 'xlsx' | 'pptx';
+export type ConvertTarget = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'odg';
 
 /** The export filter for each target: the formats this server reads natively. */
 const FILTERS: Record<ConvertTarget, string> = {
@@ -40,6 +40,8 @@ const FILTERS: Record<ConvertTarget, string> = {
   docx: 'docx:MS Word 2007 XML',
   xlsx: 'xlsx:Calc MS Excel 2007 XML',
   pptx: 'pptx:Impress MS PowerPoint 2007 XML',
+  // Drawings of other programs: read by their shapes (parse/drawing.ts), which a PDF does not keep.
+  odg: 'odg',
 };
 
 /**
@@ -57,7 +59,8 @@ export const onConverterSpawn = (hook: typeof spawnHook) => {
 /** Grace between asking a converter to stop and killing it. */
 const GRACE_MS = 3000;
 
-function runConverter(cmd: string, args: string[], cwd: string, timeoutMs: number, ext: string): Promise<void> {
+/** Run a program that turns a file into another, within its time. What it says it did is not believed: the caller looks for the file. */
+export function runConverter(cmd: string, args: string[], cwd: string, timeoutMs: number, ext: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const group = process.platform !== 'win32';
     // The wrapper script for Docker passes the time limit on to the container, which outlives a killed client.

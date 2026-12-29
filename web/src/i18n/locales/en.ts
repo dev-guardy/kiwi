@@ -7,6 +7,7 @@ import { account } from './en/account';
 import { admin } from './en/admin';
 import { agents } from './en/agents';
 import { article } from './en/article';
+import { cases } from './en/cases';
 import { common } from './en/common';
 import { document } from './en/document';
 import { drive } from './en/drive';
@@ -31,6 +32,7 @@ export const en = {
   ...knowledge,
   ...search,
   ...login,
+  ...cases,
   ...recent,
   ...document,
   ...drive,

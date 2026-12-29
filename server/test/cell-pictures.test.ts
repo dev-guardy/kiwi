@@ -118,6 +118,13 @@ describe('a page that copies a table of pictures', () => {
     // Rows on different sources keep their own marks.
     const mixed = '| 직책 | 이름 |\n|---|---|\n| 의장 | 갑 [@seg_t] |\n| 총장 | 을 [@seg_u] |';
     expect(collapseTableCitations(mixed)).toBe(mixed);
+    // A column of nothing but marks goes with them.
+    const column = '| 대상 | 방법 | 근거 |\n|---|---|---|\n| 관장 | 임명 | [@seg_t] |\n| 사서 | 시험 | [@seg_t] |';
+    expect(collapseTableCitations(column)).toBe(
+      '| 대상 | 방법 [@seg_t] |\n|---|---|\n| 관장 | 임명 |\n| 사서 | 시험 |',
+    );
+    const apart = column.replace('시험 | [@seg_t]', '시험 | [@seg_u]');
+    expect(collapseTableCitations(apart)).toBe(apart);
   });
 
   it('shows a picture the cited passage holds where it stood, and nothing for one it does not', () => {

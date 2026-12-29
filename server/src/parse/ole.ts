@@ -9,6 +9,7 @@
  * that points back at itself would otherwise never end.
  */
 import { words } from '../content/index.ts';
+import { damagedFile } from './types.ts';
 
 export interface CompoundFile {
   /** Stream paths, storages joined with '/': "PowerPoint Document", "Pictures". */
@@ -19,7 +20,7 @@ export interface CompoundFile {
 const END_OF_CHAIN = 0xfffffffe;
 const NO_STREAM = 0xffffffff;
 
-const broken = (why: string) => new Error(words.parse.oleBroken(why));
+const broken = (why: string) => damagedFile(words.parse.oleBroken(why));
 
 const isCompoundFile = (b: Uint8Array) =>
   b.length >= 512 &&

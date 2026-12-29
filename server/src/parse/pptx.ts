@@ -12,7 +12,8 @@
  */
 import { posix } from 'node:path';
 import { words } from '../content/index.ts';
-import { type ChartContext, chartLines, chartSeries, chartTitle, cleanText } from './chart.ts';
+import { raised } from '../util/raised.ts';
+import { type ChartContext, chartLines, chartPart, chartRef, chartSeries, chartTitle, cleanText } from './chart.ts';
 import {
   asName,
   chartCaptions,
@@ -26,7 +27,7 @@ import {
   spotKey,
 } from './deck.ts';
 import { FigureSink } from './figures.ts';
-import { expandCells, rowLine, type TableCell } from './table.ts';
+import { expandCells, rowLine, rowLines, type TableCell, tableRows } from './table.ts';
 import type { Line, ParsedFile, ParseStats } from './types.ts';
 import { at, child, childrenOf, descendants, parseXml, type XmlElement } from './xml.ts';
 import { openZip, type Zip } from './zip.ts';
@@ -261,7 +262,9 @@ function paragraphs(body: XmlElement | undefined): Paragraph[] {
     for (const c of p.children) {
       if (c.name === 'a:br') text += ' ';
       if (c.name !== 'a:r' && c.name !== 'a:fld') continue;
-      const t = child(c, 'a:t')?.text ?? '';
+      const said = child(c, 'a:t')?.text ?? '';
+      // Set above the line by a share of its size: a power, or the mark of a note.
+      const t = Number(child(c, 'a:rPr')?.attrs.baseline ?? 0) > 0 ? raised(said) : said;
       text += t;
       if (c.name === 'a:fld' && c.attrs.type === 'slidenum') numbered = true;
       else besidesNumber += t;
@@ -395,7 +398,7 @@ function tableLines(tbl: XmlElement, page: number): Line[] {
   );
   const grid = expandCells(rows);
   if ((grid[0]?.length ?? 0) <= 1) return rows.flat().flatMap((cell) => cell.paras.map((text) => ({ text, page })));
-  return grid.filter((row) => row.some(Boolean)).map((row) => ({ text: rowLine(row), table: true, page }));
+  return rowLines(tableRows(rows).map(rowLine), page);
 }
 
 /**
@@ -403,7 +406,7 @@ function tableLines(tbl: XmlElement, page: number): Line[] {
  * were made; the order and the nesting a reader sees are in the connections
  * ("this point is the n-th child of that one"), so the tree is rebuilt from those.
  */
-function diagramLines(doc: XmlElement | undefined, page: number): Line[] {
+export function diagramLines(doc: XmlElement | undefined, page?: number): Line[] {
   const model = child(doc, 'dgm:dataModel');
   const points = childrenOf(child(model, 'dgm:ptLst'), 'dgm:pt');
   const byId = new Map(points.map((p) => [p.attrs.modelId ?? '', p]));
@@ -526,11 +529,42 @@ function textLines(sp: XmlElement, ctx: SlideContext): Line[] {
   });
 }
 
+/**
+ * The comments people left on a slide, each with the answers to it. PowerPoint has written them in two ways: a list of
+ * plain texts, and since 2021 threads, whose texts have paragraphs. Who wrote one is not part of what it says.
+ */
+function commentsIn(doc: XmlElement | undefined): string[] {
+  const local = (el: XmlElement) => el.name.slice(el.name.indexOf(':') + 1);
+  const said = (el: XmlElement): string => {
+    const body = el.children.find((c) => local(c) === 'txBody');
+    const paras = body
+      ? childrenOf(body, 'a:p').map((p) =>
+          descendants(p, 'a:t')
+            .map((t) => t.text)
+            .join(''),
+        )
+      : el.children.filter((c) => local(c) === 'text').map((t) => t.text);
+    return cleanText(paras.join(' '));
+  };
+  const list = doc?.children.find((c) => local(c) === 'cmLst');
+  return (list?.children ?? [])
+    .filter((c) => local(c) === 'cm')
+    .map((c) => {
+      const replies = c.children.filter((r) => local(r) === 'replyLst').flatMap((r) => r.children);
+      return [c, ...replies].map(said).filter(Boolean).join(' / ');
+    })
+    .filter(Boolean)
+    .map((text) => words.parse.comment(text, ''));
+}
+
 /** The chart part a frame shows, read once for the slide's layout and for its text. */
 function chartOf(frame: XmlElement, ctx: Pick<SlideContext, 'pkg' | 'rels' | 'charts'>): XmlElement | undefined {
-  const rel = ctx.rels.get(at(frame, 'a:graphic', 'a:graphicData', 'c:chart')?.attrs['r:id'] ?? '');
+  const rel = ctx.rels.get(chartRef(at(frame, 'a:graphic', 'a:graphicData')) ?? '');
   if (!rel || rel.external) return undefined;
-  if (!ctx.charts.has(rel.target)) ctx.charts.set(rel.target, ctx.pkg.xml(rel.target));
+  if (!ctx.charts.has(rel.target)) {
+    const chart = chartPart(rel.target, ctx.pkg.xml, (from, id) => ctx.pkg.rels(from).get(id)?.target);
+    ctx.charts.set(rel.target, chart);
+  }
   return ctx.charts.get(rel.target);
 }
 
@@ -541,7 +575,7 @@ async function readFrame(frame: XmlElement, ctx: SlideContext): Promise<void> {
     return rel && !rel.external ? ctx.pkg.xml(rel.target) : undefined;
   };
   const tbl = child(data, 'a:tbl');
-  const chart = child(data, 'c:chart');
+  const chart = chartRef(data);
   const diagram = child(data, 'dgm:relIds');
   if (tbl) ctx.lines.push(...tableLines(tbl, ctx.page));
   else if (chart) ctx.lines.push(...chartLines(chartOf(frame, ctx), ctx.page, ctx.around.get(frame)));
@@ -666,7 +700,7 @@ function placedShapes(
     } else if (el.name === 'p:graphicFrame') {
       const data = at(el, 'a:graphic', 'a:graphicData');
       const tbl = child(data, 'a:tbl');
-      if (child(data, 'c:chart')) {
+      if (chartRef(data)) {
         const doc = chartOf(el, ctx);
         out.push({
           id: el,
@@ -800,6 +834,9 @@ export async function parsePptx(data: Uint8Array): Promise<ParsedFile> {
       if (sp.name !== 'p:sp' || isFurniture(placeholderOf(sp))) continue;
       for (const p of paragraphs(child(sp, 'p:txBody'))) lines.push({ text: `${words.deck.notes} ${p.text}`, page });
     }
+    for (const rel of rels.values())
+      if (rel.kind === 'comments' && !rel.external)
+        for (const text of commentsIn(pkg.xml(rel.target))) lines.push({ text, page, apart: true });
   }
 
   if (linked.count) warnings.push(words.parse.picturesLinked(linked.count));

@@ -58,10 +58,14 @@ export interface Candidate {
    * more when the query is the page's own title, a little when a whole page's title contains it.
    */
   boost: number;
+  /** What the page itself earned in the lists of pages, for its lead (`PassageHit.stands`). */
+  paged: number;
   /** Reached by a passage close enough in meaning, or by a match on every word of the query. */
   grounded: boolean;
   /** Reached by words, not by meaning alone: what a quoted phrase asks for. */
   worded: boolean;
+  /** Shares some of the query's words and is not close to it in meaning: a result only where the cross-encoder says so. */
+  unsure?: true;
   /** What the cross-encoder made of it, 0 to 1, when it was asked. */
   relevance?: number;
   /** What it made of the page's lead alone: the page's own summary, judged like a passage. */
@@ -126,7 +130,14 @@ export function passagesGiven(list: Ranked[], most: number): PassageHit[] {
           .sort((a, b) => (b.words ?? 0) - (a.words ?? 0))
       : [first];
     const [best, next] = alike as [Ranked, Ranked | undefined];
-    const { rank: _rank, of: _of, words: _words, ...p } = best;
+    const { rank: _rank, of: _of, words: _words, fused: _fused, ...p } = best;
+    // A long passage stands as well as its parts do together: each was found for what it says of the query.
+    const earned =
+      first.relevance === undefined ? inOrder.reduce((sum, o) => sum + (o.of === first.of ? (o.fused ?? 0) : 0), 0) : 0;
+    const judged = {
+      ...(first.relevance === undefined ? {} : { relevance: first.relevance }),
+      ...(earned > 0 ? { stands: earned } : {}),
+    };
     if (best.part && next?.part) {
       const two = twoParts({ k: best.part.k, text: best.text }, { k: next.part.k, text: next.text }, best.part.n);
       const cites = [...new Set([...(best.cites ?? []), ...(next.cites ?? [])])];
@@ -143,14 +154,14 @@ export function passagesGiven(list: Ranked[], most: number): PassageHit[] {
       const { part: _part, match_at: _at, cites: _cites, marked: _marked, ...rest } = p;
       out.push({
         ...rest,
-        ...(first.relevance === undefined ? {} : { relevance: first.relevance }),
+        ...judged,
         ...(best.named || next.named ? { named: true as const } : {}),
         text: two.text,
         ...(two.part ? { part: two.part } : {}),
         ...(cites.length ? { cites } : {}),
         ...(marked ? { marked } : {}),
       });
-    } else out.push({ ...p, ...(first.relevance === undefined ? {} : { relevance: first.relevance }) });
+    } else out.push({ ...p, ...judged });
     if (out.length >= most) break;
   }
   return out;
@@ -181,6 +192,13 @@ export const habitLift = (readers: number, clicks: number): number =>
   (1 + READERS_LIFT * sat(readers, READERS_HALF)) * (1 + CLICKS_LIFT * sat(clicks, CLICKS_HALF));
 
 /**
+ * Whether a marked text matched by a word, not by a bare number of a query that has words: "제28조" is no more in a table
+ * that says "28년 근속" than in any other picture with a 28 in it. A query of numbers alone is matched by them.
+ */
+export const markedWord = (marked: string, q: string): boolean =>
+  !/\p{L}{2}/u.test(q) || [...marked.matchAll(/<mark>(.*?)<\/mark>/gs)].some((m) => /\p{L}/u.test(m[1]!));
+
+/**
  * The pictures among the passages found. A picture is found by its caption and by what was
  * read in it, so words alone decide; a picture that only resembles the query in meaning is
  * taken when nothing matched by words. Permission is tested again against the database.
@@ -197,14 +215,21 @@ export async function figureHits(
   // A picture answers a query by what it shows: its description, the letters in it, its caption. One that matches
   // only through the title of its document (every picture of a deck named like the query) comes last, and only
   // when no picture answers by itself.
-  const own = (h: OsHit<PassageSrc>) => (h.highlight?.text?.length ?? 0) > 0;
-  const figures = lexical.filter(isFigure);
+  const own = (h: OsHit<PassageSrc>) => (h.highlight?.text ?? []).some((t) => markedWord(t, q));
+  // One that matched by a bare number alone is no answer, and its likeness in meaning is to the rest of the query.
+  const numbered = new Set(
+    lexical.filter((h) => isFigure(h) && h.highlight?.text?.length && !own(h)).map((h) => h._source.segment_id),
+  );
+  const figures = lexical.filter((h) => isFigure(h) && !numbered.has(h._source.segment_id));
   const worded = figures.filter((h) => own(h) && matchedFully(h));
   const partial = figures.filter((h) => own(h) && !worded.includes(h));
   const found =
     worded.length || partial.length
       ? [...worded, ...partial]
-      : [...semantic.filter(isFigure), ...figures.filter((h) => !own(h))];
+      : [
+          ...semantic.filter((h) => isFigure(h) && !numbered.has(h._source.segment_id)),
+          ...figures.filter((h) => !own(h)),
+        ];
   const byId = new Map<string, OsHit<PassageSrc>>();
   for (const h of found) if (!byId.has(h._source.segment_id!)) byId.set(h._source.segment_id!, h);
   if (byId.size === 0) return [];

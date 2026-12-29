@@ -326,11 +326,11 @@ describe('a passage that is a listing', () => {
     );
     // An index read out of its columns: scraps of words, an entry and its pages among them.
     expect(listingLike('있는지 행위에\n// 331\n수\n될\n손상시키는\n기능을\n·········· 28-216 그\n또는')).toBe(true);
-    expect(listingLike('······························ 33-208\n군사시설보호법\n및')).toBe(true);
+    expect(listingLike('······························ 33-208\n공공시설보호법\n및')).toBe(true);
     // An index whose entries ran together, each followed by its volume and page, with hardly a leader.
     expect(
       listingLike(
-        '입영훈련 중인 사관후보생의 보수지급 대상 23-41명예전역수당 지급 범위 2-60실종자의 봉급 및 연금지급 6-35공상군인의 요양비 지급기간 32-99가람시 공무원의 연가 일수 산정 14-123당직 근무 후 휴무일 처리 9-17예비군 훈련 기간의 근속 산입 11-30군용지 취득 절차 13-88',
+        '교육훈련 중인 수습직원들의 보수지급 대상 23-41명예퇴직수당 지급 범위 2-60휴직자의 봉급 및 연금지급 6-35부상직원의 요양비 지급기간 32-99가람시 공무원의 연가 일수 산정 14-123당직 근무 후 휴무일 처리 9-17위탁 교육 기간의 근속 산입 11-30공용지 취득 절차 13-88',
       ),
     ).toBe(true);
     // Text that cites a page or two is text.
@@ -345,7 +345,7 @@ describe('a passage that is a listing', () => {
         '물품관리관은 물품의 수리를 결정하고 그 결과를 장부에 기록한다. 다만 긴급한 경우에는 먼저 수리하고 사후에 보고할 수 있다. 목차 ······ 3',
       ),
     ).toBe(false);
-    expect(listingLike('제1조(목적) 이 예규는 국방부본부의 물품관리에 필요한 사항을 정한다.')).toBe(false);
+    expect(listingLike('제1조(목적) 이 예규는 교통부본부의 물품관리에 필요한 사항을 정한다.')).toBe(false);
   });
 });
 

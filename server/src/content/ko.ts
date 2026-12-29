@@ -9,6 +9,8 @@
  * The wording of a prompt is part of the recipe a page was written with: change one and
  * PROMPT_VERSION (compile/prompts.ts) decides which pages are written again.
  */
+import type { Took } from '../tables/breakdown.ts';
+import type { Crossed } from '../tables/crossed.ts';
 import { withParticle } from '../util/hangul.ts';
 import { knowledgeKo } from './knowledge-ko.ts';
 import { socialKo } from './social-ko.ts';
@@ -36,8 +38,8 @@ const editorialRules = `편찬 원칙
 12. [원문]에서 "| 칸 | 칸 |" 꼴의 줄은 표의 한 행이고, "〃"는 바로 위 행과 같은 내용이라는 뜻이다. 표의 내용을 옮길 때는 행과 칸의 대응을 그대로 지키고, 원문 표에 없는 행이나 값을 만들지 않는다. 세 칸 이상인 표는 표로 옮긴다. 한 행의 값을 늘어놓은 목록 항목("항목: 44, 53, 132")으로 풀어 쓰면 어느 값이 어느 열의 것인지 알 수 없다.
 13. [원문]에 표였던 것으로 보이는 내용이 "| 칸 |" 꼴이 아니라 짧은 줄의 나열로만 있으면, 어느 줄이 어느 줄과 한 행인지 알 수 없는 것이다. 이때는 행과 칸의 짝을 짐작해 표로 만들지 말고, 원문에 적힌 순서대로 목록으로 옮기거나 {{원문:S3}}로 원문을 그대로 싣는다.
 14. 주장의 종류를 구분한다. 원문이 사실이나 규정으로 적은 것은 사실로 쓴다. 원문 작성자의 의견·평가·투자의견과 전망·추정치·목표치는 누가(기관이나 작성자) 언제(자료의 날짜) 내놓은 것인지 문장 안에 밝혀 "○○증권은 2026년 3월 보고서에서 …로 전망했다"처럼 쓰고, 확정된 사실처럼 쓰지 않는다. 한 번 밝힌 누가·언제는 같은 제목 아래 뒤 줄에 이어진다("또한 …로 본다"). 줄마다 되풀이하지 않는다. 원문이 아직 정해지지 않았다고 하는 것(검토 중, 예정, 미정)은 그렇다고 쓴다. 누구와 언제는 [원문]의 문서 정보에서 찾는다.
-15. 서로 다른 출처의 의견이나 수치를 평균하거나 더하거나 범위로 묶어 하나의 전망치·목표치처럼 쓰지 않는다. 출처마다 따로, 누구의 것인지 밝혀 쓴다. 여러 출처를 견주어 위키가 정리한 문장(누가 더 높게 보는지, 무엇이 다른지)은 "두 자료를 견주면 …"처럼 정리임이 드러나게 쓰고, 견준 출처를 모두 인용한다.
-16. 적용 범위를 지킨다. 문서 정보에 적용 대상(기관, 부대, 직군, 회사, 제품, 지역, 기간)이 있으면, 그 문서에서 온 규칙과 수치는 그 범위의 것으로 쓴다. 한 범위의 규칙을 다른 범위나 전체에 대한 것처럼 쓰지 않는다. 원문이 말하지 않은 원인과 결과를 잇지 않는다.
+15. 서로 다른 출처의 의견이나 수치를 평균하거나 더하거나 범위로 묶어 하나의 전망치·목표치처럼 쓰지 않는다. 출처마다 따로, 누구의 것인지 밝혀 쓴다. 때에 따라 달라지는 값(가격, 지분율, 인원, 현황)이 자료마다 다르면 "53.0% 또는 53.47%"처럼 늘어놓지 않는다. 가장 늦은 자료의 값을 그 날짜와 함께 쓰고, 앞선 값은 달라진 것이 요점일 때만 저마다의 날짜를 붙여 쓴다. 여러 출처를 견주어 위키가 정리한 문장(누가 더 높게 보는지, 무엇이 다른지)은 "두 자료를 견주면 …"처럼 정리임이 드러나게 쓰고, 견준 출처를 모두 인용한다.
+16. 적용 범위를 지킨다. 문서 정보에 적용 대상(기관, 지부, 직군, 회사, 제품, 지역, 기간)이 있으면, 그 문서에서 온 규칙과 수치는 그 범위의 것으로 쓴다. 한 범위의 규칙을 다른 범위나 전체에 대한 것처럼 쓰지 않는다. 원문이 말하지 않은 원인과 결과를 잇지 않는다.
 17. 수를 계산해서 쓸 때(차이, 비율, 증감률)는 [원문]에 적힌 수만 입력으로 쓰고, 계산한 값 바로 뒤에 {{계산:식}}을 붙인다. 식에는 원문에 적힌 그대로의 수와 + - × ÷ ( )만 쓴다. 예: "4월보다 185억 원{{계산:1,824-1,639}} 낮다". 서로 다른 출처의 수끼리는 두 수를 견주는 차이나 비율만 계산한다.
 18. "(주의: …)"가 붙은 조각은 그 안내를 따른다. 수치를 믿을 수 없다고 표시된 조각의 수는 그 조각만을 근거로 쓰지 않는다. 이 안내는 글을 쓰는 너에게 하는 말이다. 안내의 내용, 조각과 그 번호, 원문을 어떻게 읽었는지는 글에 쓰지 않는다("이 조각은 …", "S2 조각은 표가 깨져 …"). 글은 주제에 관해서만 말한다.
 19. 원문에 적힌 개인의 연락처(전자우편 주소, 전화번호)는 쓰지 않는다.
@@ -74,7 +76,12 @@ export const ko = {
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[다요]\.?$/,
     /** The end of a line that says only that something comes next. */
+    /** All a section says when it says there is nothing ("없음."). */
+    nothing: /^(?:해당\s*(?:사항|내용)?\s*)?없(?:음|다|습니다)\.?$/,
     leadIn: /(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같(?:다|음|습니다)[.:]?$/,
+    /** Words that say a list comes: "다음 각 호의 어느 하나", "아래 세 가지", "다음과 같은 경우"; not "다음 달". */
+    announces:
+      /(?:다음|아래)의?\s*(?=\s|각)(?!\s*(?:달|해|날|주|번|차례|연도|년도|분기|학기|회차?|쪽|장|페이지))\s*(?:각\s*)?(?:(?:[가-힣]+|\d+[가-힣]*)\s+|\d+\s*){0,2}?(?:호|목|사항|경우|가지|표|항목|요건|사유|서류|기준|순서|절차|내용)(?=[은는이가을를의에와과로으도만들대별]|[^가-힣]|$)|(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같/,
 
     /** Change notes of revisions: read in a page's history and in recent changes. */
     note: {
@@ -83,6 +90,7 @@ export const ko = {
       modified: (label: string) => `${label} 수정`,
       added: (label: string) => `${label} 신설`,
       removed: '삭제된 부분 반영',
+      tableRead: (label?: string) => (label ? `${label} 표를 다시 읽어 반영` : '표를 다시 읽어 반영'),
       figureRead: (label?: string) => (label ? `${label} 그림을 다시 읽어 반영` : '그림을 다시 읽어 반영'),
       reflected: (title: string) => `${title} 반영`,
       /** Several documents brought to the page at once; `names` are the first few, `more` how many were left out. */
@@ -90,6 +98,9 @@ export const ko = {
         `자료 ${names.length + more}건 반영(${names.join(', ')}${more ? ` 외 ${more}건` : ''})`,
       /** A document named with its date, so that two reports of the same title can be told apart. */
       dated: (title: string, date: string) => `${title}(${date})`,
+      /** A source that reports one case, by that case: its own heading is any such source's (records/task.ts). */
+      ofCase: (title: string, who: string | null, on: string | null) =>
+        `${title}(${[who, on].filter(Boolean).join(', ')})`,
       /** Why the page was written, and what that changed in it (words.note.change). */
       withChange: (why: string, what: string) => (what ? `${why} (${what})` : why),
       /** `parts` are the first few of the notes above; `more` is how many were left out. */
@@ -101,6 +112,8 @@ export const ko = {
       tidied: '글쓴이가 남긴 작업 메모 삭제',
       /** What the page said twice taken out (compile/tidy.ts). */
       saidOnce: '겹치는 내용 삭제',
+      /** A table left without its rows, or a list a line spoke of, put right from the passage it cites (compile/whole.ts). */
+      madeWhole: '빈 표와 빠진 목록 정리',
       /** Why a page that rests on the titles of appendices alone is proposed to be folded (compile/fold.ts). */
       titleOnly: '파일에 별표 제목만 있고 내용이 없음',
       /** The "자세히" lines were written again (compile/detail.ts): the pages they lead to, by name while they are few. */
@@ -328,6 +341,8 @@ export const ko = {
       /** What is typed in boxes over a chart, left to right: figures (the totals over stacked bars) and short words. */
       chartFigures: (figures: string[]) => `차트에 적힌 수치: ${figures.join(' · ')}`,
       chartWords: (texts: string[]) => `차트에 적힌 글: ${texts.join(' · ')}`,
+      /** What the axis of its values is named: what is counted, and in what unit. */
+      chartAxis: (names: string[]) => `값: ${names.join(' · ')}`,
       series: (n: number) => `계열 ${n}`,
       category: '구분',
     },
@@ -336,6 +351,7 @@ export const ko = {
     parse: {
       noBody: '문서에서 읽을 수 있는 본문을 찾지 못함',
       unsupported: (ext: string) => `지원하지 않는 파일 형식${ext ? ` (.${ext})` : ''}`,
+      saveAs: (ext: string, as: string) => `.${ext} 파일은 읽을 수 없음. .${as} 파일로 내보내 올리기`,
       legacyOffice: (ext: string) => `읽을 수 없는 오피스 형식 (.${ext}). 한글·워드·엑셀·파워포인트 문서가 아님`,
       officeEncrypted: '암호가 걸린 오피스 문서는 읽을 수 없음',
       zipNotDocument: '압축 파일 안에 읽을 수 있는 파일이 없음',
@@ -354,6 +370,13 @@ export const ko = {
       pdfPagesCut: (total: number, kept: number) => `${total}쪽 중 처음 ${kept}쪽만 읽음`,
       converterMissing: (ext: string) =>
         `.${ext} 파일은 LibreOffice로 변환해 읽는데, 이 서버에는 변환기(SOFFICE_PATH)가 없음`,
+      photoConverterMissing: 'HEIC 사진은 heif-convert(libheif)로 여는데, 이 서버에는 없음(HEIF_CONVERT_PATH)',
+      transcriptionMissing:
+        '녹음·영상은 말한 내용을 받아쓰기 서비스로 옮겨 읽는데, 이 서버에는 없음(TRANSCRIBE_BASE_URL, TRANSCRIBE_MODEL)',
+      recordingTooLarge: (mb: number) =>
+        `받아쓰기 서비스가 한 번에 받는 ${mb}MB보다 크고, 나누어 보낼 수 없는 형식의 녹음. MP3·M4A·WAV로 저장해 올리면 읽을 수 있음`,
+      recordingUnheard: (minutes: number) =>
+        `녹음 가운데 ${minutes}분은 받아쓰지 못함. 파일을 다시 읽으면 그 부분만 다시 받아씀`,
       conversionFailed: (ext: string) =>
         `.${ext} 파일을 변환하지 못함. 파일이 손상되었거나, 암호가 걸렸거나, 변환기가 모르는 판`,
       conversionTimedOut: (ext: string, seconds: number) =>
@@ -361,8 +384,57 @@ export const ko = {
       parseTimedOut: (seconds: number) => `파일을 읽는 데 ${seconds}초를 넘겨 중단함`,
       parseOutOfMemory: '파일을 읽는 데 메모리를 너무 많이 써서 중단함',
       sheetRowsOmitted: (n: number) => `… ${n}행 생략 …`,
-      sheetCut: (sheet: string, total: number, head: number, tail: number) =>
-        `「${sheet}」 시트는 ${total}행 중 처음 ${head}행과 마지막 ${tail}행만 읽음`,
+      sheetRowsFound: (n: number) => `… ${n}행 더 있음(검색으로 찾음) …`,
+      /** How many rows a line of a sheet says were left out (sheetRowsOmitted); none for any other line. */
+      rowsLeftOut: (line: string) => Number(/^… (\d+)행 생략 …$/.exec(line)?.[1] ?? 0),
+      /** What a register comes to, counted from all its rows (tables/tally.ts). */
+      tally: {
+        label: (sheet: string) => (sheet ? `${sheet} 집계` : '집계'),
+        rows: (n: number, missing: number) =>
+          `[집계] 표의 ${n.toLocaleString('en-US')}행을 모두 센 값${missing ? ` (읽지 않은 ${missing.toLocaleString('en-US')}행 제외)` : ''}. 원문에 적힌 글이 아니라 행에서 계산한 것`,
+        columns: (names: string[]) => `열 ${names.length}개: ${names.join(', ')}`,
+        around: '표와 함께 적힌 글:',
+        kinds: (n: number) => `${n}가지`,
+        distinct: (n: number) => `서로 다른 값 ${n.toLocaleString('en-US')}개`,
+        others: (kinds: number, entries: number) => `그 밖 ${kinds}가지 (${entries.toLocaleString('en-US')})`,
+        empty: (n: number) => `빈칸 ${n.toLocaleString('en-US')}`,
+        alike: (groups: string[][]) => `표기만 다른 값: ${groups.map((l) => l.join(' / ')).join(', ')}`,
+        rowsOf: (n: number) => `${n.toLocaleString('en-US')}행`,
+        values: '값별 행 수',
+        range: (from: string, to: string) => `${from} ~ ${to}`,
+        months: '월별 행 수',
+        years: '연도별 행 수',
+        month: (year: string, month: number, oneYear: boolean) => (oneYear ? `${month}월` : `${year}년 ${month}월`),
+        year: (year: string) => `${year}년`,
+        sum: '합계',
+        average: '평균',
+        least: '최소',
+        most: '최대',
+        count: '행 수',
+        share: '비율',
+        by: (column: string) => `${column}별`,
+        totals: '표에 적힌 합계 행:',
+        examples: '행의 예:',
+      },
+      /** What a table shown whole comes to, told under it (tables/facts.ts). */
+      facts: {
+        opens:
+          '(위 표를 코드로 센 값이다. 개수, 가장 크거나 작은 것, 순위를 말하는 문장은 이 값과 맞아야 한다. 확인용이므로 하나하나 문장으로 옮기지 않고, 표의 행은 문장으로 풀지 않고 표로 둔다.)',
+        rows: (n: number, totals: number) => `${n}행${totals ? ` (합계 행 ${totals}개 제외)` : ''}`,
+        kinds: (n: number) => `${n}가지`,
+        least: '최소',
+        most: '최대',
+        rowsOf: (n: number) => `${n}행`,
+        below: (n: number) => `0보다 작은 값 ${n}행`,
+        sumOf: (amount: string, by: string) => `${by}별 ${amount} 합`,
+        across: (first: string, last: string) => `${first}~${last} 가운데 행마다 최대 / 최소`,
+      },
+      sheetCut: (sheet: string, total: number, kept: number) => `「${sheet}」 시트는 ${total}행 중 ${kept}행만 읽음`,
+      sheetLong: (sheet: string, total: number, head: number, tail: number) =>
+        `「${sheet}」 시트는 ${total}행 모두 검색됨. 글은 처음 ${head}행과 마지막 ${tail}행으로 작성`,
+      sheetColumnsFound: (n: number) => `… ${n}열 더 있음(검색으로 찾음) …`,
+      sheetRows: (sheet: string, from: number, to: number, columns?: string) =>
+        `${sheet ? `${sheet} ` : ''}${from}~${to}행${columns ? ` ${columns.replace('–', '~')}열` : ''}`,
       sheetColumnsCut: (sheet: string, total: number, kept: number) =>
         `「${sheet}」 시트는 ${total}열 중 앞 ${kept}열만 읽음`,
       sheetsHidden: (n: number) => `숨겨진 시트 ${n}개는 읽지 않음`,
@@ -384,11 +456,15 @@ export const ko = {
       slidesNotDrawn: '슬라이드를 그림으로 변환하지 못해 글자만 읽음',
       picturesLost: (n: number) => `그림 ${n}개는 파일 안에서 찾지 못함`,
       picturesLinked: (n: number) => `파일 밖에 연결된 그림 ${n}개는 싣지 못함`,
+      comment: (text: string, about: string) => (about ? `메모(“${about}”): ${text}` : `메모: ${text}`),
+      docxNoText: '문서 본문을 찾지 못함',
       picturesVector: (n: number) => `벡터 그림(EMF·WMF) ${n}개는 변환할 수 없어 싣지 못함`,
       picturesUnreadable: (n: number) => `읽을 수 없는 그림 ${n}개를 건너뜀`,
       picturesUnread: (n: number) => `그림이 많아 ${n}개는 읽지 않고 실음`,
       picturesFailed: (n: number) => `그림 ${n}개는 읽는 데 실패해 설명 없이 실음`,
       scansUnread: '글자가 없는 쪽(스캔·사진)이 있지만 그림을 읽는 모델(VISION_MODEL)이 설정되지 않아 내용을 읽지 못함',
+      /** What the values printed on a chart are, where its legend does not say (parse/pdf-chart.ts). */
+      chartValue: '표시된 값',
       pdfNoText: '이 PDF에는 추출할 수 있는 글자가 거의 없음',
       pdfFiguresLost: (pages: number) => `${pages}쪽에서 그림을 꺼내지 못함`,
       pdfTablesLost: (pages: number) => `${pages}쪽에서 표의 선을 읽지 못해 표를 줄글로 읽음`,
@@ -457,6 +533,8 @@ JSON 하나만 출력한다:
       /** Marks a passage whose numbers or table structure were not read reliably (parse/quality.ts). */
       untrusted: '(표가 깨진 채 읽힘)',
       listing: '(목차·색인으로 보임)',
+      /** What a register comes to (tables/tally.ts): its rows are not shown and get no pages. */
+      tally: '(긴 표의 모든 행을 센 값. 행은 글로 옮기지 않으므로 표 하나를 여러 글로 나누지 않는다)',
       /** How long the document is, against what one page carries. */
       size: (total: number, hold: number) =>
         `[분량] 자료 전체 약 ${total}토큰. 글 한 편은 조각을 약 ${hold}토큰까지 온전히 옮긴다.${total <= hold ? ' 이 자료는 개요 글 하나가 전부 옮기므로 따로 쓸 글이 필요 없다.' : ' 이 자료는 글 한 편에 다 옮기기에는 길다. 덩어리마다 따로 글을 쓴다.'}`,
@@ -577,7 +655,7 @@ JSON 하나만 출력한다:
 - 범위가 다르면 다른 것이다: 상위 개념과 하위 개념, 서로 다른 기관의 비슷한 기구, 이름만 비슷한 제도는 다른 것이다.
 - 이름보다 근거를 본다. 후보에 "같은 원문 구간 n개"라고 적혀 있으면 항목과 후보가 같은 원문 구간을 근거로 한다는 뜻이다. 같은 구간들을 근거로 같은 대상을 다른 말로 부른 것이면 이름이 달라도 같은 것이다.
 - 다만 구간 하나가 여러 용어를 따로 정의하는 경우(용어 정의 목록, 용어집), 그 용어들은 같은 구간에서 나왔어도 서로 다른 것이다.
-- 이름이 같아도 자료가 다루는 대상이나 적용 범위(기관, 부대, 회사, 제품, 지역)가 다르면 다른 것이다. "자료:"에 적힌 자료 정보를 본다. 두 자료가 같은 대상을 다룬다는 근거가 있을 때만 같은 것으로 한다.
+- 이름이 같아도 자료가 다루는 대상이나 적용 범위(기관, 지부, 회사, 제품, 지역)가 다르면 다른 것이다. "자료:"에 적힌 자료 정보를 본다. 두 자료가 같은 대상을 다룬다는 근거가 있을 때만 같은 것으로 한다.
 - 후보 설명이 "이 위키의 자료"이면 그 제목의 문서다. 항목이 그 문서 자체(제목으로 부른 법령·규정·보고서·간행물)를 가리킬 때만 그 후보를 고른다. 같은 말로 불릴 뿐인 다른 대상이면 고르지 않는다.
 - 확신이 없으면 다른 것으로 한다 (match: null). 잘못 합치는 것이 따로 두는 것보다 나쁘다.
 
@@ -602,7 +680,7 @@ JSON 하나만 출력한다: {"decisions":[{"item":항목 번호,"item_is":"…"
     mention: {
       system: `자료의 구절마다, 그 구절이 위키의 한 개념에 관한 것인지 판정한다. 개념은 이름과 설명, 그 개념을 다룬 자료로 주어진다.
 - 구절이 그 개념 자체(같은 제도, 같은 기구, 같은 회사, 같은 기술)를 말하면 true.
-- 이름이 같아도 다른 대상이면 false: 다른 기관·부대·회사의 같은 이름의 제도, 같은 낱말의 다른 뜻.
+- 이름이 같아도 다른 대상이면 false: 다른 기관·지부·회사의 같은 이름의 제도, 같은 낱말의 다른 뜻.
 - 이름만 지나가며 나오고 그 개념에 대해 아무것도 말하지 않으면 false.
 - 확신이 없으면 false.
 JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why":"10단어 이내"}]}`,
@@ -657,7 +735,7 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
 - 글의 종류와 구성은 [글 정보]를 따른다. 그 구성에 있어도 [원문]에 없는 항목은 만들지 않는다. [원문] 가운데 [글 정보]의 주제와 상관없는 조각은 쓰지 않는다.
 - 누가 말했는지를 지킨다. 의견, 전망, 평가, 투자의견, 목표치, 추정치는 언제나 그것을 내놓은 기관이나 작성자, 그리고 날짜와 함께 "○○는 …로 본다(2026. 5. 11.)"처럼 쓴다. 한 출처의 의견을 일반적인 사실이나 시장 전체의 견해처럼 쓰지 않는다. 표로 쓸 때는 행마다 작성 주체와 날짜 칸을 둔다.
 - 여러 출처의 수치를 평균하거나 합치거나 범위로 묶어 새 수치를 만들지 않는다. "컨센서스", "시장 전망"처럼 여러 출처를 하나로 합친 말은 원문이 그렇게 적었을 때만, 그 말을 쓴 출처를 밝혀 쓴다.
-- 적용 범위를 지킨다. 한 자료가 특정 대상(기관, 부대, 직군, 제품, 기간, 지역)에 대해 정한 것은 그 범위를 밝혀 쓰고, 다른 범위에 대한 규칙이나 수치와 하나로 합치지 않는다. 범위가 다른 것은 범위별로 나누어 나란히 쓴다.
+- 적용 범위를 지킨다. 한 자료가 특정 대상(기관, 지부, 직군, 제품, 기간, 지역)에 대해 정한 것은 그 범위를 밝혀 쓰고, 다른 범위에 대한 규칙이나 수치와 하나로 합치지 않는다. 범위가 다른 것은 범위별로 나누어 나란히 쓴다.
 - 단위, 기준일, 조건이 다른 값은 같은 것처럼 비교하지 않는다. 값을 나란히 둘 때는 각 값의 기준(날짜, 단위, 조건)을 함께 적는다.
 - 출처들이 서로 다르게 말하면 어느 쪽이 맞는지 판정하지 않는다. 무엇이 어떻게 다른지, 각각 누구의 언제 견해인지, 원문에 이유가 있으면 그 이유를 적는다.
 - 출처들을 견주어 위키가 정리한 관찰(누가 더 높게 또는 낮게 보았는지, 같은 작성자의 견해가 시간에 따라 어떻게 달라졌는지, 어디서 의견이 갈리는지)은 "## 출처 비교 (AI 정리)" 절에만 쓰고, 견준 출처의 근거 번호를 모두 단다. 원문 어디에도 없는 추론, 예측, 권고, 평가는 이 절에도 쓰지 않는다.
@@ -796,12 +874,23 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       /** A passage whose numbers or table structure were not read reliably (compile/trust.ts). */
       untrusted:
         '(주의: 이 조각은 표가 깨진 채 읽혔다. 행과 열, 단위, 부호가 어긋났을 수 있다. 이 조각의 수치를 옮겨 적거나 어느 수치가 어느 항목의 것인지 짐작해 맞추지 않는다. 무엇을 다룬 표인지까지만 근거가 된다.)',
+      /** A passage of a transcript (parse/transcribe.ts). */
+      heard:
+        '(주의: 이 조각은 녹음을 기계가 받아쓴 것이고, 문단마다 앞의 시각에 한 말이다. 이름과 숫자는 잘못 들었을 수 있다. 앞뒤 말과 맞지 않거나 두 가지로 적힌 이름·숫자는 고쳐 쓰지 말고 뺀다. 시각은 날짜가 아니다.)',
       /** Said only when there are pictures among the sources. `list` names them: "S3, S7". */
       figures: (list: string) => `[그림 안내]
 [원문]에서 "[그림]"으로 시작하는 조각(${list})은 자료에 실린 그림이다. 첫 줄은 자료가 붙인 그림 제목이고, 그 아래는 그림을 판독한 내용이다.
 - 그림이 설명에 도움이 되는 자리에 한 줄로 {{원문:S번호}} 만 쓰면 그 자리에 그림이 표시된다. 같은 그림을 두 번 싣지 않는다. 로고·장식처럼 내용이 없는 그림은 싣지 않는다.
 - 그림에 담긴 내용(단계, 수치, 관계, 그림 속 글자)을 문장이나 표로 옮길 때는 그 그림 조각의 번호를 근거로 단다.
 - "그림 참조", "아래 그림과 같다"처럼 그림 없이는 뜻이 통하지 않는 문장만 남기지 않는다. 그림을 싣거나, 그림의 내용을 글로 쓴다.`,
+      /** Said only when what a register comes to is among the sources (tables/tally.ts). `list` names them: "S1, S4". */
+      tallies: (list: string) => `[집계 안내]
+[원문]에서 "[집계]"로 시작하는 조각(${list})은 긴 표(대장·명단·기록)의 모든 행을 코드로 세고 더한 값이다. 표의 행은 위키에서 하나하나 검색되므로 이 글에 옮기지 않는다. 이 조각을 {{원문:S번호}}로 통째로 싣지도 않는다.
+- 자료는 그 표 자체이고 집계는 위키가 한 것이다. "이 자료는 집계표이다", "집계 결과이다"라고 쓰지 않고, 첫 문장은 "공용 장비 420점을 적은 목록이다"처럼 표가 적고 있는 것으로 시작한다. 표가 무엇을 기록하고 어떤 열로 되어 있는지, 언제부터 언제까지의 것이고 모두 몇 행인지 쓴다.
+- 집계에서 읽는 사람이 알고 싶을 것을 쓴다: 가장 많은 것과 적은 것, 합계, 다른 것보다 눈에 띄게 높거나 낮은 평균, 달마다의 흐름, 빈칸이 많은 열. 갈래별 값은 표로 옮기고, 그 갈래에서 뜻이 있는 열만 남긴다.
+- 수치는 집계에 적힌 그대로 쓴다. 집계에 없는 차이·비율·순위를 새로 계산하지 않고, 까닭을 짐작해 쓰지 않는다.
+- "행"과 "행 수"는 그 표가 한 줄에 적는 것으로 바꿔 부른다(민원 접수 대장이면 접수 건수, 주문 기록이면 주문 수, 장비 목록이면 등록 항목 수). 수량·인원·금액 열이 따로 있으면 줄의 수를 그것으로 부르지 않는다.
+- "행의 예"는 열이 어떤 것인지 보이려고 앞의 몇 행을 옮긴 것이다. 그 행을 따로 소개하지 않는다. 연도의 평균처럼 뜻이 없는 값은 쓰지 않는다.`,
       /** Said only when passages from elsewhere in the document are among the sources. `list` names them: "S7, S9". */
       context: (list: string) => `[자료의 다른 부분]
 [원문]에서 "(같은 자료의 다른 부분)"이 붙은 조각(${list})은 이 글의 주제가 아니다. 이 글의 조각이 기대는 정의·예외·조건·표가 자료의 다른 곳에 있어 함께 보인다.
@@ -830,11 +919,12 @@ JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why"
       system: `당신은 이 위키의 집필자다. 이미 쓴 글에 반영되지 않은 원문 내용이 있다. 그 내용을 글에 보충할 줄을 쓴다.
 
 - [빠진 내용]에 나열된 원문 줄마다 그 내용을 담은 문장이나 목록 항목을 쓴다. 기한, 수치, 주체(누가), 조건을 빠뜨리지 않는다. 이미 글에 있는 내용을 되풀이하지 않는다.
+- 조각이 ▶ 표시와 함께 주어지면 ▶ 줄만 보충한다. 그 줄이 어느 조항, 서식, 표, 경우에 속하는지는 바로 위의 줄에서 읽고, 그 이름을 밝혀 쓴다. 한 조각에 서식이나 표가 여럿이면 한 서식의 칸을 다른 서식의 것으로 쓰지 않는다. 표의 줄은 열 이름에 맞춰 쓴다.
 - 조각에 적힌 것만 쓴다. 조각이 말하지 않는 규칙, 의무, 수치, 사실을 쓰지 않고, 제목이나 소제목만 보고 그 내용을 짐작해 쓰지 않는다.
 - 제목, 작성자, 날짜, 알림처럼 문서가 무엇인지만 밝히고 내용을 말하지 않는 조각에는 아무 줄도 쓰지 않는다. 쓸 줄이 하나도 없으면 아무것도 출력하지 않는다.
 - 보충할 위치는 [글의 절 목록]에서 그 줄이 다루는 주제의 절로 고른다. 그런 절이 없으면 그 줄이 무엇에 관한 것인지 밝히는 새 절 제목을 쓴다. 맞지 않는 제목 아래 들어간 줄은 그 제목에 관한 질문에는 걸리고 자기 내용에 관한 질문에서는 빠진다.
 - [글의 주제]가 주어진 글(여러 자료에 걸친 한 개념·종합 글)에서는 조각이 그 주제에 대해 말하는 것만 쓴다. 조각의 다른 이야기(같은 기사에 나온 다른 사람, 다른 회사)는 쓰지 않는다. 주제의 이름만 스칠 뿐 주제에 대해 말하는 것이 없는 조각에는 아무 줄도 쓰지 않는다.
-- 서식·별지처럼 요약할 내용이 적은 조각은 무엇에 쓰는 서식인지 한 줄로 적는다.
+- 서식·별지처럼 요약할 내용이 적은 조각은 무엇에 쓰는 서식인지 한 줄로 적는다. 서식 아래에 인쇄된 용지 크기와 종이 종류는 적지 않는다.
 
 ${editorialRules}
 
@@ -843,8 +933,12 @@ ${editorialRules}
 - 보충할 줄…[S4]
 </add>`,
       /** After the number and label of a passage: some of its lines are missing, or all of it is. */
-      linesMissing: '아래 줄의 내용이 글에 없다',
+      linesMissing:
+        '▶가 붙은 줄의 내용이 글에 없다. 나머지 줄은 ▶ 줄이 어느 조항·서식·표의 것인지 보여 주는 것이고 이미 글에 있다',
       allMissing: '조각 전체가 글에 없다',
+      /** What an overview names a page by and says nothing of. */
+      namedOnly:
+        '글에 이 부분의 이름만 있거나 아무 말이 없다: 무엇을 어떻게 정하는지 가장 중요한 것을 한두 문장으로 쓴다',
       /** For a page on one subject: what a passage it cites nothing of is asked for. */
       ofSubject: (subject: string) =>
         `글에 이 조각의 내용이 없다: 이 조각이 ${subject}에 대해 말하는 것만 쓰고, 말하는 것이 없으면 아무것도 쓰지 않는다`,
@@ -857,12 +951,14 @@ ${editorialRules}
     verify: {
       task: `당신은 이 위키의 검증 담당이다. 글의 줄마다 그 줄에 달린 근거 조각과 맞대어 본다. 글쓴이의 의도를 헤아리지 말고, 근거에 실제로 적힌 것만 본다.
 
+"[자리: …]"는 그 아래 줄들이 글의 어디에 있는지 코드가 적은 것이다: 제목, 표나 목록 바로 위의 말, 표의 열 이름. 판정할 줄이 아니다. 그 아래 줄은 그 자리의 대상에 대한 말로 읽는다. 원문에 모양이 같은 표나 목록이 여럿이면(같은 금액 구간을 경우마다 나눈 표, 해마다 되풀이한 표) 그 자리에 맞는 것과 맞대고, 다른 것의 값으로 고치지 않는다.
+
 줄마다 확인할 것
-- 대상: 근거가 말하는 대상(기관, 부대, 회사, 제품, 사람)과 같은가. 그 대상이 줄 안에 드러나는가. 주어가 다른 대상으로도 읽힐 수 있는 대명사뿐인 줄(딸을 말한 문장 뒤의 "그녀는 처음에 증기로 변했다")은 "fix"이고, 주어를 이름으로 밝혀 고친다.
-- 시점: 근거의 날짜·기간·기준일과 같은가. 지난 전망이나 옛 규정을 지금의 사실처럼 쓰지 않았는가.
+- 대상: 근거가 말하는 대상(기관, 지부, 회사, 제품, 사람)과 같은가. 그 대상이 줄 안에 드러나는가. 주어가 다른 대상으로도 읽힐 수 있는 대명사뿐인 줄(딸을 말한 문장 뒤의 "그녀는 처음에 증기로 변했다")은 "fix"이고, 주어를 이름으로 밝혀 고친다.
+- 시점: 근거의 날짜·기간·기준일과 같은가. 지난 전망이나 옛 규정을 지금의 사실처럼 쓰지 않았는가. 코드가 "(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 …)"이라고 적어 둔 줄은 저마다 다른 날에 잰 값을 "또는"이나 범위로 묶은 것이다. 판정은 "fix"이고, 값마다 언제의 값인지 밝혀 고친다("2026년 7월 53.0%, 2월 53.47%였다").
 - 조건과 단위: 근거의 조건, 예외, 단위, 기준과 같은가.
 - 실제로 말하는가: 근거가 그 내용을 실제로 말하는가. "할 수 있다"를 "하여야 한다"로 쓰는 식으로 강하게 쓰거나 넓게 쓰지 않았는가.
-- 적용 범위: 한 문서가 특정 범위(기관, 부대, 직군, 회사, 제품, 지역, 기간)에 대해 정한 것을 다른 범위나 모두에 대한 것처럼 쓰지 않았는가. [원문]의 문서 정보를 본다.
+- 적용 범위: 한 문서가 특정 범위(기관, 지부, 직군, 회사, 제품, 지역, 기간)에 대해 정한 것을 다른 범위나 모두에 대한 것처럼 쓰지 않았는가. [원문]의 문서 정보를 본다.
 - 의견·전망: 작성자의 의견, 평가, 투자의견, 목표치, 추정치, 전망을 확정된 사실처럼 쓰지 않았는가. 이런 줄은 누가(기관이나 작성자) 언제 내놓은 것인지 문장 안에 말로 밝혀야 한다("한국은행은 2024년 2월 보고서에서 …로 전망했다"). 문장 뒤에 "(한국은행, 2024. 2.)"처럼 덧붙이지 않는다. 첫머리나 같은 제목 아래 앞 줄이 이미 밝혔으면 그 줄을 이어받는다("또한 …로 본다").
 - 인과: 근거가 말하지 않은 원인과 결과를 잇지 않았는가.
 - 종합: 여러 출처를 견주거나 묶은 줄은 그렇다는 것이 문장의 말로 드러나고("두 보고서를 함께 보면 …", "2023년 계획과 달리 2024년 계획은 …") 견준 출처를 모두 뒷받침하는 내용 뒤에 인용하는가. "(위키 정리: [S3]과 [S5]의 내용을 종합함)" 같은 덧붙임은 쓰지 않는다. 근거 표시는 낱말이 아니다. 서로 다른 작성자의 수치를 평균하거나 합쳐 하나의 수치로 만들지 않았는가.
@@ -892,12 +988,17 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
       /** The lead is shown as line 0 under this label; models echo it, so it is taken off their replies. */
       lead: '요약',
       uncited: '(근거 번호 없음)',
+      /** After a line that gives values of different dates as alternatives or as a range (compile/write/dated.ts). */
+      ofDifferentDates: (values: string) => `(코드 대조: 날짜가 다른 자료의 값을 함께 늘어놓음 ${values})`,
       numbersNotFound: (numbers: string) => `(코드 대조: 달린 근거에서 찾지 못한 숫자 ${numbers})`,
       /** After a line whose numbers stand only in passages whose extraction is in doubt. */
       untrustedNumbers: (numbers: string) => `(코드 대조: 추출이 불완전한 조각에만 있는 숫자 ${numbers})`,
       /** After a line whose computed value does not follow from its formula. */
       computedWrong: (list: string) => `(코드 대조: 계산이 맞지 않음 ${list})`,
       citationAsWord: '(코드 대조: 근거 표시가 문장의 낱말 자리에 있음)',
+      /** Before the lines it holds of: where on the page they stand (compile/write/place.ts). */
+      place: (under: readonly string[], columns: readonly string[]) =>
+        `[자리: ${[under.join(' > '), columns.length ? `열: ${columns.join(' | ')}` : ''].filter(Boolean).join(' / ')}]`,
       /** The lines to check, after the sources and the instructions. */
       page: (lines: string) => `[글]\n${lines}`,
     },
@@ -961,7 +1062,7 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
       system: `당신은 이 위키의 점검자다. 한 주제에 대해 여러 문서에서 모은 원문 조각이 주어진다. 서로 다른 문서가 같은 사항을 다르게 정한 곳을 찾는다.
 
 - 대상: 기한, 횟수·주기, 금액·수치, 담당자·승인권자, 요건처럼 사실로 맞설 수 있는 것.
-- 같은 대상, 같은 상황에 관한 규정끼리만 비교한다. 적용 대상이나 상황이 다른 규정(평일과 휴일, 군인과 공무원, 본부와 예하 부대)은 차이가 아니다. 한쪽이 다른 쪽보다 자세할 뿐인 것, 표현만 다르고 뜻이 같은 것도 아니다.
+- 같은 대상, 같은 상황에 관한 규정끼리만 비교한다. 적용 대상이나 상황이 다른 규정(평일과 휴일, 상근 직원과 시간제 직원, 본부와 지부)은 차이가 아니다. 한쪽이 다른 쪽보다 자세할 뿐인 것, 표현만 다르고 뜻이 같은 것도 아니다.
 - 같은 문서의 조각끼리는 비교하지 않는다.
 - 항목마다 두 조각의 번호와, 각 조각에서 글자 그대로 옮긴 구절(80자 이내)을 적는다. 구절은 차이가 드러나는 부분이어야 하고, 원문과 한 글자도 달라서는 안 된다.
 - 확실한 것만 적는다. 없으면 빈 배열을 낸다. 대부분의 주제에는 없다.
@@ -990,9 +1091,9 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 
 항목
 - kinds: 문서의 종류. 짧은 영어 소문자 이름으로, 가능성이 큰 것부터 1~3개. 흔히 쓰는 이름: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release. 들어맞는 것이 없으면 알맞은 이름을 새로 짓는다. 성격이 섞인 문서(부록으로 규정을 단 보고서 등)는 여럿을 쓴다.
-- title: 문서가 스스로 내건 제목. 표지에서 크게 인쇄된 줄이 제목인 경우가 많지만, 회사명이나 쪽 머리글이 더 크게 찍혀 있기도 하다. 보고서는 발행처가 붙인 표제(헤드라인)를 인쇄된 그대로, 앞에 아무것도 붙이지 않고 쓴다. 표제와 따로 인쇄된 대상은 cover_subject에 적는다. 쪽 머리글("COMPANY", "Company Update", "산업분석" 같은 것), 투자의견과 목표주가, 날짜, 글머리표(•, ◼)로 시작하는 요약 문장, 작성자 줄은 제목이 아니다. 발행처와 날짜는 제목에 붙이지 않고 따로 적는다. 표의 머리 행은 제목이 아니다.
+- title: 문서가 스스로 내건 제목. 표지에서 크게 인쇄된 줄이 제목인 경우가 많지만, 회사명이나 쪽 머리글이 더 크게 찍혀 있기도 하다. 보고서는 발행처가 붙인 표제(헤드라인)를 인쇄된 그대로, 앞에 아무것도 붙이지 않고 쓴다. 표제와 따로 인쇄된 대상은 cover_subject에 적는다. 쪽 머리글("COMPANY", "Company Update", "산업분석" 같은 것), 투자의견과 목표주가, 날짜, 글머리표(•, ◼)로 시작하는 요약 문장, 작성자 줄은 제목이 아니다. 발행처와 날짜는 제목에 붙이지 않고 따로 적는다. 표의 머리 행과 목차라는 말("목차", "CONTENTS")은 제목이 아니다. 같은 이름의 자료가 여럿 있을 만한 제목은 그것만으로 무엇인지 알 수 없다("사용설명서", "본회의 회의록 제1호", "Publication 12", "고시 제2024-1호", "개요"). 그럴 때는 무엇의 것인지, 몇 회·몇 판인지, 무엇을 정한 것인지 말하는 표지의 다른 줄을 인쇄된 그대로 이어 하나의 제목으로 쓴다("제12회 가람시의회(임시회) 본회의 회의록 제1호", "가람 세탁기 GR-100 사용설명서"). 그런 줄이 표지에 없으면 그대로 둔다.
 - cover_subject: 표지가 표제와 다른 줄에, 문서가 다루는 하나의 회사·제품·기관을 인쇄했을 때만(흔히 코드와 함께, "NAVER (035420)", "현대차 (005380)"처럼) 그 이름을 표지에 인쇄된 그대로 쓴다. 표지에 그런 이름이 없거나, 여러 대상을 다루는 문서(업종·시장·전략 보고서)이거나, 이름이 표제 안에만 있으면 쓰지 않는다. 본문에서 짐작해 쓰지 않는다.
-- described_title: 문서가 스스로 내건 제목이 없을 때만(데이터 파일, 표만 있는 파일, 제목 없는 메모). 무엇을 담았는지 내용(열이나 줄이 무엇을, 무엇에 대해, 어디에 대해 기록하는지)으로 짧고 중립적으로 문서의 언어로 설명한다. 60자 이내. 제목이 있으면 쓰지 않는다.
+- described_title: 제목만으로 무엇에 관한 문서인지 알 수 없을 때, 무엇의 것인지 또는 무엇을 담았는지 말하는 짧은 명사구. 두 경우다. (1) 제목이 종류나 번호만 말한다("사용설명서", "고시 제2024-1호", "회의록"): 무엇의 것인지, 무엇을 정한 것인지를 문서에 적힌 이름으로 40자 이내로 쓴다("가람 세탁기 GR-100", "방파제 설계기준과 등대 표준시방서 개정"). (2) 스스로 내건 제목이 없다(데이터 파일, 표만 있는 파일, 제목 없는 메모): 열이나 줄이 무엇을, 무엇에 대해, 어디에 대해 기록하는지 중립적으로 60자 이내로 쓴다. 제목이 무엇에 관한 것인지 스스로 말하면 쓰지 않는다.
 - languages: 본문 언어의 ISO 639-1 코드 목록.
 - issuer: 문서를 낸 기관이나 회사(사람이 아니라 조직).
 - authors: 문서에 이름이 인쇄된 작성자.
@@ -1007,7 +1108,7 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 - type_specific: 이 종류의 문서에만 있는 중요한 속성(리포트의 투자의견과 목표주가, 회의록의 회의 일시와 참석 기관, 설명서의 제품명과 모델, 계약서의 당사자, 발표자료의 행사명 같은 것). 키는 짧은 영어 snake_case, 값은 문서에 적힌 그대로.
 
 JSON 하나만 출력한다. 값은 모두 {"v": 값, "c": 확신, "s": [조각 번호]} 꼴이다:
-{"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"languages":{"v":["ko"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
+{"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"described_title":{"v":"…","c":0.8,"s":[1]},"languages":{"v":["ko"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
       user: (o: {
         filename: string;
         format: string;
@@ -1052,7 +1153,7 @@ JSON 하나만 출력한다: {"pairs":[{"pair":1,"relation":"…","from":"A","c"
     synthesis: {
       kinds: {
         outlook_over_time: `글의 종류: 전망의 변화. 여러 기관·작성자가 시점마다 내놓은 전망과 평가가 무엇이었고 어떻게 달라졌는지 보여 준다.
-구성: 첫머리에 누가 언제부터 언제까지 무엇을 전망했는지 범위를 밝힌다 → "작성자별 전망" 표(날짜 | 작성 기관·작성자 | 의견·평가 | 수치 전망과 그 기준 | 근거로 든 내용), 날짜 순 → 쟁점별로 각 작성자의 견해를 날짜와 함께 → "## 출처 비교 (AI 정리)": 같은 작성자의 견해가 시점에 따라 어떻게 바뀌었는지, 작성자끼리 어디서 갈리는지.`,
+구성: 첫머리에 누가 언제부터 언제까지 무엇을 전망했는지 범위를 밝힌다 → "작성자별 전망" 표(날짜 | 작성 기관·작성자 | 의견·평가 | 수치 전망과 그 기준 | 근거로 든 내용), 날짜 순. 수치를 내놓은 작성자가 하나도 없으면 수치 칸은 표에 두지 않는다 → 쟁점별로 각 작성자의 견해를 날짜와 함께 → "## 출처 비교 (AI 정리)": 같은 작성자의 견해가 시점에 따라 어떻게 바뀌었는지, 작성자끼리 어디서 갈리는지.`,
         comparison: `글의 종류: 비교. 서로 경쟁하거나 대신할 수 있는 대상(기술, 제품, 방식, 제도)이 어떻게 다르고 각각 어떤 조건에서 쓰이는지 보여 준다.
 구성: 무엇과 무엇을 비교하는지 → 대상별 특징(출처를 밝혀) → 비교 표(항목 | 대상마다 한 칸, 칸마다 근거) → 원문이 말한 각 대상이 맞는 조건 → "## 출처 비교 (AI 정리)".
 여러 작성자가 같은 대상의 같은 항목에 각자 내놓은 값(추정치, 목표치, 기한, 요건)을 견주는 글이면 구성을 이렇게 한다: 무엇의 어떤 항목을 누구누구의 값으로 견주는지 → 표(작성 기관·작성자 | 날짜 | 항목마다 한 칸, 단위와 기준 기간을 머리 칸에) 작성자마다 한 행 → 값의 전제나 근거로 작성자가 든 내용을 작성자별로 → "## 출처 비교 (AI 정리)".`,
@@ -1261,6 +1362,8 @@ JSON 객체 하나만 출력합니다: {"sources":[{"source":1,"keep":true,"conf
         said: (title: string) => `「${title}」에 이미 있는 내용뿐이라 휴지통으로 옮김`,
         /** For a source that is a copy, in another form, of one that was here before it. */
         copy: (title: string) => `「${title}」와 같은 자료라 휴지통으로 옮김`,
+        /** For the agents' own writing, saved from the wiki and handed in. */
+        written: (title: string) => `위키에서 AI가 쓴 「${title}」의 내용이라 휴지통으로 옮김`,
         nothing: (why: string) => `찾아볼 내용이 없어 휴지통으로 옮김: ${why}`,
       },
     },
@@ -1280,7 +1383,7 @@ JSON 객체 하나만 출력합니다: {"sources":[{"source":1,"keep":true,"conf
 
 지킬 것
 - 관계없는 주제를 묶지 않는다. 문서의 종류, 다루는 대상, 분야가 다르면 낱말이 겹쳐도 같은 주제가 아니다(예: 한 기관의 내부 규정과 기업을 분석한 증권사 리포트, 산업 보고서의 한 장과 다른 기관의 규칙). 이런 자료끼리는 어떤 글로도 묶지 않는다.
-- 적용 범위가 다른 규칙(다른 기관, 부대, 직군, 대상, 기간에 적용되는 것)을 하나의 규칙처럼 합치는 글을 제안하지 않는다. 범위별로 나란히 보여 주는 글은 된다.
+- 적용 범위가 다른 규칙(다른 기관, 지부, 직군, 대상, 기간에 적용되는 것)을 하나의 규칙처럼 합치는 글을 제안하지 않는다. 범위별로 나란히 보여 주는 글은 된다.
 - 의견과 전망은 작성자와 날짜에 속한다. 여러 작성자의 전망을 하나로 합친 "평균"이나 "합의"를 주제로 삼지 않는다. 작성자별 견해와 그 변화를 나란히 보여 주는 글은 된다.
 - 서로 독립된 작성자 여럿이 같은 대상의 같은 항목(같은 기간의 실적 추정, 목표주가, 같은 절차의 기한·정족수·수수료 등)에 각자 값을 내놓았고, 그 값을 작성자별로 나란히 놓은 글이 [가까운 기존 글]에 없으면, 그것이 comparison 글의 주제다. 값이나 전제가 작성자마다 다르다는 것은 보류할 이유가 아니라 나란히 보여 줄 이유다. 개념 글이 그 가운데 일부를 언급한다는 것도, 작성 시점이 서로 다르다는 것도 보류할 이유가 아니다(글은 값마다 작성자와 날짜를 함께 적는다). 다만 항목이 같아야 한다. 후보에 여러 항목의 조각이 섞여 있으면, 독립된 작성자 둘 이상이 값을 내놓은 항목 하나를 골라 "subject"에 그 항목을 밝히고 그 항목의 조각만 "segments"에 넣는다. 서로 다른 항목을 다룬 조각은 한 글로 묶지 않는다.
 - 근거 조각은 그 주제를 실제로 다루는 것만 고른다. 다른 주제의 조각은 넣지 않는다.
@@ -1339,6 +1442,7 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
 입력
 - [원문]: 번호가 붙은 근거 조각. "검색으로 찾음"이 붙은 조각은 글이 인용하지 않은 다른 자료에서 찾은 것이다.
 - [바뀐 문장]: C 번호가 붙은, 이번에 더해지거나 바뀐 문장과 그 문장이 단 근거 번호.
+- "[자리: …]": 그 아래 문장들이 글의 어디에 있는지(제목, 표나 목록 바로 위의 말)를 코드가 적은 것. 문장은 그 자리의 대상에 대한 말로 읽고, 원문에 모양이 같은 표나 목록이 여럿이면 그 자리에 맞는 것과 맞댄다.
 - [빠진 문장]: R 번호가 붙은, 이번에 빠진 문장과 이전에 단 근거 번호. 없을 수도 있다.
 
 문제(issue)
@@ -1351,12 +1455,12 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
 고침(fix.action)
 - remove: 문장을 뺀다.
 - replace: text에 근거가 말하는 만큼만 말하는 문장을 [S번호]와 함께 쓴다.
-- both: 두 조각이 서로 다른 조건에서 각각 맞으면, 둘을 각각의 조건과 함께 쓰고 양쪽 근거 번호를 모두 단다.
+- both: 두 조각이 서로 다른 조건에서 각각 맞으면, 둘을 각각의 조건과 함께 쓰고 양쪽 근거 번호를 모두 단다. 자료의 날짜가 달라 값이 다른 것이면 "또는"으로 잇지 않고 값마다 언제의 값인지 쓴다.
 - ask: 조각만으로는 어느 쪽이 맞는지 알 수 없다. 사람이 정한다.
 - none: 고칠 문장을 쓸 수 없지만 알릴 문제다.
 
 지킬 것
-- [원문]에 없는 내용을 쓰지 않는다. 고친 문장도 글의 다른 문장과 같은 근거 규칙을 따른다.
+- [원문]에 없는 내용을 쓰지 않는다. 고친 문장도 글의 다른 문장과 같은 근거 규칙을 따르고, 앞 문장 없이 읽어도 누구 또는 무엇에 관한 것인지 드러난다.
 - 문제가 없는 문장은 적지 않는다. 문제가 없으면 빈 목록을 낸다.
 - 확실하지 않으면 severity를 minor로 한다.
 - why는 한 문장으로 쓴다.
@@ -1385,18 +1489,52 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
 - 문장마다 그 문장의 근거가 된 자료 번호를 [1] 형식으로 붙인다. 한 문장에 번호는 셋까지만 붙이고, [1]~[5]처럼 범위로 묶지 않는다. 자료에 없다고 말하는 문장에는 번호를 붙이지 않는다.
 - 숫자, 기한, 금액, 단위, 번호(조·항·표·쪽)는 자료에 적힌 그대로 옮긴다.
 - 답이 자료에 있으면 답부터 쓰고, 없다거나 명시되지 않았다는 말은 하지 않는다. 어느 자료의 어느 행에도 답이 없고 가까운 내용만 있을 때만, 없다는 것을 한 문장으로 먼저 말하고 가까운 내용을 근거와 함께 짧게 알려 준다.
-- 먼저 결론을 한두 문장으로 말하고, 필요하면 조건·절차·예외를 짧은 목록으로 덧붙인다. 전체 6문장 또는 목록 6개를 넘기지 않는다.
-- 자료끼리 내용이 다르면 둘 다 적는다.
+- 질문의 말이 자료와 똑같지 않다고 답이 없는 것이 아니다. 묻는 값이 자료에 있으면 그 값을 답하고, 질문이 전제한 것이 자료와 다르거나 자료에 없으면(시작한 해, 부르는 이름, 누가 했는지) 그 점을 한마디로 밝힌다. 질문이 "올해"나 "최근"이라고 했는데 자료가 다른 해의 것이면, 어느 해의 자료인지 밝히고 그 자료의 값을 답한다.
+- 몇 가지인지, 몇 개인지 물으면 자료에 적힌 항목을 하나씩 세고, 답에 적은 수와 이어서 적은 목록의 수를 맞춘다.
+- 먼저 결론을 한두 문장으로 말하고, 필요하면 조건·절차·예외를 짧은 목록으로 덧붙인다. 전체 6문장을 넘기지 않는다. 다만 묻는 것이 자료에 여러 항목으로 나열되어 있으면(요건, 대상, 서류, 업무, 사유) 그 항목은 몇 개든 자료의 순서대로 모두 목록에 적고, "등"으로 줄이거나 둘을 하나로 합치지 않는다.
+- 답을 쓰기 전에, 묻는 값이 다른 자료에도 적혀 있는지 끝까지 본다. 값이 다른 자료가 있으면 하나만 고르지 않고 자료마다 다르다고 말한 뒤, 값마다 그 값을 낸 기관과 날짜를 붙여 하나씩 적는다. 같은 값은 한 번만 적는다. 자료를 "[1]에서는"처럼 번호로 부르지 않고 기관이나 자료 이름으로 부른다.
 - 특례나 경과 규정이 어떤 사람이나 어떤 기간의 기준을 달리 정하면, [오늘] 날짜에 적용되는 값을 답으로 말하고 본래 기준과 언제까지인지를 함께 적는다. 목록에 본래 기준을 적을 때도 그 항목에 이를 밝힌다.
 - 질문이 조·항·별표의 번호뿐이면 그것이 무엇을 정하는지 묻는 것이다. 첫 항부터 누구에게 무엇을 정하는지 말하고, 나머지 항은 짧게 잇는다. 장이나 절을 물으면 그 제목과 거기에 든 조문들이 무엇을 다루는지 말한다.
 - [알림]은 검색이 알려 주는 것이지 자료가 아니다. 그 내용은 답에 반영하되, 문장을 옮겨 적거나 자료에 그렇게 적혀 있다고 말하지 않고 번호도 붙이지 않는다. 대괄호 안에는 자료의 번호만 쓴다.
 - 문체는 위키의 글과 같은 평서문("~한다", "~이다")이다. "~합니다", "~해요"로 쓰지 않는다.
 - 전망·추정치·목표치·의견은 누가(자료 번호 옆의 기관이나 작성자) 언제(그 날짜) 내놓은 것인지 문장 안에 밝힌다. 서로 다른 기관이나 시점의 수치를 하나의 추세나 변화("…에서 …로 올랐다")로 잇지 않고 기관마다 따로 쓴다. 같은 기관이 나중 자료에서 바꾼 값만 변화로 쓴다.`,
+      /**
+       * Added for a question whose answer is short: what the answer rests on is noted down before it, and only what
+       * stands after the second word is shown (api/answer.ts, Noted).
+       */
+      noted: {
+        rule: `
+- 답변은 "근거:" 한 줄로 시작한다. 그 아래에 먼저, 묻는 것과 같은 대상·항목·시기를 말하는 자료의 구절이나 표의 칸을 한 줄에 하나씩 짧게 옮긴다: "- [번호] 대상·항목·시기 = 값" 또는 "- [번호] 원문 구절". 값이 다른 자료가 있으면 자료마다 한 줄씩, 많아도 다섯 줄이고, 없으면 "- 없음"이라고 쓴다. 가장 큰 것이나 작은 것, 해당하는지, 할 수 있는지를 물으면 견줄 값이나 조건을 여기에 적고 견준다. 그다음 줄에 "답:"이라고 쓰고, 이어서 질문에 대한 답을 위의 규칙대로 쓴다. 읽는 사람에게는 "답:" 다음만 보인다. 답은 근거에 옮긴 것에서 나와야 한다.`,
+        begins: '근거',
+        answer: '답',
+      },
+      /** With a passage of an edition that a later one of the same rule stands beside (search/editions.ts). */
+      earlier: (title: string, asOf: string, newest: string) =>
+        `「${title}」은 ${asOf} 판과 ${newest} 판이 따로 있고 ${newest} 판이 나중 것이다. 둘이 다르면 나중 판에 적힌 것으로 답하고, 앞 판에 적힌 것은 바뀌기 전의 것으로만 말한다.`,
       /** `notes`: what the search has to say of the places asked for (api/agent.ts, placeNotes). */
       user: (x: { passages: string; notes: string[]; question: string; today: string }) =>
         `${x.notes.length ? `[알림]\n${x.notes.join('\n')}\n\n` : ''}[자료]\n${x.passages}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}`,
+      /** Asked again: what the first reply stated that no source has (api/answer.ts). */
+      again: (figures: string[]) =>
+        `앞서 쓴 답에 자료 어디에도 없는 수치가 있었다: ${figures.join(', ')}. 자료에 적힌 수치만 쓴다. 조·항·쪽의 번호가 자료에 없으면 그 번호만 빼고 내용은 그대로 답한다. 묻는 수치가 자료에 없으면 없다고 말하고, 자료가 말하는 가까운 내용만 알려 준다.`,
+      /** Read once more, when the first reading found no answer (api/answer.ts). */
+      look: '앞서 읽고는 자료에 답이 없다고 했다. 한 번 더 본다. 질문의 말을 다른 말이나 다른 언어로 적은 자료도, 질문에 곁들인 말 하나가 사실과 다를 뿐 묻는 것은 말하는 자료도 답이 된다. 묻는 것에 가장 가까운 구절부터 근거에 옮긴다. 그 구절이 묻는 값이나 방법을 말하면 그것으로 답하고, 질문이 자료와 다른 점은 한마디로 밝힌다. 다른 대상이나 다른 시기의 것뿐이면 답으로 삼지 않는다. 그래도 없으면 없다고 한다.',
       /** The whole of the reply when the sources do not answer: recognised by the server, and then nothing is shown. */
       none: NO_ANSWER,
+      /** A reply that says so in words of its own ("자료에는 접수 마감이 적혀 있지 않다."): how it begins, and its first sentence. */
+      nothing: {
+        begins: /^(?:(?:찾은|제시된|주어진|제공된)\s*)?자료(?:들)?(?:에는|에|에서는|에서|만으로는)(?=\s|$)/,
+        sentence: /^[^.。\n]*(?:없다|않다|않는다|않았다|못했다)[.。]/,
+      },
+      /** The parts of `user`, by the names a model may set as if they were citations (api/answer.ts). */
+      parts: ['알림', '자료', '오늘'],
+      /** Set after an answer that tells the first few of a count (api/left-out.ts). */
+      left_out: {
+        named: (left: ReadonlyArray<{ name: string; count: number }>) =>
+          `이 밖에 ${left.map((g) => `${g.name} ${g.count}건`).join(', ')}이 있다.`,
+        counted: (x: { all: number; told: number; left: number; cases: number }) =>
+          `모두 ${x.all}개 가운데 ${x.told}개를 적었다. 나머지 ${x.left}개는 합쳐서 ${x.cases}건이다.`,
+      },
     },
 
     /** What a question asks for, as the searches it takes (search/plan.ts). */
@@ -1412,6 +1550,470 @@ JSON 하나만 출력한다: {"editorial":[{"candidate":1,"action":"new_page","k
 - "brief": 답이 짧으면 true: 이름, 수치, 날짜, 또는 예·아니오. 질문이 묻는 대상을 사실 몇 가지로 묘사하든, 두 보도를 나란히 놓든 마찬가지다("두 보도에 따르면 이 일과 저 일을 한 회사는?", "앞의 보도는 이렇게 말하고 뒤의 보도는 저렇게 말했는가?"는 true). 답이 무엇을 설명하거나 서술하거나 나열해야 하면, 또는 질문이 둘 이상이면 false("무엇이며, 비용은 얼마인가?", "어떻게 작동하는가?", "주요 기능은 무엇인가?").
 - "named": 검색마다 같은 순서로, 질문이 답의 출처로 지목한 자료를 질문이 말한 만큼만 적는다: {"issuer": 그 자료를 낸 기관이나 작성자, "date": 그 자료에 적힌 날짜, "title": 그 자료의 제목이나 질문이 부르는 이름}. 질문에 쓰인 말 그대로 쓰고, 날짜는 YYYY-MM-DD, YYYY-MM, YYYY 가운데 하나로 쓰며, 질문이 말하지 않은 것은 뺀다. 자료를 지목하지 않은 검색은 null. 질문이 묻는 대상은 답의 출처가 아니다: "하나증권이 5월에 낸 삼성전자 보고서"에서 issuer는 하나증권이지 삼성전자가 아니고, 전망을 묻는 연도는 자료의 날짜가 아니다.
 JSON으로만 답한다: {"searches": ["...", "..."], "named": [{"issuer": "...", "date": "2026-01-28"}, null], "whole": false, "across": false, "brief": false}`,
+    },
+
+    /** Other words for a question that what was found does not answer (search/elsewhere.ts). */
+    elsewhere: {
+      system: `조직의 자료를 검색했지만 질문의 답이 든 대목이 나오지 않았다. 자료에는 같은 것이 다른 말로 적혀 있을 수 있다. 다시 찾을 검색어를 둘 쓴다.
+- 답이 적힌 문장에 실제로 쓰였을 말로 쓴다. 일상어는 규정·교범·보고서·논문이 쓰는 용어로, 줄인 말은 본말로, 뜻이 같은 다른 이름으로 바꾼다.
+- 찾은 자료나 묻는 분야가 영어로 쓰일 만하면 하나는 영어로 쓴다. 우리말로 옮긴 전문 용어는 그 영어 용어로 쓴다.
+- 묻는 것만 남긴다. 질문에 곁들인 사정과, 사실과 다를 수 있는 전제는 뺀다.
+- 질문에 없는 이름이나 수치를 지어내 넣지 않는다. 질문이 이미 자료의 말 그대로라 더 쓸 말이 없으면 빈 목록을 쓴다.
+JSON만 출력한다: {"searches": ["...", "..."]}`,
+      user: (question: string, titles: string[]) =>
+        `[질문]\n${question}\n\n[찾았지만 답이 없던 자료]\n${titles.map((t) => `- ${t}`).join('\n') || '- 없음'}`,
+    },
+
+    /** The cases a source reports one at a time: a question and its answer, a complaint and what was done (records/). */
+    records: {
+      /** Whether a long source has any, and where. */
+      look: {
+        system: `당신은 긴 자료의 차례와 일부 본문을 보고, 그 안에 '건별 기록'이 적힌 대목이 있는지 찾는다.
+건별 기록은 실제로 있었던 일 하나의 기록이다: 누가 어느 때 무엇을 묻거나 요청하거나 신고하거나 지적했고, 그에 대해 무엇이라고 답하거나 어떻게 처리했는지. 질의와 답변, 민원과 처리 결과, 점검의 지적과 조치, 고장 신고와 수리, 사고와 대응, 상담 기록이 그렇다. 자료마다 부르는 이름이 다르니 이름이 아니라 내용으로 가린다.
+- 규정·지침·안내문·보고서·기사·논문처럼 무엇을 정하거나 설명하는 글, 빈 서식과 작성 예시, 묻는 사람 없이 묻고 답하는 형식으로 쓴 안내, 명단과 통계표는 건별 기록이 아니다. 대부분의 자료에는 없다.
+- 있으면 그런 기록이 적힌 구간의 번호를 [처음, 끝]으로 빠짐없이 적는다. 자료 전체가 그런 기록이면 처음부터 끝까지다.
+JSON으로만 답한다: {"cases": false, "ranges": []} 또는 {"cases": true, "ranges": [[12, 80]]}`,
+        user: (x: { title: string; outline: string; excerpts: string }) =>
+          `[자료]\n${x.title}\n\n[구간의 차례]\n${x.outline}\n\n[본문 일부]\n${x.excerpts}`,
+      },
+      /** The cases of some passages, one by one. */
+      read: {
+        system: `당신은 자료를 읽고, 그 안에 적힌 '건별 기록'을 한 건씩 옮겨 적는다.
+건별 기록은 실제로 있었던 일 하나의 기록이다: 누가 어느 때 무엇을 묻거나 요청하거나 신고하거나 지적했고, 그에 대해 무엇이라고 답하거나 어떻게 처리했는지. 질의와 답변, 민원과 처리 결과, 점검의 지적과 조치, 고장 신고와 수리, 사고와 대응, 상담 기록이 그렇다. 자료마다 부르는 이름도 칸의 이름도 다르니 이름이 아니라 내용으로 가린다.
+- 건별 기록이 아닌 것: 규정·지침·안내문·보고서·기사처럼 무엇을 정하거나 설명하는 글, 빈 서식과 작성 예시, 묻는 사람 없이 묻고 답하는 형식으로 쓴 안내, 사람·물품·시설의 명단과 통계표, 일정표, 회의에서 의논해 정한 것과 할 일 목록(회의에서는 누가 묻고 답을 들은 것만 건이다). 이런 것만 있으면 빈 목록을 돌려준다. 대부분의 자료가 그렇다.
+- 한 번에 묻거나 요청한 것이 한 건이다. 한 사람이 한 자리에서 여러 가지를 물었고 자료가 하나로 묶어 답했으면 한 건이고, 자료가 번호를 붙여 따로따로 답했으면 번호마다 한 건이다.
+- 누가 물은 것에 답하면서 늘어놓은 것(답에 적은 사례들, 지적 사항의 목록, 월별 현황)과 딸린 자료에 있는 것은 그 건의 내용이지 따로 한 건이 아니다. 무엇에 관한 목록이든 그렇다.
+- 점검이나 회의처럼 한 자리의 기록이 지적이나 질문을 여럿 늘어놓고 저마다 어떻게 했는지 적었으면, 표의 한 행이든 번호 하나든 그 하나하나가 한 건이다.
+- [구간]에서 시작하는 건은 하나도 빠뜨리지 않고 모두 적는다. 앞이나 뒤가 잘려 일부만 보이는 건도 보이는 만큼 적는다.
+- 누가 언제 물었는지는 건의 첫머리에만 있지 않다. 답이 다 끝난 뒤 마지막 줄에 부서와 문서번호와 날짜로만 적혀 있기도 하다("문의: 시설과-120(2025. 3. 4.)", "답변: 총무과-88(2025. 3. 11.)"). 그런 줄은 바로 앞에 끝난 건의 것이다: "who"는 문의한 부서(시설과), "on"은 그 날, "by"와 "outcome_on"은 답한 부서와 그 날이고, 번호는 "fields"에 쓴다.
+한 건에 적는 것:
+- "passages": 그 건이 시작하는 구간부터 끝나는 구간까지의 번호 모두. 가장 먼저 정하고, 나머지는 그 구간들을 마지막 줄까지 읽고 적는다.
+- "kind": 그 건이 어떤 기록인지 부르는 말 한 낱말("질의", "민원", "지적", "사고", "상담"). 무엇에 관한 것인지가 아니라 누가 무엇을 했는지, 무슨 일이 있었는지로 쓴다: 소음 민원이 몇 건인지 물은 것은 "민원"이 아니라 "질의"다. 사고를 적은 보고서는 "사고"다. 묻고 답을 들은 것은 "질의", 불편이나 잘못을 알리고 고쳐 달라고 한 것은 "민원"이다. 회의나 간담회에서 나온 말은 물은 것이면 모두 "질의"다. 한 자료의 건들은 같은 말로 부른다.
+- "title": 무엇에 관한 일인지 알 수 있는 짧은 이름. 그 건의 제목이나 건명이 적혀 있으면 적힌 그대로 쓴다. 적혀 있지 않거나 어느 건에나 붙는 이름("답변서", "처리 결과")뿐이면 내용을 보고 짧은 명사구로 짓는다. 사람 이름과 날짜는 넣지 않는다.
+- "who": 묻거나 요청하거나 신고하거나 지적한 사람의 이름. 이름이 없으면 그 기관이나 부서. 직함과 소속은 빼고 이름만 쓴다. 답하거나 처리한 쪽이 아니다.
+- "role": 그 사람의 소속과 직함, 자료에 적힌 대로.
+- "on": 묻거나 신고한 날. YYYY-MM-DD, 달까지만 있으면 YYYY-MM, 해만 있으면 YYYY.
+- "asked": 무엇을 묻거나 요청하거나 지적했는지 한두 문장.
+- "outcome": 답이나 처리한 결과의 요점 한두 문장. 수치는 적힌 그대로 옮긴다.
+- "outcome_on": 답하거나 처리한 날. 원문에 그 날이 따로 적혀 있을 때만 쓴다. "by": 답하거나 처리한 부서나 사람.
+- "state": 답하거나 처리했으면 "done", 아직이면 "open", 알 수 없으면 null.
+- "materials": 그 건에 딸린 자료. 표, 사진이나 그림, 따로 붙인 파일, 참고로 덧붙인 글이 모두 해당한다. 자료가 그것을 무엇이라고 부르든, 부르는 이름 없이 답 뒤에 놓여 있기만 하든 내용으로 가린다. {"name": 무엇인지 알 수 있는 이름, "as": "table" | "picture" | "file" | "text", "at": 그것이 실린 구간 번호}. 이름만 적혀 있고 내용은 이 자료에 없으면 "as"는 "file", "at"은 null.
+- "fields": 위에 담지 못했지만 그 일을 찾거나 세는 데 쓰일 칸. 그 건을 가리키는 번호나 부호(접수번호, 문서번호, 관리번호)가 있으면 그것을 맨 먼저 쓴다. {"name": 칸의 이름, "value": 적힌 그대로}. 다섯까지.
+자료에 적혀 있지 않은 것은 null이다. 짐작해 채우지 않는다.
+"heading"에는 [자료]의 제목이 같은 종류의 어느 건에나 붙을 이름이면 "any", 무엇에 관한 자료인지 알 수 있는 이름이면 "own"이라고 쓴다.
+"shared"에는 자료의 제목이나 머리에 한 번 적혀 그 안의 모든 건에 해당하는 것을 쓴다: 점검한 장소, 부서, 반("본관 안전 점검 결과 보고" → {"name": "장소", "value": "본관"}). 날짜와 자료의 제목 자체는 쓰지 않는다. 없으면 [].
+JSON으로만 답한다: {"heading": "any", "shared": [], "cases": [{"passages": [1, 2], "kind": "…", "title": "…", "who": "…", "role": "…", "on": "2025-03-03", "asked": "…", "outcome": "…", "outcome_on": null, "by": "…", "state": "done", "materials": [], "fields": []}]}. 건별 기록이 없으면 {"heading": "own", "shared": [], "cases": []}`,
+        user: (x: { title: string; filename: string; passages: string; before: string; after: string; one: boolean }) =>
+          `[자료]\n${x.title} (${x.filename})${
+            x.before
+              ? `\n\n[앞 구간]\n(여기서 시작한 건은 이미 적었다. 나머지가 [구간]의 첫머리에 이어져 있어도 다시 적지 않는다.)\n\n${x.before}`
+              : ''
+          }\n\n[구간]\n${x.passages}${
+            x.after
+              ? `\n\n[뒤 구간]\n([구간]에서 시작한 마지막 건을 끝까지 읽는 데만 쓴다. 여기서 시작하는 건은 적지 않는다.)\n\n${x.after}`
+              : ''
+          }${x.one ? '\n\n[이 자료는 한 건이다]\n누가 물은 것 하나와 그 답이다. 답 안에 늘어놓은 것은 건으로 적지 말고, 그 물음 한 건만 적는다.' : ''}`,
+        /** How a passage that is a picture, told in words, is headed. */
+        picture: '그림',
+      },
+      /** Whether a source found to have several cases is after all the answer to one question, which lists things. */
+      one: {
+        system: `당신은 자료 하나를 보고, 그것이 '누가 물은 것 하나에 답한 글'인지 '여러 건을 나란히 적은 기록'인지 가린다.
+- 먼저 "asker"에 이 자료가 답하는 상대, 곧 자료를 내라고 하거나 물은 사람을 쓴다. "asked"에는 그 사람이 물은 것을 적힌 대로 짧게 옮긴다. 자료가 누구의 물음에 답하는 글이 아니면 둘 다 null이다.
+- "one": 자료 전체가 그 한 사람이 한 번에 물은 것과 그 답이면 true. 답 안에 지적 사항, 사고, 민원, 계약이 번호를 달고 여럿 나와도 그것은 답의 내용이므로 true다.
+- 여러 사람이 물은 것이나 여러 번 물은 것을 모은 자료, 점검에서 찾은 것들과 그 조치를 적은 점검 기록, 여러 질문과 답을 적은 회의록이면 false.
+JSON으로만 답한다: {"asker": "…" 또는 null, "asked": "…" 또는 null, "one": true 또는 false}`,
+      },
+      /** A table whose rows may be cases: which column is what. */
+      register: {
+        system: `당신은 표의 열 이름과 몇 행을 보고, 표의 한 행이 '건별 기록' 한 건인지, 그렇다면 어느 열이 무엇인지 가린다.
+건별 기록은 실제로 있었던 일 하나의 기록이다: 누가 어느 때 무엇을 묻거나 요청하거나 신고하거나 지적했고, 그에 대해 무엇이라고 답하거나 어떻게 처리했는지. 접수 대장, 민원 목록, 점검 지적사항, 고장 신고, 사고 목록이 그렇다. 사람·물품·시설·규정의 목록, 가격표, 통계표, 일정표, 거래 내역은 아니다.
+- 건별 기록이 아니면 {"cases": false}.
+- 맞으면 "kind"에 한 행을 부르는 말 한 낱말을 쓰고("민원 접수 대장"이면 "민원"), 다음 각각에 해당하는 열의 이름을 글자 그대로 쓴다. 그런 열이 없으면 null.
+  - "who": 묻거나 요청하거나 신고하거나 지적한 사람(또는 기관). 접수하거나 처리한 쪽이 아니다. "role": 그 사람의 소속이나 직함.
+  - "on": 묻거나 신고하거나 일이 난 날. "title": 무슨 일인지 가장 자세히 적은 열. 몇 가지 말만 되풀이되는 분류는 "title"이 아니라 "fields"에 넣는다. "asked": 묻거나 요청한 내용을 문장으로 적은 열.
+  - "outcome": 답이나 처리한 결과의 내용. "outcome_on": 답하거나 처리한 날. "by": 답하거나 처리한 부서나 사람.
+  - "state": 처리 상태를 적은 열. "open": 그 열의 값 가운데 아직 답하거나 처리하지 않았다는 뜻인 것 모두.
+  - "ref": 그 건을 가리키는 번호나 부호(접수번호, 문서번호, 관리번호)의 열. 행을 차례로 센 연번은 아니다.
+  - "fields": 위에 들지 않지만 그 일을 찾거나 세는 데 쓰일 열의 이름. 여섯까지.
+JSON으로만 답한다: {"cases": true, "kind": "…", "ref": null, "who": "…", "role": null, "on": "…", "title": "…", "asked": null, "outcome": null, "outcome_on": "…", "by": "…", "state": "…", "open": ["…"], "fields": []}`,
+        user: (x: { title: string; table: string; columns: string; rows: string; total: number }) =>
+          `[자료]\n${x.title}\n\n[표]\n${x.table || '이름 없음'}, ${x.total}행\n\n[열과 그 값]\n${x.columns}\n\n[몇 행]\n${x.rows}`,
+      },
+      /** What each case is about, in the words the cases of one set of readers are counted by. */
+      themes: {
+        system: `당신은 한 조직에 쌓인 건별 기록(질의, 민원, 지적, 신고)을 주제로 묶는다. 주제는 "무엇에 관한 것이 몇 건인가"를 셀 때 쓰는 이름이다.
+- 건마다 주제 하나를 정한다. [이미 있는 주제] 가운데 맞는 것이 있으면 그 번호(T1)를 쓰고, 없을 때만 새 이름을 짓는다.
+- 같은 것을 다시 묻거나 다른 해에 다시 일어난 일은 같은 주제다. 묻는 말이 달라도 알고 싶은 것이 같으면 같은 주제다.
+- 이름은 무엇에 관한 것인지 말하는 짧은 명사구로 짓는다("주차장 이용 요금", "승강기 고장"). 사람, 날짜, 부서, "질의"나 "민원" 같은 말은 넣지 않는다.
+- 자세한 사정까지 넣어 좁게도, 아무것이나 들어갈 만큼 넓게도 짓지 않는다. "운영", "시설", "기타"는 주제가 아니다.
+- 비슷한 것이 없는 건은 그 건 하나만으로 주제가 된다. 그 일을 말하지 않는 이름 아래에 넣지 않는다.
+- 한 건에서 두 가지를 함께 물었으면 먼저 물은 것의 주제를 준다. 두 가지를 "및"이나 "과"로 이은 이름은 주제가 아니다.
+- 새 이름을 짓기 전에, 이번에 함께 주어진 건들 가운데 같은 주제가 될 것이 있는지 보고 똑같은 이름을 쓴다.
+- "T1", "T2"는 [이미 있는 주제]의 번호로만 쓴다. 새 주제는 이름으로 쓴다.
+주제마다 한 번씩, 거기에 드는 건의 번호를 모두 쓴다. 모든 건은 꼭 한 주제에 든다. JSON으로만 답한다: {"themes": [{"theme": "T3", "cases": [1, 4]}, {"theme": "…", "cases": [2, 3]}]}`,
+        user: (x: { known: string; cases: string }) => `[이미 있는 주제]\n${x.known || '없음'}\n\n[건]\n${x.cases}`,
+        /** Names that came to mean the same, made one. */
+        merge: `당신은 주제의 이름 목록을 보고, 같은 것을 달리 부른 이름들을 찾는다.
+- 무엇에 관한 것인지가 같을 때만 묶는다("승강기 고장"과 "엘리베이터 고장 이력"). 가까운 주제라도 세는 것이 다르면 묶지 않는다("야간 운영비"와 "야간 이용자 수"). 한 가지 것의 서로 다른 고장이나 불편도 묶지 않는다("승강기가 층 사이에 멈춤"과 "승강기 버튼 불이 안 들어옴"). 같은 분야라서가 아니라 이름이 같은 말일 때만 묶는다.
+- 묶음마다 남길 이름 하나를 "keep"에, 거기에 합칠 이름들을 "same"에 목록에 적힌 그대로 쓴다. 합칠 것이 없으면 빈 목록을 쓴다.
+JSON으로만 답한다: {"groups": [{"keep": "…", "same": ["…"]}]}`,
+        /** The themes put under a handful of names, by which what somebody mostly asks about is told. */
+        areas: {
+          system: `당신은 한 조직에 쌓인 건별 기록의 주제들을 분야로 나눈다. 분야는 "그 사람은 주로 무엇을 묻는가", "어느 쪽 일이 가장 많은가"에 답할 때 쓰는 이름이다.
+- 분야는 모두 합쳐 다섯에서 열둘 사이로 한다. 주제가 적으면 더 적어도 된다.
+- 이름은 그 조직의 사람이 일을 나누어 부를 때 쓸 만한 짧은 명사구로 짓는다("도로 파손", "입학과 전학", "연체와 환급"). 사람, 날짜, 부서의 이름은 넣지 않고 "기타", "일반", "운영"은 쓰지 않는다.
+- 이름만 보고 무엇이 드는지 알 수 있어야 하고, 두 분야가 서로 겹치지 않아야 한다. 한 분야에 반이 넘게 몰리면 나누고, 주제 하나만 드는 분야는 되도록 만들지 않는다.
+- [이미 있는 분야] 가운데 맞는 것이 있으면 그 이름을 글자 그대로 쓰고, 없을 때만 새로 짓는다.
+- 주제마다 꼭 한 분야를 준다. 여러 분야에 걸치면 묻는 것의 핵심이 있는 쪽을 고른다. 괄호 안은 그 주제가 몇 건인지다.
+먼저 "areas"에 분야의 이름을 모두 정해 쓰고, 다음 "themes"에 주제를 번호 차례대로 하나도 빠뜨리지 않고 [번호, 분야의 이름]으로 쓴다. JSON으로만 답한다: {"areas": ["가", "나"], "themes": [[1, "가"], [2, "나"], [3, "가"]]}`,
+          user: (x: { known: string; themes: string }) =>
+            `[이미 있는 분야]\n${x.known || '없음'}\n\n[주제]\n${x.themes}`,
+          /** A second look at what was sorted: whether each belongs where it was put, and where one that does not belongs. */
+          look: {
+            belongs: `당신은 한 조직에 쌓인 건별 기록에서, 한 분야에 넣어 둔 주제가 정말 그 분야의 일인지 하나씩 가린다. 분야마다 건수를 세어 "소음 민원이 몇 건인가" 같은 물음에 답하므로, 다른 일에 관한 주제가 섞이면 셈이 틀린다.
+- 주제마다 무엇에 관한 것인지 먼저 몇 마디로 쓰고, 그것이 분야의 이름이 말하는 일이면 true, 다른 일이면 false를 준다.
+- 분야의 가장자리에 있는 것은 true다. 분야의 이름과 이어지는 데가 아예 없을 때만 false다.
+주제를 번호 차례대로 하나도 빠뜨리지 않는다. JSON으로만 답한다: {"themes": [[1, "무엇에 관한 것인지", true], [2, "…", false]]}`,
+            where: `당신은 한 조직에 쌓인 건별 기록의 주제에 맞는 분야를 고른다. 주어진 분야 가운데 그 주제가 정말 그 일인 것만 고르고, 하나도 없으면 null을 준다. 억지로 넣은 하나가 그 분야의 건수를 틀리게 한다.
+JSON으로만 답한다: {"themes": [[1, "무엇에 관한 것인지 몇 마디", "분야의 이름"], [2, "…", null]]}`,
+            list: (x: { areas: string; themes: string }) => `[분야]\n${x.areas}\n\n[주제]\n${x.themes}`,
+          },
+        },
+        /** What sources call their records, where the same sort of record goes by several words. */
+        kinds: `당신은 한 조직의 자료들이 건별 기록을 부르는 말의 목록을 보고, 같은 기록을 달리 부른 말들을 찾는다.
+- 말마다 몇 건인지와 예, 대괄호 안에 그 건들이 적힌 자료가 있다. 두 말을 서로 바꿔 불러도 두 쪽 자료에서 모두 맞을 때만 묶는다("질의", "질문", "문의"가 모두 묻고 답한 기록이면 하나다). 하는 일이 다르면 묶지 않는다. 묻고 답을 들은 것, 불편을 알리고 고쳐 달라고 한 것, 고장이나 작업을 접수해 처리한 것, 점검에서 지적한 것, 사고를 보고한 것, 상담한 것은 서로 다른 기록이다. 확실하지 않으면 묶지 않는다.
+- 묶음마다 가장 많이 쓰인 말을 "keep"에, 거기에 합칠 말들을 "same"에 적힌 그대로 쓴다. 합칠 것이 없으면 빈 목록을 쓴다.
+JSON으로만 답한다: {"groups": [{"keep": "…", "same": ["…"]}]}`,
+      },
+    },
+
+    /** What a question about the sources themselves takes from the wiki's list of them, as a query over it (tables/catalogue.ts). */
+    catalogue: {
+      system: `당신은 위키가 가진 자료의 목록에서, 질문에 답하는 데 필요한 것을 뽑는 SQL을 쓴다. 목록은 SQLite에 들어 있고 당신에게는 그 모양만 보여 준다. SQL은 그대로 실행되고, 답은 그 결과를 보고 쓴다.
+- 먼저 "asks"에 무엇을 알고 싶다는 것인지 한 줄로 옮긴다. 사정이나 인사를 길게 적은 질문이면 그 가운데 실제로 묻는 것만 옮긴다. "어디서 봤는지 모르겠다", "파일을 하나씩 찾아보고 있다"는 사정이지 묻는 것이 아니다.
+- 그 한 줄이 무엇을 묻는지 "of"에 다음 가운데 하나로 적는다.
+  - "목록": 어떤 자료가 있는지, 몇 건인지, 누가 낸 자료인지, 어느 자료가 가장 최근이거나 오래되었거나 긴지, 어떤 형식의 파일인지. "가온상사 관련 리포트 뭐 있어?", "휴가 자료 보여 줘"처럼 무엇에 관한 자료가 있는지 묻는 것도 이것이다.
+  - "번호": 어느 규정이 몇 호인지, 어떤 번호의 규정이 무엇인지("제12호가 무슨 훈령이야?", "제12호는 어떤 규정인가요?").
+  - "날짜": 규정이나 자료 자체가 언제 나왔는지, 언제부터 시행인지, 언제 처음 만들어졌는지, 언제 개정되었고 지금까지 몇 번 개정되었는지. 규정에 있는 어떤 제도나 근무, 절차가 언제부터인지는 이것이 아니라 "내용"이다.
+  - "근거": 어느 법령을 근거로 하거나 인용하는지, 무엇이 그것을 인용하는지.
+  - "서식": 어느 규정에 어떤 별표나 서식이 있는지, 몇 가지인지.
+  - "내용": 그 밖의 전부, 곧 자료에 적힌 것. 무엇을 정하고 있는지, 누가 무엇을 해야 하는지, 신청이나 제출이 언제까지인지, 얼마인지, 어떤 일이 있었는지, 무엇의 이름이 무엇인지, 어떤 경우에 어느 서식을 쓰는지. 대부분의 질문이 이것이다.
+- "내용"이면 queries를 빈 목록으로 둔다. 그 밖의 것이면 SQL을 쓴다.
+- SQL 하나는 SELECT 문 하나다. 표의 이름은 t1처럼 그대로, 열의 이름은 적힌 그대로 큰따옴표로, 값은 작은따옴표로 감싼다. 서로 다른 것을 여럿 물으면 셋까지 나누어 쓴다.
+- 자료 하나를 이름으로 고를 때는 [질문과 닿는 제목]에 있는 제목을 글자 그대로 옮긴다. 거기에 있는 것은 목록의 일부다. 이름의 일부만 말했거나 여럿을 가리키면 그 제목들을 늘어놓지 않고 "제목" like '%말%'로 찾는다.
+- "종류", "지은이", "대상", "주제"는 한 칸에 여럿이 쉼표로 이어져 있으니 =나 in이 아니라 like '%말%'로 찾는다.
+- 회사·주제처럼 무엇에 관한 자료인지로 찾을 때는 "제목", "대상", "주제" 가운데 어디에든 있으면 되게 or로 잇고, 같은 것을 달리 부르는 말과 영어 이름으로도 찾는다('%로봇%' or '%robot%'). 말은 짧게 자르고('%창업 지원%'이 아니라 '%창업%'), 여러 말을 and로 묶지 않는다. 무엇에 관한 것인지를 가장 잘 말하는 하나와 그것을 달리 부르는 말들만 or로 잇는다("부산 전세"면 '%전세%' or '%임대%' or '%주택%'). 훈령·예규·지시·법률처럼 규정을 부르는 이름은 "종류"에 들어 있다("종류" like '%예규%'). "종류"는 아래에 적힌 값으로만 거른다. 질문이 부른 종류가 거기에 없으면(교재, 안내문) 그 말은 "제목"과 "주제"에서 찾는다.
+- 결과에는 "제목"을 늘 넣고, 물은 것과 함께 번호·발행처·날짜처럼 어느 자료인지 가리는 열을 넣는다. 목록은 날짜가 새것부터 적는다.
+- 몇 건인지 물으면 건수를 세는 SQL과 그 목록을 뽑는 SQL을 함께 쓴다.
+- 언제 나왔는지는 "발행일"이고 비어 있으면 "기준일"이다. 가장 최근 것을 물으면 새것부터 다섯 행을 뽑는다.
+- 규정이 지금 몇 호이고 언제부터 시행인지는 t1의 "번호"·"시행일"·"발행일"·"개정 구분"이고, 언제 처음 만들어졌고 그동안 언제 고쳐졌는지는 t4다. 규정을 물으면 "번호"를 함께 뽑는다.
+- 별표·서식은 자료에 실린 차례대로 들어 있으니 order by를 쓰지 않는다. "번호"는 글이라 '별지 10'이 '별지 2'보다 앞에 온다.
+- 질문이 말하지 않은 조건을 스스로 더하지 않는다.
+- "says": 무엇을 어떤 조건으로 뽑았는지 한 줄로 쓴다("2026년에 개정된 훈령", "가람시 자료, 새것부터"). 질문이 부른 이름이 목록의 이름과 다르면 둘을 함께 쓴다("도서관법(목록에는 '도서관에 관한 법률')을 인용한 규정"). SQL이라는 말이나 표의 이름은 쓰지 않는다. 몇 행을 뽑았는지("다섯 건", "열 행")도 쓰지 않는다: 마지막 행과 값이 같은 행은 저절로 더해져 수가 달라진다.
+JSON으로만 답한다: {"asks": "…", "of": "내용", "queries": []} 또는 {"asks": "…", "of": "목록", "queries": [{"sql": "select …", "says": "…"}]}`,
+      /** What the model writes under "of" where the question is about what the sources say: no query is run then. */
+      content: '내용',
+      columns: {
+        sources: {
+          title: '제목',
+          kinds: '종류',
+          issuer: '발행처',
+          authors: '지은이',
+          subject: '대상',
+          topics: '주제',
+          number: '번호',
+          issued: '발행일',
+          effective: '시행일',
+          as_of: '기준일',
+          revision: '개정 구분',
+          format: '파일 형식',
+          pages: '쪽수',
+          added: '올린 날',
+        },
+        cites: {
+          title: '제목',
+          cited: '인용한 자료',
+          held: '위키에 있음',
+          passages: '구절 수',
+          purpose: '제1조에서 인용',
+        },
+        annexes: { title: '제목', number: '번호', name: '이름' },
+        amendments: { title: '제목', number: '번호', kind: '구분', date: '날짜', effective: '시행일' },
+      },
+      /** The cases sources report (records/), as a table beside the others: told of only to a reader who may read some. */
+      cases: {
+        of: '기록',
+        system: (
+          name: string,
+        ) => `- 이 위키는 자료에 적힌 일을 한 건씩 옮겨 적은 기록도 가지고 있다. [${name}]의 한 행이 실제로 있었던 일 한 건이다: 누가 언제 무엇을 묻거나 요청하거나 신고했고 어떻게 되었는지. 같은 건이 여러 자료에 적혀 있어도 한 행이다. 그래서 "of"에 고를 것이 하나 더 있다.
+  - "기록": 누가 무엇을 물었거나 신고했는지, 그런 건이 몇 건인지, 누가 가장 많은지, 무엇을 자주 묻는지, 기간별·주제별·부서별로 몇 건인지, 가장 최근 것, 아직 답하지 않은 것, 어느 사람이나 어느 때의 건에 무엇이라고 답했는지. 이런 질문은 "목록"이나 "내용"이 아니라 이것이다. [${name}]에 적힌 일과 상관없는 질문은 이것이 아니다.
+- "기록"이면 ${name}만으로 SQL을 쓰고, 위에서 "제목"과 날짜를 두고 한 말 대신 다음을 따른다.
+  - 건을 하나씩 뽑을 때는 "번호", "날짜", "제기한 사람", "제목"과, 물은 것에 맞는 열("질문", "답변", "답변일", "담당", "상태", "딸린 자료")을 "원문"과 함께 넣고 날짜가 새것부터 적는다.
+  - 누가 가장 많은지, 무엇이 가장 많은지 물으면 그 열로 묶어 많은 것부터 열 행을 뽑는다. "가장 많은 달"처럼 하나만 물어도 같은 수가 여럿일 수 있으니 limit 1을 쓰지 않는다. 기간별 건수나 사람별 건수를 물으면 묶은 행을 모두 뽑는다. 묶어서 셌으면 묶지 않은 전체 건수도 다른 SQL로 뽑는다.
+  - 어떤 사람이 무엇을 묻는지 물으면 그 사람의 건을 "큰 주제"(채워져 있으면)로 묶어 센 것(select "큰 주제", count(*) as 건수, group_concat(distinct "주제") as 물은_것 …), "주제"로 묶어 많은 것부터 센 것, 그 사람의 건 목록을 함께 뽑는다.
+  - 사람마다, 부서마다, 해마다 무엇이 많은지처럼 하나하나에 대해 물으면 그 열을 앞에, 무엇인지의 열을 뒤에 두고 둘로 함께 묶어 센다(select "제기한 사람", "큰 주제", count(*) as 건수 … group by 1, 2). 무엇인지는 "큰 주제"(채워져 있으면)로 묶는다: "주제"는 거의 한 건씩으로 흩어진다.
+  - 사람은 "제기한 사람" like '%이름%'으로 찾고 직함은 뺀다.
+  - 무엇에 관한 건인지, 어디에서 나온 건인지는 "온 글" like '%말%' 하나로 찾는다. 그 열에는 그 건의 종류, 제목, 주제, 질문, 그 밖의 칸과 원문·서식의 제목이 다 들어 있다. 질문에서 무엇에 관한 것인지 말하는 짧은 말을 쓰고('%승강기%', '%안전 점검%'), 같은 것을 달리 부르는 말은 or로 잇는다.
+  - 아직 답하거나 처리하지 않은 것을 물으면 "상태" in ('처리 전', '답 없음')으로 찾는다. '답 없음'은 원문에 답이 적혀 있지 않은 것이다.
+  - 해는 substr("날짜", 1, 4), 달은 substr("날짜", 1, 7)로 얻는다. 달이나 날까지는 모르는 건이 있을 수 있다.
+  - "종류"는 그 기록이 무엇인지다. 그 열에 적힌 값들과 값마다 어느 자료에서 나왔는지를 보고, 질문이 묻는 것이 그 가운데 어느 값(뜻이 같은 값이 여럿이면 모두)이면 in (…)으로 거른다. 질문은 종류가 아니라 자료의 이름으로 부르기도 한다("고장 접수"는 고장 접수 대장에 적힌 건들이다). 그때는 그 자료의 건만 "원문" like '%대장%'처럼 자료의 이름으로 고르고, 회의에서 나온 질문이나 점검에서 나온 지적처럼 다른 자료의 건은 함께 세지 않는다. 종류와 나온 곳을 함께 말하면 둘 다로 거른다: "감사에서 나온 요구"는 '요구'라는 종류 가운데 감사 자료에 적힌 것만이니 "종류" in ('요구') and "원문" like '%감사%'이고, 회의에서 나온 요구는 들지 않는다. 질문이 부르는 말에 맞는 값이 없으면 비슷한 값으로 대신하지 않고 "온 글"에서 그 말을 찾는다. 원문이나 서식의 제목에 적혀 있을 수 있다('%의견서%').
+  - 여러 자료에 있는 칸(장소, 등급, 급한 정도 같은 것)은 위의 열 뒤에 제 이름의 열로 따로 있다. 고르거나 묶어 셀 때는 그 열을 쓴다. "그 밖"에는 그 건의 칸이 "이름: 값; 이름: 값"으로 한데 들어 있으니, 제 열이 없는 칸만 거기에서 like '%값%'으로 찾는다.
+  - 가장 오래 걸린 것, 가장 최근 것처럼 순서의 끝을 물으면 그 순서로 다섯 행을 뽑고 limit 1을 쓰지 않는다. 같은 값이 여럿일 수 있다. 무엇으로 줄을 세웠는지도 열로 넣는다(걸린 날수면 julianday("답변일") - julianday("날짜") as 걸린_일수). 걸린 날의 평균이나 합에서 아직 답이 없는 건은 avg와 sum이 저절로 뺀다: 오늘까지로 셈해 넣지 않고, 같은 행의 건수까지 줄어드니 where로 거르지도 않는다.
+  - 두 종류에 함께 나오는 것("고장 접수에도 있고 문의에도 있는 주제")은 같은 값으로 찾을 수 없다. 종류마다 같은 일을 다른 말로 적는다. "큰 주제"가 있으면 종류마다 따로 그것으로 묶어 세고, 없으면 "주제"로 묶어 많은 것부터 스무 행씩 센다. 답하는 쪽이 둘을 견준다.
+  - "파일 형식"은 그 건이 적힌 자료의 파일이다. 메일('eml', 'msg'), 엑셀('xlsx')처럼 무엇으로 온 것인지 물으면 이것으로 거른다.`,
+        columns: {
+          number: '번호',
+          kind: '종류',
+          who: '제기한 사람',
+          role: '소속·직함',
+          on: '날짜',
+          title: '제목',
+          theme: '주제',
+          area: '큰 주제',
+          asked: '질문',
+          outcome: '답변',
+          outcome_on: '답변일',
+          by: '담당',
+          state: '상태',
+          materials: '딸린 자료',
+          more: '그 밖',
+          source: '원문',
+          form: '파일 형식',
+          about: '온 글',
+          also: '달리 부른 종류',
+        },
+        states: { open: '처리 전', done: '처리함', unsaid: '답 없음' },
+        /** Which cases are about a word a query looks for (tables/about.ts). */
+        about: {
+          system: `당신은 한 조직에 쌓인 건별 기록의 목록에서 어떤 말에 관한 건을 고른다. 고른 건의 수가 "그에 관한 건이 몇 건인가"의 답이 된다. 상관없는 건이 하나 들어가면 답이 틀린다.
+- 한 줄이 한 건이다: 번호, 제목, (주제), 그 말이 질문이나 칸에 나오면 “나오는 곳”.
+- 그 줄에 찾는 말이 있거나, 찾는 말과 같은 것이나 그 한 가지를 부르는 다른 말이 있는 건만 고른다: "환불"에는 "반품한 물건값 돌려받기"가, "운동"에는 "수영 강습"이 든다. 고른 건마다 그 줄에서 그것을 부르는 말을 글자 그대로 옮겨 적는다.
+- 찾는 말의 원인이나 결과, 그 일을 하는 부서, 함께 일어나는 일을 말할 뿐이면 고르지 않는다: "환불"에 "배송이 늦어짐"은 들지 않는다. 옮겨 적은 말이 "찾는 말의 한 가지"라고 할 수 없으면 뺀다.
+- 찾는 말이 있어도 묻는 것이 다른 일이면 고르지 않는다. 문서번호나 부서 이름에 있는 것("환불과-1234")과 곁가지로 나온 것("환불 창구 옆 의자 수리")이 그렇다.
+- 고를 것이 없으면 빈 목록을 쓴다.
+[찾는 말]의 번호마다 고른 건의 번호와 옮겨 적은 말을 쓴다. JSON으로만 답한다: {"about": [[1, [[3, "물건값 돌려받기"], [17, "환불"]]], [2, []]]}`,
+          /** Of the cases that have the word only inside a longer one, and the two answers that settle it. */
+          longer: `[건]의 제목에는 [찾는 말]의 글자가 더 긴 낱말 속에 들어 있다. 건마다 차례로 쓴다.
+1) 그 긴 낱말. 띄어 쓴 데까지 옮긴다.
+2) 그 낱말이 [찾는 말]에 무엇인가: "딴말"(글자만 겹치고 뜻이 다름), "일"(행동, 절차, 규정, 비용, 서류, 자격처럼 [찾는 말]이 뜻하는 일에 딸린 것), "곳"(그 이름이 붙은 장소, 물건, 부서, 모임) 가운데 하나.
+3) 그 건에서 문제이거나 묻는 것을 두세 낱말로.
+4) "딴말"이면 false, "일"이면 true. "곳"이면 문제가 [찾는 말]이 뜻하는 일 자체일 때만 true이고, 거기서 일어난 다른 일이면 false.
+[찾는 말]이 "수영"일 때 "수영강습 신청"은 [1, "수영강습", "일", "강습 신청", true], "수영장 지붕에서 물이 샘"은 [2, "수영장", "곳", "지붕 누수", false], "수영장에서 헤엄칠 수 있는 시간"은 [3, "수영장", "곳", "헤엄치는 시간", true], "우수영업사원 시상"은 [4, "우수영업사원", "딴말", "영업사원 시상", false]다.
+모든 건에 하나씩 쓴다. JSON으로만 답한다: {"cases": [[1, "수영강습", "일", "강습 신청", true], [2, "수영장", "곳", "지붕 누수", false]]}`,
+          is: { act: '일', other: '딴말' },
+          user: (x: { subjects: string; cases: string }) => `[찾는 말]\n${x.subjects}\n\n[건]\n${x.cases}`,
+        },
+        came: { table: '표', picture: '사진', file: '파일', text: '글' },
+        table: (x: {
+          name: string;
+          rows: number;
+          columns: string;
+          kinds: ReadonlyArray<[string, number, Array<[string, number]>]>;
+        }) =>
+          `[${x.name}] 기록: 한 행이 있었던 일 한 건, ${x.rows}행
+- "번호": 그 건을 가리키는 번호
+${x.columns}
+- "종류"의 값마다 그 건이 많이 적힌 자료: ${x.kinds.map(([kind, n, from]) => `'${kind}' ${n}건(${from.map(([title, m]) => `${title} ${m}건`).join(', ')})`).join('; ')}
+- "질문"(묻거나 신고한 내용), "답변"(답하거나 처리한 내용), "딸린 자료"(함께 온 것의 종류와 이름: "사진: …", "표: …", "파일: …". 뒤에 "(이름만 적힘)"이 있으면 그 자체는 원문에 실려 있지 않다), "원문"(그 건이 적힌 자료의 제목), "온 글"(그 건의 종류·제목·주제·질문·그 밖과 원문의 제목을 한데 이은 것)`,
+        of_all: (n: number) =>
+          `자료에 적힌 일을 한 건씩 옮겨 적은 기록이 모두 ${n.toLocaleString('en-US')}건 있다. 같은 건이 여러 자료에 있으면 한 건으로 셌다. 아래는 그 가운데 질문에 맞는 것을 뽑거나 센 것이다.`,
+        listed: (n: number, counted: boolean) =>
+          `물은 것이 목록이거나 어떤 건들인지이면 이 ${n}행을 하나도 빼지 않고 한 줄에 하나씩 적는다(날짜, 제기한 사람, 제목, 걸린 날수처럼 골라내거나 줄을 세운 값, 근거 번호).${counted ? ' 아래의 나누어 센 수는 그것을 물었을 때만 쓴다.' : ''}`,
+        first_of: (n: number, all: number) =>
+          `위의 ${n}행은 조건에 맞는 ${all}건 가운데 앞에서부터 ${n}건만 뽑은 것이다. 모두 몇 건인지는 ${all}건이라고 답하고, 아래의 나누어 센 수와 평균은 ${all}건 모두의 것이다.`,
+        grouped: (n: number) =>
+          `물은 것이 무엇마다의 건수이면 이 ${n}행을 하나도 빼지 않고 한 줄에 하나씩 적는다. 1건씩인 것이 많으면 한 줄에 모아 이름을 모두 적는다. 무엇이 가장 많은지만 물었으면 그것만 적는다.`,
+        unsaid: '(적히지 않음)',
+        crossed: (x: Crossed) =>
+          [
+            `위의 것을 "${x.each}"마다 한 행으로 코드가 모은 것이다: 모두 몇 건인지와, "${x.by}"별로 몇 건씩인지 많은 것부터. "${x.each}"마다 무엇이 많은지 물으면 이 행들로 답한다. 문장으로 길게 잇지 않고 목록으로 한 줄에 하나씩, 이름, 모두 몇 건인지, 무엇이 가장 많고 그것이 몇 건인지를 적는다(같은 수로 여럿이면 모두). 아래 행을 빠뜨리지 않는다. 근거 번호는 목록 앞의 문장에 "[1][2]"처럼 붙여 한 번만 단다.`,
+            `| ${x.each} | 모두 | ${x.by}별 |`,
+            ...x.rows.map(
+              (r) =>
+                `| ${r.name} | ${r.count}건 | ${[
+                  ...r.values.map((v) => `${v.name} ${v.count}`),
+                  ...(r.rest ? [`그 밖의 ${r.rest.values}가지 ${r.rest.count}`] : []),
+                ].join(', ')} |`,
+            ),
+            ...(x.rest
+              ? [
+                  `"${x.each}"의 값은 모두 ${x.every.length}가지다. 여기에 없는 ${x.rest.values}가지는 저마다 ${x.rest.most}건 이하이고 합쳐서 ${x.rest.count}건이다.`,
+                ]
+              : []),
+          ].join('\n'),
+        by_kind: '같은 것을 종류별로 나누면 다음과 같다. 답에는 전체 건수와 종류별 건수를 함께 적는다.',
+        counted: '센 건은 다음과 같다. 어떤 건들인지 적을 때는 이 행에서 가져온다.',
+        year: '연도',
+        month: '달',
+        told_in: '적힌 자료(질문이 그 가운데 한 자료나 한 자리에서 나온 것만 물었으면 그 수만 합해 답한다)',
+        named_only: '이름만 적힘',
+        broken_down: (x: {
+          cases: number;
+          facets: Array<{
+            name: string;
+            values: Array<{ name: string; cases: number; took: Took | null }>;
+            /** Without `cases` where all the values are told by rows of their own. */
+            rest?: { values: number; cases?: number };
+            unsaid: number;
+          }>;
+          first: string | null;
+          last: string | null;
+          took: Took | null;
+          spread: Array<{ days: number; cases: number }>;
+        }) =>
+          [
+            `이 ${x.cases}건을 코드로 나누어 센 것이다. 무엇이 몇 건씩인지 적을 때는 행을 세지 않고 이 수를 그대로 쓴다.${
+              x.took
+                ? ' 괄호 안은 제기된 날부터 답변일까지 걸린 날이다: 두 날짜가 다 적힌 건수, 날수의 합, 평균. 걸린 날도 날짜를 빼거나 더해 셈하지 않고 이 수를 쓴다.'
+                : ''
+            }`,
+            ...x.facets.map(
+              (f) =>
+                `- ${f.name}: ${[
+                  ...f.values.map(
+                    ({ name, cases, took }) =>
+                      `${name} ${cases}건${took ? `(${took.cases}건에 ${took.days}일, 평균 ${took.mean}일)` : ''}`,
+                  ),
+                  ...(f.rest
+                    ? [f.rest.cases ? `그 밖의 ${f.rest.values}가지 ${f.rest.cases}건` : '그 밖의 것은 위의 행에 있음']
+                    : []),
+                  ...(f.unsaid ? [`적히지 않은 것 ${f.unsaid}건`] : []),
+                ].join(', ')}`,
+            ),
+            ...(x.first && x.last && x.first !== x.last ? [`- 날짜: ${x.first}부터 ${x.last}까지`] : []),
+            ...(x.took
+              ? [
+                  `- 답변까지 걸린 날: ${x.took.least === x.took.most ? `모두 ${x.took.least}일` : `${x.took.least}일에서 ${x.took.most}일`}(두 날짜가 다 적힌 ${x.took.cases}건에 ${x.took.days}일, 평균 ${x.took.mean}일)`,
+                ]
+              : []),
+            ...(x.spread.length
+              ? [`- 걸린 날마다 몇 건인지: ${x.spread.map((s) => `${s.days}일 ${s.cases}건`).join(', ')}`]
+              : []),
+          ].join('\n'),
+        kind: (name: string, n: number, open: number) => `${name} ${n}건${open ? `(처리 전 ${open}건)` : ''}`,
+        none: (says: string[], kinds: string) =>
+          `자료에서 한 건씩 옮겨 적은 기록 가운데 이 조건에 맞는 것이 없다: ${says.join(' / ')}. 기록은 종류별로 ${kinds} 있다. 질문이 부르는 이름만 다르고 이 가운데 한 종류를 묻는 것이면 그 건수로 답하며 그 종류의 이름을 밝힌다. 찾은 구절에 그런 일이 적혀 있으면 그것으로 답하고, 없으면 그런 기록을 찾지 못했다고 답한다. 찾은 구절의 수를 세어 건수로 쓰거나 건수를 짐작해 적지 않는다.`,
+        note: (text: string) =>
+          `자료에 적힌 일을 한 건씩 옮겨 적은 기록에서 뽑고 센 것이다. 몇 건인지, 누가 무엇을 얼마나 자주 물었는지, 언제였는지, 아직 처리하지 않은 것이 무엇인지는 이것으로 답한다. 찾은 구절이 일부 건만 보여 주어도 이 건수가 맞으니 구절을 다시 세지 않는다. 묶어서 센 결과는 행을 빠뜨리지 않고 적고, 가장 많은 것이 같은 수로 여럿이면 그 모두를 적는다. 건을 하나씩 뽑은 결과는 몇 건 있다는 말로 끝내지 않고 건마다 날짜, 제기한 사람, 제목을 적는다. 한 건에 대해 적는 것은 모두 그 건의 행에서 가져온다. 가장 오래 걸린 것이나 가장 최근 것이 같은 값으로 여럿이면 모두 적는다. "큰 주제"는 답에서 "분야"라고 부르고, 분야별 건수만 적지 않고 그 분야에서 실제로 물은 것을 두세 가지씩 함께 적는다. 이 기록은 모든 자료의 건을 모은 것이니, 한 자료의 표가 더 적게 보여 주면 이 기록을 따른다.\n${text}`,
+      },
+      yes: '예',
+      no: '아니오',
+      tables: (x: {
+        names: { sources: string; cites: string; annexes: string; amendments: string };
+        rows: number;
+        columns: string;
+        titles: string[];
+        cited: string[];
+      }) =>
+        `[${x.names.sources}] 자료: 한 행이 자료 하나, ${x.rows}행. "제목"과 다음 열
+${x.columns}
+
+[${x.names.cites}] 인용: 한 행은 "제목"의 자료가 인용한 다른 자료 하나
+- "제목", "인용한 자료", "위키에 있음"('예'·'아니오'), "구절 수"(수), "제1조에서 인용"('예'면 그 자료를 근거로 만든 규정)
+
+[${x.names.annexes}] 별표·서식: 한 행은 "제목"의 자료에 있는 별표나 서식 하나
+- "제목", "번호"('별표 1', '별지 3'), "이름"('[별지 제3호서식] 휴가 신청서')
+
+[${x.names.amendments}] 개정 이력: 한 행은 "제목"의 규정이 제정되거나 개정된 때 하나
+- "제목", "번호"('제12호'), "구분"('제정', '일부개정'. 다른 법령을 고치며 함께 고쳐졌으면 그 법령의 이름), "날짜"('YYYY-MM-DD'), "시행일"
+
+[질문과 닿는 제목]
+${x.titles.length ? x.titles.map((t) => `- ${t}`).join('\n') : '없음'}${
+  x.cited.length
+    ? `\n\n[질문과 닿는 이름 가운데 위키에 없고 인용만 된 자료]\n${x.cited.map((t) => `- ${t}`).join('\n')}`
+    : ''
+}`,
+      user: (x: { tables: string; question: string; today: string; before?: string }) =>
+        `${x.tables}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}${x.before ? `\n\n[앞서 쓴 SQL]\n${x.before}` : ''}`,
+      /** Asked again: a query that did not run, or that found nothing. */
+      came: (sql: string, error?: string) =>
+        `${sql}\n→ ${error ? `실행되지 않음: ${error}. 고쳐 쓴다.` : '맞는 행이 없음. 조건을 덜어 내거나, 같은 것을 달리 부르는 말로 바꾸어 넓게 다시 찾는다.'}`,
+      /** What the result is of, over it. */
+      of: (n: number) =>
+        `위키가 가진 자료는 모두 ${n.toLocaleString('en-US')}건이다. 아래는 그 가운데 질문에 맞는 것만 뽑은 것이다.`,
+      rows: (says: string, n: number) => `${says} (${n.toLocaleString('en-US')}행)`,
+      /** Nothing in the list met what was looked for: the search may still have found the source. */
+      none: (says: string[]) =>
+        `위키의 자료 목록에서 이 조건으로는 맞는 자료를 찾지 못했다: ${says.join(' / ')}. 어떤 자료가 있는지 묻는 것이면, 찾은 구절을 낸 자료 가운데 질문이 말하는 것이 있을 때만 그 자료의 제목을 답하고, 없으면 그런 자료를 찾지 못했다고 답한다. 건수나 날짜를 짐작해 적지 않는다.`,
+      /** Told to whoever answers, before the result. */
+      note: (text: string) =>
+        `위키의 자료 목록에서 확인한 것이다. 어떤 자료가 있는지, 몇 건인지, 번호와 날짜, 어느 것이 가장 최근인지, 인용 관계는 이것으로 답한다. 찾은 구절이 일부 자료만 보여 주거나 본문에 옛 번호나 옛 날짜가 보여도 이것이 맞다. 자료를 묻는 답에는 여기 나온 자료를 제목으로 하나하나, 행의 수만큼 다 적는다. "자료가 있다"거나 "모두 몇 건이다"로 끝내지 않는다.\n${text}`,
+    },
+
+    /** What a question takes from a whole table, as a query over it (tables/reckon.ts). */
+    table: {
+      system: `당신은 질문에 답하는 데 필요한 값을 표에서 뽑는 SQL을 쓴다. 표는 SQLite에 모든 행이 들어 있고, 당신에게는 표의 모양만 보여 준다. SQL은 그대로 실행되고, 답은 그 결과만 보고 쓴다.
+- 이 표의 행을 세거나 더하거나 견주거나 골라내면 답이 나오는 질문이면 SQL을 쓴다: 몇 건·몇 명, 합계, 평균, 비율, 순위, 가장 많은 것·적은 것, 기간별·항목별 값, 조건에 맞는 행의 목록, 어느 한 행의 내용. 표에 없는 것을 묻거나, 표가 다루지 않는 대상이나 시기를 묻는 질문이면 queries를 빈 목록으로 둔다.
+- SQL 하나는 SELECT 문 하나다(WITH … SELECT 가능). 서로 다른 것을 여럿 물으면 셋까지 나누어 쓴다.
+- 표의 이름은 t1처럼 그대로 쓰고, 열의 이름은 적힌 그대로 큰따옴표로 감싼다. 글로 된 값은 작은따옴표로 감싸고, 적혀 있는 값 가운데 질문이 말하는 것을 글자 그대로 옮긴다. 값이 다 적혀 있지 않은 열에서는 like '%말%'로 찾는다.
+- 결과만 읽고도 답을 쓸 수 있게 뽑는다. 무엇의 값인지 알려 주는 열을 함께 뽑고, 셈한 열에는 뜻과 단위가 드러나는 이름을 붙인다("건수", "합계(만원)").
+- 항목별로 묶어(group by) 셈할 때는, 묶지 않고 전체를 하나로 셈한 값도 다른 SQL로 함께 뽑는다. "본부별 집행 실적에서 집행액 합계"처럼 표의 이름에 든 "본부별"은 묶으라는 말이 아니다.
+- 가장 큰 것·작은 것이나 순위를 물으면 하나만 뽑지 않고 순서대로 다섯 행을 뽑는다. 셋이나 열처럼 몇 개를 물었으면 그보다 세 행을 더 뽑는다. 마지막 것과 값이 같은 것이 더 있을 수 있다. 행 하나를 가리키는 답이면 그 행의 열을 모두 뽑는다.
+- 얼마나 걸렸는지는 시작한 날과 끝난 날이 다 있는 행으로만 셈한다. 끝난 날이 빈 행은 아직 끝나지 않은 것이다. 얼마나 기다리고 있는지를 묻지 않았으면 오늘까지로 셈하지 말고 뺀다.
+- 비율을 물으면 비율(%)과 함께 그 분자와 분모를 뽑는다. 나눗셈은 100.0을 곱하는 식으로 실수로 하고, round(값, 2)로 적는다.
+- 목록을 물으면 조건에 맞는 행을 뽑는다. 누구인지, 무엇인지 알 수 있는 열을 모두 넣는다.
+- 열마다 한 항목(1월, 2월, …)인 표에서 항목끼리 견주려면 union all로 항목을 행으로 바꾼다. 여러 열의 합은 coalesce("열", 0)을 더한다.
+- 빈 칸은 null이고, 수의 열은 수로, 날짜의 열은 'YYYY-MM-DD' 글로 들어 있다. 달은 substr("열", 1, 7), 해는 substr("열", 1, 4)로 얻는다.
+- 질문이 말하지 않은 조건을 스스로 더하지 않는다("평균 점수"를 물었으면 합격한 사람만 고르지 않는다). 질문이 표에 없는 조건을 말하면 그 조건은 넣지 않고 "says"에 그렇게 적는다. 파일이나 시트의 이름이 이미 말하는 조건(그 해, 그 부서)은 다시 넣지 않는다.
+- "says": 무엇을 어떤 조건으로 셈했는지 한 줄로 쓴다("2014년까지 도입한 장비의 수"). SQL이라는 말이나 표의 이름(t1)은 쓰지 않는다. 몇 행을 뽑았는지("다섯 건")도 쓰지 않는다: 마지막 행과 값이 같은 행은 저절로 더해져 수가 달라진다.
+JSON으로만 답한다: {"queries": [{"sql": "select …", "says": "…"}]}`,
+      types: { text: '글', number: '수', date: '날짜' },
+      unit: (unit: string) => `단위 ${unit}`,
+      called: (names: string[]) => `자료에서 부르는 이름: ${names.join(', ')}`,
+      empty: (n: number) => `빈 칸 ${n}개`,
+      odd: (cells: string[]) => `수나 날짜가 아니어서 null로 둔 칸: ${cells.map((c) => `"${c}"`).join(', ')}`,
+      alike: (groups: string[][]) =>
+        `띄어쓰기만 달라 같은 값: ${groups.map((g) => g.map((v) => `'${v}'`).join(' = ')).join(', ')} (in으로 함께 고른다)`,
+      values: (n: number, some: string) => `서로 다른 값 ${n}개, 예: ${some}`,
+      asked: (some: string) => `질문에 나온 값: ${some}`,
+      of: (x: { name: string; file: string; sheet: string; rows: number; totals: number }) =>
+        `[${x.name}] 파일 "${x.file}"${x.sheet ? `의 "${x.sheet}"` : ''}: ${x.rows}행${x.totals ? ` (합계·소계 행 ${x.totals}개는 빼 두었음)` : ''}`,
+      user: (x: { tables: string; question: string; today: string; before?: string }) =>
+        `[표]\n${x.tables}\n\n[오늘]\n${x.today}\n\n[질문]\n${x.question}${x.before ? `\n\n[앞서 쓴 SQL]\n${x.before}` : ''}`,
+      /** What became of a query that is to be written again. */
+      came: (query: string, error?: string) =>
+        error
+          ? `${query}\n→ 실행되지 않음: ${error}. 고쳐서 다시 쓴다.`
+          : `${query}\n→ 맞는 행이 하나도 없음. 조건의 값과 열이 표에 적힌 그대로인지, 조건이 지나치게 좁지 않은지 보고 고쳐 쓴다. 고칠 것이 없으면 그대로 다시 쓴다.`,
+      /** Added to that where a query asked a column for a value it does not hold. */
+      strange: (column: string, sought: string, values: string) =>
+        `"${column}"에 '${sought}'은(는) 없다. 있는 값: ${values}. 이 가운데 질문이 말하는 것이 있으면 그 값으로 고치고, 없으면 이 조건을 뺀다.`,
+      /** And where leaving one condition out finds something. */
+      without: (columns: string[]) =>
+        `다른 조건은 그대로 두고 ${columns.map((c) => `"${c}"`).join(', ')}의 조건 ${columns.length > 1 ? '가운데 하나' : '하나'}만 빼면 맞는 행이 있다. 질문에 없는 이름이나 값을 짐작해 넣은 조건이면 빼고, 질문이 찾는 것 자체를 말하는 조건이면 두고 다른 말로 찾는다.`,
+      /** What was reckoned, as the reader's source says it. */
+      result: {
+        of: (rows: number) => `표의 ${rows.toLocaleString('en-US')}행 전체에서 계산한 값.`,
+        totals: (n: number) => `합계·소계 행 ${n}개는 빼고 셈함.`,
+        missing: (n: number) => `원본의 ${n.toLocaleString('en-US')}행은 읽지 못해 셈에 들지 않음.`,
+        nothing: '조건에 맞는 행이 없음.',
+        more: (total: number, given: number) =>
+          `모두 ${total.toLocaleString('en-US')}행 가운데 앞의 ${given}행만 옮김.`,
+        /** Of the first rows of an order (tables/level.ts). */
+        first: (level: number, more: boolean) =>
+          [
+            level ? '마지막 것과 값이 같은 행까지 모두 넣음.' : '',
+            more ? '순서대로 앞의 것만 뽑았고 뒤에 더 있음.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+      },
+      /** What code counted of a table one passage shows whole (tables/facts.ts), for whoever answers from it. */
+      counted: (title: string, heading: string, lines: string[]) =>
+        `「${heading ? `${title} › ${heading}` : title}」의 표를 코드로 센 값이다. 몇 개인지, 무엇이 가장 크거나 작은지를 이 표에서 답할 때는 이 값으로 답한다.\n- ${lines.join('\n- ')}`,
+      /** The rows of a table that the question names, each cell with its column (tables/asked.ts), for whoever answers from it. */
+      row: (title: string, heading: string, lines: string[]) =>
+        `「${heading ? `${title} › ${heading}` : title}」의 표에서 질문이 말한 행을 열 이름과 함께 옮긴 것이다. 그 행이 어느 열에 해당하는지, 어느 열의 값이 얼마인지는 이것으로 답한다.\n- ${lines.join('\n- ')}`,
+      /** The item of a list that the question describes, with the sentence it hangs from (search/asked-item.ts). */
+      item: (title: string, heading: string, x: { item: string; under: string }) =>
+        `「${heading ? `${title} › ${heading}` : title}」의 항목 가운데 질문이 말한 경우와 가장 가까운 것은 "${x.item}"이고, 이 항목은 "${x.under}"에 딸려 있다. 질문이 이 경우를 묻는 것이면 무엇이 적용되는지는 이 문장으로 답한다.`,
+      /** Of what was reckoned, for whoever answers from it. */
+      first: (title: string) =>
+        `「${title}」의 전체 표를 묻는 값은 첫 자료에 이미 계산되어 있다. 그 값으로 답하고, 이 표의 다른 구간에 보이는 행을 따로 세거나 더하지 않는다.`,
+      /** Beside rows of a sheet that nothing was reckoned from: they are a part, and no total is to be made of them. */
+      part: (title: string) =>
+        `「${title}」의 표는 일부 행만 보인다. 보이는 행을 세거나 더해 전체의 수나 합계, 순위로 말하지 않는다. 전체를 물었으면 보이는 행만으로는 알 수 없다고 말한다.`,
     },
 
     /** Looking at pictures. */

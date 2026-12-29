@@ -112,7 +112,7 @@ describe.skipIf(!db)('a section that relies on a definition elsewhere in its doc
       {
         id: 'seg_def2',
         key: '제2조',
-        text: '"점검관"이란 보안 점검을 맡은 장교를 말한다.',
+        text: '"점검관"이란 보안 점검을 맡은 직원을 말한다.',
         prev: 'seg_def',
         change: 'modified',
       },
@@ -155,7 +155,7 @@ describe.skipIf(!db)('a section that relies on a definition elsewhere in its doc
       {
         id: 'seg_def2',
         key: '제2조',
-        text: '"점검관"이란 보안 점검을 맡은 장교를 말한다.',
+        text: '"점검관"이란 보안 점검을 맡은 직원을 말한다.',
         prev: 'seg_def2',
         change: 'same',
       },
@@ -191,7 +191,7 @@ describe.skipIf(!db)('a section that relies on a definition elsewhere in its doc
       {
         id: 'seg_def2',
         key: '제2조',
-        text: '"점검관"이란 보안 점검을 맡은 장교를 말한다.',
+        text: '"점검관"이란 보안 점검을 맡은 직원을 말한다.',
         prev: 'seg_def2',
         change: 'same',
       },

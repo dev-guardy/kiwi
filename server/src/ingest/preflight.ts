@@ -24,12 +24,12 @@ import { readableVersions } from '../auth/readable.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { visionEnabled } from '../llm/vision.ts';
-import { ignorableName, safeName, unpackZip } from '../parse/archive.ts';
+import { ignorableName, openArchives, safeName, unpack } from '../parse/archive.ts';
 import { detectFormat, type FileFormat } from '../parse/index.ts';
 import { probeIsolated } from '../parse/isolate.ts';
 import { mailAttachments } from '../parse/mail.ts';
 import { officeEnabled } from '../parse/office.ts';
-import { FORMATS, formatSpec } from '../parse/registry.ts';
+import { FORMATS, type FormatSpec, formatSpec, readable } from '../parse/registry.ts';
 import { UnsupportedFormat } from '../parse/types.ts';
 import { aiPublish } from '../settings.ts';
 import { mapLimit } from '../util/concurrency.ts';
@@ -49,7 +49,8 @@ export interface PreflightFile {
  * Why a file would not be taken in, as a machine word. The UnsupportedFormat reasons
  * (format, legacyOffice, encrypted, archive, image, notText, tooLarge), and:
  *   converter_missing  read through LibreOffice, which this server does not have
- *   nested             an archive inside an archive: not opened
+ *   transcription_missing  a recording, on a server with no transcription service
+ *   nested             an archive inside an archive inside another: not opened
  *   tooMany            beyond the number of files taken from one archive or mail, or checked at once
  *   ratio, bomb        inflates far more than a document does
  *   damaged            the archive entry cannot be read
@@ -60,6 +61,7 @@ export interface PreflightFile {
 export type PreflightReason =
   | UnsupportedFormat['reason']
   | 'converter_missing'
+  | 'transcription_missing'
   | 'nested'
   | 'tooMany'
   | 'ratio'
@@ -77,6 +79,10 @@ export type PreflightReason =
  *   unknown   not known before reading (a PDF only described, or one that could not be looked at)
  */
 export type VisionNeed = 'pages' | 'pictures' | 'none' | 'unknown';
+
+/** What a format this server cannot read now would need. */
+const missingFor = (spec: FormatSpec): PreflightReason =>
+  spec.transcribed ? 'transcription_missing' : 'converter_missing';
 
 export interface PreflightItem {
   name: string;
@@ -102,6 +108,8 @@ export interface PreflightItem {
   vision: VisionNeed;
   /** Read after LibreOffice converts it (and whether this server has LibreOffice). */
   converter?: { to: string; available: boolean };
+  /** Read from what is said in it, by the transcription service. */
+  transcribed?: true;
   /** For a ZIP, its documents; for a mail, its attachments. Each would be an upload of its own. */
   members?: PreflightItem[];
 }
@@ -143,10 +151,20 @@ const VISION: Partial<Record<FileFormat, VisionNeed>> = {
   csv: 'none',
   tsv: 'none',
   txt: 'none',
+  captions: 'none',
+  audio: 'none',
+  video: 'none',
   md: 'none',
   xlsx: 'none',
   xls: 'none',
+  xlsb: 'none',
   ods: 'none',
+  json: 'none',
+  xml: 'none',
+  rst: 'none',
+  adoc: 'none',
+  org: 'none',
+  heic: 'pages',
 };
 const SMALL_PICTURE = 20 * 1024;
 
@@ -245,14 +263,12 @@ export async function preflight(
       supported: true,
       vision: VISION[format] ?? 'pictures',
     };
-    if (spec.converter) {
-      item.converter = { to: spec.converter, available: office };
-      if (!office) Object.assign(item, { supported: false, reason: 'converter_missing' });
-    }
+    if (spec.converter) item.converter = { to: spec.converter, available: office };
+    if (!readable(spec)) Object.assign(item, { supported: false, reason: missingFor(spec) });
+    if (spec.transcribed) item.transcribed = true;
     if (spec.container === 'archive') {
-      if (depth > 0) return { ...item, supported: false, reason: 'nested' };
       try {
-        const { members, skipped } = unpackZip(data);
+        const { members, skipped } = unpack(data, name);
         item.members = [];
         for (const m of members) item.members.push(await look(m.path, m.data, depth + 1, hashOut));
         for (const s of skipped) item.members.push(refuse(s.name, null, s.reason));
@@ -264,10 +280,11 @@ export async function preflight(
       return item;
     }
     if (spec.container === 'attachments' && depth === 0) {
-      item.members = [];
+      const { members, skipped } = openArchives(mailAttachments(data).map((a) => ({ ...a, path: a.name })));
+      item.members = skipped.map((s) => refuse(s.name, null, s.reason));
       let taken = 0;
-      for (const a of mailAttachments(data)) {
-        const sub = await look(a.name, a.data, depth + 1, hashOut);
+      for (const a of members) {
+        const sub = await look(a.path, a.data, depth + 1, hashOut);
         if (sub.supported && sub.format === 'image' && a.data.byteLength < SMALL_PICTURE)
           item.members.push({ ...sub, supported: false, reason: 'small_picture' });
         else if (sub.supported && ++taken > config.parse.mailAttachments)
@@ -308,10 +325,9 @@ export async function preflight(
       supported: true,
       vision: VISION[format] ?? 'pictures',
     };
-    if (spec.converter) {
-      item.converter = { to: spec.converter, available: office };
-      if (!office) Object.assign(item, { supported: false, reason: 'converter_missing' });
-    }
+    if (spec.converter) item.converter = { to: spec.converter, available: office };
+    if (!readable(spec)) Object.assign(item, { supported: false, reason: missingFor(spec) });
+    if (spec.transcribed) item.transcribed = true;
     if (spec.container) item.vision = 'unknown';
     if (f.sha256 && /^[0-9a-f]{64}$/i.test(f.sha256)) hashOf.set(item, f.sha256.toLowerCase());
     return item;

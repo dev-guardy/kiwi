@@ -281,11 +281,11 @@ adminOps.get('/status', async (c) => {
       select (select count(*)::int from users where not disabled) as users,
              (select count(*)::int from users where is_admin and not disabled) as admins,
              (select count(*)::int from groups) as groups,
-             (select count(*)::int from collections) as collections,
-             (select count(*)::int from documents) as sources,
+             (select count(*)::int from collections where kind = 'shared') as collections,
+             (select count(*)::int from documents where space_id is null) as sources,
              (select count(*)::int from documents d where ${documentVisible(viewer)}) as sources_readable,
-             (select count(*)::int from articles where status <> 'retired') as pages,
-             (select count(*)::int from articles where status = 'needs_review') as pages_review,
+             (select count(*)::int from articles a join topics t on t.id = a.topic_id where a.status <> 'retired' and t.space_id is null) as pages,
+             (select count(*)::int from articles a join topics t on t.id = a.topic_id where a.status = 'needs_review' and t.space_id is null) as pages_review,
              (select count(*)::int from editor_profiles where status <> 'archived') as agents`,
     searchHealth(),
     listDisagreements(viewer).then(
@@ -511,10 +511,10 @@ async function targetsOf(
           select v.id as key, v.document_id, coalesce(d.title, v.title, v.filename) as title
           from document_versions v left join documents d on d.id = v.document_id where v.id = any(${keys(['parse', 'link'])})`
       : [],
-    keys(['plan', 'index_document', 'relate', 'profile']).length
+    keys(['plan', 'index_document', 'relate', 'profile', 'records']).length
       ? sql<
           { key: string; title: string }[]
-        >`select id as key, title from documents where id = any(${keys(['plan', 'index_document', 'relate', 'profile'])})`
+        >`select id as key, title from documents where id = any(${keys(['plan', 'index_document', 'relate', 'profile', 'records'])})`
       : [],
     keys(['write']).length
       ? sql<
@@ -552,7 +552,7 @@ async function targetsOf(
     for (const k of ['parse', 'link'])
       out.set(`${k}:${v.key}`, { type: v.document_id ? 'source' : 'file', id: v.document_id, title: v.title });
   for (const d of documents)
-    for (const k of ['plan', 'index_document', 'relate', 'profile'])
+    for (const k of ['plan', 'index_document', 'relate', 'profile', 'records'])
       out.set(`${k}:${d.key}`, { type: 'source', id: d.key, title: d.title });
   for (const t of topics) {
     if (out.has(`write:${t.key}`)) continue;
@@ -820,7 +820,7 @@ async function inputsOf(viewer: Viewer, t: TaskRow) {
         }
       : null;
   }
-  if (['plan', 'index_document', 'relate', 'profile'].includes(t.kind)) {
+  if (['plan', 'index_document', 'relate', 'profile', 'records'].includes(t.kind)) {
     const [d] = await sql<{ id: string; current_version_id: string | null; versions: number }[]>`
       select d.id, d.current_version_id, (select count(*)::int from document_versions v where v.document_id = d.id) as versions from documents d where d.id = ${t.key}`;
     return d ? { source: { id: d.id, version_id: d.current_version_id, versions: d.versions } } : null;

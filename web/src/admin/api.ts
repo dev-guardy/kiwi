@@ -92,6 +92,7 @@ export interface UsageReport {
 
 export interface OpsSettings {
   upload_by: 'admins' | 'unsorted' | 'members';
+  admins_read: 'all' | 'own';
   /** enabled: seats switched on. live: seats a worker process is sitting at right now. */
   agents: { enabled: number; live: number; max: number };
 }
@@ -422,8 +423,14 @@ export interface AccessChange {
     | 'group.members_added'
     | 'group.member_removed'
     | 'collection.created'
-    | 'collection.changed';
-  subject: { type: 'user' | 'group' | 'collection'; id: string; name: string };
+    | 'collection.changed'
+    | 'document.secured'
+    | 'space.created'
+    | 'space.removed'
+    | 'space.restored'
+    | 'space.member_set'
+    | 'space.member_removed';
+  subject: { type: 'user' | 'group' | 'collection' | 'document' | 'space'; id: string; name: string };
   /** The change was to the actor's own rights. */
   own: boolean;
   before: Record<string, unknown> | null;

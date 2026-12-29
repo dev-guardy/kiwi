@@ -30,8 +30,6 @@ export const article: Record<keyof typeof en, string> = {
   'article.sectionLink.copied': '링크 복사됨',
   'article.rail.family': '이 자료의 글',
   'article.rail.overview': '개요',
-  'article.restricted.hint': '열람이 제한된 자료({sources})로 쓴 글. 이 글의 자료를 모두 볼 수 있는 사람에게만 보임',
-  'article.restricted.byClearance': '등급 제한',
   'article.aka': '다른 이름: {names}',
   'article.byAI': 'AI 작성',
   'article.sources_one': '출처 {n}건',

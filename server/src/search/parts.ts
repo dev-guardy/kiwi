@@ -11,11 +11,14 @@
  *
  * So a long passage is indexed, found, judged and given by its parts: runs of whole lines of about
  * the same size. A part that begins inside a table opens with the table's head (its first row, and the
- * row under one that names groups of columns), without which its figures say nothing. The passage stays the unit that is cited and opened; a part is how it is
- * searched and how much of it is handed over at once. Pure.
+ * row under one that names groups of columns), without which its figures say nothing; one that begins inside a list opens
+ * with the line the list hangs from ("④ 다음 각 호의 어느 하나에 해당하는 자에게는 1천만원 이하의 과태료를 부과한다"), without
+ * which an item says nothing of whose it is (util/items.ts). The passage stays the unit that is cited and opened; a
+ * part is how it is searched and how much of it is handed over at once. Pure.
  */
-import { HEAD_ROWS, headRows } from '../util/table.ts';
-import { estimateTokens } from '../util/text.ts';
+import { linesAbove, overLine, saidAgain, saidBefore } from '../util/items.ts';
+import { HEAD_WITHIN, rowsAbove } from '../util/table.ts';
+import { cutLine, estimateTokens } from '../util/text.ts';
 
 /** A passage of Korean up to this many characters is one part. About five hundred tokens: what one vector says well. */
 export const PART_CHARS = 1200;
@@ -41,46 +44,28 @@ export interface Part {
 
 const isRow = (line: string) => line.trimStart().startsWith('|');
 
-/**
- * A line too long to keep whole, cut where a sentence ends (after its full stop, never the stop of a number
- * or a date: "3. 5.") or, failing that, at a space.
- */
-function cutLine(line: string, limit: number): string[] {
-  const out: string[] = [];
-  let rest = line;
-  while (rest.length > limit) {
-    const head = rest.slice(0, limit);
-    const stops = [...head.matchAll(/(?<!\d)[.!?。](?=\s)/g)];
-    const stop = stops.length ? stops[stops.length - 1]!.index! + stops[stops.length - 1]![0].length : -1;
-    const space = head.lastIndexOf(' ');
-    const at = stop > limit / 2 ? stop : space > limit / 2 ? space : limit;
-    out.push(rest.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
-  }
-  if (rest) out.push(rest);
-  return out;
-}
-
 /** The lines of a text as parts are made of them: a line longer than a part is cut where a sentence ends. */
 export const linesOf = (text: string, limit = PART_CHARS): string[] =>
   text.split('\n').flatMap((l) => (l.length > limit ? cutLine(l, limit) : [l]));
 
-/** A run of whole lines: `from` to `to` (not included), and, for a run that begins inside a table, the lines of that table's head. */
+/** A run of whole lines: `from` to `to` (not included), and, for a run that begins inside a table, the lines it is read under: that table's head, and the row that names the section it begins in; inside a list, the lines its first item stands under. */
 export interface Run {
   from: number;
   to: number;
-  head?: { from: number; to: number };
+  head?: number[];
 }
 
 /**
  * The rows a table opens with, for a run that begins at `at` inside one: they say what the columns are. More
  * than one row where the first names groups of columns (util/table.ts).
  */
-function headOf(lines: string[], at: number): { from: number; to: number } | undefined {
+function headOf(lines: string[], at: number): number[] | undefined {
   if (!isRow(lines[at] ?? '')) return undefined;
   let first = at;
   while (first > 0 && isRow(lines[first - 1]!)) first--;
-  return first < at ? { from: first, to: first + headRows(lines.slice(first, at)) } : undefined;
+  let end = at;
+  while (end < lines.length && isRow(lines[end]!)) end++;
+  return first < at ? rowsAbove(lines.slice(first, end), at - first).map((k) => first + k) : undefined;
 }
 
 /**
@@ -109,8 +94,10 @@ export function runsOf(lines: string[], limit = PART_CHARS, size: (line: string)
     }
     if (best !== -1) cuts.push(best);
   }
+  const above = cuts.length > 1 ? linesAbove(lines) : undefined;
   return cuts.map((from, i) => {
-    const head = headOf(lines, from);
+    const over = i > 0 ? overLine(lines, from, above) : [];
+    const head = headOf(lines, from) ?? (over.length ? over : undefined);
     return { from, to: cuts[i + 1] ?? lines.length, ...(head ? { head } : {}) };
   });
 }
@@ -128,13 +115,18 @@ export function itemRuns(lines: string[]): Run[] | undefined {
   return cuts.map((from, i) => ({ from, to: cuts[i + 1] ?? lines.length }));
 }
 
-/** The lines of a run as text, under the head of the table it begins in. */
+/** The lines of a run as text, under the head of the table or of the list it begins in. */
 export const runText = (lines: string[], run: Run): string =>
-  [...(run.head ? lines.slice(run.head.from, run.head.to) : []), ...lines.slice(run.from, run.to)].join('\n').trim();
+  [
+    ...(run.head ?? []).map((k) => (isRow(lines[k]!) ? lines[k]! : saidAgain(lines[k]!))),
+    ...lines.slice(run.from, run.to),
+  ]
+    .join('\n')
+    .trim();
 
 /**
  * The parts of a passage: itself when it is at most `limit` characters (partLimit), otherwise as few runs of
- * whole lines as hold it, all of about the same size, each under the head of the table it begins in.
+ * whole lines as hold it, all of about the same size, each under the head of the table or of the list it begins in.
  */
 export function partsOf(text: string, limit = partLimit(text)): Part[] {
   if (text.length <= limit) return [{ k: 1, n: 1, text }];
@@ -178,12 +170,14 @@ export const ALSO_FROM = 0.5;
 export const alsoGiven = (best: number | undefined, other: number | undefined): boolean =>
   best !== undefined && other !== undefined && best <= 1 && other >= ALSO_FROM && other >= best - ALSO_WITHIN;
 
-/** A part's text without the head rows it carried from the table above, which the part before it shows. */
+/** A part's text without what it carried from above, the head of a table or of a list, which the part before it shows. */
 function withoutCarried(text: string, before: string): string {
-  const above = new Set(before.split('\n'));
+  const shown = before.split('\n');
+  const above = new Set(shown);
   const lines = text.split('\n');
+  if (!isRow(lines[0]!)) return lines.slice(saidBefore(lines, shown)).join('\n');
   let i = 0;
-  while (i < HEAD_ROWS && i < lines.length - 1 && isRow(lines[i]!) && above.has(lines[i]!)) i++;
+  while (i <= HEAD_WITHIN && i < lines.length - 1 && isRow(lines[i]!) && above.has(lines[i]!)) i++;
   return lines.slice(i).join('\n');
 }
 

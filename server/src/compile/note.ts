@@ -56,8 +56,10 @@ export function changeBetween(
 ): Change {
   const embedsWas = embedsIn(before.body ?? '', isFigure);
   const embedsNow = embedsIn(after.body ?? '', isFigure);
-  const was = sections(before.body ?? '');
-  const now = sections(after.body ?? '');
+  // A heading is named by its words, without a citation written into it.
+  const named = (body: string | null) => sections(body ?? '').map((s) => ({ ...s, heading: wordsOf(s.heading) }));
+  const was = named(before.body);
+  const now = named(after.body);
   const wasBy = new Map(was.map((s) => [s.heading, s.text]));
   const nowBy = new Map(now.map((s) => [s.heading, s.text]));
   const reworded: string[] = [];

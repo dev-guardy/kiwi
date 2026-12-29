@@ -38,6 +38,7 @@ import { prompts } from '../content/index.ts';
 import { chatJson } from '../llm/client.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { TtlCache } from '../util/ttl-cache.ts';
+import { askOf, QUESTION_CHARS, sentencesIn } from './asked.ts';
 
 /**
  * The most searches one question becomes. Four: a question that describes one thing by the facts several reports
@@ -88,6 +89,24 @@ function namedOf(raw: z.infer<typeof Named>): NamedSource | undefined {
     : undefined;
 }
 
+const lettersOf = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
+/**
+ * The one search a question told in several sentences was read as, with the names the question says its answer is to come
+ * from. The model puts a name in `named` and leaves it out of the search, as it should with who reported one of several
+ * facts; but "현대차의 내년 영업현금흐름은?" read as a search for next year's cash flow found every other firm's. Only names
+ * the question says: the model also gives a source a name of its own ("a report of the company").
+ */
+function withItsNames(search: string, named: NamedSource | undefined, question: string): string {
+  const [has, said] = [lettersOf(search), lettersOf(question)];
+  const names = [named?.issuer, named?.title].filter((name) => name && said.includes(lettersOf(name)));
+  const missing = names
+    .join(' ')
+    .split(' ')
+    .filter((word) => !has.includes(lettersOf(word)));
+  return askOf([...new Set(missing), search].join(' '));
+}
+
 export interface Plan {
   /** The question itself, or one search per thing it asks for (at most four). */
   searches: string[];
@@ -131,8 +150,8 @@ export function forgetPlans(): void {
 
 /** How a question is to be searched. */
 export async function planQuestion(q: string): Promise<Plan> {
-  const question = q.replace(/\s+/g, ' ').trim();
-  const asItStands: Plan = { searches: [question] };
+  const question = askOf(q, QUESTION_CHARS);
+  const asItStands: Plan = { searches: [askOf(question)] };
   if (!config.searchPlan.on || !config.llm.baseUrl || !config.llm.model || question.split(' ').length < LEAST_WORDS)
     return asItStands;
   const known = planned.get(question);
@@ -157,11 +176,13 @@ export async function planQuestion(q: string): Promise<Plan> {
     // Each search with the source it names, the same search once.
     const said = new Map<string, NamedSource | undefined>();
     reply.searches.forEach((s, i) => {
-      const search = s.replace(/\s+/g, ' ').trim().slice(0, 300);
+      const search = askOf(s);
       if (search && !said.has(search)) said.set(search, namedOf(reply.named?.[i]));
     });
     const searches = [...said.keys()].slice(0, MAX_SEARCHES);
-    // One search is the question itself, in the asker's own words; a question about a whole source is one search.
+    // One search is the question itself, in the asker's own words, where it is one sentence. Where more is told, what
+    // the model says to look for: the circumstances told before the question are searched too otherwise, and their
+    // passages stand before the one that answers. A question about a whole source is one search.
     // A question across sources is about no one source as a whole. Searched as it stands it names no one source; split
     // into a search for what each source says ("does the Verge's article say this, while TechCrunch's says that?"),
     // each search keeps the source it names, and looks within it.
@@ -173,8 +194,13 @@ export async function planQuestion(q: string): Promise<Plan> {
       : across
         ? []
         : [searches.length ? said.get(searches[0]!) : undefined];
+    const [one] = searches;
     const plan: Plan = {
-      searches: several ? searches : [question],
+      searches: several
+        ? searches
+        : searches.length === 1 && sentencesIn(q).length > 1
+          ? [withItsNames(one!, said.get(one!), question)]
+          : [question],
       whole,
       across,
       ...(reply.brief === true && !whole ? { brief: true as const } : {}),

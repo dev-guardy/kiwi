@@ -347,7 +347,7 @@ describe.skipIf(!db)('people deciding about the AI editors’ work', () => {
   });
 
   it('remembers a proposal turned down: the same inputs are not written up again, and the reason reaches the writer', async () => {
-    await addClause(4, '점검관은 점검표를 매월 부대장에게 제출한다.');
+    await addClause(4, '점검관은 점검표를 매월 지부장에게 제출한다.');
     const run = await write();
     expect(run.variant.outcome).toBe('proposed');
     const [p] = await pending();
@@ -418,7 +418,7 @@ describe.skipIf(!db)('people deciding about the AI editors’ work', () => {
 
   it('writes nothing for a locked page, keeps why it would have, and gives it all back when unlocked', async () => {
     const art = (await page()).id;
-    await addClause(5, '점검관은 점검 전에 부대장의 승인을 받는다.');
+    await addClause(5, '점검관은 점검 전에 지부장의 승인을 받는다.');
     const pendingBefore = await write();
     expect(pendingBefore.variant.outcome).toBe('proposed');
     // Locking sets aside what waits for review, and keeps its reasons.
@@ -548,7 +548,7 @@ describe.skipIf(!db)('people deciding about the AI editors’ work', () => {
     const draft = proposal(
       {
         summary: now.summary,
-        body: `점검의 목적은 보안 사고 예방이다.[@s1]\n\n${now.body}\n\n점검 결과는 부대장에게 따로 알린다.[@s2]`,
+        body: `점검의 목적은 보안 사고 예방이다.[@s1]\n\n${now.body}\n\n점검 결과는 지부장에게 따로 알린다.[@s2]`,
       },
       'partial-1',
     );
@@ -563,7 +563,7 @@ describe.skipIf(!db)('people deciding about the AI editors’ work', () => {
     const done = await approve.approveProposal(made.id, REVIEWER, [changed[1]!]);
     expect(done).toMatchObject({ ok: true, partial: true });
     const after = await current();
-    expect(after.body).toBe(`${now.body}\n\n점검 결과는 부대장에게 따로 알린다.[@s2]`);
+    expect(after.body).toBe(`${now.body}\n\n점검 결과는 지부장에게 따로 알린다.[@s2]`);
     const [rev] = await sql<{ meta: { approved?: { partial?: unknown } }; cites: string[] }[]>`
       select r.meta, array(select c.segment_id from citations c where c.revision_id = r.id) as cites from revisions r where r.id = ${after.id}`;
     expect(rev!.meta.approved?.partial).toEqual({ taken: 1, of: 2 });

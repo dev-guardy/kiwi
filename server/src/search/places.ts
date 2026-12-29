@@ -1,11 +1,12 @@
 /**
  * The places a query asks for by number, as people type them: "도서관법 28조", "28조의2", "27조부터 29조", "별표 3",
- * "별지 제5호 서식", "3장", "부칙 2조", and the part of one that is meant: "28조 2항 3호". Read off the words; whose places
- * they are is found out in search/clause.ts. Pure.
+ * "별지 제5호 서식", "3장", "부칙 2조", "88쪽" (search/numbered.ts), and the part of one that is meant: "28조 2항 3호". Read
+ * off the words; whose places they are is found out in search/clause.ts. Pure.
  */
 import { nameNorm, type PlaceKey } from '../segment/refs.ts';
 import { type PartSaid, partAt } from '../segment/within.ts';
 import { normName } from '../util/text.ts';
+import { isWithin, NUMBERED, numberedKeys } from './numbered.ts';
 
 export interface PlaceSaid {
   /** The keys asked for, in order (segment/segmenter.ts gives a passage its key): several where a range or a list is. */
@@ -22,12 +23,20 @@ export interface PlaceSaid {
 const RANGE_MOST = 10;
 /** Letters that make another word of the number and 조 before them: money ("28조원"), a word that begins so ("2조치"). */
 const NO_ARTICLE = '(?!\\s*원|각|치|건|직|합|금|달|명|개|씩|별)';
-const ARTICLE = `(?:제\\s*)?(\\d{1,4})\\s*조${NO_ARTICLE}(?:\\s*의\\s*(\\d{1,3})(?!\\s*[항호번]))?`;
+/**
+ * "28조의2", and the ways its number is typed by whoever does not know where 조 stands in it: "28의2조", "28-2조",
+ * "28조-2". A greater number after the dash is the other end of a range ("27-29조").
+ */
+const ARTICLE = `(?:제\\s*)?(?<!\\d)(?<n>\\d{1,4})(?:\\s*(?<join>의|-)\\s*(?<inner>\\d{1,3}))?\\s*조${NO_ARTICLE}(?:\\s*(?:의|-(?=\\s*\\d{1,2}(?!\\d|\\s*조)))\\s*(?<sub>\\d{1,3})(?!\\s*[항호번]))?`;
 const APPENDIX =
-  '(별표|별지|별첨|붙임)(?:\\s*서식)?(?:\\s*제?\\s*(\\d{1,3})(?:\\s*호)?(?:\\s*(?:의|-)\\s*(\\d{1,2}))?)?(?:\\s*서식)?';
-const DIVISION = '(?:제\\s*)?(\\d{1,2})\\s*(편|장|절)(?=$|[\\s,.?!의에을를은는이과와])';
-const ADDENDUM = '(부칙)';
-const PLACE = new RegExp(`${ARTICLE}|${APPENDIX}|${DIVISION}|${ADDENDUM}`, 'g');
+  '(?<annex>별표|별지|별첨|붙임)(?:\\s*서식)?(?:\\s*제?\\s*(?<no>\\d{1,3})(?:\\s*호)?(?:\\s*(?:의|-)\\s*(?<of>\\d{1,2}))?)?(?:\\s*서식)?';
+/** A form by its number alone, as they are spoken of: "3호 서식", "제15호의2 서식". It is one of those kept apart (별지). */
+const FORM =
+  '(?:제\\s*)?(?<!\\d)(?<form>\\d{1,3})(?:\\s*-\\s*(?<fa>\\d{1,2}))?\\s*호(?:\\s*의\\s*(?<fb>\\d{1,2}))?\\s*서식';
+const DIVISION =
+  '(?:제\\s*)?(?<at>\\d{1,2})\\s*(?<rank>편|장|절)(?=$|[\\s,.?!의에을를은는이과와])|제\\s*(?<atno>\\d{1,2})\\s*(?<atrank>부|관)(?=$|[\\s,.?!의에을를은는이과와])';
+const ADDENDUM = '부칙';
+const PLACE = new RegExp(`${ARTICLE}|${APPENDIX}|${FORM}|${DIVISION}|${ADDENDUM}|${NUMBERED}`, 'g');
 /** A number that stands before an article's and shares its 조: "27, 28조", "27~29조". */
 const NUMBER_BEFORE = /(?:제\s*)?(\d{1,4})\s*(,|·|및|와|과|이랑|랑|하고|부터|에서|내지|[~∼～–-])\s*$/;
 const RANGES = /^(?:부터|에서|내지|[~∼～–-])$/;
@@ -37,11 +46,6 @@ const JOINS_RANGE = /^\s*(?:부터|에서|내지|[~∼～–-])\s*$/;
 /** What is said between two places and names nothing: the particle of the one before, and what joins it to the next. */
 const JOINING =
   /^[\s,·ㆍ/&~∼～–-]*(?:(?:에서|부터|까지|내지|이랑|랑|하고|와|과|및|의|에|은|는|이|가|을|를|도|그리고|또는|혹은|이나|나|대|vs\.?|and|or|to)(?=[\s,]|$)[\s,·ㆍ/&~∼～–-]*)*/i;
-
-/** Divisions of a source, the widest first. */
-const RANKS = '편장절';
-/** A chapter or a section, by its number, with the wider ones it is in where they are said: "제6장", "제2장 제1절". */
-export const isDivision = (place: PlaceKey): boolean => /^제\d+[편장절](?: 제\d+[편장절])*$/.test(place);
 
 const article = (n: number, sub?: string): PlaceKey => `제${n}조${sub ? `의${Number(sub)}` : ''}`;
 const between = (a: number, b: number): PlaceKey[] =>
@@ -55,12 +59,18 @@ export function placesIn(query: string): { places: PlaceSaid[]; after: string } 
   for (const m of query.matchAll(PLACE)) {
     let from = m.index;
     let keys: PlaceKey[];
-    const part = m[7] ? undefined : partAt(query.slice(m.index + m[0].length));
+    const g = m.groups!;
+    const numbered = numberedKeys(g);
+    const rank = g.rank ?? g.atrank;
+    const part = rank || numbered ? undefined : partAt(query.slice(m.index + m[0].length));
     const to = m.index + m[0].length + (part?.length ?? 0);
     const addendum = places.at(-1);
-    if (m[1] !== undefined) {
-      const n = Number(m[1]);
-      keys = [article(n, m[2])];
+    if (g.n !== undefined) {
+      // "28-2조" is 제28조의2, "27-29조" the three of them.
+      const other = g.join === '-' && Number(g.inner) > Number(g.n) ? Number(g.inner) : undefined;
+      const n = other ?? Number(g.n);
+      keys = [article(n, other ? g.sub : (g.inner ?? g.sub))];
+      if (other) keys.unshift(article(Number(g.n)), ...between(Number(g.n), other));
       // "부칙 2조": an article of the addendum, not of the source.
       if (addendum?.keys[0] === '부칙' && /^\s*(?:의\s*)?$/.test(query.slice(end, from))) {
         addendum.part = { article: keys[0]!, ...part?.part };
@@ -84,22 +94,17 @@ export function placesIn(query: string): { places: PlaceSaid[]; after: string } 
       lastNumber = n;
     } else {
       lastNumber = undefined;
-      if (m[3]) keys = [`${m[3]}${m[4] ? ` ${Number(m[4])}` : ''}${m[5] ? `의${Number(m[5])}` : ''}`];
-      else if (m[7]) {
-        keys = [`제${Number(m[6])}${m[7]}`];
-        // "2장 1절": the section of that chapter, not the first of every chapter.
-        const wider = addendum?.keys.length === 1 ? addendum.keys[0]! : '';
-        if (
-          isDivision(wider) &&
-          RANKS.indexOf(wider.at(-1)!) < RANKS.indexOf(m[7]) &&
-          /^\s*$/.test(query.slice(end, from))
-        ) {
-          addendum!.keys = [`${wider} ${keys[0]}`];
-          addendum!.said = `${addendum!.said} ${m[0].trim()}`;
-          end = to;
-          continue;
-        }
-      } else keys = ['부칙'];
+      if (g.annex) keys = [`${g.annex}${g.no ? ` ${Number(g.no)}` : ''}${g.of ? `의${Number(g.of)}` : ''}`];
+      else if (g.form) keys = [`별지 ${Number(g.form)}${(g.fa ?? g.fb) ? `의${Number(g.fa ?? g.fb)}` : ''}`];
+      else keys = numbered ?? [rank ? `제${Number(g.at ?? g.atno)}${rank}` : '부칙'];
+      // "2장 1절": the section of that chapter, not the first of every chapter.
+      const wider = addendum?.keys.length === 1 ? addendum.keys[0]! : '';
+      if (isWithin(wider, keys[0]!) && /^\s*$/.test(query.slice(end, from))) {
+        addendum!.keys = [`${wider} ${keys[0]}`];
+        addendum!.said = `${addendum!.said} ${m[0].trim()}`;
+        end = to;
+        continue;
+      }
     }
     const before = query.slice(end, from);
     places.push({

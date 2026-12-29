@@ -19,6 +19,7 @@
  *     figure_unread    a picture, chart or scanned page no model has read
  *   informational
  *     from_picture     transcribed by the vision model from a picture of the page
+ *     from_recording   what was said in a recording, as a transcription service heard it: names and numbers may be misheard
  *
  * The names are an interface (compile/ and the claims check read them): add, never rename.
  */
@@ -32,6 +33,7 @@ export const PASSAGE_FLAGS = [
   'order_uncertain',
   'figure_unread',
   'from_picture',
+  'from_recording',
 ] as const;
 export type PassageFlag = (typeof PASSAGE_FLAGS)[number];
 

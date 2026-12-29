@@ -28,6 +28,7 @@ import { sql } from './db.ts';
 import { chat, embed, modelFor, providers, rerank, type Stage, serversOf } from './llm/client.ts';
 import { windowOf } from './llm/window.ts';
 import { askPages, engineOf } from './parse/layout.ts';
+import { listen, transcribeEnabled } from './parse/transcribe.ts';
 import { os } from './search/os.ts';
 import { INDEX } from './search/schema.ts';
 import { errorMessage } from './util/log.ts';
@@ -53,6 +54,7 @@ function secretValues(): string[] {
     config.embedding.apiKey,
     config.rerank.apiKey,
     config.layout.apiKey,
+    config.transcribe.apiKey,
     config.oidc.clientSecret,
     config.serviceToken,
     process.env.KIWI_ADMIN_PASSWORD,
@@ -413,6 +415,40 @@ async function layoutService(): Promise<Check> {
   return ok('layout service', `${engine} at ${place(config.layout.baseUrl)} read a page in ${Date.now() - started} ms`);
 }
 
+/** A second of silence as a WAV file: what the transcription service is sent. */
+function aSecondOfSilence(): Uint8Array {
+  const rate = 16_000;
+  const b = Buffer.alloc(44 + rate * 2);
+  b.write('RIFF', 0, 'latin1');
+  b.writeUInt32LE(b.length - 8, 4);
+  b.write('WAVEfmt ', 8, 'latin1');
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36, 'latin1');
+  b.writeUInt32LE(rate * 2, 40);
+  return b;
+}
+
+async function transcription(): Promise<Check> {
+  const name = 'transcription service';
+  const { baseUrl, model } = config.transcribe;
+  if (!baseUrl && !model)
+    return missing(name, 'TRANSCRIBE_BASE_URL is not set: recordings and videos cannot be read, and are not taken in');
+  if (!transcribeEnabled() || !baseUrl)
+    return failed(
+      name,
+      `${baseUrl ? 'TRANSCRIBE_BASE_URL' : 'TRANSCRIBE_MODEL'} is set but ${baseUrl ? 'TRANSCRIBE_MODEL' : 'TRANSCRIBE_BASE_URL'} is not`,
+    );
+  const started = Date.now();
+  await listen({ from: 0, to: 1, data: aSecondOfSilence(), name: 'silence.wav' });
+  return ok(name, `${model} at ${place(baseUrl)} listened to a second of silence in ${Date.now() - started} ms`);
+}
+
 async function signIn(): Promise<Check> {
   if (!config.oidc.issuer) return missing('single sign-on', 'OIDC_ISSUER is not set: people sign in with passwords');
   if (!config.oidc.clientId) return failed('single sign-on', 'OIDC_ISSUER is set but OIDC_CLIENT_ID is not');
@@ -492,6 +528,12 @@ export async function runChecks(): Promise<Check[]> {
       () =>
         config.rerank.baseUrl &&
         `${config.rerank.model} at ${serversOf(config.rerank.baseUrl).map(place).join(' and ')}`,
+    ),
+    attempt(
+      'transcription service',
+      PATIENCE_MS.model,
+      transcription,
+      () => config.transcribe.baseUrl && place(config.transcribe.baseUrl),
     ),
     attempt(
       'layout service',

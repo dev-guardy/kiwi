@@ -121,7 +121,7 @@ refused, nothing changed: a damaged backup
 refused, nothing changed: a folder that is not empty
 refused, nothing changed: no --yes
 == 4. restore into a new database and folder
-reindexed 17 documents, 0 articles
+reindexed 17 documents, 0 articles, 0 threads
 == 5. comparison
 PASS: database, files and search index came back identical
 ```

@@ -9,9 +9,11 @@
  * cross gives the cells, where a line is missing between two cells they are one
  * merged cell.
  *
- * Tables drawn without rulings are not detected and stay ordinary text.
+ * A table drawn without rulings is read from where its figures stand (pdf-aligned.ts).
  */
 import { cellPicture } from './cell-pictures.ts';
+import { least, most } from './extent.ts';
+import { isPlotted } from './pdf-runs.ts';
 import type { TableCell } from './table.ts';
 
 /** A text run with its position in PDF page space (origin bottom-left, y up). */
@@ -21,6 +23,10 @@ export interface TextRun {
   y: number;
   w: number;
   h: number;
+  /** The face it is printed in, by its name (pdf-outline.ts). */
+  font?: string;
+  /** A large mark set beside the text of its line (pdf-rows.ts). */
+  hung?: boolean;
 }
 
 interface HLine {
@@ -46,6 +52,8 @@ export interface PdfTable {
   bottom: number;
   /** Rows of cells, each with the text runs that fall inside it. */
   rows: PdfCell[][];
+  /** No line is drawn round its cells: how wide one is is a guess. */
+  unruled?: true;
 }
 
 export interface PdfCell {
@@ -172,9 +180,8 @@ export function collectRulings(ops: OpList, OPS: Record<string, number>, start: 
               line(sp.pts[sp.pts.length - 1]![0], sp.pts[sp.pts.length - 1]![1], sp.pts[0]![0], sp.pts[0]![1]);
           } else {
             // A filled sliver is a ruling drawn as a rectangle.
-            const xs = sp.pts.map((p) => p[0]);
-            const ys = sp.pts.map((p) => p[1]);
-            const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+            const [x1, x2] = [least(sp.pts, (p) => p[0]), most(sp.pts, (p) => p[0])];
+            const [y1, y2] = [least(sp.pts, (p) => p[1]), most(sp.pts, (p) => p[1])];
             if (y2 - y1 <= SNAP && x2 - x1 >= MIN_LENGTH) out.h.push({ y: (y1 + y2) / 2, x1, x2 });
             else if (x2 - x1 <= SNAP && y2 - y1 >= MIN_LENGTH) out.v.push({ x: (x1 + x2) / 2, y1, y2 });
           }
@@ -302,12 +309,8 @@ export function findTables(
     if (g.h.length < 2 || g.v.length < 1) continue;
     // Many tables are drawn without their left and right borders: the ends of the
     // horizontal rulings close the outer columns. The same holds top and bottom.
-    const xs = levels([...g.v.map((l) => l.x), Math.min(...g.h.map((l) => l.x1)), Math.max(...g.h.map((l) => l.x2))]);
-    const ys = levels([
-      ...g.h.map((l) => l.y),
-      Math.min(...g.v.map((l) => l.y1)),
-      Math.max(...g.v.map((l) => l.y2)),
-    ]).reverse(); // top first
+    const xs = levels([...g.v.map((l) => l.x), least(g.h, (l) => l.x1), most(g.h, (l) => l.x2)]);
+    const ys = levels([...g.h.map((l) => l.y), least(g.v, (l) => l.y1), most(g.v, (l) => l.y2)]).reverse(); // top first
     const nx = xs.length - 1;
     const ny = ys.length - 1;
     // One column is a frame around text, not a table.
@@ -394,7 +397,24 @@ export function findTables(
         charts.push({ x1: left, y1: bottom, x2: right, y2: top });
       continue;
     }
-    for (const run of inside) taken.add(run);
+    // A chart in a cell of its own (two charts side by side in one frame, a price chart beside the table of its
+    // ratings): the cell is a picture, and where nothing else is written in the frame, that is all there is.
+    const cells = [...boxes.values()].filter((b) => b.runs.length);
+    const plotted = charts
+      ? cells.filter((b) =>
+          isPlotted(
+            b.runs,
+            cells.filter((o) => o !== b).map((o) => o.runs),
+          ),
+        )
+      : [];
+    const cut = new Set(plotted.flatMap((b) => b.runs));
+    for (const b of plotted) {
+      charts!.push({ x1: xs[b.c0]!, y1: ys[b.r1 + 1]!, x2: xs[b.c1 + 1]!, y2: ys[b.r0]! });
+      b.runs = [];
+    }
+    if (plotted.length && ![...boxes.values()].some((b) => b.runs.length)) continue;
+    for (const run of inside) if (!cut.has(run)) taken.add(run);
 
     const rows: PdfTable['rows'] = Array.from({ length: ny }, () => []);
     for (const b of [...boxes.values()].sort((a, z) => a.r0 - z.r0 || a.c0 - z.c0)) {
@@ -464,7 +484,7 @@ function notATable(
 }
 
 /** How wide a character is printed, roughly, in ems: CJK and full-width forms are square, the rest narrower. */
-const advance = (ch: string): number =>
+export const advance = (ch: string): number =>
   /\s/.test(ch)
     ? 0.3
     : /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch)
@@ -480,7 +500,7 @@ const advance = (ch: string): number =>
  * space within about a character of it; a run with any ruling that falls inside a word
  * (text that overflows its cell) is left whole.
  */
-function cutAtWalls(run: TextRun, walls: number[]): TextRun[] {
+export function cutAtWalls(run: TextRun, walls: number[]): TextRun[] {
   const chars = [...run.str];
   const total = chars.reduce((n, ch) => n + advance(ch), 0);
   if (total <= 0) return [run];

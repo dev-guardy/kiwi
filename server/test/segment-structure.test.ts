@@ -115,10 +115,10 @@ describe('articles inside another kind of document', () => {
       { text: '2. 개선 방향', page: 1 },
       ...prose(5),
       { text: '붙임 1', page: 2 },
-      { text: '시험부대 보안점검 규정', page: 2 },
-      { text: '제1조(목적) 이 규정은 시험부대의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
+      { text: '시험지부 보안점검 규정', page: 2 },
+      { text: '제1조(목적) 이 규정은 시험지부의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
       { text: '제2조(정의) 이 규정에서 사용하는 용어의 뜻은 다음과 같다.', page: 2 },
-      { text: '제3조(점검) 부대장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
+      { text: '제3조(점검) 지부장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
     ];
     const seg = segmentFile(file(lines));
     expect(seg.statuteFrom).not.toBeNull();
@@ -132,7 +132,7 @@ describe('articles inside another kind of document', () => {
     ]);
     // A regulation from its first line is cut by the statute grammar throughout.
     const regulation = segmentFile(
-      file(lines.slice(lines.findIndex((l) => l.text === '시험부대 보안점검 규정')), 'txt'),
+      file(lines.slice(lines.findIndex((l) => l.text === '시험지부 보안점검 규정')), 'txt'),
     );
     expect(regulation.statuteFrom).toBe(0);
   });
@@ -368,14 +368,14 @@ describe('wrapped lines', () => {
     const lines: Line[] = [
       // A heading whose edit link reaches the margin, and the banner under it kept as its words (ingest/figures.ts).
       { text: '4.2. 해안 경비', page: 2, full: true },
-      { text: '연안 경비 부대 [ 펼치기 · 접기 ]', page: 2, apart: true },
+      { text: '연안 관측 지부 [ 펼치기 · 접기 ]', page: 2, apart: true },
       { text: '| 직책 | 이름 |', page: 2, table: true },
     ];
     const text = segmentFile(file(lines))
       .segments.map((s) => s.text)
       .join('\n')
       .split('\n');
-    expect(text).toContain('연안 경비 부대 [ 펼치기 · 접기 ]');
+    expect(text).toContain('연안 관측 지부 [ 펼치기 · 접기 ]');
     expect(text.some((t) => t.includes('해안 경비 연안'))).toBe(false);
   });
 });
@@ -440,14 +440,16 @@ describe('a book of rulings', () => {
   it('takes its contents out, entries that wrapped and leaders printed as ellipses included', () => {
     expect(labels.some((l) => l.includes('…'))).toBe(false);
     expect(seg.segments.some((s) => s.text.includes('…'))).toBe(false);
-    expect(labels).toContain('제 1 장 인 사');
+    // The chapter, which has no text of its own, stands over the first of its rulings.
+    const first = seg.segments.find((s) => s.path.includes('제 1 장 인 사'));
+    expect(first?.label).toMatch(/^1\.가람시/);
+    expect(first?.text).toMatch(/^제 1 장 인 사\n1\.가람시/);
   });
 
   it('cuts it by its rulings, each named whole, though its reasons quote articles', () => {
     expect(seg.statuteFrom).toBeNull();
     expect(labels).toEqual([
       '서 문',
-      '제 1 장 인 사',
       '1.가람시 공무원의 연가 사용이 휴직 기간에 포함되는지 해당하는지 여부',
       '2.당직 근무 후 휴무일이 연가에 해당하는지 해당하는지 여부',
       '3.예비군 훈련 기간이 근속에 포함되는지 해당하는지 여부',
@@ -456,7 +458,7 @@ describe('a book of rulings', () => {
 
   it('keeps a regulation whose articles run in order a regulation, its contents taken out', () => {
     const regulation: Line[] = [
-      { text: '시험부대 보안점검 규정', page: 1 },
+      { text: '시험지부 보안점검 규정', page: 1 },
       { text: '목 차', page: 1 },
       { text: '제 1 장 총칙', page: 1 },
       { text: '제1조 (목적) ································ 1', page: 1 },
@@ -465,10 +467,10 @@ describe('a book of rulings', () => {
       { text: '제3조 (점검) ································ 2', page: 1 },
       { text: '부 칙 ······································· 3', page: 1 },
       { text: '제1장 총칙', page: 2 },
-      { text: '제1조(목적) 이 규정은 시험부대의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
+      { text: '제1조(목적) 이 규정은 시험지부의 보안점검 절차를 정함을 목적으로 한다.', page: 2 },
       { text: '제2조(정의) 이 규정에서 사용하는 용어의 뜻은 다음과 같다.', page: 2 },
       { text: '제2장 점검', page: 2 },
-      { text: '제3조(점검) 부대장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
+      { text: '제3조(점검) 지부장은 분기마다 1회 보안점검을 실시한다.', page: 2 },
       { text: '부 칙<제1호, 2026. 1. 2.>', page: 3 },
       { text: '이 규정은 발령한 날부터 시행한다.', page: 3 },
     ];
@@ -487,16 +489,16 @@ describe('a line break', () => {
     const lines: Line[] = [
       ...prose(1),
       // The two halves written as one word elsewhere, and the two words written one after the other elsewhere.
-      { text: '이 조항에서 해당 진급연도의 전년도 12월에 정년전역일이 도래하는 장교를 정한다.', page: 1 },
-      { text: '국방부 내 조직으로 둘 수 있는지 검토한다는 의견이 있다.', page: 1 },
-      { text: '연도가 바뀌기 전 12월에 정년전역', page: 1, full: true },
-      { text: '일이 도래하는 장교의 경우를 본다. 이를 국방부 내 조직으로', page: 1, full: true },
+      { text: '이 조항에서 해당 승진연도의 전년도 12월에 정년퇴직일이 도래하는 조종사를 정한다.', page: 1 },
+      { text: '교통부 내 조직으로 둘 수 있는지 검토한다는 의견이 있다.', page: 1 },
+      { text: '연도가 바뀌기 전 12월에 정년퇴직', page: 1, full: true },
+      { text: '일이 도래하는 조종사의 경우를 본다. 이를 교통부 내 조직으로', page: 1, full: true },
       { text: '둘 수 있는지가 쟁점이다.', page: 1 },
     ];
     const text = segmentFile(file(lines))
       .segments.map((s) => s.text)
       .join('\n');
-    expect(text).toContain('12월에 정년전역일이 도래하는 장교의 경우를 본다. 이를 국방부 내 조직으로 둘 수 있는지가');
+    expect(text).toContain('12월에 정년퇴직일이 도래하는 조종사의 경우를 본다. 이를 교통부 내 조직으로 둘 수 있는지가');
   });
 
   it('carries a date over to its day, and opens no item there', () => {
@@ -826,5 +828,132 @@ describe('a rule of two articles only', () => {
     none([`보관소는 지난해부터 운영하고 있으며 이용이 늘어 다음 두 조문을 고치기로 하였다.`, first, second]);
     none(['검토 의견', '제1조(목적)에 따라 보관소를 둔다.', '제2조(보관 기간)에 따라 한 달 뒤에 알린다.']);
     none(['검토 의견', '제4조(보관료) 보관료는 받지 않는다.', '제7조(폐기) 주인이 없으면 폐기한다.']);
+  });
+});
+
+describe('a list of contents followed by the text it lists', () => {
+  it('ends before the chapter the text opens with, though both are printed the same', () => {
+    const body = [
+      '제1장 총칙',
+      '제1조(목적)',
+      '이 규정은 별빛도서관의 자료 대출과 반납에 필요한 사항을 정함을 목적으로 한다.',
+      '제2조(정의)',
+      '이 규정에서 사용하는 용어의 뜻은 다음과 같다.',
+      '제2장 대출',
+      '제3조(기간)',
+      '대출 기간은 14일로 한다. 다만 연장할 수 있다.',
+    ];
+    const contents = body.filter((t) => /^제\d/.test(t));
+    const lines = ['별빛도서관 자료 규정', '목 차', ...contents, ...body].map((text) => ({ text }));
+    const [first] = segmentFile(file(lines, 'txt')).segments.filter((s) => s.kind === 'article');
+    expect(first).toMatchObject({ label: '제1조(목적)' });
+    expect(first!.path.join(' ')).toContain('제1장 총칙');
+  });
+});
+
+describe('an article whose head takes two lines', () => {
+  const law = [
+    '별빛도서관 자료 규정',
+    '제1조(목적)',
+    '이 규정은 자료의 대출과 반납에 필요한 사항을 정함을 목적으로 한다.',
+    '제2조',
+    '삭제 <2021. 5. 24.>',
+    '제3조의2',
+    '(기간)',
+    '대출 기간은 14일로 한다. 다만, 연장에 관하여는 다음 조에 따르며 그 다음은',
+    '제4조',
+    '를 따른다.',
+    '제5조(반납)',
+    '자료는 기간 안에 반납한다.',
+  ];
+
+  it('is an article of its own, deleted or not; a number that ends a sentence is none', () => {
+    const cut = segmentFile(
+      file(
+        law.map((text) => ({ text })),
+        'md',
+      ),
+    ).segments.filter((s) => s.kind === 'article');
+    expect(cut.map((s) => s.label)).toEqual(['제1조(목적)', '제2조', '제3조의2(기간)', '제5조(반납)']);
+    expect(cut[1]).toMatchObject({ key: '제2조', text: '제2조 삭제 <2021. 5. 24.>', material: false });
+    expect(cut[2]!.text).toContain('14일');
+  });
+});
+
+describe('what a guide prints that is no heading, and what is one', () => {
+  const said = (...texts: Array<string | Line>): Line[] => texts.map((t) => (typeof t === 'string' ? { text: t } : t));
+  const TEXT =
+    'The keeper lights the lamp an hour before the sun sets, writes the hour in the book, and rings the bell once.';
+  const paths = (lines: Line[], maxTokens?: number) =>
+    segmentFile(file(lines), maxTokens ? { maxTokens } : {}).segments.map((s) =>
+      [...s.path, s.label ?? ''].join(' > '),
+    );
+  const named = (lines: Line[], what: string) => paths(lines).some((p) => p.includes(what));
+
+  it('takes an item of a list that goes on for an item, and a line that closes a bracket above for text', () => {
+    const list = said(
+      TEXT,
+      '1. The lamp is lit and,',
+      TEXT,
+      '2. The bell is rung, or',
+      TEXT,
+      '3. The book is written up (see',
+      '4. Schedule of watches).',
+      TEXT,
+    );
+    for (const w of ['The lamp is lit', 'The bell is rung', 'Schedule of watches']) expect(named(list, w)).toBe(false);
+    // One that names what is under it is its heading.
+    expect(named(said(TEXT, '1. Lighting the lamp', ...prose(3), '2. Ringing the bell', ...prose(3)), 'Lighting')).toBe(
+      true,
+    );
+  });
+
+  it('knows a section as statutes in English head it, with the dot at its end', () => {
+    const act = said('SEC. 104. LAMPS ON THE PIER.', TEXT, 'SEC. 105. BELLS.', TEXT, '§ 7.31 Who keeps the log', TEXT);
+    for (const w of ['SEC. 104. LAMPS ON THE PIER.', 'SEC. 105. BELLS.', '§ 7.31 Who keeps the log'])
+      expect(named(act, w)).toBe(true);
+  });
+
+  it('puts "3.3.2" under "3.3" though a heading without a number stands between them', () => {
+    const marked = (text: string, heading?: number): Line => ({ text, ...(heading ? { heading } : {}) });
+    const lines = said(marked('3.3 등대의 유리', 2), ...prose(3), marked('주의할 점', 3), ...prose(3));
+    const more = said('3.3.2 유리 갈기', ...prose(3));
+    const at = paths([...lines, ...more], 200).filter((p) => p.includes('3.3.2'));
+    expect(at.length).toBeGreaterThan(0);
+    expect(at.every((p) => p.startsWith('3.3 등대의 유리'))).toBe(true);
+    expect(at.some((p) => p.includes('주의할 점'))).toBe(false);
+  });
+
+  it('does not cut a part for the sake of a few words at its end', () => {
+    const long = Array.from({ length: 9 }, () => ({ text: TEXT }));
+    const short = segmentFile(file([...long, { text: 'It is kept by the door.' }]), { maxTokens: 230 }).segments;
+    expect(short.at(-1)!.text.length).toBeGreaterThan(200);
+  });
+
+  it('keeps a space between names set in rows, which no line broke in two', () => {
+    expect(wrapGlue('가온별 한누리 나래솔', '다솜결 해미르 도담이')).toBe(' ');
+    expect(wrapGlue('등대지기는 저녁마다 유리의 소금', '기를 닦고 나서 불을 켠다')).toBe('');
+  });
+
+  it('finds the headings a PDF prints where its contents name its chapters only', () => {
+    const page = (text: string, n: number, more: Partial<Line> = {}): Line => ({ text, page: n, ...more });
+    const body = (n: number) => prose(3, n);
+    const lines: Line[] = [
+      page('차례', 1),
+      page('등대 켜기 ········ 2', 1),
+      page('장부 적기 ········ 4', 1),
+      page('배 부르기 ········ 6', 1),
+      page('등대 켜기', 2, { printed: 1 }),
+      ...body(2),
+      page('유리를 닦는 날', 3, { printed: 2 }),
+      ...body(3),
+      page('장부 적기', 4, { printed: 1 }),
+      ...body(4),
+      page('배 부르기', 6, { printed: 1 }),
+      ...body(6),
+    ];
+    const all = paths(lines);
+    expect(all.some((p) => p.startsWith('등대 켜기') && p.includes('유리를 닦는 날'))).toBe(true);
+    expect(all.some((p) => p.startsWith('장부 적기') && !p.includes('유리'))).toBe(true);
   });
 });

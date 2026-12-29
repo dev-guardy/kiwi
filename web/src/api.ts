@@ -1,5 +1,6 @@
 /** Typed access to the server. Every call is same-origin and carries the session cookie. */
 import { activeLocale, tNow } from './i18n';
+import { at } from './space';
 
 export class ApiError extends Error {
   constructor(
@@ -80,7 +81,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(at(path), {
     credentials: 'same-origin',
     ...init,
     headers: { ...languageHeader(), ...init?.headers },
@@ -122,7 +123,8 @@ export interface User {
   login: string;
   name: string;
   is_admin: boolean;
-  clearance: number;
+  /** Absent for an administrator who reads everything. */
+  clearance?: number;
 }
 
 export type Kind = 'doc' | 'section' | 'concept' | 'changes' | 'synthesis' | 'post' | 'source';
@@ -178,6 +180,8 @@ export interface Hit {
   weak?: true;
   /** The query, when it is another name of this page rather than its title. */
   named_as?: string;
+  /** Not everybody may read it. */
+  restricted?: true;
   /** A post's blogger and when it was written. */
   post?: { author: { id: string; name: string } | null; created_at: string };
   /** As of when the content is: a day, or a month or a year where that is all the sources say. */
@@ -270,6 +274,8 @@ export interface PlaceAsked {
   }>;
   /** For a chapter or a section: its heading and what it holds; several where each chapter has a section of that number. */
   divisions?: Array<{ title: string; holds: Array<{ segment_id: string; label: string }> }>;
+  /** Pages or slides, by their numbers: the passages are what is on them, each under its own heading. */
+  pages?: true;
   before?: { segment_id: string; label: string };
   after?: { segment_id: string; label: string };
   links?: PlaceLinks;
@@ -300,6 +306,8 @@ export interface SearchResult {
   /** The community tab: its threads. */
   threads?: ThreadHit[];
   /** Beside the first page of everything: what the blog and the community said of it, never ranked among the results. */
+  /** The cases of a person or a matter the words name (server: api/cases.ts). */
+  cases?: CasesNamed;
   social?: {
     posts: Array<{
       id: string;
@@ -355,6 +363,8 @@ export interface PostCard {
   author: (Author & { intro: string }) | null;
   created_at: string;
   updated_at: string;
+  /** Not everybody may read it. */
+  restricted?: true;
 }
 
 export interface Blogger extends Author {
@@ -400,6 +410,8 @@ export interface ThreadCard {
   origin: { type: string; title: string; href: string } | null;
   created_at: string;
   last_activity_at: string;
+  /** Not everybody may read it. */
+  restricted?: true;
 }
 
 export interface ThreadHit {
@@ -416,6 +428,8 @@ export interface ThreadHit {
   author: Author;
   created_at: string;
   last_activity_at: string;
+  /** Not everybody may read it. */
+  restricted?: true;
 }
 
 export interface Member extends Author {
@@ -438,7 +452,7 @@ export interface CommentRef {
   url: string;
   /** The passage's words, as the file has them. */
   text: string;
-  /** Who issued the file and when, where it says so: "국방부, 2024-03-01". */
+  /** Who issued the file and when, where it says so: "교통부, 2024-03-01". */
   source?: string;
 }
 
@@ -543,11 +557,11 @@ export interface KnowledgeEvent {
 
 export interface NotificationView {
   id: number;
-  kind: 'evidence_found' | 'answered';
+  kind: 'evidence_found' | 'answered' | 'space_ready' | 'space_asked';
   subject_type: string;
   subject_id: string;
   title: string;
-  facts: { path: string; days?: number; source?: string; by?: string };
+  facts: { path: string; days?: number; source?: string; by?: string; files?: number; failed?: number };
   created_at: string;
   read: boolean;
 }
@@ -623,8 +637,8 @@ export interface SourceDoc {
   version_id?: string | null;
   version_seq?: number | null;
   format?: string | null;
-  /** How its file is shown at a passage: as printed, as pages drawn on the server, as a picture, or as its text. */
-  view?: 'pdf' | 'pages' | 'image' | 'text';
+  /** How its file is shown at a passage: as printed, as pages drawn on the server, as a picture, as a recording to play, or as its text. */
+  view?: 'pdf' | 'pages' | 'image' | 'recording' | 'text';
   /** What kind of document it is ('규정', '보고서'…), as its reading named it. */
   doc_type?: string | null;
   /** From when the edition in force applies, and how many pages it has. */
@@ -632,6 +646,17 @@ export interface SourceDoc {
   pages?: number | null;
   /** The page's own source only: what kind of document it is, as its identity says (a person's setting first). */
   kind?: string | null;
+}
+
+/** What cases there are of a person or a matter (server: api/cases.ts, namedIn). */
+export interface CasesNamed {
+  by: 'who' | 'theme';
+  key: string;
+  name: string;
+  total: number;
+  open: number;
+  last: string | null;
+  most: Array<{ key: string; by: 'who' | 'theme' | 'area'; name: string; count: number }>;
 }
 
 export interface Article {
@@ -643,6 +668,8 @@ export interface Article {
   comments: number;
   /** How the page stands against the sources in force (server: knowledge/status.ts); null for an old revision. */
   knowledge?: ContentStatus | null;
+  /** The cases of the person or the matter the page is about. */
+  cases?: CasesNamed | null;
   /** A post of the blog: its blogger, form, tags, cover and likes. */
   post?: PostFacts;
   title: string;
@@ -717,6 +744,8 @@ export interface Article {
   created_at: string;
   updated_at: string;
   restricted: boolean;
+  /** Of a restricted page, who may read it: those who are in every one of these; empty where it is kept by clearance. */
+  readers?: string[];
   /** A variant of the same page written from more sources, which this reader may also read. */
   fuller_id: string | null;
   /** What the amendment marks in the body point to. */
@@ -935,8 +964,8 @@ export interface Version {
   intake?: Intake | null;
   /** The viewer uploaded it (and so may have it read again). */
   mine?: boolean;
-  /** How a reader is shown it (server api/view.ts): as printed (/api/versions/:id/view), as a picture, or as its text. */
-  view?: 'pdf' | 'pages' | 'image' | 'text';
+  /** How a reader is shown it (server api/view.ts): as printed (/api/versions/:id/view), as a picture, as a recording to play, or as its text. */
+  view?: 'pdf' | 'pages' | 'image' | 'recording' | 'text';
 }
 
 /** Where a file stands (server ingest/state.ts). */
@@ -986,7 +1015,8 @@ export type PassageFlag =
   | 'ocr_low_quality'
   | 'order_uncertain'
   | 'figure_unread'
-  | 'from_picture';
+  | 'from_picture'
+  | 'from_recording';
 
 /** A value as shown: what the source says, what a person set, and which is in force (ingest/identity.ts). */
 export interface Valued<T> {
@@ -999,7 +1029,7 @@ export interface Valued<T> {
   note?: string;
 }
 
-export type TitleSource = 'header' | 'model' | 'cover' | 'hint' | 'filename';
+export type TitleSource = 'header' | 'model' | 'cover' | 'described' | 'case' | 'hint' | 'filename';
 
 export interface SourceIdentity {
   id: string;
@@ -1114,6 +1144,8 @@ export interface DocumentView {
     media: { width: number; height: number } | null;
     articles: Array<{ id: string; title: string; kind: Kind }>;
   }>;
+  /** Runs of a long sheet's rows not sent with the source: each is opened by its own address. */
+  row_runs_left?: number;
   identity?: SourceIdentity | null;
   profile?: { kinds: string[] } | null;
   times?: SourceTimes | null;

@@ -59,7 +59,8 @@ import { fmtNum } from '../../util';
 import { every } from '../../visible';
 import { useMedia } from '../reading';
 import { inFlight } from '../source/words';
-import { folderOf, fromDrop, fromList, type Picking } from '../upload/pick';
+import { useFileDrop } from '../upload/drop';
+import { folderOf, fromList, type Picking } from '../upload/pick';
 import { active, enqueue, useSending } from '../upload/sending';
 import { checkFiles, type Skipped } from './check';
 import { ConfirmDialog, MoveDialog, NameDialog, PurgeDialog, TrashDialog } from './Dialogs';
@@ -462,7 +463,6 @@ export function DrivePage() {
   // ── dragging ──
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [filesOver, setFilesOver] = useState(false);
   const takes = useCallback(
     (d: Dragging, target: Target) => {
       const c = cols.find((x) => x.id === target.collection);
@@ -495,7 +495,6 @@ export function DrivePage() {
         e.preventDefault();
         e.stopPropagation();
         setOver(null);
-        setFilesOver(false);
         if (carriesItems(e) && dragging) {
           const d = dragging;
           setDragging(null);
@@ -522,60 +521,7 @@ export function DrivePage() {
         }
       : {};
   // Files dragged in from the desktop anywhere over the page: the place open takes them unless a folder does.
-  const hereRef = useRef(here);
-  hereRef.current = here;
-  const hereKey = here ? targetKey(here) : '';
-  const uploadRef = useRef(upload);
-  uploadRef.current = upload;
-  useEffect(() => {
-    if (!canChange || !hereKey) return;
-    let depth = 0;
-    let gone = 0;
-    const enter = (e: DragEvent) => {
-      if (!carriesFiles(e)) return;
-      depth++;
-      setFilesOver(true);
-    };
-    const leaveWindow = (e: DragEvent) => {
-      if (!carriesFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setFilesOver(false);
-    };
-    const overPage = (e: DragEvent) => {
-      if (!carriesFiles(e)) return;
-      e.preventDefault();
-      // Some systems end a drag without a last "leave": the shade goes if nothing has moved for a while.
-      window.clearTimeout(gone);
-      gone = window.setTimeout(() => setFilesOver(false), 900);
-    };
-    const drop = (e: DragEvent) => {
-      if (!carriesFiles(e) || !e.dataTransfer) return;
-      e.preventDefault();
-      depth = 0;
-      setFilesOver(false);
-      const to = hereRef.current;
-      if (to) void fromDrop(e.dataTransfer).then((p) => uploadRef.current(p, to));
-    };
-    const end = () => {
-      depth = 0;
-      setFilesOver(false);
-    };
-    window.addEventListener('dragenter', enter);
-    window.addEventListener('dragleave', leaveWindow);
-    window.addEventListener('dragover', overPage);
-    window.addEventListener('drop', drop);
-    window.addEventListener('dragend', end);
-    window.addEventListener('blur', end);
-    return () => {
-      window.clearTimeout(gone);
-      window.removeEventListener('dragenter', enter);
-      window.removeEventListener('dragleave', leaveWindow);
-      window.removeEventListener('dragover', overPage);
-      window.removeEventListener('drop', drop);
-      window.removeEventListener('dragend', end);
-      window.removeEventListener('blur', end);
-    };
-  }, [canChange, hereKey]);
+  const filesOver = useFileDrop(canChange && !!here, (p) => here && void upload(p, here));
 
   // ── keyboard, over the folders and sources of the place ──
   const onKeyDown = (e: React.KeyboardEvent) => {

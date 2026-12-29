@@ -228,7 +228,7 @@ export async function proposeUntold(): Promise<number> {
            sum(s.tokens)::int as tokens
     from topics t join documents d on d.id = t.document_id join topic_evidence te on te.topic_id = t.id and te.origin <> 'context'
     join segments s on s.id = te.segment_id
-    where t.kind = 'section' and t.status = 'active' and d.current_version_id is not null
+    where t.kind = 'section' and t.status = 'active' and d.current_version_id is not null and t.space_id is null
     group by t.id, d.current_version_id having bool_and(s.kind = 'appendix')`;
   let proposed = 0;
   for (const r of rows.filter((x) => x.texts.every(onlyNamed)))

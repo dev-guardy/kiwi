@@ -4,10 +4,10 @@
  * every format that can tell where cells are, and a table beside them stays a table.
  */
 import { describe, expect, it } from 'vitest';
+import { parseDocx } from '../src/parse/docx.ts';
 import { parseHtml } from '../src/parse/html.ts';
 import { parseFile } from '../src/parse/index.ts';
 import { boxedLines, oneThingEach } from '../src/parse/table.ts';
-import { parseDocx } from '../src/parse/text.ts';
 import { makeTextPdf, makeZip } from './helpers/formats.ts';
 
 type Rule = [number, number, number, number];

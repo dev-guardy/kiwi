@@ -107,10 +107,12 @@ const FAMILY: Record<string, GroupColor> = {
   image: 'brown',
   hwp3: 'teal',
   tsv: 'pine',
+  audio: 'violet',
+  video: 'violet',
 };
 
 /** Formats whose name is not what their files are called: a picture of any kind, the old word processor files. */
-const LABEL: Record<string, string> = { image: 'img', hwp3: 'hwp' };
+const LABEL: Record<string, string> = { image: 'img', hwp3: 'hwp', audio: 'rec', video: 'vid' };
 
 /** A file, labelled with its format ('PDF', 'HWP'…). Small sizes keep the label's colour and drop its letters. */
 export function FileGlyph({ format, size = 56 }: { format: string | null | undefined; size?: number }) {

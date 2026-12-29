@@ -24,10 +24,10 @@ authors state them. It is not legal advice.
 
 | Item | Where | Licence | Why it is marked |
 | --- | --- | --- | --- |
-| jszip | server dependency (via mammoth) | MIT OR GPL-3.0-or-later | Dual licence. KiWi uses it under MIT, as [NOTICE](../NOTICE) states. |
 | Pretendard | web dependency; font files bundled into the web image | OFL-1.1 | Weak copyleft (font). The fonts may be bundled and redistributed. Modified fonts must stay under OFL and must not use the reserved name. The fonts may not be sold on their own. |
 | Geist (@fontsource-variable/geist) | web dependency; font files bundled into the web image | OFL-1.1 | Weak copyleft (font), as for Pretendard. |
 | LibreOffice (Impress, Writer, Calc) | apt packages in the server image | MPL-2.0, with parts under other open-source licences | Weak copyleft at file level. It is run as a separate program; KiWi does not link to it. Build with `--build-arg WITH_OFFICE=0` to leave it out. |
+| libheif and its `heif-convert` (libheif-examples) | apt packages in the server image, with the codecs they load (libde265, libx265, libaom) | LGPL-3.0 (libheif, libde265), MIT (the program), GPL-2.0 (x265), BSD-2-Clause (libaom) | Copyleft. Run as a separate program to open HEIC photographs; KiWi does not link to it. Leave the package out of the Dockerfile and such photographs are recorded as not readable. |
 | fonts-nanum | apt package in the server image | OFL-1.1 | Weak copyleft (font), as for Pretendard. |
 | Nanum Myeongjo | web dependency (`@fontsource/nanum-myeongjo`); font files bundled into the web image | OFL-1.1 | Weak copyleft (font), as for Pretendard. |
 | Liberation Sans 1.07.4 | font files inside the `pdfjs-dist` package, in the server image | GPL-2.0 with a font exception, and Red Hat's terms (`standard_fonts/LICENSE_LIBERATION`) | Copyleft data inside a package that is itself Apache-2.0. Used to draw PDF pages; documents made with the font are not covered by the GPL. |
@@ -51,7 +51,7 @@ look for.
 
 ### Server (`server/`, in the server image)
 
-31 packages: MIT 20, BSD-2-Clause 4, (MIT AND Zlib) 1, (MIT OR GPL-3.0-or-later) 1, Apache-2.0 1, BSD 1, ISC 1, PSF-2.0 1, Unlicense 1.
+40 packages: MIT 37, Apache-2.0 1, BSD-2-Clause 1, Unlicense 1.
 
 | Package | Licence | Note |
 | --- | --- | --- |
@@ -59,32 +59,41 @@ look for.
 | [@napi-rs/canvas](https://www.npmjs.com/package/@napi-rs/canvas) | MIT |  |
 | `@napi-rs/canvas-<platform>` | MIT |  |
 | [@rhwp/core](https://www.npmjs.com/package/@rhwp/core) | MIT |  |
-| [@xmldom/xmldom](https://www.npmjs.com/package/@xmldom/xmldom) | MIT |  |
-| [argparse](https://www.npmjs.com/package/argparse) | PSF-2.0 |  |
-| [base64-js](https://www.npmjs.com/package/base64-js) | MIT |  |
-| [core-util-is](https://www.npmjs.com/package/core-util-is) | MIT |  |
+| [@types/debug](https://www.npmjs.com/package/@types/debug) | MIT |  |
+| [@types/ms](https://www.npmjs.com/package/@types/ms) | MIT |  |
+| [character-entities](https://www.npmjs.com/package/character-entities) | MIT |  |
+| [debug](https://www.npmjs.com/package/debug) | MIT |  |
+| [decode-named-character-reference](https://www.npmjs.com/package/decode-named-character-reference) | MIT |  |
+| [dequal](https://www.npmjs.com/package/dequal) | MIT |  |
+| [devlop](https://www.npmjs.com/package/devlop) | MIT |  |
 | [dingbat-to-unicode](https://www.npmjs.com/package/dingbat-to-unicode) | BSD-2-Clause |  |
-| [duck](https://www.npmjs.com/package/duck) | BSD |  |
 | [hono](https://www.npmjs.com/package/hono) | MIT |  |
-| [immediate](https://www.npmjs.com/package/immediate) | MIT |  |
-| [inherits](https://www.npmjs.com/package/inherits) | ISC |  |
-| [isarray](https://www.npmjs.com/package/isarray) | MIT |  |
-| [jszip](https://www.npmjs.com/package/jszip) | (MIT OR GPL-3.0-or-later) | copyleft; dual: may be used under MIT |
-| [lie](https://www.npmjs.com/package/lie) | MIT |  |
-| [lop](https://www.npmjs.com/package/lop) | BSD-2-Clause |  |
-| [mammoth](https://www.npmjs.com/package/mammoth) | BSD-2-Clause |  |
-| [option](https://www.npmjs.com/package/option) | BSD-2-Clause |  |
-| [pako](https://www.npmjs.com/package/pako) | (MIT AND Zlib) |  |
+| [micromark](https://www.npmjs.com/package/micromark) | MIT |  |
+| [micromark-core-commonmark](https://www.npmjs.com/package/micromark-core-commonmark) | MIT |  |
+| [micromark-extension-gfm-footnote](https://www.npmjs.com/package/micromark-extension-gfm-footnote) | MIT |  |
+| [micromark-extension-gfm-table](https://www.npmjs.com/package/micromark-extension-gfm-table) | MIT |  |
+| [micromark-factory-destination](https://www.npmjs.com/package/micromark-factory-destination) | MIT |  |
+| [micromark-factory-label](https://www.npmjs.com/package/micromark-factory-label) | MIT |  |
+| [micromark-factory-space](https://www.npmjs.com/package/micromark-factory-space) | MIT |  |
+| [micromark-factory-title](https://www.npmjs.com/package/micromark-factory-title) | MIT |  |
+| [micromark-factory-whitespace](https://www.npmjs.com/package/micromark-factory-whitespace) | MIT |  |
+| [micromark-util-character](https://www.npmjs.com/package/micromark-util-character) | MIT |  |
+| [micromark-util-chunked](https://www.npmjs.com/package/micromark-util-chunked) | MIT |  |
+| [micromark-util-classify-character](https://www.npmjs.com/package/micromark-util-classify-character) | MIT |  |
+| [micromark-util-combine-extensions](https://www.npmjs.com/package/micromark-util-combine-extensions) | MIT |  |
+| [micromark-util-decode-numeric-character-reference](https://www.npmjs.com/package/micromark-util-decode-numeric-character-reference) | MIT |  |
+| [micromark-util-edit-map](https://www.npmjs.com/package/micromark-util-edit-map) | MIT |  |
+| [micromark-util-encode](https://www.npmjs.com/package/micromark-util-encode) | MIT |  |
+| [micromark-util-html-tag-name](https://www.npmjs.com/package/micromark-util-html-tag-name) | MIT |  |
+| [micromark-util-normalize-identifier](https://www.npmjs.com/package/micromark-util-normalize-identifier) | MIT |  |
+| [micromark-util-resolve-all](https://www.npmjs.com/package/micromark-util-resolve-all) | MIT |  |
+| [micromark-util-sanitize-uri](https://www.npmjs.com/package/micromark-util-sanitize-uri) | MIT |  |
+| [micromark-util-subtokenize](https://www.npmjs.com/package/micromark-util-subtokenize) | MIT |  |
+| [micromark-util-symbol](https://www.npmjs.com/package/micromark-util-symbol) | MIT |  |
+| [micromark-util-types](https://www.npmjs.com/package/micromark-util-types) | MIT |  |
+| [ms](https://www.npmjs.com/package/ms) | MIT |  |
 | [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) | Apache-2.0 |  |
 | [postgres](https://www.npmjs.com/package/postgres) | Unlicense |  |
-| [process-nextick-args](https://www.npmjs.com/package/process-nextick-args) | MIT |  |
-| [readable-stream](https://www.npmjs.com/package/readable-stream) | MIT |  |
-| [safe-buffer](https://www.npmjs.com/package/safe-buffer) | MIT |  |
-| [setimmediate](https://www.npmjs.com/package/setimmediate) | MIT |  |
-| [string_decoder](https://www.npmjs.com/package/string_decoder) | MIT |  |
-| [underscore](https://www.npmjs.com/package/underscore) | MIT |  |
-| [util-deprecate](https://www.npmjs.com/package/util-deprecate) | MIT |  |
-| [xmlbuilder](https://www.npmjs.com/package/xmlbuilder) | MIT |  |
 | [zod](https://www.npmjs.com/package/zod) | MIT |  |
 
 ### Web app (`web/`, bundled into the web image)
@@ -218,7 +227,7 @@ also contains its distribution's packages, each under its own licence.
 
 | Image (`docker/…`) | Built on | Added in the Dockerfile | Licences |
 | --- | --- | --- | --- |
-| `server` | `node:24-bookworm-slim` (Debian 12) | the production dependencies above; with `WITH_OFFICE=1` (the default) `libreoffice-impress`, `libreoffice-writer`, `libreoffice-calc` and `fonts-nanum` from Debian | Node.js: [MIT, with bundled components under their own licences](https://github.com/nodejs/node/blob/main/LICENSE). Image build files: [MIT](https://github.com/nodejs/docker-node/blob/main/LICENSE). LibreOffice: [MPL-2.0 and others](https://www.libreoffice.org/about-us/licenses/). Nanum fonts: [OFL-1.1](https://sources.debian.org/src/fonts-nanum/20200506-1/debian/copyright/). Debian packages: various, including GPL. |
+| `server` | `node:24-bookworm-slim` (Debian 12) | the production dependencies above; with `WITH_OFFICE=1` (the default) `libreoffice-impress`, `libreoffice-writer`, `libreoffice-calc` and `fonts-nanum` from Debian; `libheif-examples` from Debian | Node.js: [MIT, with bundled components under their own licences](https://github.com/nodejs/node/blob/main/LICENSE). Image build files: [MIT](https://github.com/nodejs/docker-node/blob/main/LICENSE). LibreOffice: [MPL-2.0 and others](https://www.libreoffice.org/about-us/licenses/). libheif: [LGPL-3.0, its programs MIT](https://github.com/strukturag/libheif/blob/master/COPYING). Nanum fonts: [OFL-1.1](https://sources.debian.org/src/fonts-nanum/20200506-1/debian/copyright/). Debian packages: various, including GPL. |
 | `web` | `node:24-bookworm-slim` to build; `nginxinc/nginx-unprivileged:stable-alpine` to serve | the built web app (static files) and `docker/web/default.conf.template` | nginx: [BSD-2-Clause](https://github.com/nginx/nginx/blob/master/LICENSE). Image build files: [Apache-2.0](https://github.com/nginxinc/docker-nginx-unprivileged/blob/main/LICENSE). Alpine packages: various, including busybox under GPL-2.0. Only the static files reach the served image, not the build stage. |
 | `postgres` | `postgres:17-alpine` | configuration only | PostgreSQL: [PostgreSQL License](https://www.postgresql.org/about/licence/). Image build files: [MIT](https://github.com/docker-library/postgres/blob/master/LICENSE). Alpine packages: various, including GPL-2.0. |
 | `opensearch` | `opensearchproject/opensearch:3.10.1` (Amazon Linux 2023) | the `analysis-nori` plugin, for Korean | OpenSearch and its plugins: [Apache-2.0](https://github.com/opensearch-project/OpenSearch/blob/main/LICENSE.txt). nori is Lucene's Korean analyser (Apache-2.0). It bundles the mecab-ko-dic 2.1.1-20180720 dictionary data ([Lucene NOTICE](https://github.com/apache/lucene/blob/main/NOTICE.txt)), which its authors publish under [Apache-2.0](https://bitbucket.org/eunjeon/mecab-ko-dic/src/master/COPYING). Image build files: [Apache-2.0](https://github.com/opensearch-project/opensearch-build/blob/main/LICENSE.txt). Amazon Linux packages: various, including GPL. |
@@ -240,6 +249,7 @@ the card again when you pin a revision.
 | Reranking | `BAAI/bge-reranker-v2-m3` (`RERANK_HF_MODEL`) | Apache-2.0 | <https://huggingface.co/BAAI/bge-reranker-v2-m3> |
 | Where the tables of a PDF page are and where their cells are (`layout`) | `docling-project/docling-layout-heron`, inside the Docling Serve image | Apache-2.0 | <https://huggingface.co/docling-project/docling-layout-heron> |
 | The rows and columns of a table (`layout`) | `docling-project/docling-models` (TableFormer), inside the Docling Serve image | CDLA-Permissive-2.0 and Apache-2.0, as its card lists them | <https://huggingface.co/docling-project/docling-models> |
+| What is said in recordings (`transcribe`, opt-in) | `deepdml/faster-whisper-large-v3-turbo-ct2`, OpenAI's `whisper-large-v3-turbo` converted for CTranslate2; fetched by hand once | MIT | <https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2> |
 | Writing and verifying pages | none: `LLM_HF_MODEL` must be set, and the `llm` profile is opt-in | that of the model you choose | — |
 
 Nothing listed is under a non-commercial or otherwise restricted model licence. A different model set
@@ -253,6 +263,7 @@ The model servers:
 | `vllm/vllm-openai` (`VLLM_VERSION`, default `latest`) | vision and writer | vLLM: [Apache-2.0](https://github.com/vllm-project/vllm/blob/main/LICENSE). Built on NVIDIA's `nvidia/cuda` images, which contain CUDA libraries under the [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html). |
 | `ghcr.io/huggingface/text-embeddings-inference` (`TEI_VERSION`, default `1.9`) | embeddings and reranking | [Apache-2.0](https://github.com/huggingface/text-embeddings-inference/blob/main/LICENSE). Built on `nvidia/cuda` images, as above. |
 | `quay.io/docling-project/docling-serve-cu128` (`DOCLING_SERVE_IMAGE`, `DOCLING_SERVE_VERSION`, default `v1.41.0`) | the layout of PDF pages | Docling Serve and Docling: [MIT](https://github.com/docling-project/docling-serve/blob/main/LICENSE). Built on a CentOS Stream 10 Python image (`quay.io/sclorg/python-314-minimal-c10s`); its PyTorch for CUDA carries NVIDIA's CUDA libraries, as above. The models above are downloaded into the image when it is built. |
+| `ghcr.io/speaches-ai/speaches` (`SPEACHES_VERSION`, default `0.8.3-cuda`; started only with `--profile transcribe`) | what is said in recordings | Speaches: [MIT](https://github.com/speaches-ai/speaches/blob/master/LICENSE), and faster-whisper, which it runs: [MIT](https://github.com/SYSTRAN/faster-whisper/blob/master/LICENSE). Built on `nvidia/cuda` images, as above, with Ubuntu's FFmpeg in it (GPL-2.0-or-later), a program of its own there; KiWi neither holds nor calls it. |
 
 The CUDA libraries in these images are not open source. The EULA allows them to be used and redistributed
 unmodified, under its conditions. The files that build `nvidia/cuda` are

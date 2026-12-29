@@ -212,7 +212,7 @@ describe.skipIf(!db)('one thing under two names', () => {
         resolve.shortenedPairs([
           { id: 'b', name: '국가정보원' },
           { id: 'a', name: '국정원' },
-          { id: 'c', name: '국방부' },
+          { id: 'c', name: '교통부' },
         ]),
       ).toEqual([['a', 'b']]);
     });

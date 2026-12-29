@@ -425,6 +425,7 @@ async function writePost(
   const grounded = await ground(reply.body, m.shown, {
     pages: m.pages.map((p) => p.title),
     taskId,
+    post: true,
     voice: agent.dispositions.voice,
   });
   // A post that lost most of what it said, or says next to nothing, is not published.
@@ -588,7 +589,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
       ? String(payload.claim ?? '')
       : `${new Date().toISOString().slice(0, 10)}: ${String(payload.claim ?? '자료가 개정되었다')}`;
   const pagesLinked = await sql<{ title: string }[]>`
-    select distinct target_text as title from links where from_article_id = ${post.article_id}`;
+    select distinct target_text as title from links where from_article_id = ${post.article_id} and not named`;
   await stopIfPaused();
   const r = prompts.social.blog.revise;
   const params = blogParams(agent.dispositions);
@@ -621,6 +622,7 @@ async function revisePost(payload: Record<string, unknown>, task: { id: string }
   const grounded = await ground(reply.body, shown, {
     pages: pagesLinked.map((p) => p.title),
     taskId: task.id,
+    post: true,
     voice: agent.dispositions.voice,
   });
   if (grounded.stats.kept < 3) {

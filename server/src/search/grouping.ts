@@ -61,6 +61,49 @@ const formsOf = (q: string): string[][] =>
     return forms.length ? [forms] : [];
   });
 
+/** A query's words as a pattern for each way they are written, the longest first; a space may stand between any two letters. */
+const patternOf = (q: string): RegExp | undefined => {
+  const forms = formsOf(q)
+    .flat()
+    .sort((a, b) => b.length - a.length)
+    .map((f) => [...f].map((ch) => ch.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s*'));
+  return forms.length ? new RegExp(forms.join('|'), 'gi') : undefined;
+};
+
+/**
+ * A snippet whose marks fall on whole words of the query. The engine marks the pieces it cut a word into, and leaves
+ * out those that are also particles ("수의계약" was marked as 수 and 계약). A word that stands in the snippet as it was
+ * asked for, some of it marked, is marked whole; marks that touch become one. Pure; HTML in, HTML out.
+ */
+export function markWhole(html: string, q: string): string {
+  const pattern = html.includes('<mark>') ? patternOf(q) : undefined;
+  if (!pattern) return html;
+  const marks: Array<[number, number]> = [];
+  let text = '';
+  for (const part of html.split(/(<\/?mark>)/)) {
+    if (part === '<mark>') marks.push([text.length, text.length]);
+    else if (part === '</mark>') marks[marks.length - 1]![1] = text.length;
+    else text += part;
+  }
+  for (const m of text.matchAll(pattern)) {
+    const [from, to] = [m.index, m.index + m[0].length];
+    if (marks.some(([a, b]) => a < to && b > from)) marks.push([from, to]);
+  }
+  const joined: Array<[number, number]> = [];
+  for (const [from, to] of marks.sort((a, b) => a[0] - b[0])) {
+    const last = joined[joined.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  let out = '';
+  let at = 0;
+  for (const [from, to] of joined) {
+    out += `${text.slice(at, from)}<mark>${text.slice(from, to)}</mark>`;
+    at = to;
+  }
+  return out + text.slice(at);
+}
+
 /** How much of a query a text holds: the share of its words that stand in it. */
 export function heldShare(q: string, text: string): number {
   const words = formsOf(q);
@@ -104,12 +147,9 @@ export function rowSaid(text: string, q: string): string | undefined {
     .map((c) => c.trim())
     // A cell that spans several columns is written once for each.
     .filter((c, i, all) => c && c !== all[i - 1]);
-  const marks = formsOf(q)
-    .flat()
-    .sort((a, b) => b.length - a.length)
-    .map((f) => [...f].map((ch) => ch.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s*'));
+  const marks = patternOf(q);
   const marked = (cell: string) =>
-    escapeHtml(cell).replace(new RegExp(marks.join('|'), 'gi'), (m) => `<mark>${m}</mark>`);
+    marks ? escapeHtml(cell).replace(marks, (m) => `<mark>${m}</mark>`) : escapeHtml(cell);
   const long = cells.join(' · ').length > ROW_CHARS;
   return cells
     .map((c) => {

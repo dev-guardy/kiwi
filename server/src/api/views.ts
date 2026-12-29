@@ -1,5 +1,5 @@
 import { asOfArticle } from '../as-of.ts';
-import { ALL_AUDIENCE_ID, canSee, fullest, nameShown, type Viewer } from '../auth/acl.ts';
+import { ALL_AUDIENCE_ID, canSee, fullest, isRestricted, nameShown, type Viewer } from '../auth/acl.ts';
 import { readableTasks, readableVersions, taskRef } from '../auth/readable.ts';
 import type { Amendment } from '../compile/amend.ts';
 import { mendTables } from '../compile/amend.ts';
@@ -7,6 +7,7 @@ import { pageClaims } from '../compile/claims.ts';
 import { type HumanRecord, locate, standing } from '../compile/human.ts';
 import { citedIds, extractLinks, markIds } from '../compile/markup.ts';
 import { otherMentions } from '../compile/mentions.ts';
+import { withNames } from '../compile/named.ts';
 import { pageKindOfTopic, seeAlsoPages } from '../compile/synthesis.ts';
 import { placeCellPictures } from '../compile/table-pictures.ts';
 import { placeEmbeds, showOnce } from '../compile/write/lines.ts';
@@ -113,6 +114,22 @@ export async function resolveNames(
   return out;
 }
 
+type NamedPage = { id: string; title: string; kind: string; name: string };
+
+/** The pages a page names without linking to them, those this reader may open, by the name's normal form. */
+async function pagesNamed(viewer: Viewer, articleId: string): Promise<Map<string, NamedPage>> {
+  const rows = await sql<(NamedPage & { required_audiences: string[]; level: number })[]>`
+    select l.target_text as name, a.id, a.title, t.kind, a.required_audiences, a.level
+    from links l join articles a on a.topic_id = l.to_topic_id join topics t on t.id = a.topic_id
+    where l.from_article_id = ${articleId} and l.named and a.status <> 'retired' and a.current_revision_id is not null
+      and a.id <> ${articleId} and ${fullest(viewer, 'a')}`;
+  return new Map(
+    rows
+      .filter((r) => canSee(viewer, r))
+      .map((r) => [normName(r.name), { id: r.id, title: r.title, kind: r.kind, name: r.name }]),
+  );
+}
+
 /** The picture of a figure segment, as the client needs it: it is fetched by the segment's id, which is what permissions are checked on. */
 const mediaOf = (s: { media_w: number | null; media_h: number | null }) =>
   s.media_w && s.media_h ? { width: s.media_w, height: s.media_h } : null;
@@ -180,6 +197,13 @@ export async function successorOf(viewer: Viewer, topicId: string): Promise<stri
  * (compile/resolve.ts, mergeConcepts) gives the page it went into, with `moved_from` saying so,
  * so that the app can show the new address.
  */
+/** The names of these audiences, but for everybody's. */
+async function readersOf(audiences: string[]): Promise<string[]> {
+  const rows = await sql<{ name: string }[]>`
+    select name from audiences where id = any(${audiences}) and id <> ${ALL_AUDIENCE_ID} order by name`;
+  return rows.map((r) => r.name);
+}
+
 export async function loadArticle(viewer: Viewer, id: string, seq?: number) {
   const page = await articleAt(viewer, id, seq);
   if (page) return { ...page, moved_from: null as string | null, moved_anchor: null as string | null };
@@ -319,6 +343,8 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
   // An older revision may have been written from sources this viewer cannot read.
   if (!r || !canSee(viewer, r)) return undefined;
   const current = r.id === a.current_revision_id;
+  // A page renamed with its source keeps its text (ingest/identity.ts, followRename): it goes by the name it has now, not the one it was written under.
+  const title = current ? a.title : r.title;
   // An agent by the name it has now (the profile the revision was written as), not the one it was written under.
   const writtenAs =
     r.author_type === 'agent'
@@ -391,7 +417,7 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
                v.id as version_id, v.version_seq, v.format,
                -- What kind of document it is, from when it applies, and how long it is: the facts a reader weighs it by.
                d.doc_type, v.effective_date::text as effective, v.page_count as pages,
-               (d.audience_id <> ${ALL_AUDIENCE_ID} or d.level > 0) as restricted,
+               (${!viewer.space}::boolean and (d.audience_id <> ${ALL_AUDIENCE_ID} or d.level > 0)) as restricted,
                (select count(*)::int from document_versions x where x.document_id = d.id and x.status = 'linked') as versions
         from documents d left join document_versions v on v.id = d.current_version_id where d.id = any(${r.evidence_document_ids}) order by d.title`
       : [],
@@ -534,7 +560,7 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
   // page the name still leads here, which is why it is kept with this one.)
   const keyed = (list: string[]) => {
     const m = new Map(list.map((n) => [normName(n), n]));
-    m.delete(normName(r.title));
+    m.delete(normName(title));
     m.delete('');
     return m;
   };
@@ -542,13 +568,14 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
   const covered = keyed(names.filter((n) => n.kind === 'concept').map((n) => n.name));
   const sought = [...new Set([...answersTo.keys(), ...covered.keys()])];
 
-  const [links, changes, titled, claims] = await Promise.all([
+  const [links, named, changes, titled, claims] = await Promise.all([
     resolveNames(
       viewer,
       extractLinks(`${r.summary}\n${r.body}`).map((l) => l.target),
       a.document_id,
       a.id,
     ),
+    current ? pagesNamed(viewer, a.id) : new Map<string, NamedPage>(),
     amendingVersions.length
       ? sql<{ id: string; version_id: string; required_audiences: string[]; level: number }[]>`
           select x.id, t.version_id, x.required_audiences, x.level from topics t join articles x on x.topic_id = t.id
@@ -573,6 +600,9 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
       : [],
     pageClaims(r.summary ?? '', r.body),
   ]);
+  // The first mention of a page of its own leads there, whether or not the writer made it a link (compile/named.ts).
+  const body = withNames(r.body, named, new Set([...links.values()].map((x) => x.id)));
+  for (const [norm, page] of named) if (!links.has(norm)) links.set(norm, page);
   const changePages = changes.filter((x) => canSee(viewer, x));
   const pagesOfTheirOwn = new Map<string, { id: string; title: string; kind: string }>();
   for (const x of titled)
@@ -598,11 +628,11 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
     topic_id: a.topic_id,
     comments,
     ...(post ? { post: { ...post, comments } } : {}),
-    title: r.title,
-    short_title: shortTitle(r.title, a.kind, a.topic_name),
+    title,
+    short_title: shortTitle(title, a.kind, a.topic_name),
     status: a.status,
     summary: r.summary,
-    body: r.body,
+    body,
     // For each citation mark, the words of the passage that support its line, and what kind of claim the line is (compile/claims.ts).
     ...claims,
     aliases: [...answersTo].filter(([norm]) => !pagesOfTheirOwn.has(norm)).map(([, name]) => name),
@@ -681,7 +711,10 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
     inlinks: a.inlinks,
     created_at: a.created_at,
     updated_at: a.updated_at,
-    restricted: !(a.required_audiences.length === 1 && a.required_audiences[0] === ALL_AUDIENCE_ID && a.level === 0),
+    // In a space everything is its members' alone: said once, of the space, and not on every page of it.
+    restricted: isRestricted(viewer, a),
+    // Who else may read it: those who are in every one of these.
+    ...(isRestricted(viewer, a) ? { readers: await readersOf(a.required_audiences) } : {}),
     fuller_id: fuller?.id ?? null,
     // Places where the documents behind this page say different things about the same matter (found by the patrol).
     // Shown only when both clauses are among this revision's own sources.
@@ -1106,7 +1139,7 @@ export async function listDocuments(viewer: Viewer, query: DocumentQuery = {}) {
         where ${among}
         order by nth limit ${size} offset ${offset}
       )
-      select d.id, d.title, d.doc_type, d.issuer, d.rule_no, (d.audience_id <> ${ALL_AUDIENCE_ID} or d.level > 0) as restricted, d.collection_id, c.name as collection,
+      select d.id, d.title, d.doc_type, d.issuer, d.rule_no, (${!viewer.space}::boolean and (d.audience_id <> ${ALL_AUDIENCE_ID} or d.level > 0)) as restricted, d.collection_id, c.name as collection,
              d.folder_id, d.filed_by, d.security, v.id as version_id, v.format, v.bytes::text as bytes,
              coalesce(v.issued_date, v.effective_date)::text as issued, v.revision_kind,
              (select count(*)::int from document_versions x where x.document_id = d.id and x.status = 'linked') as versions,
@@ -1314,6 +1347,9 @@ export async function mayRemove(viewer: Viewer, documentId: string): Promise<boo
   return !!r && r.n > 0 && r.n === r.mine;
 }
 
+/** Runs of a long sheet's rows sent with the source (segment/segmenter.ts, recordPassages): about eight hundred rows. */
+const ROW_RUNS_SHOWN = 40;
+
 /**
  * A source as a reader sees it: its facts, its readings, the pages on it, and its passages with the pages citing each.
  * `passages: false` leaves the passages out, for whoever shows only the facts: a long source's are megabytes.
@@ -1430,14 +1466,26 @@ export async function loadDocument(
             media_w: number | null;
             media_h: number | null;
             quality: string[];
+            run: boolean;
           }[]
         >`
-        select s.id, vs.ordinal, s.kind, vs.label, vs.path, s.text, vs.change, vs.page_start as page, vs.page_end, vs.page_label, s.material, m.width as media_w, m.height as media_h,
+        select s.id, vs.ordinal, s.kind, vs.key like 'rows:%' as run, vs.label, vs.path, s.text, vs.change, vs.page_start as page, vs.page_end, vs.page_label, s.material, m.width as media_w, m.height as media_h,
                coalesce(q.flags, '{}') as quality
         from version_segments vs join segments s on s.id = vs.segment_id left join media m on m.id = s.media_id
         left join passage_quality q on q.version_id = vs.version_id and q.ordinal = vs.ordinal
-        where vs.version_id = ${shown.id} order by vs.ordinal`
+        -- A register of thousands of rows is not sent whole: its first runs of rows (segment/segmenter.ts), and any other by its own address.
+        where vs.version_id = ${shown.id} and (vs.key not like 'rows:%' or vs.ordinal <= (
+          select min(r.ordinal) + ${ROW_RUNS_SHOWN - 1} from version_segments r where r.version_id = ${shown.id} and r.key like 'rows:%'))
+        order by vs.ordinal`
       : [];
+  // Asked of any source that has rows: the runs sent are counted from its first sheet's on, whatever lies between them.
+  const rowRuns = segments.filter((s) => s.run).length;
+  const [runs] =
+    rowRuns > 0
+      ? await sql<{ n: number }[]>`
+        select count(*)::int as n from version_segments where version_id = ${shown!.id} and key like 'rows:%'`
+      : [];
+  const rowRunsLeft = runs ? runs.n - rowRuns : 0;
   // Which articles cite each segment: provenance read from the source side. A page citing a passage of an earlier
   // reading of the file cites the passage it went to (ingest/successors.ts).
   const ids = segments.map((s) => s.id);
@@ -1489,7 +1537,7 @@ export async function loadDocument(
     readers: { name: d.readers, everyone: d.audience_id === ALL_AUDIENCE_ID && d.level === 0 },
     current_version_id: d.current_version_id,
     shown_version_id: shown?.id ?? null,
-    restricted: d.audience_id !== 'aud_all' || d.level > 0,
+    restricted: !viewer.space && (d.audience_id !== 'aud_all' || d.level > 0),
     can_remove: removable,
     folder_path: d.folder_path ?? [],
     filed_by: d.filed_by,
@@ -1504,6 +1552,8 @@ export async function loadDocument(
       media: mediaOf({ media_w, media_h }),
       articles: bySeg.get(s.id) ?? [],
     })),
+    // Runs of a long sheet's rows not sent here: found by search, and opened one by one (GET /api/segments/:id/context).
+    ...(rowRunsLeft > 0 ? { row_runs_left: rowRunsLeft } : {}),
     ...facts,
   };
 }
@@ -1540,10 +1590,14 @@ export async function compareVersion(viewer: Viewer, versionId: string) {
     }[]
   >`
     select s.id, vs.ordinal, vs.label, s.text, vs.change, vs.similarity, vs.prev_segment_id
-    from version_segments vs join segments s on s.id = vs.segment_id where vs.version_id = ${v.id} order by vs.ordinal`;
+    from version_segments vs join segments s on s.id = vs.segment_id
+    -- Of a long sheet's entries, those that changed: thousands that did not are not worth sending.
+    where vs.version_id = ${v.id} and (s.kind <> 'rows' or vs.change <> 'same') order by vs.ordinal`;
   const before = prev
     ? await sql<{ id: string; ordinal: number; label: string; text: string }[]>`
-        select s.id, vs.ordinal, vs.label, s.text from version_segments vs join segments s on s.id = vs.segment_id where vs.version_id = ${prev.id} order by vs.ordinal`
+        select s.id, vs.ordinal, vs.label, s.text from version_segments vs join segments s on s.id = vs.segment_id
+        where vs.version_id = ${prev.id} and (s.kind <> 'rows' or not exists (
+          select 1 from version_segments x where x.version_id = ${v.id} and x.segment_id = s.id)) order by vs.ordinal`
     : [];
   const oldById = new Map(before.map((b) => [b.id, b]));
   const matched = new Set<string>();
@@ -1849,10 +1903,10 @@ function withState<
 const READING = ['parse', 'link', 'relate', 'file', 'index_document'];
 
 /** How much of that work is under way: queued or running, and of a kind that may start now (pause.ts). */
-export async function readingNow(): Promise<number> {
+export async function readingNow(space?: string): Promise<number> {
   const kinds = runnableKinds(READING, { paused: !!(await currentPause()), writer: writerSet() });
   const [row] = await sql<{ n: number }[]>`
-    select count(*)::int as n from tasks where status in ('queued', 'running') and kind = any(${kinds})`;
+    select count(*)::int as n from tasks where status in ('queued', 'running') and kind = any(${kinds}) ${space ? sql`and scope = ${space}` : sql``}`;
   return row?.n ?? 0;
 }
 
@@ -1899,6 +1953,7 @@ export async function pipelineStatus(viewer: Viewer) {
                 else exists (select 1 from topics t where t.document_id = v.document_id)
                   or exists (select 1 from tasks k where k.kind = 'plan' and k.key = v.document_id and k.status = 'done') end as planned
     from document_versions v join collections c on c.id = v.collection_id left join documents d on d.id = v.document_id
+    where ${viewer.space ? sql`c.id = ${viewer.space.id}` : sql`c.kind = 'shared'`}
     order by v.created_at desc limit 200`;
   // Read as their files are: by their source's readers, or before they are one, by their collection's or their
   // security folder's (auth/readable.ts). The collection alone would name what was handed in to a group.

@@ -16,10 +16,14 @@ import { settleSourcePageNames } from '../ingest/identity.ts';
 import { knowledgeRound } from '../knowledge/upkeep.ts';
 import { writerModel } from '../llm/client.ts';
 import { currentPause } from '../pause.ts';
+import { queueDueRecords } from '../records/task.ts';
+import { queueDueThemes } from '../records/themes.ts';
 import { agentsRound } from '../review/sweep.ts';
 import { loadedSample } from '../sample/loaded.ts';
+import { OF_ANY_SPACE } from '../search/acl-filter.ts';
 import { connectStale } from '../search/linked.ts';
 import { os } from '../search/os.ts';
+import { fillVectors } from '../search/rebuild.ts';
 import { INDEX } from '../search/schema.ts';
 import { getSetting } from '../settings.ts';
 import { queueSocial } from '../social/clock.ts';
@@ -180,8 +184,10 @@ async function demand(taskId: string): Promise<{ created: number; attached: numb
       continue;
     }
     const [named] = await sql<{ x: number }[]>`
-      select 1 as x from article_names where norm = ${term.q_norm}
-      union all select 1 from topic_names tn join topics t on t.id = tn.topic_id where tn.norm = ${term.q_norm} and t.status = 'active' limit 1`;
+      select 1 as x from article_names an join articles a on a.id = an.article_id join topics t on t.id = a.topic_id
+      where an.norm = ${term.q_norm} and t.space_id is null
+      union all select 1 from topic_names tn join topics t on t.id = tn.topic_id
+      where tn.norm = ${term.q_norm} and t.status = 'active' and t.space_id is null limit 1`;
     if (named) {
       await decide('exists');
       continue;
@@ -193,7 +199,14 @@ async function demand(taskId: string): Promise<{ created: number; attached: numb
       const res = (await os('POST', `/${INDEX.passages}/_search`, {
         size: 80,
         _source: ['segment_id', 'document_id', 'text'],
-        query: { bool: { filter: [{ term: { type: 'segment' } }], must: [{ match_phrase: { text: term.q } }] } },
+        query: {
+          bool: {
+            filter: [{ term: { type: 'segment' } }],
+            must: [{ match_phrase: { text: term.q } }],
+            // A page asked for in the wiki is written from the wiki's sources, never from a space's (spaces/store.ts).
+            must_not: [OF_ANY_SPACE],
+          },
+        },
       })) as { hits: { hits: typeof hits } };
       hits = res.hits.hits;
     } catch (e) {
@@ -217,7 +230,7 @@ async function demand(taskId: string): Promise<{ created: number; attached: numb
       (
         await sql<{ id: string }[]>`
           select s.id from segments s join documents d on d.id = s.document_id
-          join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id where s.id = any(${ids}) and s.material`
+          join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id where s.id = any(${ids}) and s.material and d.space_id is null`
       ).map((r) => r.id),
     );
     // Only the collections the agents may draw on for pages of their own (null: every one).
@@ -492,6 +505,10 @@ export async function patrolTask(_payload: Record<string, unknown>, task: { id: 
     ['coverage', () => coverageRound()],
     // Sources whose references to one another were read by an earlier version, or never (search/linked.ts). No model is asked.
     ['connected', () => connectStale()],
+    // Sources never read for the cases they report, or by an older reading; and cases without a name to be counted by (records/).
+    ['records', async () => (await queueDueRecords()) + (await queueDueThemes())],
+    // Passages indexed while the embedding model did not answer, given their vectors (search/rebuild.ts).
+    ['vectors', () => fillVectors()],
     // Pages that rest on nothing but the titles of appendices, for a person to fold into the overview (fold.ts).
     ['untold', proposeUntold],
     ['refresh', refresh],

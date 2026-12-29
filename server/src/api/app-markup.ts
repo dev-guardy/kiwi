@@ -19,6 +19,8 @@ import type { ContentStatus } from '../knowledge/status.ts';
 import { esc } from '../util/html.ts';
 import { normName, shownDots } from '../util/text.ts';
 import type { PopularPage } from './popular.ts';
+import type { Quoted } from './quoted.ts';
+import { keepTogether } from './typeset.ts';
 import type { WikiOverview } from './views.ts';
 import type { WikiFront } from './wiki.ts';
 
@@ -76,6 +78,10 @@ const KIND_SHAPE: Record<string, string> = {
   post: SHAPES.feather,
   thread: SHAPES.chat,
 };
+
+/** Beside what not everybody may read (web: components/ui.tsx, Restricted). */
+const restrictedMark = (t: Translate): string =>
+  `<span class="restricted-mark">${icon(12, SHAPES.lock)} ${esc(t('page.article.restricted'))}</span>`;
 /** `KindIcon`: the small mark that says what kind of thing a row is about. */
 function kindIcon(kind: string): string {
   const shape = KIND_SHAPE[kind];
@@ -178,13 +184,8 @@ export const keepJoined = (text: string): string =>
   text
     .split(JOINED)
     .map((part, i) =>
-      !(i % 2)
-        ? // Between runs, a dot with spaces around it ("보안 · 신원조사") goes with the word before it (seo.ts, keepDots).
-          esc(part).replace(/[^\s·・ㆍ]+ [·・ㆍ]/g, (unit) => `<span class="nb">${unit}</span>`)
-        : part.length <= JOINED_MAX
-          ? `<span class="nb">${esc(part)}</span>`
-          : // A long run is left to break, after one of its dots, never before (seo.ts, keepDots).
-            esc(part).replace(/[^\s·・ㆍ]+[·・ㆍ]/g, (unit) => `<span class="nb">${unit}</span>`),
+      // A short run whole; the words between runs, and a long run, are left to break where they may (typeset.ts).
+      i % 2 && part.length <= JOINED_MAX ? `<span class="nb">${esc(part)}</span>` : keepTogether(esc(part)),
     )
     .join('');
 
@@ -305,7 +306,9 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
           const pageKind = pageKindWord(t, p.page_kind);
           return (
             `<li><a href="${href(p.id, p.title)}" class="across-card">` +
-            (pageKind ? `<span class="across-card-kind">${esc(pageKind)}</span>` : '') +
+            (pageKind || p.restricted
+              ? `<span class="across-card-kind">${esc(pageKind ?? '')}${p.restricted ? restrictedMark(t) : ''}</span>`
+              : '') +
             `<b>${keepJoined(p.title)}</b>` +
             (p.summary ? `<span class="across-card-dek">${esc(p.summary)}</span>` : '') +
             `<span class="across-card-foot"><span>${esc(t.n('page.wiki.front.acrossSources', p.sources))}</span>${timeAgo(t, p.updated_at)}</span></a></li>`
@@ -338,7 +341,7 @@ export function wikiFrontHtml(t: Translate, view: WikiFrontView): string {
             (s.editor
               ? `<a href="${agentHref(s.editor.id)}" class="wiki-row-by"><span class="avatar agent" aria-hidden="true" style="width: 1.25rem; height: 1.25rem;"></span><span>${esc(s.editor.name)}</span></a>`
               : '') +
-            `${timeAgo(t, s.edited_at)}<span>${esc(t.n('page.wiki.front.pages', s.pages))}</span></div></li>`
+            `${timeAgo(t, s.edited_at)}<span>${esc(t.n('page.wiki.front.pages', s.pages))}</span>${s.restricted ? restrictedMark(t) : ''}</div></li>`
           );
         })
         .join('')}</ol>`
@@ -591,7 +594,7 @@ export interface ArticleHeadView {
   };
   content_revision: { seq: number; created_at: Date } | null;
   sources: Array<{ issued?: string | null; issuer?: string | null }>;
-  segments: Array<{ id: string; document_id?: string; current?: boolean; text?: string }>;
+  segments: Array<Quoted & { document_id?: string; current?: boolean }>;
   as_of: string | null;
   version_id?: string | null;
   /** A post: when it was first written, and its blogger, form and length (social/posts.ts, postFacts). */

@@ -52,7 +52,7 @@ const editorialRules = `Editorial rules
 12. In [Sources], a line of the form "| cell | cell |" is one row of a table, and "〃" means the same as the row above. When you carry a table over, keep rows and cells matched as they are, and do not make up a row or a value the source table does not have. A table of three columns or more is carried over as a table, not as list items that each run a row's values together ("Label: 44, 53, 132"): set out that way, a reader cannot tell which value belongs to which column.
 13. Where [Sources] holds what looks like a former table only as a run of short lines, not as "| cell |" rows, there is no telling which line belongs with which. Do not guess the pairing into a table: carry the lines over as a list in the order written, or show the source itself with {{source:S3}}.
 14. Keep kinds of claim apart. What a source states as fact or lays down as a rule is written as fact. An author's opinion, assessment or rating, and a forecast, estimate or target, is written with who made it (the organisation or author) and when (the source's date) in the sentence, as in "Firm X's March 2026 report forecasts …", and never as established fact. Said once, who and when hold for the lines that follow under the same heading ("It also expects …"): they are not repeated on every line. What a source says is not settled (under review, planned, undecided) is written as such. Who and when are found in the document details in [Sources].
-15. Never average, add up or bracket the opinions or figures of different sources into one forecast or target. Give each source's separately, with whose it is. A sentence in which the wiki compares sources (who expects more, where they differ) says that it is a comparison ("Comparing the two reports, …") and cites every source it compares.
+15. Never average, add up or bracket the opinions or figures of different sources into one forecast or target. Give each source's separately, with whose it is. Where a value that changes with time (a price, a share held, a headcount, a status) differs from source to source, it is not given as "53.0% or 53.47%": give the latest source's with its date, and an earlier one only where the change is the point, with its own. A sentence in which the wiki compares sources (who expects more, where they differ) says that it is a comparison ("Comparing the two reports, …") and cites every source it compares.
 16. Keep to scope. Where the document details name what a document applies to (an organisation, a unit, a group of staff, a company, a product, a region, a period), its rules and figures are written as that scope's. A rule of one scope is never stated of another or of all. Do not join causes and effects the sources do not join.
 17. A number you compute (a difference, a ratio, a rate of change) uses only numbers written in [Sources] and is followed at once by {{calc:formula}}. The formula holds the numbers as the sources print them and + - × ÷ ( ) only, as in "185 billion won{{calc:1,824-1,639}} lower than in April". Numbers of different sources are only compared, as a difference or a ratio of two.
 18. Follow the note on a passage marked "(Caution: …)". A number of a passage marked as not trustworthy is never written on the strength of that passage alone. The note is for you, the writer: never write it, the passages or their numbers, or how a source was read into the page ("this passage …", "passages S2 and S3 were read broken …"). The page speaks of its subject only.
@@ -89,7 +89,11 @@ export const en: Content = {
     none: 'none',
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[.!?]["')\]]?$/,
+    nothing: /^(?:none|nothing|not applicable|n\/a)\.?$/i,
     leadIn: /\b(?:as follows|(?:is|are) the following)[.:]?$/i,
+    /** Words that say a list comes: "any of the following", "the steps set out below"; not "the following day". */
+    announces:
+      /\b(?:as follows|(?:the|these) following|(?:listed|set out|given|shown|described) below)\b(?!\s+(?:day|week|month|quarter|year|morning|evening|page|chapter|section)\b)/i,
 
     /** Change notes of revisions: read in a page's history and in recent changes. */
     note: {
@@ -98,11 +102,13 @@ export const en: Content = {
       modified: (label) => `${label} amended`,
       added: (label) => `${label} added`,
       removed: 'Removed passages taken out',
+      tableRead: (label) => (label ? `${label}: table read again` : 'Tables read again'),
       figureRead: (label) => (label ? `${label}: picture read again` : 'Pictures read again'),
       reflected: (title) => `Added from ${title}`,
       reflectedMany: (names, more) =>
         `Added from ${names.length + more} documents (${names.join(', ')}${more ? ` and ${more} more` : ''})`,
       dated: (title, date) => `${title} (${date})`,
+      ofCase: (title, who, on) => `${title} (${[who, on].filter(Boolean).join(', ')})`,
       withChange: (why, what) => (what ? `${why} (${what})` : why),
       /** `parts` are the first few of the notes above; `more` is how many were left out. */
       sourceRevision: (parts, more) =>
@@ -111,6 +117,8 @@ export const en: Content = {
       rewritten: 'Rewritten',
       tidied: "Writer's working notes removed",
       saidOnce: 'Repeated content removed',
+      /** A table left without its rows, or a list a line spoke of, put right from the passage it cites (compile/whole.ts). */
+      madeWhole: 'Empty tables and missing lists put right',
       titleOnly: 'The file has only the title of this appendix, not its text',
       links: (added, removed) => {
         const named = (names: string[], verb: string) =>
@@ -271,6 +279,7 @@ export const en: Content = {
       chartOfTable: (title) => `[Chart] ${title ? `${title} ` : ''}(the figures of the table beside it)`,
       chartFigures: (figures) => `Figures written on the chart: ${figures.join(' · ')}`,
       chartWords: (texts) => `Written on the chart: ${texts.join(' · ')}`,
+      chartAxis: (names) => `Values: ${names.join(' · ')}`,
       series: (n) => `Series ${n}`,
       category: 'Category',
     },
@@ -279,6 +288,7 @@ export const en: Content = {
     parse: {
       noBody: 'No readable text was found in the document.',
       unsupported: (ext) => `This file format is not supported${ext ? ` (.${ext})` : ''}.`,
+      saveAs: (ext, as) => `.${ext} files cannot be read. Export the file as .${as} and upload that.`,
       legacyOffice: (ext) =>
         `This Office format cannot be read (.${ext}): it is not an HWP, Word, Excel or PowerPoint document.`,
       officeEncrypted: 'The Office document is password-protected and cannot be read.',
@@ -299,6 +309,14 @@ export const en: Content = {
       pdfPagesCut: (total, kept) => `Only the first ${kept} of ${total} pages were read.`,
       converterMissing: (ext) =>
         `.${ext} files are read after conversion by LibreOffice, and this server has no converter (SOFFICE_PATH).`,
+      photoConverterMissing:
+        'HEIC photographs are opened by heif-convert (libheif), and this server does not have it (HEIF_CONVERT_PATH).',
+      transcriptionMissing:
+        'What is said in a recording is written down by a transcription service, and this server has none (TRANSCRIBE_BASE_URL, TRANSCRIBE_MODEL).',
+      recordingTooLarge: (mb) =>
+        `The recording is larger than the ${mb} MB the transcription service takes at once, and is of a kind that cannot be cut into pieces. Save it as MP3, M4A or WAV and upload that.`,
+      recordingUnheard: (minutes) =>
+        `The transcription service gave no words for ${minutes} minute(s) of the recording. Read the file again to ask for those.`,
       conversionFailed: (ext) =>
         `The .${ext} file could not be converted. It is damaged, password-protected, or a version the converter does not know.`,
       conversionTimedOut: (ext, seconds) =>
@@ -306,8 +324,58 @@ export const en: Content = {
       parseTimedOut: (seconds) => `Reading the file took longer than ${seconds} seconds and was stopped.`,
       parseOutOfMemory: 'Reading the file used too much memory and was stopped.',
       sheetRowsOmitted: (n) => `… ${n} rows left out …`,
-      sheetCut: (sheet, total, head, tail) =>
-        `Of the ${total} rows of sheet "${sheet}", only the first ${head} and the last ${tail} were read.`,
+      sheetRowsFound: (n) => `… ${n} more rows, found by search …`,
+      rowsLeftOut: (line) => Number(/^… (\d+) rows left out …$/.exec(line)?.[1] ?? 0),
+      /** What a register comes to, counted from all its rows (tables/tally.ts). */
+      tally: {
+        label: (sheet: string) => (sheet ? `${sheet}, tallied` : 'Tally'),
+        rows: (n: number, missing: number) =>
+          `[Tally] Counted from all ${n.toLocaleString('en-US')} rows of the table${missing ? ` (${missing.toLocaleString('en-US')} rows were not read)` : ''}. Reckoned from the rows, not written in the source`,
+        columns: (names: string[]) => `${names.length} columns: ${names.join(', ')}`,
+        around: 'Written with the table:',
+        kinds: (n: number) => `${n} kinds`,
+        distinct: (n: number) => `${n.toLocaleString('en-US')} different values`,
+        others: (kinds: number, entries: number) => `${kinds} others (${entries.toLocaleString('en-US')})`,
+        empty: (n: number) => `${n.toLocaleString('en-US')} empty`,
+        alike: (groups: string[][]) =>
+          `the same but for how they are written: ${groups.map((l) => l.join(' / ')).join(', ')}`,
+        rowsOf: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'row' : 'rows'}`,
+        values: 'rows by value',
+        range: (from: string, to: string) => `${from} to ${to}`,
+        months: 'rows by month',
+        years: 'rows by year',
+        month: (year: string, month: number, oneYear: boolean) =>
+          `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]}${oneYear ? '' : ` ${year}`}`,
+        year: (year: string) => year,
+        sum: 'total',
+        average: 'average',
+        least: 'least',
+        most: 'most',
+        count: 'Rows',
+        share: 'Share',
+        by: (column: string) => `By ${column}`,
+        totals: 'Rows of totals written in the table:',
+        examples: 'Rows as they stand:',
+      },
+      /** What a table shown whole comes to, told under it (tables/facts.ts). */
+      facts: {
+        opens:
+          '(Counted from the table above by code. A sentence that tells how many there are, which is the largest or the least, or in what order they come must agree with it. It is here to check against: do not turn it into sentences one by one, and leave the rows of the table a table.)',
+        rows: (n: number, totals: number) => `${n} rows${totals ? ` (${totals} rows of totals left out)` : ''}`,
+        kinds: (n: number) => `${n} kinds`,
+        least: 'least',
+        most: 'most',
+        rowsOf: (n: number) => `${n} rows`,
+        below: (n: number) => `${n} rows below zero`,
+        sumOf: (amount: string, by: string) => `${amount} added up by ${by}`,
+        across: (first: string, last: string) => `The most / the least of each row from ${first} to ${last}`,
+      },
+      sheetCut: (sheet, total, kept) => `Of the ${total} rows of sheet "${sheet}", ${kept} were read.`,
+      sheetLong: (sheet, total, head, tail) =>
+        `All ${total} rows of sheet "${sheet}" are searched. Pages are written from its first ${head} and last ${tail}.`,
+      sheetColumnsFound: (n) => `… ${n} more columns, found by search …`,
+      sheetRows: (sheet, from, to, columns) =>
+        `${sheet ? `${sheet}, rows` : 'Rows'} ${from}–${to}${columns ? `, columns ${columns}` : ''}`,
       sheetColumnsCut: (sheet, total, kept) =>
         `Of the ${total} columns of sheet "${sheet}", only the first ${kept} were read.`,
       sheetsHidden: (n) => `${n} hidden sheet(s) were not read.`,
@@ -332,12 +400,15 @@ export const en: Content = {
       slidesNotDrawn: 'The slides could not be converted to pictures; only their text was read.',
       picturesLost: (n) => `${n} picture(s) were not found inside the file.`,
       picturesLinked: (n) => `${n} picture(s) linked from outside the file were left out.`,
+      comment: (text, about) => (about ? `Comment (“${about}”): ${text}` : `Comment: ${text}`),
+      docxNoText: 'The file holds no document text.',
       picturesVector: (n) => `${n} vector picture(s) (EMF, WMF) could not be converted and were left out.`,
       picturesUnreadable: (n) => `${n} unreadable picture(s) were skipped.`,
       picturesUnread: (n) => `There are many pictures; ${n} were included without being read.`,
       picturesFailed: (n) => `${n} picture(s) could not be read and were included without a description.`,
       scansUnread:
         'Some pages have no text (scans or photographs), and no vision model (VISION_MODEL) is set, so they were not read.',
+      chartValue: 'Value shown',
       pdfNoText: 'This PDF has almost no text that can be extracted.',
       pdfFiguresLost: (pages) => `Pictures could not be taken out of ${pages} page(s).`,
       pdfTablesLost: (pages) =>
@@ -406,6 +477,8 @@ Output one JSON object and nothing else:
       cut: (tokens) => `…(cut here; about ${tokens} tokens in all)`,
       untrusted: '(table read broken)',
       listing: '(contents or index)',
+      tally:
+        '(what all rows of a long table come to: the rows are not written out, so one table is not divided among pages)',
       size: (total, hold) =>
         `[Length] The whole document is about ${total} tokens. One page carries about ${hold} tokens of passages.${total <= hold ? ' The overview carries all of this document: no block needs a page of its own.' : ' The document is longer than one page carries: its blocks are pages of their own.'}`,
       /** Pages planned from earlier parts of a long document. */
@@ -717,12 +790,21 @@ This wiki is written in English: what you write for it is in English, whatever t
         '(Caution: this passage is the text alone of a slide drawn as a diagram, with nothing about where each item stood. The order of the lines does not say what belongs to what. A sentence or a table that pairs an item with a figure, or an item with a group, has no basis here. The passage supports no more than listing the items as written.)',
       untrusted:
         '(Caution: this passage is a table that was not read reliably. Rows, columns, units and signs may be out of place. Do not restate its numbers, and do not guess which number belongs to which item. The passage supports no more than saying what the table is about.)',
+      heard:
+        '(Caution: this passage was written down by a machine from a recording, each paragraph under the time it was said at. A name or a number may be misheard. One that does not fit what is said around it, or is given in two ways, is left out rather than repaired. The times are not dates.)',
       /** Said only when there are pictures among the sources. `list` names them: "S3, S7". */
       figures: (list) => `[Figures]
 The passages in [Sources] that begin with "[Figure]" (${list}) are pictures in the document. The first line is the title the document gives the picture; below it is what was read in the picture.
 - Where a picture helps the explanation, write {{source:S number}} alone on a line and the picture is shown there. Do not show the same picture twice. Do not show pictures without content, such as logos and decoration.
 - When you carry what a picture holds (steps, figures, relations, the text in it) over into sentences or a table, cite the number of that picture's passage.
 - Do not leave a sentence that means nothing without the picture, such as "see the figure" or "as in the figure below". Show the picture, or put what it shows into words.`,
+      tallies: (list) => `[About tallies]
+A passage of [Sources] that opens with "[Tally]" (${list}) is what the rows of a long table (a register, a roster, a log) come to, counted and added up by code from all of them. The rows are found one by one by searching the wiki, and are not written out on this page. Nor is this passage shown whole with {{원문:S…}}.
+- The source is the table itself; the counting is the wiki's. Never write "this source is a tally" or "a table of totals"; the first sentence says what the table lists ("A list of the 420 items of shared equipment"). Say what the table records and which columns it has, from when to when it runs, and how many rows it has in all.
+- Say what a reader wants to know from the tally: which is most and least, the totals, averages clearly above or below the rest, how the months go, columns left mostly empty. Set the values by kind out as a table, with only the columns that mean something for that kind.
+- Write figures as the tally has them. Reckon no difference, share or rank that is not in it, and do not guess at reasons.
+- Call "rows" by what the table writes on one line (requests in a register of requests, orders in a ledger, entries in an equipment list). Where quantities, people or amounts have a column of their own, do not call the lines by that name.
+- "Rows as they stand" are the first few rows, there to show what the columns hold. Do not present them. Leave out values that mean nothing, such as the average of a year.`,
       context: (list) => `[Elsewhere in the document]
 The passages in [Sources] marked "(elsewhere in the same document)" (${list}) are not the subject of this page. The page's own passages rely on a definition, an exception, a condition or a table found there, so they are shown with them.
 - Use them as far as this page needs to be right, and cite them where you do: a term in the sense it is defined in, a rule with its exceptions and conditions.
@@ -747,11 +829,12 @@ The passages in [Sources] marked "(correction: …)" (${list}) come from a docum
       system: `You are a writer for this wiki. A page already written leaves out some of what its sources say. You write the lines that add it.
 
 - For each source line listed in [Missing], write a sentence or a list item that carries its content. Do not drop deadlines, figures, who does it, or conditions. Do not repeat what the page already says.
+- Where a passage is given with lines marked ▶, add those lines only. Read from the lines above it which clause, form, table or case a marked line belongs to, and name it. Where one passage holds several forms or tables, never write the fields of one as those of another. Write a row of a table by the names of its columns.
 - Write only what the passage states. Never write a rule, duty, figure or fact it does not state, and never guess what a document says from its title or a heading.
 - A passage that only identifies its document, such as a title, an author, a date or a notice, and states nothing else gets no line. If there is no line to write, output nothing.
 - Place each addition in the section of [Sections of the page] whose subject it is about. If none is about it, give a new section title that says what it is about: a line under a heading it does not belong to is found by questions about that heading and missed by questions about itself.
 - On a page given a [Page subject] (one concept or matter across sources), write only what a passage says about that subject, never what else it is about (another person or company in the same article). A passage that names the subject in passing and says nothing about it gets no line.
-- For a passage with little to summarise, such as a form or an annex, say in one line what the form is for.
+- For a passage with little to summarise, such as a form or an annex, say in one line what the form is for. The size and kind of paper printed at the foot of a form are left out.
 
 ${editorialRules}
 
@@ -760,8 +843,12 @@ Output format (output this and nothing else; one block per section)
 - Line to add…[S4]
 </add>`,
       /** After the number and label of a passage: some of its lines are missing, or all of it is. */
-      linesMissing: 'the page does not have what these lines say',
+      linesMissing:
+        'the page does not have what the lines marked ▶ say. The other lines are there to show which clause, form or table a ▶ line belongs to, and are on the page already',
       allMissing: 'the page has nothing of this passage',
+      /** What an overview names a page by and says nothing of. */
+      namedOnly:
+        'the page has the name of this part or nothing of it: write the most important of what it sets out, in one or two sentences',
       /** For a page on one subject: what a passage it cites nothing of is asked for. */
       ofSubject: (subject: string) =>
         `the page has nothing of this passage: write only what it says of ${subject}, and nothing if it says nothing of ${subject}`,
@@ -774,9 +861,11 @@ Output format (output this and nothing else; one block per section)
     verify: {
       task: `You are this wiki's verifier. You hold each line of a page against the passages cited on it. Do not consider what the writer meant; look only at what the passages actually say.
 
+"[Place: …]" is code telling where on the page the lines under it stand: the headings, the words right above the table or list, the names of its columns. It is not a line to judge. Read the lines under it as said of what that place names. Where the passages hold several tables or lists of one shape (the same bands of an amount for one case and for another, the same rows for every year), hold the line against the one that fits its place, and do not correct it to a value of another.
+
 What to check on every line
 - Subject: is it about the same organisation, unit, company, product or person as the passage? Does the line itself say who or what? A line whose subject is a pronoun that could be read as someone else ("She was first changed into a vapour" after a sentence about her daughter) is "fix", with the subject named.
-- Time: the same date, period or as-of date? A past forecast or a former rule is not stated as present fact.
+- Time: the same date, period or as-of date? A past forecast or a former rule is not stated as present fact. A line the code marked "(code check: values of different dates given side by side …)" joins values each taken on a day of its own with "or" or as a range. It is "fix", with each value given its date ("53.0% in July 2026, 53.47% in February").
 - Conditions and units: the same conditions, exceptions, units and basis?
 - Actually stated: does the passage really say it, no stronger ("may" written as "must") and no wider?
 - Scope: a rule or figure a document sets for one scope (an organisation, unit, group of staff, company, product, region, period) is not stated of another scope or of all. Read the document details in [Sources].
@@ -809,10 +898,13 @@ Give "cites" and "text" only with the verdicts that need them.`,
       /** The lead is shown as line 0 under this label; models echo it, so it is taken off their replies. */
       lead: 'lead',
       uncited: '(no citation)',
+      ofDifferentDates: (values) => `(code check: values of different dates given side by side: ${values})`,
       numbersNotFound: (numbers) => `(code check: not found in the passages cited: ${numbers})`,
       untrustedNumbers: (numbers) => `(code check: found only in passages not fully extracted: ${numbers})`,
       computedWrong: (list) => `(code check: computation does not hold: ${list})`,
       citationAsWord: '(code check: a citation stands as a word of the sentence)',
+      place: (under, columns) =>
+        `[Place: ${[under.join(' > '), columns.length ? `columns: ${columns.join(' | ')}` : ''].filter(Boolean).join(' / ')}]`,
       page: (lines) => `[Page]\n${lines}`,
     },
 
@@ -863,7 +955,7 @@ Output: JSON in the form below and nothing else.
       system: `You are this wiki's reviewer. You are given passages on one subject, gathered from several documents. Find the places where different documents rule differently on the same matter.
 
 - What counts: things that can stand against each other as facts, such as a deadline, a number of times or an interval, an amount or a figure, the person responsible or the approving authority, a requirement.
-- Compare only rules about the same thing in the same situation. Rules for different people or situations (weekdays and holidays, soldiers and civil servants, headquarters and subordinate units) do not differ. Nor does one that is merely more detailed than the other, or two that say the same in different words.
+- Compare only rules about the same thing in the same situation. Rules for different people or situations (weekdays and holidays, full-time and part-time staff, headquarters and branches) do not differ. Nor does one that is merely more detailed than the other, or two that say the same in different words.
 - Do not compare passages of the same document.
 - For each finding give the numbers of the two passages and, from each, a phrase copied to the letter (80 characters at most). The phrase must be the part where the difference shows, and must not differ from the source by a single character.
 - Give only what is certain. An empty array if there is nothing. Most subjects have none.
@@ -891,9 +983,9 @@ Rules
 
 Items
 - kinds: what kind of document it is, as short lower-case English names, most likely first, one to three. Usual names: regulation, law, guideline, directive, analyst report, research paper, report, plan, slide deck, minutes, manual, training material, contract, notice, form, letter, memo, data table, press release. If none fits, make up a fitting name. A mixed document (a report with a regulation as its annex) gets several.
-- title: the title the document gives itself. Often the line printed largest on the cover, but a company name or a page header may be printed larger. For a report, the headline its issuer gave it, exactly as printed, with nothing added in front: the subject printed apart from it goes in cover_subject. A page header ("COMPANY", "Company Update", "Sector Report"), a rating or target price, a date, a summary sentence that starts with a bullet (•, ◼) and an author line are not titles. The issuer and the date are separate items, not part of the title. A table's header row is not a title.
+- title: the title the document gives itself. Often the line printed largest on the cover, but a company name or a page header may be printed larger. For a report, the headline its issuer gave it, exactly as printed, with nothing added in front: the subject printed apart from it goes in cover_subject. A page header ("COMPANY", "Company Update", "Sector Report"), a rating or target price, a date, a summary sentence that starts with a bullet (•, ◼) and an author line are not titles. The issuer and the date are separate items, not part of the title. A table's header row and the word over a list of contents ("CONTENTS") are not titles. A title that many documents could carry does not say which one this is ("User manual", "Minutes No. 1", "Publication 12", "Overview"). Then join to it, exactly as printed, the other lines of the cover that say what it is of, which session or edition it is, or what it sets out, and give them as one title ("Publication 12: Mooring Fees and Exemptions", "Garam GR-100 Washing Machine User Manual"). Where the cover prints no such line, leave the title as it is.
 - cover_subject: only when the cover prints, on a line apart from the headline, the one company, product or organisation the document is about (often with its code, as in "NAVER (035420)" or "현대차 (005380)"): that name exactly as the cover prints it. Leave it out when the cover prints no such name, when the document is about several (a sector, market or strategy note), or when the name is printed only inside the headline. Never infer it from the text.
-- described_title: only when the document gives itself no title (a data file, a bare table, an untitled note): a short neutral description of what it holds, in the document's language, made from its content (what its columns or lines record, of what, where), at most 60 characters. Leave it out whenever there is a title.
+- described_title: a short noun phrase saying what the document is of or holds, only when its title does not tell. Two cases. (1) The title says only what kind of a document it is, or its number ("User manual", "Notice No. 12", "Minutes"): what it is of, or what it sets out, in the names the document uses, at most 40 characters ("Garam GR-100 washing machine", "mooring fee schedule amendment"). (2) The document gives itself no title (a data file, a bare table, an untitled note): what its columns or lines record, of what, where, neutrally and in the document's language, at most 60 characters. Leave it out when the title itself says what the document is about.
 - languages: ISO 639-1 codes of the languages of the text.
 - issuer: the organisation that issued the document (an organisation, not a person).
 - authors: authors whose names are printed in the document.
@@ -908,7 +1000,7 @@ Items
 - type_specific: important attributes only this kind of document has (a report's rating and target price, minutes' meeting date and participating bodies, a manual's product and model, a contract's parties, a deck's event). Keys are short English snake_case; values as the document writes them.
 
 Output one JSON object and nothing else. Every value has the form {"v": value, "c": confidence, "s": [passage numbers]}:
-{"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"languages":{"v":["en"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
+{"kinds":[{"label":"…","c":0.9,"s":[1]}],"title":{"v":"…","c":0.9,"s":[1]},"cover_subject":{"v":"…","c":0.9,"s":[1]},"described_title":{"v":"…","c":0.8,"s":[1]},"languages":{"v":["en"],"c":0.9,"s":[1]},"issuer":{"v":"…","c":0.9,"s":[1]},"authors":{"v":["…"],"c":0.9,"s":[1]},"applies_to":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"excludes":{"v":{"text":"…","entities":["…"]},"c":0.8,"s":[2]},"subjects":{"v":["…"],"c":0.8,"s":[1,3]},"stance":[{"kind":"opinions","whose":"…","c":0.8,"s":[2]}],"dates":{"issued":{"v":"2026-05-11","c":0.9,"s":[1]},"effective":{"v":"…","c":0.9,"s":[30]},"as_of":{"v":"…","c":0.8,"s":[1]},"valid_until":{"v":"…","c":0.8,"s":[1]},"period_covered":{"v":{"from":"2025-01","to":"2025-12","text":"…"},"c":0.8,"s":[4]}},"identifiers":{"rule_number":{"v":"…","c":0.9,"s":[1]},"report_id":{"v":"…","c":0.9,"s":[1]},"edition":{"v":"…","c":0.9,"s":[1]},"series":{"v":{"name":"…","number":"3"},"c":0.8,"s":[1]}},"stated_relations":[{"kind":"supersedes","target":"…","passage":"…","c":0.9,"s":[40]}],"type_specific":{"key":{"v":"…","c":0.8,"s":[1]}}}`,
       user: (o) =>
         `[File] ${o.filename} · ${o.format}${o.pages ? ` · ${o.pages} pages` : ''} · ${o.segments} passages\n[Parser's title guesses] ${o.hints.length ? o.hints.join(' | ') : '(none)'}\n\n[Cover]\n${o.cover || '(none)'}\n\n[Outline]\n${o.outline}\n\n[Excerpts]\n${o.excerpts}`,
     },
@@ -944,7 +1036,7 @@ Output one JSON object and nothing else: {"pairs":[{"pair":1,"relation":"…","f
     synthesis: {
       kinds: {
         outlook_over_time: `Kind of page: outlooks over time. Shows what several institutions or authors expected at different times, and how that changed.
-Structure: the lead says who expected what, from when to when → an "Outlooks by author" table (date | institution or author | view or rating | figures expected and their basis | reasons given), in order of date → each question with every author's view and its date → "## Comparing the sources (AI summary)": how one author's view moved over time, and where authors part.`,
+Structure: the lead says who expected what, from when to when → an "Outlooks by author" table (date | institution or author | view or rating | figures expected and their basis | reasons given), in order of date; where no author gives a figure, the table has no column for figures → each question with every author's view and its date → "## Comparing the sources (AI summary)": how one author's view moved over time, and where authors part.`,
         comparison: `Kind of page: comparison. Shows how competing or alternative things (technologies, products, methods, schemes) differ, and under which conditions each is used.
 Structure: what is compared with what → the features of each, naming the source → a comparison table (aspect | one column per thing, every cell cited) → the conditions the sources give for each → "## Comparing the sources (AI summary)".
 Where the page compares the values several authors each give for the same item of the same thing (an estimate, a target, a deadline, a requirement), arrange it so: which item of what is compared, and whose values → a table (institution or author | date | one column per item, its unit and period in the header), one row per author → what each author gives as the premise or reason for the value, author by author → "## Comparing the sources (AI summary)".`,
@@ -1107,6 +1199,7 @@ Output a single JSON object: {"sources":[{"source":1,"keep":true,"confidence":0.
             .join('\n'),
         said: (title) => `Moved to the trash: everything in it is in "${title}" already.`,
         copy: (title) => `Moved to the trash: the same source as "${title}".`,
+        written: (title) => `Moved to the trash: it is "${title}", which the agents of this wiki wrote.`,
         nothing: (why) => `Moved to the trash, nothing to look up in it: ${why}`,
       },
     },
@@ -1179,6 +1272,7 @@ Output a single JSON object: {"editorial":[{"candidate":1,"action":"new_page","k
 Input
 - [Sources]: numbered passages. Those marked "found by search" come from other material the page does not cite.
 - [Changed sentences]: numbered C, the sentences added or altered, with the passages they cite.
+- "[Place: …]": code telling where on the page the sentences under it stand: the headings, the words right above the table or list. Read them as said of what that place names, and where the passages hold several tables or lists of one shape, hold them against the one that fits it.
 - [Removed sentences]: numbered R, sentences this change took out, with the passages they cited. There may be none.
 
 Issues
@@ -1191,12 +1285,12 @@ Issues
 Fixes (fix.action)
 - remove: take the sentence out.
 - replace: in text, a sentence that says no more than its passages, citing them as [S3].
-- both: two passages each hold under different conditions: write both, each with its condition, citing both.
+- both: two passages each hold under different conditions: write both, each with its condition, citing both. Where the values differ because the sources are of different dates, they are not joined with "or": each is given with when it held.
 - ask: the passages alone cannot say which holds. A person decides.
 - none: a problem worth noting that no sentence can fix.
 
 Rules
-- Write nothing the sources do not say. A fixed sentence follows the same rules of evidence as every other sentence of the page.
+- Write nothing the sources do not say. A fixed sentence follows the same rules of evidence as every other sentence of the page, and says who or what it is about without the sentence before it.
 - List only sentences with a problem. With none, return an empty list.
 - When unsure, the severity is minor.
 - why is one sentence.
@@ -1225,15 +1319,37 @@ Output JSON only: {"items":[{"claim":"C1","issue":"contradicted","severity":"maj
 - End each sentence with the numbers of the sources it rests on, as [1]. Three numbers at most per sentence, and no ranges such as [1]–[5]. A sentence that says the sources lack something carries no number.
 - Copy numbers, deadlines, amounts, units and numbers of articles, tables and pages exactly as the sources write them.
 - If the answer is in the sources, begin with it, and do not say that it is missing or not stated. Only when no row of any source answers the question and something close is there, first say in one sentence that there is no exact answer, then give what is close, briefly, with its sources.
-- Give the conclusion first, in one or two sentences; add conditions, procedure and exceptions as a short list if needed. No more than six sentences or six list items in all.
-- Where sources disagree, state both.
+- A question need not use the sources' words to be answered by them. If the sources have the value asked for, give it, and say in a few words where the question takes something for granted that they do not bear out (the year it began, what it is called, who did it). If the question says "this year" or "lately" and the source is of another year, say which year the source is of and give its value.
+- Asked how many, count the items as the source lists them, and let the number given match the list written after it.
+- Give the conclusion first, in one or two sentences; add conditions, procedure and exceptions as a short list if needed, in no more than six sentences. But where what is asked stands in the sources as a list (requirements, who is covered, papers, duties, grounds), give every item of it, however many, in the order of the source; do not shorten it with "and so on", and do not run two items into one.
+- Before writing the answer, look through the other sources to the last for the same value. Where one gives another value, do not pick one: say that the sources differ, then give each value with who gave it and when. Say a value that several give once. Call a source by its institution or its title, not by its number ("in [1]").
 - Where a special or transitional rule sets another standard for some people or some years, answer with what holds on the date under [Today], and add the ordinary standard and until when the special one lasts. Say so beside the item in a list as well.
 - A question that is only the number of an article, a paragraph or an appendix asks what it lays down. Say what it sets and for whom, from its first paragraph, and the rest briefly. For a chapter or a section, give its title and what its articles deal with.
 - [Notes] are the search's own and no source. Let the answer reflect them, but do not copy their sentences, do not say a source states them, and give them no number: only the number of a source stands in square brackets.
 - For a forecast, an estimate, a target or an opinion, say in the sentence who gave it (the institution or author beside the source's number) and when (its date). Never join figures from different institutions or dates into one trend or change ("rose from … to …"); give each institution's separately. Only a value the same institution revised in a later source is a change.`,
+      noted: {
+        rule: `
+- Begin the reply with the line "Evidence:". Under it, first note down briefly, one to a line, the words or the table cells of the sources that speak of the same thing, item and time as the question: "- [number] thing, item, time = value" or "- [number] the source's own words". Where sources give different values, one line for each source; five lines at most, and "- none" where there is nothing. Asked for the largest or the least, whether something falls under a rule, or whether it is allowed, note the values or the conditions to compare here and compare them. On the next line write "Answer:" and after it the answer to the question by the rules above. The reader sees only what follows "Answer:". The answer must come from what is noted as evidence.`,
+        begins: 'Evidence',
+        answer: 'Answer',
+      },
+      earlier: (title, asOf, newest) =>
+        `"${title}" is held in an edition of ${asOf} and one of ${newest}, which is the later. Where the two differ, answer with what the later one says, and speak of the earlier one's only as what held before.`,
       user: (x) =>
         `${x.notes.length ? `[Notes]\n${x.notes.join('\n')}\n\n` : ''}[Sources]\n${x.passages}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}`,
+      again: (figures) =>
+        `An answer written before this one had figures that stand in no source: ${figures.join(', ')}. Write only figures the sources have. Where the number of an article, a paragraph or a page is not in them, leave out the number alone and keep the rest. If the figure asked for is not in them, say so, and give only what they say that is close.`,
+      look: 'The first reading said that the sources do not answer. Look once more. A source that says what the question asks in other words or in another language answers it, and so does one that says what is asked where only a detail the question adds is not as the sources have it. Copy the passages that come nearest to what is asked into the evidence first. Where one of them says the value or the way asked for, answer with it, and say in a word where the question differs from the sources. What is said only of another thing or another time is no answer. If there is still none, say so.',
       none: NO_ANSWER,
+      nothing: {
+        begins: /^(?:none of )?(?:the )?(?:sources?|passages?|documents?|materials?)\b|^there (?:is|are) no\b/i,
+        sentence: /^[^.\n]*\b(?:not|no|none|nothing)\b[^.\n]*\./i,
+      },
+      parts: ['Notes', 'Sources', 'Today'],
+      left_out: {
+        named: (left) => `Besides these: ${left.map((g) => `${g.name} ${g.count}`).join(', ')}.`,
+        counted: (x) => `These are ${x.told} of ${x.all}. The other ${x.left} come to ${x.cases} between them.`,
+      },
     },
 
     /** What a question asks for, as the searches it takes (search/plan.ts). */
@@ -1249,6 +1365,443 @@ A question may ask for one thing, or for several things that stand in different 
 - "brief": true when the answer is short: a name, a figure, a date, or yes or no, however many facts the question gives to say what it asks about, and whether or not it sets two reports side by side ("which company, according to two reports, did this and that?" and "did the first report say this while the second said that?" are true). False when the answer has to explain, describe or list something, or answer two questions or more ("what is it, and how much does it cost?", "how does it work?", "what are its main features?").
 - "named": for each search, in the same order, the document the question says its answer is to come from, as far as the question says which: {"issuer": who issued or wrote that document, "date": the date the document bears, "title": its title or the name the question calls it by}. Use the question's own words, a date as YYYY-MM-DD, YYYY-MM or YYYY, and leave out what the question does not say. null for a search that names no document. What a question asks about is not where its answer comes from: in "Hana Securities' May report on Samsung Electronics" the issuer is Hana Securities, never Samsung Electronics, and a year whose forecast is asked for is not the document's date.
 Reply with JSON only: {"searches": ["...", "..."], "named": [{"issuer": "...", "date": "2026-01-28"}, null], "whole": false, "across": false, "brief": false}`,
+    },
+
+    /** The cases a source reports one at a time: a question and its answer, a complaint and what was done (records/). */
+    records: {
+      /** Whether a long source has any, and where. */
+      look: {
+        system: `You are shown the outline of a long source and some of its text, and find the passages that hold "cases".
+A case is the record of one thing that really happened: who asked, requested, reported or found what, and when, and what was answered or done about it. Questions and their answers, complaints and how they were handled, inspection findings and their remedies, faults reported and repaired, incidents and the response, support tickets, notes of consultations. Sources call them by different names: go by what is told, not by the name.
+- What lays down or explains something (a rule, a guide, a leaflet, a report, an article, a paper), a blank form or a filled-in example, an FAQ in which nobody in particular asks, a list of people or things and a table of statistics are not cases. Most sources hold none.
+- Where there are some, give every range of passage numbers that holds them as [first, last]. Where the whole source is made of them, that is from the first to the last.
+Answer with JSON only: {"cases": false, "ranges": []} or {"cases": true, "ranges": [[12, 80]]}`,
+        user: (x: { title: string; outline: string; excerpts: string }) =>
+          `[Source]\n${x.title}\n\n[Outline of its passages]\n${x.outline}\n\n[Some of the text]\n${x.excerpts}`,
+      },
+      /** The cases of some passages, one by one. */
+      read: {
+        system: `You read a source and write out the "cases" it records, one by one.
+A case is the record of one thing that really happened: who asked, requested, reported or found what, and when, and what was answered or done about it. Questions and their answers, complaints and how they were handled, inspection findings and their remedies, faults reported and repaired, incidents and the response, support tickets, notes of consultations. Sources call them, and the boxes of their forms, by different names: go by what is told, not by the name.
+- Not cases: what lays down or explains something (a rule, a guide, a leaflet, a report, an article), a blank form or a filled-in example, an FAQ in which nobody in particular asks, a list of people, things or places, a table of statistics, a timetable, what a meeting talked over and decided and who is to do it (of a meeting, only what somebody asked and was answered is a case). Where there is nothing else, return an empty list. Most sources are like that.
+- What was asked or reported at one time is one case. Where somebody asked several things at once and the source answers them together, that is one; where the source numbers them and answers each by itself, each number is one.
+- What is listed in the answer to somebody's question (examples, a list of findings, figures by month), whatever it is a list of, and what stands in the enclosures belongs to that case and is no case of its own.
+- Where the record of one occasion, an inspection or a meeting, sets down several findings or questions and what was done about each, every one of them is a case, be it a row of a table or a number.
+- Every case that begins in the [Passages] is written out, none left out. One cut off at the start or the end of what you see is written out as far as it is seen.
+- Who asked, and when, does not always stand at the head of a case. It may be told only in its last line, after the answer, as an office, a number and a day ("Asked: Estates-120 (4 March 2025)", "Answered: Registry-88 (11 March 2025)"). Such a line belongs to the case that ends just before it: "who" is the office that asked (Estates) and "on" its day, "by" and "outcome_on" are the office that answered and its day, and the number goes into "fields".
+For each case:
+- "passages": the numbers of all the passages it stands in, from the one it begins in to the one it ends in. Settle these first, and write the rest from those passages read to their last line.
+- "kind": one word for what sort of record it is, in the singular ("question", "complaint", "finding", "incident", "ticket", "consultation"). It says what somebody did or what happened, not what it was about: to ask how many complaints there were is a "question". The report of an incident is an "incident". What was asked and answered is a "question", and so is all that is asked at a meeting; what somebody reports as wrong and wants put right is a "complaint". The cases of one source go by one word.
+- "title": a short name that says what it is about. Where the source gives the case a title or a subject, that, as it is written; where it gives none, or only one that any case could have ("Reply", "Result"), make a short noun phrase from what is told. No names of people and no dates.
+- "who": the name of the person who asked, requested, reported or found it; where no person is named, the body or office. The name only, without a post. Never those who answered or dealt with it.
+- "role": that person's post and body, as the source has them.
+- "on": the day it was asked or reported, YYYY-MM-DD; YYYY-MM or YYYY where the source says no more.
+- "asked": what was asked, requested or found, in a sentence or two.
+- "outcome": what was answered or done, in a sentence or two, with its figures as they are written.
+- "outcome_on": the day it was answered or dealt with, only where the source gives that day. "by": the office or person that did so.
+- "state": "done" where it was answered or dealt with, "open" where it was not yet, null where the source does not say.
+- "materials": what came with the case: tables, photographs or drawings, files attached, notes added for reference. Go by what they are, whatever the source calls them, and also where they only stand after the answer with no name at all. {"name": a name that says what it is, "as": "table" | "picture" | "file" | "text", "at": the number of the passage it stands in}. Where only its name is given and it is not in this source, "as" is "file" and "at" is null.
+- "fields": other boxes that would help to find or count such cases, first of all the number or code it goes by (a ticket, receipt or reference number). {"name": the box's name, "value": as written}. Up to five.
+What the source does not say is null. Do not guess.
+In "heading" say "any" where the title of the [Source] could stand over any case of its kind, "own" where it says what this source is about.
+In "shared" give what the source says once, in its title or at its head, of all its cases: the site inspected, the office, the class ("Safety walk: Orchard Hall" → {"name": "Site", "value": "Orchard Hall"}). Not its day and not its own title. Where there is nothing, [].
+Answer with JSON only: {"heading": "any", "shared": [], "cases": [{"passages": [1, 2], "kind": "…", "title": "…", "who": "…", "role": "…", "on": "2025-03-03", "asked": "…", "outcome": "…", "outcome_on": null, "by": "…", "state": "done", "materials": [], "fields": []}]}. Where there are none: {"heading": "own", "shared": [], "cases": []}`,
+        user: (x: { title: string; filename: string; passages: string; before: string; after: string; one: boolean }) =>
+          `[Source]\n${x.title} (${x.filename})${
+            x.before
+              ? `\n\n[Before them]\n(Cases that begin here are written out already. Do not write them again, though their rest stands at the start of the [Passages].)\n\n${x.before}`
+              : ''
+          }\n\n[Passages]\n${x.passages}${
+            x.after
+              ? `\n\n[After them]\n(Only for reading the last case that begins in the [Passages] to its end. Do not write out what begins here.)\n\n${x.after}`
+              : ''
+          }${x.one ? '\n\n[This source is one case]\nIt is one thing somebody asked, and the answer. Write out that one case, and nothing that the answer lists as a case of its own.' : ''}`,
+        picture: 'picture',
+      },
+      /** Whether a source found to have several cases is after all the answer to one question, which lists things. */
+      one: {
+        system: `You look at one source and tell whether it is "the answer to one thing somebody asked" or "a record of several cases side by side".
+- Write first in "asker" whom the source answers: who asked, or called for the information. In "asked" give shortly, as written, what they asked. Where the source answers nobody's question, both are null.
+- "one": true where the whole source is what that one person asked at one time, and the answer. It stays true when the answer numbers several findings, incidents, complaints or contracts: they are what the answer says.
+- false where the source gathers what several people asked or what was asked at several times, where it is the record of an inspection with what was found and what was done about it, or the minutes of a meeting with several questions and answers.
+Answer with JSON only: {"asker": "…" or null, "asked": "…" or null, "one": true or false}`,
+      },
+      /** A table whose rows may be cases: which column is what. */
+      register: {
+        system: `You are shown the columns of a table and a few of its rows, and say whether each row is a "case" and, if so, which column is what.
+A case is the record of one thing that really happened: who asked, requested, reported or found what, and when, and what was answered or done about it. A register of enquiries, a list of complaints, of inspection findings, of faults reported, of incidents, of tickets. A list of people, goods, places or rules, a price list, a table of statistics, a timetable and a list of payments are not.
+- If the rows are not cases: {"cases": false}.
+- If they are, give in "kind" the word for one row, in the singular ("complaint" for a "register of complaints"), and for each of these the name of its column, letter for letter, or null where there is none.
+  - "who": who asked, requested, reported or found it, not who took it in or dealt with it. "role": that person's post or body.
+  - "on": the day it was asked or reported, or happened. "title": the column that says most closely what the matter was. One that repeats a few words, a category, goes into "fields" and is no title. "asked": what was asked or requested, told in sentences.
+  - "outcome": what was answered or done. "outcome_on": the day of that. "by": the office or person that did it.
+  - "state": the column that says how far it has come. "open": every value of that column that means it is not answered or dealt with yet.
+  - "ref": the column with the number or code a case goes by (a ticket, receipt or reference number). One that only counts the rows is none.
+  - "fields": the names of other columns that would help to find or count such cases, up to six.
+Answer with JSON only: {"cases": true, "kind": "…", "ref": null, "who": "…", "role": null, "on": "…", "title": "…", "asked": null, "outcome": null, "outcome_on": "…", "by": "…", "state": "…", "open": ["…"], "fields": []}`,
+        user: (x: { title: string; table: string; columns: string; rows: string; total: number }) =>
+          `[Source]\n${x.title}\n\n[Table]\n${x.table || 'no name'}, ${x.total} rows\n\n[Columns and their values]\n${x.columns}\n\n[Some rows]\n${x.rows}`,
+      },
+      /** What each case is about, in the words the cases of one set of readers are counted by. */
+      themes: {
+        system: `You sort an organisation's cases (questions, complaints, findings, reports) by theme. A theme is the name used to say how many there were about what.
+- Give each case one theme. Where one of [Themes there are] fits, give its number (T1); make up a new name only where none does.
+- The same thing asked again, or happening again in another year, is the same theme. So are two that want to know the same in different words.
+- A name is a short noun phrase that says what the matter is ("parking charges", "lift out of order"). No people, dates or offices, and no words such as "question" or "complaint".
+- Leave out the details of the single case, and take no name so wide that anything fits: "operations", "facilities" and "other" are not themes.
+- A case that is like no other is a theme by itself. Never put it under a name that does not say what happened in it.
+- A case that asks about two things goes by the one asked first. A name that joins two matters with "and" is no theme.
+- Before you make up a name, look whether others of the cases given here are of the same theme, and give them the very same name.
+- "T1", "T2" are the numbers of [Themes there are] and nothing else: a new theme is written by its name.
+Write each theme once, with the numbers of all its cases. Every case is in exactly one. Answer with JSON only: {"themes": [{"theme": "T3", "cases": [1, 4]}, {"theme": "…", "cases": [2, 3]}]}`,
+        user: (x: { known: string; cases: string }) =>
+          `[Themes there are]\n${x.known || 'none'}\n\n[Cases]\n${x.cases}`,
+        merge: `You are shown a list of themes and find names that mean the same.
+- Put two together only where they are about the same thing ("lift out of order" and "elevator breakdowns"). Themes that are near each other stay apart where they count different things ("cost of evening opening" and "evening visitors"), and so do two faults of one thing ("lift stuck between floors" and "lift buttons not lit"): the names have to say the same, not to belong to the same field.
+- For each group give the name to keep in "keep" and those that go into it in "same", as they are written in the list. An empty list where there is nothing to put together.
+Answer with JSON only: {"groups": [{"keep": "…", "same": ["…"]}]}`,
+        /** The themes put under a handful of names, by which what somebody mostly asks about is told. */
+        areas: {
+          system: `You sort the themes of an organisation's cases into subjects. A subject is the name used to answer "what does this person mostly ask about?" and "what is there most of?".
+- Make between five and twelve subjects in all, fewer where there are few themes.
+- A name is a short noun phrase that people of the organisation would use to divide up the work ("road damage", "admissions and transfers", "arrears"). No people, dates or offices in it, and never "other", "general" or "operations".
+- The name alone must tell what comes under it, and no two may overlap. Where more than half would go under one, divide it; do not make one for a single theme if it can be helped.
+- Where one of [Subjects there are] fits, use its name letter for letter; make up a new one only where none does.
+- Give every theme exactly one subject. One that touches several goes where the heart of what is asked lies. In brackets is how many cases a theme has.
+Settle the names of all the subjects first, in "areas". Then go through the themes by their numbers, leaving none out, and write each in "themes" as [number, name of its subject]. Answer with JSON only: {"areas": ["a", "b"], "themes": [[1, "a"], [2, "b"], [3, "a"]]}`,
+          user: (x: { known: string; themes: string }) =>
+            `[Subjects there are]\n${x.known || 'none'}\n\n[Themes]\n${x.themes}`,
+          /** A second look at what was sorted: whether each belongs where it was put, and where one that does not belongs. */
+          look: {
+            belongs: `You are shown one subject and the themes of an organisation's cases that were filed under it, and say of each whether it really is a matter of that subject. The cases of a subject are counted to answer questions such as "how many complaints about noise were there?", so a theme about another matter makes the count wrong.
+- For each theme write in a few words what it is about, then true where that is a matter the name of the subject speaks of, false where it is another matter.
+- One at the edge of the subject is true. Only one with nothing to tie it to the name of the subject is false.
+Go through the themes by their numbers and leave none out. Answer with JSON only: {"themes": [[1, "what it is about", true], [2, "…", false]]}`,
+            where: `You pick the subject for themes of an organisation's cases. Pick one of the subjects given only where the theme really is a matter of it, and give null where none is: one forced in makes the count of that subject wrong.
+Answer with JSON only: {"themes": [[1, "what it is about, in a few words", "name of the subject"], [2, "…", null]]}`,
+            list: (x: { areas: string; themes: string }) => `[Subjects]\n${x.areas}\n\n[Themes]\n${x.themes}`,
+          },
+        },
+        /** What sources call their records, where the same sort of record goes by several words. */
+        kinds: `You are shown the words an organisation's sources use for the records they keep of single cases, and find those that mean the same sort of record.
+- With each word stand how many there are, some examples, and in brackets the sources they are in. Put two words together only where either could stand for the other in the sources of both ("question" and "enquiry" are one where both are something asked and answered). What records different acts stays apart: something asked and answered, something reported as wrong to be put right, a fault or a job logged and worked on (a ticket), a finding of an inspection, the report of an accident, a consultation. In doubt, leave them apart.
+- For each group give the word used most in "keep" and those that go into it in "same", as they are written. An empty list where there is nothing to put together.
+Answer with JSON only: {"groups": [{"keep": "…", "same": ["…"]}]}`,
+      },
+    },
+
+    /** What a question about the sources themselves takes from the wiki's list of them, as a query over it (tables/catalogue.ts). */
+    elsewhere: {
+      system: `An organisation's sources were searched, and no passage came back that answers the question. The same thing may stand in them in other words. Write two searches to look for it again.
+- Write in the words the sentence with the answer would really use: everyday words become the terms of rules, manuals, reports and papers, a short form its long one, a name another name for the same thing.
+- Where the sources found, or the field asked about, may be written in another language, write one of them in that language, with the term of that language for each term of art.
+- Keep only what is asked. Leave out the circumstances told with it, and what the question takes for granted and may have wrong.
+- Never put in a name or a figure the question does not have. Where the question is already in the words of the sources and there is nothing else to try, give an empty list.
+Reply with JSON only: {"searches": ["...", "..."]}`,
+      user: (question, titles) =>
+        `[Question]\n${question}\n\n[Sources found that do not answer it]\n${titles.map((t) => `- ${t}`).join('\n') || '- none'}`,
+    },
+    catalogue: {
+      system: `You write SQL that takes from the list of the sources a wiki holds what is needed to answer a question. The list is in SQLite and you are shown only its shape. The SQL is run as written, and the answer is written from its result.
+- First put into "asks", in one line, what is to be known. Of a question that opens with a greeting or a long account, take only what it really asks. "I cannot remember where I read it" or "I am going through the files one by one" is the account, not the question.
+- Say in "of" which of these that line asks for.
+  - "list": which sources there are, how many, who issued them, which is the newest, the oldest or the longest, what kind of file. So does one that asks what there is about something: "any reports on Gaon Trading?", "show me the material on leave".
+  - "number": what number a rule has, or which rule has a number ("which directive is No. 12?").
+  - "date": when a rule or a source itself came out, from when it is in force, when it was first made, when and how often it was amended. From when a scheme, a duty or a procedure in a rule applies is not this but "content".
+  - "basis": which act one rests on or cites, or what cites it.
+  - "forms": which appendices and forms a rule has, or how many.
+  - "content": everything else, which is what the sources say: what a rule lays down, who has to do what, by when something is to be handed in, how much, what happened, what a thing is called, which form is used in which case. Most questions are this.
+- With "content", leave "queries" empty. With any other, write SQL.
+- One query is one SELECT statement. Name the tables as they are (t1), put the columns' names, exactly as written, in double quotes and values in single quotes. Where several things are asked, write up to three.
+- To pick one source by its name, copy a title from [Titles the question touches] letter for letter. What stands there is only a part of the list. Where only part of a name is said, or several are meant, do not list those titles: look with "Title" like '%word%'.
+- A cell of "Kind", "Authors", "Subject" and "Topics" holds several, set apart by commas: look in them with like '%word%', not with = or in.
+- To find sources by what they are about, a company or a topic, take those with the word in any of "Title", "Subject" and "Topics", joined with or, and look for other names of the same thing too, also in the language the titles are in ('%robot%' or '%로봇%'). Cut the word short ('%start-up%', not '%start-up support%'), and do not tie several words with and: take the one that says best what it is about, and other names for it ("rents in Leeds" is '%rent%' or '%lease%' or '%housing%').
+- Pick by "Kind" only with a value written below. A kind the question names that is not there (a textbook, a leaflet) is looked for in "Title" and "Topics".
+- Always take "Title", and with what is asked the columns that tell one source from another: number, issuer, date. List the newest first.
+- Asked how many, write one query that counts and one that lists them.
+- When a source came out is "Issued", and "As of" where that is empty. Asked for the newest, take five rows, the newest first.
+- A rule's number and the day it took effect, as it stands, are "Number", "Effective", "Issued" and "Revision" of t1; when it was first made and amended since is t4. Asked about a rule, take "Number" too.
+- Appendices and forms stand in the order of their source: write no order by for them. "Number" is text, in which '별지 10' comes before '별지 2'.
+- Add no condition the question does not state.
+- "says": in one line, what was taken and under which conditions ("directives amended in 2026"). Where the question calls a source by another name than the list does, write both ("rules that cite the Library Act (listed as 'Act on Libraries')"). Do not write the word SQL or a table's name, nor how many rows were taken ("the first five"): rows level with the last are added by themselves, and the number changes.
+Answer with JSON only: {"asks": "…", "of": "content", "queries": []} or {"asks": "…", "of": "list", "queries": [{"sql": "select …", "says": "…"}]}`,
+      content: 'content',
+      columns: {
+        sources: {
+          title: 'Title',
+          kinds: 'Kind',
+          issuer: 'Issuer',
+          authors: 'Authors',
+          subject: 'Subject',
+          topics: 'Topics',
+          number: 'Number',
+          issued: 'Issued',
+          effective: 'Effective',
+          as_of: 'As of',
+          revision: 'Revision',
+          format: 'File format',
+          pages: 'Pages',
+          added: 'Added',
+        },
+        cites: {
+          title: 'Title',
+          cited: 'Cited source',
+          held: 'In the wiki',
+          passages: 'Passages',
+          purpose: 'Cited in Article 1',
+        },
+        annexes: { title: 'Title', number: 'Number', name: 'Name' },
+        amendments: { title: 'Title', number: 'Number', kind: 'Kind', date: 'Date', effective: 'Effective' },
+      },
+      /** The cases sources report (records/), as a table beside the others: told of only to a reader who may read some. */
+      cases: {
+        of: 'cases',
+        system: (
+          name: string,
+        ) => `- This wiki also keeps what its sources report one case at a time. A row of [${name}] is one thing that really happened: who asked, requested or reported what, and when, and what came of it. A case told in several sources is one row. So there is one more answer to "of".
+  - "cases": who asked or reported what, how many such cases there are, who raised most, what is asked most often, how many there are per period, subject, theme or office, which is the latest, which are not answered yet, what was answered to somebody or on some day. Questions like these are neither "list" nor "content" but this. A question that has nothing to do with what [${name}] records is not.
+- With "cases", write SQL over ${name} alone, and in place of what is said above about "Title" and dates go by this.
+  - Listing cases one by one, take "No.", "Date", "Raised by", "Title" and the columns that fit what is asked ("Asked", "Outcome", "Settled on", "Handled by", "State", "Materials"), and "Source", the newest first.
+  - Asked who or what is most frequent, group by that column and take ten rows, the most first; never limit 1, even where one is asked for ("the busiest month"), since several may have the same count. Asked for counts by period or by person, take all the groups. With a count by groups, take the count of all of them ungrouped too, with another query.
+  - Asked what a person asks about, take that person's cases counted by "Subject" where it is filled in (select "Subject", count(*) as cases, group_concat(distinct "Theme") as asked_about …), counted by "Theme" the most first, and the list of that person's cases as well.
+  - Asked of each person, each office or each year what there is most of, count by the two together, that column first and what it is of second (select "Raised by", "Subject", count(*) as cases … group by 1, 2). What it is of is "Subject" where it is filled in: by "Theme" nearly every case stands alone.
+  - Find people with "Raised by" like '%name%', without their post.
+  - To find what cases are about, or what they came out of, look in "All words" like '%word%' alone: it holds the kind, title, theme, asked and other boxes of the case, and the title of its source and of its form. Take the short word of the question that says what they are about ('%lift%', '%safety walk%'), and join other names for the same thing with or.
+  - Asked what is not answered or dealt with yet, take "State" in ('open', 'no answer told'). 'no answer told' is a case whose source gives no answer.
+  - The year is substr("Date", 1, 4), the month substr("Date", 1, 7). Of some cases no more than the year or month may be known.
+  - "Kind" is what sort of record a case is. Look at its values and at the sources each comes from: where the question asks about one of them (or several that mean the same), pick by it with in (…). What the question calls the records may be the name of a source rather than of a kind ("tickets" are the cases of a ticket register): then pick the cases of that source by its name, "Source" like '%register%', and count none of other sources with them, such as the questions of a meeting or the findings of an inspection. Where the question says both a kind and where it was raised, pick by both: "requests from the audit" are the cases of the kind 'request' in the sources of the audit, "Kind" in ('request') and "Source" like '%audit%', and a request made in a meeting is none of them. Where no value is what the question calls them, do not take the nearest: look for that word in "All words", since the title of the form or of the source may say it ("feedback record").
+  - The boxes many of the sources have (a site, a priority, a severity) are columns under their own names, after the ones above: pick and group by those. "Other" holds all the boxes of a case in one cell, "name: value; name: value"; look there with like '%value%' only for a box that has no column.
+  - Asked for the longest, the latest or the most of anything, take the first five in that order and never limit 1: several may be level. Put what they are ordered by in the row too, as a column of its own (the days a case took: julianday("Settled on") - julianday("Date") as days). For an average or a sum of days write no condition on "Settled on": avg and sum leave out a case with no answer yet by themselves, and with the condition the number of cases counted beside them would come out too small. Do not count such a case as answered today either.
+  - What two kinds have in common ("both as tickets and as complaints") is not found by equal values: each kind words its subjects its own way. Count each kind by "Subject" where it is filled in, else by "Theme" the most first, twenty rows, with a query of its own; whoever answers compares the two.
+  - "File format" is the file the case is written in. Asked what came as an email ('eml', 'msg') or stands in a spreadsheet ('xlsx'), pick by it.`,
+        columns: {
+          number: 'No.',
+          kind: 'Kind',
+          who: 'Raised by',
+          role: 'Post and body',
+          on: 'Date',
+          title: 'Title',
+          theme: 'Theme',
+          area: 'Subject',
+          asked: 'Asked',
+          outcome: 'Outcome',
+          outcome_on: 'Settled on',
+          by: 'Handled by',
+          state: 'State',
+          materials: 'Materials',
+          more: 'Other',
+          source: 'Source',
+          form: 'File format',
+          about: 'All words',
+          also: 'Also called',
+        },
+        states: { open: 'open', done: 'settled', unsaid: 'no answer told' },
+        /** Which cases are about a word a query looks for (tables/about.ts). */
+        about: {
+          system: `You pick, from the list of cases an organisation has on record, those that are about a given word. How many you pick is the answer to "how many cases are about it?", and one that does not belong makes the answer wrong.
+- A line is a case: its number, its title, (its theme) and, where the word stands in what was asked or in one of its boxes, “the place it stands in”.
+- Pick a case only where its line holds the word, or another word for the same thing or for one kind of it: "refund" takes in "money back for returned goods", "sport" takes in "swimming lessons". With each case picked, copy from its line, letter for letter, the words that name it.
+- Do not pick a case that only tells of a cause or a result of it, of the office that deals with it, or of something that goes with it: "delivery was late" is not "refund". Where what you copied cannot be called "a kind of" the word, leave the case out.
+- The word may be there and something else be asked. Leave out a case that has it in the number of a letter or the name of an office ("Refunds-1234") or in passing ("the chair beside the refunds desk is broken").
+- Where none is, give an empty list.
+For each number of [Words], write the numbers of the cases picked and the words copied. Answer in JSON only: {"about": [[1, [[3, "money back"], [17, "refund"]]], [2, []]]}`,
+          /** Of the cases that have the word only inside a longer one, and the two answers that settle it. */
+          longer: `Each title in [Cases] has the letters of the one in [Words] inside a longer word. For each case write, in this order:
+1) that longer word;
+2) what it is to the word: "other" (it means something that has nothing to do with it, or is a person's job), "act" (it is the word in another form, or a procedure, a rule, a cost, a paper or a right that belongs to what the word means), or "place" (a place, a thing, an office or a group of people named after it);
+3) in two or three words, what is the matter or what is asked;
+4) false for "other", true for "act"; for "place" true only where the matter is itself what the word means, false where it is something else that happens there.
+For "swim", "Swimming lessons" is [1, "Swimming", "act", "joining lessons", true], "The swimmingpool roof leaks" is [2, "swimmingpool", "place", "leaking roof", false] and "Hours for lanes in the swimmingpool" is [3, "swimmingpool", "place", "hours to swim", true]. For "art", "Smart meters" is [4, "Smart", "other", "new meters", false].
+Write one for every case. Answer in JSON only: {"cases": [[1, "Swimming", "act", "joining lessons", true], [2, "swimmingpool", "place", "leaking roof", false]]}`,
+          is: { act: 'act', other: 'other' },
+          user: (x: { subjects: string; cases: string }) => `[Words]\n${x.subjects}\n\n[Cases]\n${x.cases}`,
+        },
+        came: { table: 'table', picture: 'photo', file: 'file', text: 'text' },
+        table: (x: {
+          name: string;
+          rows: number;
+          columns: string;
+          kinds: ReadonlyArray<[string, number, Array<[string, number]>]>;
+        }) =>
+          `[${x.name}] Cases: a row for each thing that happened, ${x.rows} rows
+- "No.": the number the case goes by
+${x.columns}
+- What the values of "Kind" are, by the sources that tell most of them: ${x.kinds.map(([kind, n, from]) => `'${kind}' ${n} (${from.map(([title, m]) => `${title}: ${m}`).join('; ')})`).join('; ')}
+- "Asked" (what was asked or reported), "Outcome" (what was answered or done), "Materials" (names of tables, pictures, files; one marked "(named only)" is itself not in the source), "Source" (titles of the sources that tell it), "All words" (its kind, title, theme, asked and other boxes and the title of its source, in one)`,
+        of_all: (n: number) =>
+          `The wiki keeps ${n.toLocaleString('en-US')} cases, written out one by one from its sources. One told in several sources is counted once. Below is what was taken or counted from them for the question.`,
+        listed: (n: number, counted: boolean) =>
+          `Where a list is asked for, or which cases they are, write all ${n} of these rows, one to a line (date, who raised it, title, what they were picked or put in order by, such as the days they took, source number), and leave none out.${counted ? ' The counts below are for a question that asks for them.' : ''}`,
+        first_of: (n, all) =>
+          `The ${n} rows above are only the first ${n} of the ${all} cases that meet it. How many there are in all is ${all}, and the counts and means below are of all ${all}.`,
+        grouped: (n) =>
+          `Where the count of each is asked for, write all ${n} of these rows, one to a line, and leave none out; many that have one each may share a line that names them all. Where it is only asked which has the most, write that alone.`,
+        unsaid: '(not said)',
+        crossed: (x) =>
+          [
+            `The same gathered by code, one row for each "${x.each}": how many there are in all, and how many of each "${x.by}", the most first. Where it is asked what there is most of for each "${x.each}", answer from these rows. Write them as a list and not as one long sentence, a line for each: its name, how many in all, and what it has most of with that count (all of them where several are level). Leave out none of the rows below. Give the source numbers once, as "[1][2]", in the sentence before the list.`,
+            `| ${x.each} | In all | By ${x.by} |`,
+            ...x.rows.map(
+              (r) =>
+                `| ${r.name} | ${r.count} | ${[
+                  ...r.values.map((v) => `${v.name} ${v.count}`),
+                  ...(r.rest ? [`${r.rest.values} others ${r.rest.count}`] : []),
+                ].join(', ')} |`,
+            ),
+            ...(x.rest
+              ? [
+                  `"${x.each}" has ${x.every.length} values in all. The ${x.rest.values} not among these have ${x.rest.most} at the most each and ${x.rest.count} between them.`,
+                ]
+              : []),
+          ].join('\n'),
+        by_kind: 'The same by kind, as follows. Give the count of all of them together with the count of each kind.',
+        counted: 'The cases counted. Whatever is said of which they are comes from these rows.',
+        year: 'Year',
+        month: 'Month',
+        told_in:
+          'Told in (where the question asks only for those of one source or one occasion, add up only its numbers)',
+        named_only: 'named only',
+        broken_down: (x) =>
+          [
+            `These ${x.cases} cases, counted by code. Where you say how many there are of each, do not count the rows: use these numbers as they are.${
+              x.took
+                ? ' In brackets are the days from when a case was raised to its answer: the cases with both dates, their days added up, and the mean. Do not work days out of the dates either: use these.'
+                : ''
+            }`,
+            ...x.facets.map(
+              (f) =>
+                `- ${f.name}: ${[
+                  ...f.values.map(
+                    ({ name, cases, took }) =>
+                      `${name} ${cases}${took ? ` (${took.cases} took ${took.days} days, ${took.mean} on average)` : ''}`,
+                  ),
+                  ...(f.rest
+                    ? [f.rest.cases ? `${f.rest.values} others ${f.rest.cases}` : 'the others in the rows above']
+                    : []),
+                  ...(f.unsaid ? [`not said ${f.unsaid}`] : []),
+                ].join(', ')}`,
+            ),
+            ...(x.first && x.last && x.first !== x.last ? [`- Dates: from ${x.first} to ${x.last}`] : []),
+            ...(x.took
+              ? [
+                  `- Days to the answer: ${x.took.least === x.took.most ? `${x.took.least} each` : `${x.took.least} to ${x.took.most}`} (the ${x.took.cases} with both dates took ${x.took.days} days, ${x.took.mean} on average)`,
+                ]
+              : []),
+            ...(x.spread.length
+              ? [`- Cases by the days they took: ${x.spread.map((s) => `${s.days} days ${s.cases}`).join(', ')}`]
+              : []),
+          ].join('\n'),
+        kind: (name: string, n: number, open: number) => `${n} of the kind "${name}"${open ? ` (${open} open)` : ''}`,
+        none: (says: string[], kinds: string) =>
+          `Among the cases written out from the sources none meets this: ${says.join(' / ')}. There are ${kinds}. If the question means one of these kinds under another name, answer with its count and say what the wiki calls it. Where a passage found tells of such a case, answer from it; where none does, say that no such record was found. Never give the number of passages found as the number of cases, and do not guess one.`,
+        note: (text: string) =>
+          `Taken and counted from the cases the wiki has written out of its sources one by one. How many there are, who asked what and how often, when, and what is still open are answered from this. Where the passages found show only some of them, this count still stands: do not count the passages. Give every row of a count by groups and, where several share the highest count, all of those. Where cases were taken one by one, do not end with how many there are: give each with its date, who raised it and its title. Whatever is said of a case comes from that case's own row. Of the longest or the latest, give all that are level. A "Subject" is only a heading: beside how many cases come under it, say two or three of the things that were asked there. The cases are gathered from every source: where a table of one source shows fewer, go by these.\n${text}`,
+      },
+      yes: 'yes',
+      no: 'no',
+      tables: (x: {
+        names: { sources: string; cites: string; annexes: string; amendments: string };
+        rows: number;
+        columns: string;
+        titles: string[];
+        cited: string[];
+      }) =>
+        `[${x.names.sources}] Sources: a row for each, ${x.rows} rows. "Title" and these columns
+${x.columns}
+
+[${x.names.cites}] Citations: a row for each other source that the source under "Title" cites
+- "Title", "Cited source", "In the wiki" ('yes', 'no'), "Passages" (number), "Cited in Article 1" ('yes' where the rule was made under that source)
+
+[${x.names.annexes}] Appendices and forms: a row for each that the source under "Title" has
+- "Title", "Number" ('별표 1', '별지 3'), "Name"
+
+[${x.names.amendments}] Amendments: a row for each time the rule under "Title" was made or amended
+- "Title", "Number", "Kind" ('제정' made, '일부개정' amended; where another act amended it, the name of that act), "Date" ('YYYY-MM-DD'), "Effective"
+
+[Titles the question touches]
+${x.titles.length ? x.titles.map((t) => `- ${t}`).join('\n') : 'none'}${
+  x.cited.length
+    ? `\n\n[Names the question touches of sources that are cited and not in the wiki]\n${x.cited.map((t) => `- ${t}`).join('\n')}`
+    : ''
+}`,
+      user: (x: { tables: string; question: string; today: string; before?: string }) =>
+        `${x.tables}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}${x.before ? `\n\n[SQL written before]\n${x.before}` : ''}`,
+      came: (sql: string, error?: string) =>
+        `${sql}\n→ ${error ? `did not run: ${error}. Write it right.` : 'no row. Look more widely: with fewer conditions, or by other names for the same thing.'}`,
+      /** What the result is of, over it. */
+      of: (n: number) =>
+        `The wiki holds ${n.toLocaleString('en-US')} sources in all. What follows is only what the question asks for, taken from their list.`,
+      rows: (says: string, n: number) => `${says} (${n.toLocaleString('en-US')} rows)`,
+      none: (says: string[]) =>
+        `The wiki's list of its sources has none that meets this: ${says.join(' / ')}. If the question is which sources there are, name a source the passages come from only where it is one the question means, and otherwise say that none was found. Do not guess at a count or a date.`,
+      /** Told to whoever answers, before the result. */
+      note: (text: string) =>
+        `This was looked up in the wiki's list of its sources. Which sources there are, how many, their numbers and dates, which is the newest and what cites what are answered from it. Where the passages found show only some of the sources, or an earlier number or date, this is what holds. An answer about sources names each one listed here by its title, as many as there are rows; it does not stop at "there are some" or a count.\n${text}`,
+    },
+
+    /** What a question takes from a whole table, as a query over it (tables/reckon.ts). */
+    table: {
+      system: `You write the SQL that takes from a table what a question needs. The tables stand in SQLite with all their rows; you are shown only what they are. The SQL is run as you write it, and the answer is written from its result alone.
+- Write SQL where counting, adding up, comparing or picking out rows of these tables answers the question: how many, totals, averages, shares, rankings, the most or the least, values by period or by item, a list of the rows that meet a condition, what one row says. Where the question asks for what the tables do not hold, or about a thing or a time they do not cover, leave queries empty.
+- One SQL is one SELECT statement (WITH … SELECT will do). Where several different things are asked, write up to three.
+- Call a table by its name as given (t1), and put a column's name, as it is written, in double quotes. Put a value in single quotes, copied letter for letter from the values listed. In a column whose values are not all listed, search with like '%word%'.
+- Take what is needed to write the answer from the result alone: the columns that say what each value is of, and names for reckoned columns that say what they are and in which unit ("entries", "total (kg)").
+- Where you group (group by), take the figure for the whole, not grouped, with a second SQL as well. A word of the table's name ("spending by department") does not ask for groups.
+- Asked for the most, the least or a ranking, take five rows in order and not one; asked for three or for ten, take three rows more than that, since the next may be level with the last. Where the answer is one row, take all its columns.
+- How long something took is reckoned over the rows that have both days. A row without its last day is not over yet: leave it out, and do not reckon it up to today, unless the question asks how long something has been waiting.
+- Asked for a share, take it in percent with what it is a share of: both counts. Divide as real numbers (multiply by 100.0) and write round(value, 2).
+- Asked for a list, take the rows that meet the condition, with every column that says who or what they are.
+- In a table with a column to each item (January, February, …), turn the items into rows with union all to compare them. Add several columns as coalesce("column", 0).
+- An empty cell is null, a column of numbers holds numbers, and a column of dates holds text as 'YYYY-MM-DD': substr("column", 1, 7) is the month, substr("column", 1, 4) the year.
+- Add no condition the question does not state (asked for the average mark, do not take only those who passed). Leave out a condition the question states and the table has no column for, and say so in "says". Do not repeat a condition the name of the file or the sheet already states (that year, that department).
+- "says": in one line, what was reckoned and under which conditions ("equipment brought in up to 2014"). Do not write the word SQL or a table's name (t1), nor how many rows were taken ("the first five"): rows level with the last are added by themselves, and the number changes.
+Reply with JSON only: {"queries": [{"sql": "select …", "says": "…"}]}`,
+      types: { text: 'text', number: 'number', date: 'date' },
+      unit: (unit) => `in ${unit}`,
+      called: (names) => `called in the sources: ${names.join(', ')}`,
+      empty: (n) => `${n} empty`,
+      odd: (cells) => `cells that are no number or date, held as null: ${cells.map((c) => `"${c}"`).join(', ')}`,
+      alike: (groups) =>
+        `one value spelled two ways: ${groups.map((g) => g.map((v) => `'${v}'`).join(' = ')).join(', ')} (take them together, with in)`,
+      values: (n, some) => `${n} different values, such as ${some}`,
+      asked: (some) => `named in the question: ${some}`,
+      of: (x) =>
+        `[${x.name}] ${x.sheet ? `"${x.sheet}" of ` : ''}the file "${x.file}": ${x.rows} rows${x.totals ? ` (${x.totals} rows of totals set apart)` : ''}`,
+      user: (x) =>
+        `[Tables]\n${x.tables}\n\n[Today]\n${x.today}\n\n[Question]\n${x.question}${x.before ? `\n\n[SQL written before]\n${x.before}` : ''}`,
+      came: (query, error) =>
+        error
+          ? `${query}\n→ it did not run: ${error}. Write it again, put right.`
+          : `${query}\n→ no row meets it. See whether its values and columns are as the table writes them and whether a condition is too narrow, and put it right. If nothing is wrong with it, write it again as it is.`,
+      /** Added to that where a query asked a column for a value it does not hold. */
+      strange: (column: string, sought: string, values: string) =>
+        `"${column}" has no '${sought}'. It has: ${values}. Where one of these is what the question means, take that; where none is, leave the condition out.`,
+      without: (columns: string[]) =>
+        `With the other conditions kept, rows are found once ${columns.length > 1 ? 'one of those' : 'that'} on ${columns.map((c) => `"${c}"`).join(', ')} is left out. Leave it out where its name or value was guessed and is not in the question; where it says the very thing the question looks for, keep it and look by another word.`,
+      result: {
+        of: (rows) => `Reckoned from all ${rows.toLocaleString('en-US')} rows of the table.`,
+        totals: (n) => `${n} rows of totals were left out of the reckoning.`,
+        missing: (n) => `${n.toLocaleString('en-US')} rows of the file were not read and are not reckoned.`,
+        nothing: 'No row meets the condition.',
+        more: (total, given) => `The first ${given} of ${total.toLocaleString('en-US')} rows.`,
+        first: (level, more) =>
+          [
+            level ? 'All that are level with the last are among them.' : '',
+            more ? 'The first of an order; others follow.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+      },
+      counted: (title, heading, lines) =>
+        `Counted by code from the table in "${heading ? `${title} › ${heading}` : title}". Where the answer is how many there are, or which is the largest or the least, and comes from this table, answer with these.\n- ${lines.join('\n- ')}`,
+      row: (title, heading, lines) =>
+        `The rows the question names, taken by code from the table in "${heading ? `${title} › ${heading}` : title}", each cell after the name of its column. Which column such a row is marked in, and what its value in a column is, is told from these.\n- ${lines.join('\n- ')}`,
+      item: (title, heading, x) =>
+        `Of the items in "${heading ? `${title} › ${heading}` : title}", the one nearest to the case the question describes is "${x.item}", and it stands under "${x.under}". If the question is about that case, that sentence says what applies to it.`,
+      first: (title) =>
+        `What is asked of the whole table of "${title}" is already reckoned in the first source. Answer with that, and do not count or add up the rows of it that other passages show.`,
+      part: (title) =>
+        `Only some rows of the table of "${title}" are shown. Do not count or add up the rows shown and call it the whole, a total or a ranking. If the whole is asked for, say that it cannot be told from the rows shown.`,
     },
 
     /** Looking at pictures. */

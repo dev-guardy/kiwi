@@ -15,6 +15,7 @@ import { type BlockList, isIP } from 'node:net';
 import type { Context } from 'hono';
 import { config } from '../config.ts';
 import { networkList } from '../web/address.ts';
+import { spaceOf, spacePath } from './space-path.ts';
 
 // Built on first use, not when the module loads: config.ts has already refused a malformed list at
 // start, and a configuration without the setting (a partial one in a test) trusts no proxy at all.
@@ -71,8 +72,13 @@ export const requestProto = (c: Context): 'https' | 'http' =>
     ? 'https'
     : 'http';
 
-/** Where this server is reached, for the addresses it hands out: PUBLIC_URL when it is set, else the address this request came to. */
+/**
+ * Where this server is reached, for the addresses it hands out: PUBLIC_URL when it is set, else the address this request
+ * came to; and the space the request was made in, when it was made in one (space-path.ts).
+ */
 export function requestBase(c: Context): string {
-  if (config.publicUrl) return config.publicUrl.replace(/\/+$/, '');
-  return `${requestProto(c)}://${requestHost(c) ?? `${config.host}:${config.port}`}`;
+  const space = spaceOf(c);
+  const inside = space ? spacePath(space) : '';
+  if (config.publicUrl) return `${config.publicUrl.replace(/\/+$/, '')}${inside}`;
+  return `${requestProto(c)}://${requestHost(c) ?? `${config.host}:${config.port}`}${inside}`;
 }

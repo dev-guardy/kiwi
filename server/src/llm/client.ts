@@ -95,11 +95,12 @@ export function stageOf(purpose: string): Stage {
     purpose === 'compile.mention' ||
     purpose === 'ingest.profile' ||
     purpose === 'ingest.relate' ||
+    purpose === 'ingest.records' ||
     purpose === 'drive.file' ||
     purpose === 'drive.arrange'
   )
     return 'plan';
-  if (purpose === 'answer' || purpose === 'search.plan') return 'answer';
+  if (purpose === 'answer' || purpose === 'search.plan' || purpose === 'search.table') return 'answer';
   return 'write';
 }
 
@@ -136,6 +137,8 @@ export interface ChatOptions {
    * entries would be read as answers not given.
    */
   keepBeforeLoop?: boolean;
+  /** Called with the reply so far as it is generated, for a caller that can act on its first words. */
+  onText?: (text: string) => void;
   /**
    * A connection check (`cli check`): a few tokens to see that a model answers at all. It is not
    * recorded and is not stopped while other calls are (mayCall): the check is how an operator finds
@@ -190,6 +193,7 @@ async function postWatching(
   body: Record<string, unknown>,
   timeoutMs: number,
   purpose: string,
+  onText?: (text: string) => void,
 ): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -213,6 +217,7 @@ async function postWatching(
     // Looked at every few hundred characters: the check reads back over the recent text.
     let checked = 0;
     const read = await readStream(res.body as unknown as AsyncIterable<Uint8Array>, (_, text) => {
+      onText?.(text);
       if (text.length - checked < 200) return;
       checked = text.length;
       return repeating(text) ? 'stop' : undefined;
@@ -250,14 +255,14 @@ const AHEAD_TIMEOUT_MS = 20_000;
 const retryable = (e: unknown) =>
   !(e instanceof HttpError) || e.status === 408 || e.status === 409 || e.status === 429 || e.status >= 500;
 
-async function withRetry<T>(what: string, fn: () => Promise<T>, attempts = 4): Promise<T> {
+async function withRetry<T>(what: string, fn: () => Promise<T>, attempts = 4, again = retryable): Promise<T> {
   let last: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
       return await fn();
     } catch (e) {
       last = e;
-      if (!retryable(e) || i === attempts - 1) break;
+      if (!again(e) || i === attempts - 1) break;
       const wait = Math.min(30_000, 1000 * 2 ** i) + Math.random() * 500;
       log.warn('model call retry', { what, attempt: i + 1, error: errorMessage(e).slice(0, 200) });
       await sleep(wait);
@@ -433,10 +438,10 @@ export async function chat(given: ChatOptions): Promise<ChatResult> {
     o.maxTokens ?? config.llm.maxOutputTokens,
     window,
   );
-  const watched = !!(o.stopWhenRepeating ?? o.json) && maxTokens >= WATCHED_FROM;
+  const watched = !!o.onText || (!!(o.stopWhenRepeating ?? o.json) && maxTokens >= WATCHED_FROM);
   const send = watched
     ? (url: string, key: string | undefined, body: Record<string, unknown>, ms: number) =>
-        postWatching(url, key, body, ms, o.purpose)
+        postWatching(url, key, body, ms, o.purpose, o.onText)
     : post;
   const extras = (seeing ? forVision() : forChat()).body;
   const router = !seeing && providers.chat === 'openrouter';
@@ -696,6 +701,12 @@ export function nextServer(list: string): string {
 
 /** Four requests at once to each embedding server. */
 const embedGate = new Semaphore(() => 4 * Math.max(1, serversOf(config.embedding.baseUrl).length));
+/**
+ * What people search for goes by a gate of its own. A query is one line of text, and somebody waits for it a second and a
+ * half: behind four requests of thirty-two passages each, or behind five other people's queries, its vector came late,
+ * and the search went on by words alone.
+ */
+const queryGate = new Semaphore(() => 16 * Math.max(1, serversOf(config.embedding.baseUrl).length));
 
 /** OpenAI's third embedding models give a vector of the length asked for, and one longer than the index holds unasked. */
 export const embeddingBody = (model: string, input: string[]): Record<string, unknown> => ({
@@ -704,7 +715,48 @@ export const embeddingBody = (model: string, input: string[]): Record<string, un
   ...(/(?:^|\/)text-embedding-3-/.test(model) ? { dimensions: config.embedding.dims } : {}),
 });
 
-export async function embed(texts: string[]): Promise<number[][]> {
+/**
+ * Refused for all that one request asks at once: more texts than the server takes, or more memory than others leave free
+ * on its GPU (Text Embeddings Inference answers 424, "out of memory"). Half of it may well be answered.
+ */
+const tooMuchAtOnce = (e: unknown): boolean =>
+  e instanceof HttpError && (e.status === 413 || e.status === 424 || /out of memory/i.test(e.message));
+
+/** The vectors of one request's texts, asked again by halves where it was too much at once: a shared GPU that has no room for thirty-two passages has it for two. */
+async function vectorsOf(inputs: string[], queries: boolean): Promise<number[][]> {
+  const ask = () =>
+    post(
+      `${nextServer(config.embedding.baseUrl!)}/embeddings`,
+      config.embedding.apiKey,
+      embeddingBody(config.embedding.model, inputs),
+      120_000,
+    );
+  // One text can only wait for room, unless somebody waits for it.
+  const waits = inputs.length === 1 && !queries;
+  try {
+    const data = (await withRetry('embed', ask, 4, (e) => (tooMuchAtOnce(e) ? waits : retryable(e)))) as {
+      data?: Array<{ index: number; embedding: number[] }>;
+    };
+    if (!data.data || data.data.length !== inputs.length)
+      throw new Error('embedding response has the wrong number of vectors');
+    const out: number[][] = new Array(inputs.length);
+    for (const d of data.data) {
+      if (d.embedding.length !== config.embedding.dims)
+        throw new Error(
+          `embedding has ${d.embedding.length} dimensions, expected ${config.embedding.dims} (set EMBEDDING_DIMS)`,
+        );
+      out[d.index] = d.embedding;
+    }
+    return out;
+  } catch (e) {
+    if (inputs.length === 1 || !tooMuchAtOnce(e)) throw e;
+    const half = Math.ceil(inputs.length / 2);
+    return [...(await vectorsOf(inputs.slice(0, half), queries)), ...(await vectorsOf(inputs.slice(half), queries))];
+  }
+}
+
+/** Vectors of texts, in input order; `queries` says that they are what was searched for, which does not wait for indexing. */
+export async function embed(texts: string[], queries = false): Promise<number[][]> {
   if (!config.embedding.baseUrl) throw new Error('embeddings are not configured');
   const out: number[][] = new Array(texts.length);
   const batches: Array<{ start: number; inputs: string[] }> = [];
@@ -716,25 +768,10 @@ export async function embed(texts: string[]): Promise<number[][]> {
   }
   await Promise.all(
     batches.map((b) =>
-      embedGate.run(async () => {
-        const data = (await withRetry('embed', () =>
-          post(
-            `${nextServer(config.embedding.baseUrl!)}/embeddings`,
-            config.embedding.apiKey,
-            embeddingBody(config.embedding.model, b.inputs),
-            120_000,
-          ),
-        )) as { data?: Array<{ index: number; embedding: number[] }> };
-        if (!data.data || data.data.length !== b.inputs.length)
-          throw new Error('embedding response has the wrong number of vectors');
-        for (const d of data.data) {
-          if (d.embedding.length !== config.embedding.dims) {
-            throw new Error(
-              `embedding has ${d.embedding.length} dimensions, expected ${config.embedding.dims} (set EMBEDDING_DIMS)`,
-            );
-          }
-          out[b.start + d.index] = d.embedding;
-        }
+      (queries ? queryGate : embedGate).run(async () => {
+        (await vectorsOf(b.inputs, queries)).forEach((v, i) => {
+          out[b.start + i] = v;
+        });
       }),
     ),
   );
@@ -793,6 +830,44 @@ export async function rerank(
 /** Scores the cross-encoder gave lately, by what it read. */
 const judged = new TtlCache<number>(10 * 60_000, 20_000);
 
+/** Fewer than this are not asked for by halves: a server without room for them has none. */
+const RERANK_LEAST = 4;
+
+/** What one server makes of one request's texts, asked again by halves where they were too much at once and there is time. */
+async function scoresOf(server: string, query: string, batch: string[], deadline: number): Promise<number[]> {
+  try {
+    const data = (await post(
+      `${server}/rerank`,
+      config.rerank.apiKey,
+      {
+        model: config.rerank.model,
+        query,
+        documents: batch,
+        texts: batch,
+        top_n: batch.length,
+        return_documents: false,
+      },
+      Math.max(1, deadline - Date.now()),
+    )) as unknown;
+    // TEI returns [{index, score}]; vLLM / Cohere-style return {results: [{index, relevance_score}]}.
+    const rows = (Array.isArray(data) ? data : ((data as { results?: unknown[] }).results ?? [])) as Array<{
+      index: number;
+      score?: number;
+      relevance_score?: number;
+    }>;
+    const scores = new Array<number>(batch.length).fill(0);
+    for (const r of rows) scores[r.index] = r.score ?? r.relevance_score ?? 0;
+    return scores;
+  } catch (e) {
+    if (!tooMuchAtOnce(e) || batch.length < RERANK_LEAST || deadline - Date.now() < 50) throw e;
+    const half = Math.ceil(batch.length / 2);
+    return [
+      ...(await scoresOf(server, query, batch.slice(0, half), deadline)),
+      ...(await scoresOf(server, query, batch.slice(half), deadline)),
+    ];
+  }
+}
+
 async function rerankAll(query: string, documents: string[], timeoutMs: number): Promise<number[]> {
   if (!config.rerank.baseUrl) throw new Error('reranker is not configured');
   const servers = serversOf(config.rerank.baseUrl);
@@ -820,26 +895,9 @@ async function rerankAll(query: string, documents: string[], timeoutMs: number):
         const left = deadline - Date.now();
         if (left < 50) break;
         try {
-          const data = (await post(
-            `${server}/rerank`,
-            config.rerank.apiKey,
-            {
-              model: config.rerank.model,
-              query,
-              documents: batch,
-              texts: batch,
-              top_n: batch.length,
-              return_documents: false,
-            },
-            left,
-          )) as unknown;
-          // TEI returns [{index, score}]; vLLM / Cohere-style return {results: [{index, relevance_score}]}.
-          const rows = (Array.isArray(data) ? data : ((data as { results?: unknown[] }).results ?? [])) as Array<{
-            index: number;
-            score?: number;
-            relevance_score?: number;
-          }>;
-          for (const r of rows) scores[start + r.index] = r.score ?? r.relevance_score ?? 0;
+          (await scoresOf(server, query, batch, deadline)).forEach((s, i) => {
+            scores[start + i] = s;
+          });
           stateOf(server).ok_at = Date.now();
           return;
         } catch (e) {

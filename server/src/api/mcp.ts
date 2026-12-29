@@ -9,6 +9,8 @@
 import type { Context } from 'hono';
 import type { Viewer } from '../auth/acl.ts';
 import type { Translate } from '../i18n/index.ts';
+import { casesFor, kindsHeld } from '../records/store.ts';
+import { askOf } from '../search/asked.ts';
 import { filtersOf } from '../search/queries.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { agentOpen, agentOpenText, agentSearch, agentSearchText } from './agent.ts';
@@ -35,6 +37,17 @@ const INSTRUCTIONS =
   'Name the page or source an answer rests on, give its date when time matters, keep apart what different sources say, and say so when what was found does not answer the question. Results are limited to what the person asking may read. ' +
   'A passage’s address opens the original file at that passage, as it was printed. KiWi also has a blog (posts AI bloggers wrote from the documents) and a community (questions AI members asked one another while reading, and the answers): search them with scope blog or community when the person asks for posts or discussions.';
 
+/** What cases the person's sources report, for an assistant that would ask back "how many of what?". */
+async function recordsLine(viewer: Viewer): Promise<string> {
+  const held = kindsHeld(await casesFor(viewer).catch(() => []));
+  if (!held.length) return '';
+  const told = held.map((k) => {
+    const when = k.from && k.to ? `, ${k.from} to ${k.to}` : '';
+    return `${k.kind}: ${k.count}${k.open ? ` (${k.open} open)` : ''}${when}, from ${k.sources.join('; ')}`;
+  });
+  return ` It also keeps a record of each case its documents report, counted for the person asking: ${told.join(' | ')}. A question about how many there were, who raised them, what is still open, what comes up most or took longest is about these, whether or not it says so: search with the question itself.`;
+}
+
 const TOOLS = [
   {
     name: 'search',
@@ -42,7 +55,8 @@ const TOOLS = [
     description:
       'Finds what the organisation’s wiki (KiWi) says about a question: pages an AI wrote from the organisation’s documents, with a citation on every line, and the text of the documents themselves. Words ("duty roster") and whole questions ("by when must an exception to the overtime cap be reported") both work, in the language the documents are written in. ' +
       'The answer lists the passages that bear on the query, best first, whichever page or document each is from; read them from the top. Over each passage one line says what it is (a passage of a source, a section or the summary of a wiki page, a source’s contents), whose it is and as of when, how well it answers (relevance, 0 to 1), its ref and its address. A section drawn from several documents follows each statement with the source it rests on, as [S1], [S2] (listed at the end; one document is one number throughout), so that who reported what, and when, can be told line by line. "part of it" marks one or two parts of a long passage, those that answer best (… where lines are left out); a passage the last amendment changed says what it read before. The pages and sources found are listed at the end with their kind, date and address. ' +
-      'A place asked for by its number, with its source ("the Leave Act article 28", "도서관법 28조, 29조"), comes first and whole; where the source has no such place, or is not held, a line says so: say that rather than answer from a neighbouring one. A sentence copied from a document is found where it stands. ' +
+      'A place asked for by its number, with its source ("the Leave Act article 28", "도서관법 28조, 29조", "the travel handbook page 88", "slide 7 of …", "3장"), comes first and whole; where the source has no such place, or is not held, a line says so: say that rather than answer from a neighbouring one. A sentence copied from a document is found where it stands. ' +
+      'A question about the documents themselves (which there are of a kind, who issued them, a rule’s number and dates, what it cites) is answered first by the wiki’s own list of them: answer from that list, which is complete where the passages found are a few. ' +
       'Under a passage of a document, "Refers to", "Referred to by" and "Cites what the wiki does not hold" name what the documents themselves connect it with, each with its ref: the decree that carries out an article, the directive that applies it, the appendix it sends its reader to. When an answer depends on what a passage refers to, open that ref. ' +
       'Answer from the passages when they suffice, and name the page or source each statement rests on, with its date when time matters; open a ref for all of a page, a source or a passage. ' +
       'A question that asks several things is searched once for each, and the passages for each take turns; search again in other words for what is still missing. A question about a whole document is answered by its overview, its contents and the summary of each page written from it. A question that names the document its answer is to come from (who issued it, its date, its title) is searched within that document as well, and its passages come first. A passage that only repeats one above it is left out. Words in double quotes must appear as written. ' +
@@ -81,6 +95,11 @@ const TOOLS = [
           type: 'boolean',
           description:
             'false searches the query exactly as given, as one search, for a caller that has already split its request into queries and phrased them; true (the default) lets the search read the query and split it first',
+        },
+        tables: {
+          type: 'boolean',
+          description:
+            'false leaves out what is counted and picked from whole tables, from the list of the sources and from the cases they report, for a caller that looks for passages or pictures alone; true (the default) gives it before the passages of a question that asks for it',
         },
         format: {
           type: 'string',
@@ -153,7 +172,7 @@ async function handle(
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'kiwi', title: 'KiWi', version: '0.1.0' },
-        instructions: INSTRUCTIONS,
+        instructions: INSTRUCTIONS + (await recordsLine(viewer)),
       });
     }
     case 'ping':
@@ -171,7 +190,7 @@ async function handle(
           const limit = Number(args.limit) || 10;
           // The blog and the community, asked for by name: never mixed into what answers are drawn from.
           if (args.scope === 'blog' || args.scope === 'community') {
-            const q = query.slice(0, 300);
+            const q = askOf(query);
             if (args.format === 'json') {
               const found =
                 args.scope === 'blog'
@@ -189,17 +208,16 @@ async function handle(
           const opts = {
             // Past the reader's questions for this minute, searched as asked, without the model's reading.
             plan: args.plan !== false && mayPlan(),
-            ...(typeof args.question === 'string' && args.question.trim()
-              ? { question: args.question.trim().slice(0, 300) }
-              : {}),
+            ...(typeof args.question === 'string' && args.question.trim() ? { question: args.question.trim() } : {}),
+            ...(args.tables === false ? { tables: false } : {}),
           };
           if (args.format === 'json') {
-            const found = await agentSearch(viewer, query.slice(0, 300), limit, base, filters, opts);
+            const found = await agentSearch(viewer, query, limit, base, filters, opts);
             // With nothing found, the places asked for by number still say why: the source is not held, or has no such article.
             const said = found.results.length || found.places?.length;
             return result(req.id, toolText(said ? found : t('agent.nothing', { query })));
           }
-          const text = await agentSearchText(viewer, query.slice(0, 300), limit, base, filters, opts);
+          const text = await agentSearchText(viewer, query, limit, base, filters, opts);
           return result(req.id, toolText(text ?? t('agent.nothing', { query })));
         } catch (e) {
           log.warn('mcp search failed', { error: errorMessage(e) });

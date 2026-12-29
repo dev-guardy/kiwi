@@ -162,6 +162,9 @@ RERANK_BASE_URL=http://<GPU 서버>:8003
 RERANK_MODEL=BAAI/bge-reranker-v2-m3
 RERANK_MIN_SCORE=0.01
 LAYOUT_BASE_URL=http://<GPU 서버>:8005
+# 녹음과 영상. --profile transcribe로 띄운 뒤(docs/DEPLOY.md)
+# TRANSCRIBE_BASE_URL=http://<GPU 서버>:8006/v1
+# TRANSCRIBE_MODEL=deepdml/faster-whisper-large-v3-turbo-ct2
 # 서버마다 키: EMBEDDING_API_KEY, RERANK_API_KEY, VISION_API_KEY, LAYOUT_API_KEY=<MODELS_API_KEY>
 ```
 
@@ -316,13 +319,19 @@ RAG는 질문과 가장 비슷해 보이는 글 조각 몇 개로 답한다. 조
 
 **자료 읽기**
 
-- PDF, 한글(HWP, HWPX), 워드, 파워포인트, 엑셀, 오픈도큐먼트, 웹 페이지, 메일, 전자책, CSV, Markdown, 일반 텍스트,
-  그림, 이들을 묶은 ZIP. 옛 오피스 형식은 LibreOffice로 읽는다([docs/FORMATS.md](docs/FORMATS.md)).
-- 표는 파일의 구조와 괘선에서 되살리고, 레이아웃 서비스(Docling Serve, 선택)가 있으면 괘선 없이 인쇄한 PDF 표도 되살린다.
-  칸은 PDF 자체의 글자로, 모든 조각을 한 번씩 채운다.
+- PDF, 한글(HWP, HWPX), 워드, 파워포인트, 엑셀, 비지오, 오픈도큐먼트, Pages와 Keynote, 웹 페이지, 메일(아웃룩과 메일함
+  포함), 녹음과 영상, 자막, 전자책, 노트북, Markdown, reStructuredText, AsciiDoc, 일반 텍스트, CSV, JSON과 XML, 그림과 휴대폰 사진(HEIC),
+  이들을 묶은 압축 파일과 그 안의 압축 파일까지([docs/FORMATS.md](docs/FORMATS.md)). 이름이 무엇이든 실제 내용대로 읽는다.
+- 표는 파일의 구조와 괘선에서, 괘선 없이 인쇄한 PDF에서는 숫자가 선 자리에서 되살린다. 레이아웃 서비스(Docling Serve,
+  선택)가 있으면 그 밖의 괘선 없는 표도 되살린다. 칸은 PDF 자체의 글자로, 모든 조각을 한 번씩 채운다.
+- 녹음과 영상은 받아쓰기 서비스(OpenAI 호환, 선택)가 글로 옮긴다. 글은 말한 내용을 출처로 달고, 출처를 누르면 그 순간부터
+  들을 수 있다.
 - 그림, 차트, 스캔한 쪽은 비전 모델이 읽는다. 배치에 뜻이 있는 슬라이드는 그려서, 파일의 정확한 글자를 옆에 두고 읽는다.
 - 자료는 업로드, CLI, 감시 폴더, 허용 목록과 robots.txt 안의 웹 수집으로 들어온다([docs/WEB-INTAKE.md](docs/WEB-INTAKE.md)).
   새 판은 새 판으로 알아보고 이전 판과 맞춘다.
+- 건별 기록 집계: 답변서, 접수 대장, 회의록에 적힌 질문과 답, 민원, 점검 지적, 사고, 문의를 한 건씩 읽어 두므로
+  "이 문제를 가장 자주 묻는 사람은?", "아직 처리하지 않은 것은?" 같은 물음에 답이 나온다
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#cases)).
 
 **쓰기와 유지**
 
@@ -357,6 +366,9 @@ RAG는 질문과 가장 비슷해 보이는 글 조각 몇 개로 답한다. 조
 
 **사람, 권한, 연결**
 
+- 공간: 내 파일로 만드는 작은 위키. 혼자 쓰거나 필요한 사람만 초대한다. 파일을 넣으면 사용할 수 있게 된 때를 알려 주고,
+  그 안에서만 찾고 묻고 정리된 글을 읽는다. 공간 밖에서는 아무것도 보이지 않는다
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#spaces)).
 - 읽는 사람 목록이 있는 자료 묶음, 그룹, 등급, OpenID Connect 통합 로그인, 로그인 없이 읽는 손님 모드(서버가 그린 쪽,
   사이트맵, `llms.txt`).
 - AI 어시스턴트를 위한 MCP 서버와 REST API. 어시스턴트가 대신 일하는 사람의 권한으로 답한다. 채팅 플랫폼은 서비스
@@ -408,8 +420,10 @@ MCP를 쓰지 않는 프로그램은 같은 헤더로 `GET /api/agent/search?q=�
 | `RERANK_BASE_URL`, `RERANK_MODEL`, `RERANK_MIN_SCORE` | `/rerank` 엔드포인트와, 그보다 낮으면 결과로 치지 않는 점수(`bge-reranker-v2-m3`는 `0.01`) |
 | `VISION_MODEL`, `VISION_BASE_URL`, `VISION_PROVIDER` | 그림과 스캔한 쪽을 읽는 모델. 비우면 그림은 남기되 읽지 않는다 |
 | `LAYOUT_BASE_URL` | 괘선 없이 인쇄한 PDF 표를 위한 Docling Serve |
+| `TRANSCRIBE_BASE_URL`, `TRANSCRIBE_MODEL` | 녹음과 영상을 받아쓰는 OpenAI 호환 `/audio/transcriptions`. 비우면 보관만 하고 읽지 않으며, 자료 쪽에 까닭을 적는다 |
 | `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | 처음 연 사람이 관리자를 만들지 못하게 할 때의 첫 관리자 비밀번호, 믿을 수 있는 서버가 사용자 대신 쓰는 토큰 |
 | `PERSONAL_TOKENS` | 사람이 자기 어시스턴트를 연결할 수 있는지(기본 `on`) |
+| `PLATFORM_ACCOUNTS` | `make`: 믿을 수 있는 서버가 처음 대신 물은 사용자의 계정을 만든다. `refuse`(기본): 이미 있는 사용자만 받는다 |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | 로그인 없이 읽기, OpenID Connect 공급자로 통합 로그인 |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | 사이트 전체 화면 언어(`en` 또는 `ko`)와 글을 쓰는 언어 |
 | `WATCH_DIR`, `PATROL_MINUTES` | 새 파일을 지켜보는 폴더, 순찰 회차 사이의 분 |
@@ -424,7 +438,8 @@ MCP를 쓰지 않는 프로그램은 같은 헤더로 `GET /api/agent/search?q=�
 | [React](https://react.dev), [Vite](https://vite.dev), [react-markdown](https://github.com/remarkjs/react-markdown) | 웹 앱 | MIT |
 | [pdf.js](https://mozilla.github.io/pdf.js/) | PDF의 글자, 위치, 그리기 | Apache-2.0 |
 | [Docling Serve](https://github.com/docling-project/docling-serve), Docling 레이아웃 모델과 TableFormer | PDF 쪽에서 표와 칸이 어디 있는지(선택 서비스) | MIT. 모델은 Apache-2.0, CDLA-Permissive-2.0 |
-| [rhwp](https://www.npmjs.com/package/@rhwp/core), [mammoth](https://github.com/mwilliamson/mammoth.js), [LibreOffice](https://www.libreoffice.org) | 한글 문서, 워드 문서, 옛 형식, 그려서 읽는 슬라이드 | MIT, BSD-2-Clause, MPL-2.0 |
+| [Speaches](https://github.com/speaches-ai/speaches), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | 녹음에서 말한 내용 받아쓰기(선택 서비스) | MIT. Whisper 가중치도 MIT |
+| [rhwp](https://www.npmjs.com/package/@rhwp/core), [LibreOffice](https://www.libreoffice.org), [libheif](https://github.com/strukturag/libheif) | 한글 문서, 옛 형식, 그려서 읽는 슬라이드, 휴대폰 사진 | MIT, MPL-2.0, LGPL-3.0 |
 | [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) (Skia) | 비전 모델에 줄 쪽과 그림 그리기 | MIT |
 | [Zod](https://zod.dev), [postgres.js](https://github.com/porsager/postgres) | 모델이 돌려준 것 검사, 데이터베이스 클라이언트 | MIT, Unlicense |
 | [vLLM](https://github.com/vllm-project/vllm), [Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference) | 직접 운영하는 GPU에서 모델 서비스(`compose.models.yaml`) | Apache-2.0 |
@@ -480,7 +495,7 @@ MCP를 쓰지 않는 프로그램은 같은 헤더로 `GET /api/agent/search?q=�
 - **언어.** 화면은 영어와 한국어로 다 되어 있고 글은 둘 중 어느 말로든 쓴다. 개발과 종단 시험은 대부분 한국어 자료로
   했다. 한국 법령(`제12조`, `부칙`, `별표`)은 그 구조대로 나누고, 다른 자료는 제목에서 나눈다.
 - **읽기.** 스캔한 쪽은 비전 모델이 있어야 글자가 나오고(OCR이 따로 없다), 파서가 구분하지 못하는 좁은 단으로 짠 PDF는
-  단을 가로질러 읽으며, 괘선 없이 인쇄한 표는 레이아웃 서비스가 있어야 한다.
+  단을 가로질러 읽으며, 글자로만 된 괘선 없는 표는 레이아웃 서비스가 있어야 한다.
 - **배포**는 호스트 한 대의 Docker Compose 스택이고, TLS 프록시 뒤의 HTTP뿐이며, 고가용성은 없다. 부하 시험은 하지
   않았다.
 - **통합 로그인**은 OpenID Connect뿐이다(SAML, LDAP 바인드는 없다).

@@ -45,6 +45,7 @@ const LOSSES = [
   'pages_low_quality',
   'little_text',
   'text_only',
+  'seconds_unheard',
   'tables_lost',
   'rows_omitted',
   'columns_omitted',
@@ -137,6 +138,7 @@ export function extractionOf(
   put('bytes_skipped', s.bytesSkipped);
   put('remote_skipped', s.remoteSkipped);
   put('text_only', s.textOnly ? 1 : 0);
+  put('seconds_unheard', s.secondsUnheard);
   // Pages that are there but hold almost nothing: a few words a page is not a document read.
   if (unit !== 'slide' && unit !== 'sheet' && pages >= 2 && body.tokens / pages < 10 && !counts.pages_unread)
     counts.little_text = 1;

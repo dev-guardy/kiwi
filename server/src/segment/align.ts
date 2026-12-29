@@ -79,6 +79,8 @@ export function alignSegments(oldSegs: OldSegment[], newSegs: NewSegment[]): Ali
       for (const o of olds) {
         if (o.kind !== n.kind) continue;
         if (sameKeyOnly && o.key !== n.key) continue;
+        // The rows of a register are many and alike: known by their words or by their place, never by likeness.
+        if (n.kind === 'rows' && !sameKeyOnly) continue;
         const s = sim(o, n);
         if (s >= threshold) candidates.push({ i, o, s });
       }

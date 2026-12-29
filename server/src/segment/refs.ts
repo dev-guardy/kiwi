@@ -20,7 +20,10 @@
  * A name is kept as written, in its normal form: whether the wiki holds the source it names is found when it is asked
  * for, so that a source added later is connected to those that named it before it came. Pure.
  */
+
 import { normName } from '../util/text.ts';
+import { annexHead, onlyCell } from './annex.ts';
+import { ITEM_LETTERS } from './grammar.ts';
 
 /** A place in a source, by the key the segmenter gives its passage: "제28조", "제6조의2", "별표 1", "별지 3". */
 export type PlaceKey = string;
@@ -77,11 +80,12 @@ const APPENDIX_NO =
   '(별표|별지)(?:\\s*제?\\s*(\\d{1,3})(?:\\s*호)?(?:\\s*(?:의|-)\\s*(\\d{1,2}))?)?(?=[\\s\\]】>〉)）,.·ㆍ에의과와을를은는이및또]|\\s*호|\\s*서식|$)';
 const PLACE = new RegExp(`${ARTICLE_NO}|${APPENDIX_NO}`, 'g');
 /** The paragraph, item and clause that may follow an article's number, said with it. */
-const WITHIN = /^(?:\s*(?:제\s*\d+\s*(?:항|호)(?:\s*의\s*\d+)?|[가-하]목))+/;
+const WITHIN = new RegExp(`^(?:\\s*(?:제\\s*\\d+\\s*(?:항|호)(?:\\s*의\\s*\\d+)?|[${ITEM_LETTERS}]목))+`);
 
 /** What stands between two places of one source: "제3조제1항, 제5조 및 제7조", "제3조부터 제7조까지". */
-const GOES_ON =
-  /^(?:\s|제\s*\d+\s*(?:항|호|목)(?:\s*의\s*\d+)?|각\s*[호목]|[가-하]목|본문|단서|전단|후단|외의\s*부분|및|또는|이나|혹은|내지|부터|까지|[,，·ㆍ、~∼～–-]|의\s*규정)*$/;
+const GOES_ON = new RegExp(
+  `^(?:\\s|제\\s*\\d+\\s*(?:항|호|목)(?:\\s*의\\s*\\d+)?|각\\s*[호목]|[${ITEM_LETTERS}]목|본문|단서|전단|후단|외의\\s*부분|및|또는|이나|혹은|내지|부터|까지|[,，·ㆍ、~∼～–-]|의\\s*규정)*$`,
+);
 /** A range: every article between the two is meant. */
 const RANGE = /(?:부터|내지|[~∼～])\s*$/;
 /** Articles a range names, at the most: a wider one names a part of the source, not its articles. */
@@ -458,6 +462,12 @@ export function refsOf(passage: PassageRead, naming: Naming): Ref[] {
     const baseLong = under && base ? given(base) : undefined;
     return baseLong ? `${plainName(baseLong)} ${under![1]}` : bare;
   };
+  // An appendix names itself on its first line, under the name of its rule ("■ 도서관법 시행규칙 [별지 제3호서식]").
+  const firstLine = text.split('\n', 1)[0]!;
+  const ownNumber =
+    passage.kind === 'appendix' && annexHead(firstLine.startsWith('|') ? onlyCell(firstLine) : firstLine)
+      ? firstLine.length
+      : 0;
   const hasArticles = [...naming.own].some((k) => /^제\d+조/.test(k));
   let last: string | undefined;
   /** The sources named so far, the last of them last, as "같은 법" and "법" may mean one of them. */
@@ -492,8 +502,8 @@ export function refsOf(passage: PassageRead, naming: Naming): Ref[] {
     }
     if (
       !article &&
-      /^[[［【<〈\s]*$/.test(text.slice(text.lastIndexOf('\n', at - 1) + 1, at)) &&
-      passage.kind === 'appendix'
+      passage.kind === 'appendix' &&
+      (/^[[［【<〈\s]*$/.test(text.slice(text.lastIndexOf('\n', at - 1) + 1, at)) || at < ownNumber)
     ) {
       prev = undefined;
       continue;

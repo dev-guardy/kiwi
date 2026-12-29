@@ -16,6 +16,7 @@ import { type ReactNode, startTransition, useLayoutEffect, useRef, useState } fr
 import { UNSAFE_createBrowserHistory as createBrowserHistory, Router } from 'react-router-dom';
 import { turnPage, usePressedLink } from './motion';
 import { here, search } from './routes';
+import { BASE, within } from './space';
 
 export function AppRouter({ children }: { children: ReactNode }) {
   usePressedLink();
@@ -34,7 +35,8 @@ export function AppRouter({ children }: { children: ReactNode }) {
           to !== from &&
           // From the first page to the results the search field goes up into the bar, and the results come under it: by
           // the time it is there, they are too.
-          (here(`${to}${next.location.search}`) || (from === '/' && to === '/search' && !!search.load.done))
+          (here(`${to}${next.location.search}`) ||
+            (within(from) === '/' && within(to) === '/search' && !!search.load.done))
         )
           turnPage(() => {
             // A second navigation can arrive while the browser takes its snapshot.
@@ -45,7 +47,7 @@ export function AppRouter({ children }: { children: ReactNode }) {
     [history],
   );
   return (
-    <Router location={state.location} navigationType={state.action} navigator={history}>
+    <Router basename={BASE || '/'} location={state.location} navigationType={state.action} navigator={history}>
       {children}
     </Router>
   );

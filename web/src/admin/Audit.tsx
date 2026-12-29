@@ -22,13 +22,15 @@ import {
   WaitRows,
 } from './ui';
 
-const SUBJECTS = ['all', 'user', 'group', 'collection'] as const;
+const SUBJECTS = ['all', 'user', 'group', 'collection', 'document', 'space'] as const;
 type Subject = (typeof SUBJECTS)[number];
 const SUBJECT_LABEL: Record<Subject, Key> = {
   all: 'admin.audit.show.all',
   user: 'admin.audit.show.user',
   group: 'admin.audit.show.group',
   collection: 'admin.audit.show.collection',
+  document: 'admin.audit.show.document',
+  space: 'spaces.title',
 };
 const PER_PAGE = 50;
 
@@ -85,11 +87,15 @@ function What({ c }: { c: AccessChange }) {
         ? t('admin.audit.removed', { names: valueText(t, 'removed', [c.before.removed]) })
         : c.action === 'user.password_reset' && typeof c.after?.sessions_ended === 'number'
           ? t.n('admin.audit.sessions', c.after.sessions_ended)
-          : null;
+          : c.action === 'space.member_set'
+            ? `${valueText(t, 'member', c.after?.member)}: ${t(`spaces.role.${String(c.after?.role)}` as Key)}`
+            : c.action === 'space.member_removed'
+              ? t('admin.audit.removed', { names: valueText(t, 'member', c.before?.member) })
+              : null;
   return (
     <>
       <span>{t(`admin.audit.action.${c.action}` as Key, { name: c.subject.name })}</span>
-      {c.action.endsWith('.changed') || c.action === 'group.renamed'
+      {c.action.endsWith('.changed') || c.action === 'group.renamed' || c.action === 'document.secured'
         ? fields.map((f) => (
             <span className="adm-cell-sub" key={f}>
               {t(FIELD[f]!)}: {valueText(t, f, c.before?.[f])} → {valueText(t, f, c.after?.[f])}

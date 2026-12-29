@@ -76,16 +76,16 @@ describe.skipIf(!db)('a mention of a concept in another document', () => {
     await sql`insert into audiences (id, key, name, principals) values ('aud_all', 'all', 'Everyone', '{all}') on conflict do nothing`;
     await sql`insert into collections (id, name, audience_id) values ('col_1', 'Rules', 'aud_all') on conflict do nothing`;
     // The concept, drawn from the duty rules of a made-up unit.
-    await document('doc_garam', '가람 부대의 당직근무는 매일 2명이 선다.');
-    await sql`insert into topics (id, kind, name, name_norm, descriptor) values ('top_duty', 'concept', '당직근무', '당직근무', '가람 부대의 당직근무 제도')`;
+    await document('doc_garam', '가람 지부의 당직근무는 매일 2명이 선다.');
+    await sql`insert into topics (id, kind, name, name_norm, descriptor) values ('top_duty', 'concept', '당직근무', '당직근무', '가람 지부의 당직근무 제도')`;
     await sql`insert into topic_names (topic_id, name, norm, document_id) values ('top_duty', '당직근무', '당직근무', 'doc_garam')`;
     await sql`insert into topic_evidence (topic_id, segment_id, document_id, origin) values ('top_duty', 'seg_doc_garam', 'doc_garam', 'planner')`;
-    await document('doc_garam_rev', '가람 부대의 당직근무는 주말에 3명이 선다.');
-    await document('doc_nuri', '누리 부대의 당직근무는 격일로 1명이 선다.');
-    await document('doc_plain', '가람 부대 당직근무 일지 양식을 둔다.');
-    stand.subjects.set('doc_garam', ['가람 부대']);
-    stand.subjects.set('doc_garam_rev', ['가람 부대']);
-    stand.subjects.set('doc_nuri', ['누리 부대']);
+    await document('doc_garam_rev', '가람 지부의 당직근무는 주말에 3명이 선다.');
+    await document('doc_nuri', '누리 지부의 당직근무는 격일로 1명이 선다.');
+    await document('doc_plain', '가람 지부 당직근무 일지 양식을 둔다.');
+    stand.subjects.set('doc_garam', ['가람 지부']);
+    stand.subjects.set('doc_garam_rev', ['가람 지부']);
+    stand.subjects.set('doc_nuri', ['누리 지부']);
   });
   afterAll(async () => {
     await sql?.end();
@@ -125,16 +125,16 @@ describe('subjects in common', () => {
   it('are read from what a profile says a document applies to and is about, not from who issued it', async () => {
     const { fits, subjectTerms } = await import('../src/compile/mention-gate.ts');
     const a = subjectTerms({
-      applies_to: { value: { text: '', entities: ['가람 부대'] }, segments: [], confidence: 1 },
+      applies_to: { value: { text: '', entities: ['가람 지부'] }, segments: [], confidence: 1 },
       identifiers: {},
     } as never);
     const b = subjectTerms({
-      subjects: { value: ['가람 부대 당직'], segments: [], confidence: 1 },
+      subjects: { value: ['가람 지부 당직'], segments: [], confidence: 1 },
       identifiers: {},
     } as never);
     expect(fits(a, b, false)).toBe(true);
-    expect(fits(a, new Set(['누리부대']), false)).toBe(false);
+    expect(fits(a, new Set(['누리지부']), false)).toBe(false);
     expect(fits(a, new Set(), false)).toBeUndefined();
-    expect(fits(a, new Set(['누리부대']), true)).toBe(true);
+    expect(fits(a, new Set(['누리지부']), true)).toBe(true);
   });
 });

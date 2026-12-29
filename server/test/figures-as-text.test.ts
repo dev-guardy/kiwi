@@ -14,20 +14,20 @@ const read = (kind: string, text: string) => ({ kind, description: '', text }) a
 
 describe('a picture of words the file gives as text', () => {
   it('is those words: a banner drawn around its own title', () => {
-    const banner = figure('Field Commands of the Army [ show · hide ]');
-    expect(wordsOnly(banner, read('document', 'Field Commands\nof the Army\n\n[show · hide]'))).toBe(true);
+    const banner = figure('Field Offices of the Survey [ show · hide ]');
+    expect(wordsOnly(banner, read('document', 'Field Offices\nof the Survey\n\n[show · hide]'))).toBe(true);
     // Read as a table of the same words, or in another order, it is still nothing but them.
-    expect(wordsOnly(banner, read('document', '|  | Field Commands of the Army |\n[ show · hide ]'))).toBe(true);
+    expect(wordsOnly(banner, read('document', '|  | Field Offices of the Survey |\n[ show · hide ]'))).toBe(true);
     // Spacing is the typesetter's, not the words'.
-    expect(wordsOnly(figure('국방 정책 연구 보고서'), read('document', '국방정책\n연구보고서'))).toBe(true);
+    expect(wordsOnly(figure('교통 정책 연구 보고서'), read('document', '교통정책\n연구보고서'))).toBe(true);
   });
 
   it('is those words where the file sets some of them beside it: two banners cut as one picture', () => {
     // The upper banner's title is a row of a table the page draws over the picture; the lower one's words are inside.
-    const two = figure('[ show · hide ] Field Commands of the Army [ show · hide ]');
+    const two = figure('[ show · hide ] Field Offices of the Survey [ show · hide ]');
     const reading = read(
       'document',
-      'Coastal Fleet Commanders\n[ show · hide ]\nField Commands of the Army\n[ show · hide ]',
+      'Coastal Fleet Commanders\n[ show · hide ]\nField Offices of the Survey\n[ show · hide ]',
     );
     expect(wordsOnly(two, reading)).toBe(false);
     expect(wordsOnly(two, reading, '| | Coastal Fleet Commanders |')).toBe(true);

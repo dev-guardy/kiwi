@@ -12,6 +12,7 @@ import { articleId } from './address';
 import { work } from './i18n';
 import { type Loader, onDemand as page } from './on-demand';
 import { peek, prefetch } from './reads';
+import { SPACE, within } from './space';
 
 /** The orders the list of sources can be put in, and the direction each starts in. ("issued" is the content date: ingest/timeline.ts.) */
 export const DOCUMENT_ORDER = { name: 'asc', issued: 'desc', cited: 'desc' } as const;
@@ -102,6 +103,9 @@ export const DRIVE_READ = '/api/drive';
 export const TRASH_READ = '/api/drive/trash';
 
 export const home = page(() => import('./pages/Home').then((m) => m.HomePage));
+export const spaces = page(() => work(import('./pages/Spaces')).then((m) => m.SpacesPage));
+/** The first page of a space (space.ts): its files and what is written from them. */
+export const spaceHome = page(() => work(import('./pages/SpaceHome')).then((m) => m.SpaceHomePage));
 export const search = page(() => import('./pages/Search').then((m) => m.SearchPage));
 export const article = page(() => import('./pages/Article').then((m) => m.ArticlePage));
 export const history = page(() => import('./pages/History').then((m) => m.HistoryPage));
@@ -112,6 +116,7 @@ export const documents = page(() => work(import('./pages/drive/Drive')).then((m)
 export const documentPage = page(() => import('./pages/Document').then((m) => m.DocumentPage));
 export const compare = page(() => import('./pages/Compare').then((m) => m.ComparePage));
 export const files = page(() => work(import('./pages/Files')).then((m) => m.FilesPage));
+export const cases = page(() => import('./pages/Cases').then((m) => m.CasesPage));
 export const recent = page(() => import('./pages/Recent').then((m) => m.RecentPage));
 export const office = page(() => work(import('./pages/Office')).then((m) => m.OfficePage));
 export const admin = page(() => work(import('./pages/Admin')).then((m) => m.AdminPage));
@@ -146,6 +151,19 @@ export function blogRead(params: URLSearchParams): string {
   return `/api/blog?${ask}`;
 }
 
+/** What the list of cases is narrowed by, in the order it is said over the list (pages/Cases.tsx; server: api/cases.ts). */
+export const CASES_BY = ['who', 'area', 'theme', 'office', 'kind', 'state', 'on', 'q'] as const;
+/** The cases a list asks for, by what its address narrows them to. */
+export function casesRead(params: URLSearchParams): string {
+  const ask = new URLSearchParams();
+  for (const k of CASES_BY) if (params.get(k)) ask.set(k, params.get(k)!);
+  return `/api/cases${ask.size ? `?${ask}` : ''}`;
+}
+
+/** A person's spaces, and one of them with its files and members (server: api/spaces.ts). */
+export const SPACES_READ = '/api/spaces';
+export const spaceRead = (id: string): string => `/api/spaces/${id}`;
+
 /** What changed in what the wiki knows, as the first page lists it (pages/Home.tsx). Spelled here so that asking ahead asks for the same. */
 export const KNOWLEDGE_READ = '/api/knowledge/feed?limit=8';
 
@@ -168,7 +186,10 @@ export const openDrive = (open: boolean): void => {
 const AHEAD: Array<[RegExp, Loader, ((m: RegExpExecArray, url: URL) => string[])?]> = [
   // The first page: its counts, the office it shows under the search box and what the wiki learned lately
   // (pages/Home.tsx, office/HomeOffice.tsx).
-  [/^\/$/, home.load, () => ['/api/home', '/api/agents', KNOWLEDGE_READ]],
+  SPACE
+    ? [/^\/$/, spaceHome.load, () => [spaceRead(SPACE!)]]
+    : [/^\/$/, home.load, () => ['/api/home', '/api/agents', KNOWLEDGE_READ]],
+  [/^\/spaces$/, spaces.load, () => [SPACES_READ]],
   [/^\/search$/, search.load],
   [
     /^\/a\/([^/]+)$/,
@@ -232,6 +253,7 @@ const AHEAD: Array<[RegExp, Loader, ((m: RegExpExecArray, url: URL) => string[])
   ],
   [/^\/d\/[^/]+\/compare\/[^/]+$/, compare.load],
   [/^\/files$/, files.load],
+  [/^\/cases$/, cases.load, (_, url) => [casesRead(url.searchParams)]],
   [/^\/recent$/, recent.load, (_, url) => (url.search ? [] : ['/api/events?show=changes&limit=100'])],
   // The office draws its room at once from this, then its live stream takes over (office/useOffice.ts).
   [/^\/office$/, office.load, () => ['/api/agents']],
@@ -260,8 +282,10 @@ export function ahead(href: string, { data = true }: { data?: boolean } = {}): P
     return undefined;
   }
   if (url.origin !== window.location.origin) return undefined;
+  const path = within(url.pathname);
+  if (path === undefined) return undefined;
   for (const [pattern, code, reads] of AHEAD) {
-    const m = pattern.exec(plain(url.pathname));
+    const m = pattern.exec(plain(path));
     if (!m) continue;
     const file = code().catch(() => {});
     if (data && reads) for (const path of reads(m, url)) prefetch(path);
@@ -273,8 +297,10 @@ export function ahead(href: string, { data = true }: { data?: boolean } = {}): P
 /** Whether the page at `href` can be drawn in full right now: its file is loaded and its first reads are kept. */
 export function here(href: string): boolean {
   const url = new URL(href, window.location.origin);
+  const path = within(url.pathname);
+  if (path === undefined) return false;
   for (const [pattern, code, reads] of AHEAD) {
-    const m = pattern.exec(plain(url.pathname));
+    const m = pattern.exec(plain(path));
     if (!m) continue;
     const wanted = reads?.(m, url) ?? [];
     return !!code.done && wanted.length > 0 && wanted.every((path) => peek(path) !== undefined);

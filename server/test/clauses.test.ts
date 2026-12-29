@@ -99,7 +99,7 @@ describe('a lexical query within the clauses OpenSearch takes', () => {
 
 describe('a phrase is asked for only of a title-length text', () => {
   const question =
-    '당직근무자는 근무 중 발생한 상황을 당직근무일지에 기록하고 다음 근무자에게 인계하며 비상시에는 상황실장에게 즉시 보고하여야 하고 부대 출입자 통제와 시설물 점검, 화재 예방 순찰, 무기고 및 탄약고 이상 유무 확인, 전화 수신과 전파, 상급부대 지시사항 전달, 야간 순찰 결과 보고';
+    '당직근무자는 근무 중 발생한 상황을 당직근무일지에 기록하고 다음 근무자에게 인계하며 비상시에는 상황실장에게 즉시 보고하여야 하고 시설 출입자 통제와 시설물 점검, 화재 예방 순찰, 서고 및 전산실 이상 유무 확인, 전화 수신과 전파, 상급기관 지시사항 전달, 야간 순찰 결과 보고';
   const phrases = (body: Record<string, unknown>) => JSON.stringify(body).split('"match_phrase"').length - 1;
 
   it('keeps a title or a name as a phrase', () => {
@@ -113,5 +113,23 @@ describe('a phrase is asked for only of a title-length text', () => {
     expect(asPhrase(question)).toBe(false);
     expect(phrases(pagesQuery(question, []))).toBe(0);
     expect(phrases(passagesQuery(question, []))).toBe(0);
+  });
+});
+
+describe('a search that has the words of a question alone', () => {
+  const least = (body: Record<string, unknown>) =>
+    [...JSON.stringify(body).matchAll(/"minimum_should_match":"([^"]+)"/g)].map((m) => m[1]);
+
+  it('asks for a smaller share of the words the longer the question is', () => {
+    // Nothing by meaning beside it: seven in ten of forty words are in no passage, and the search would find nothing.
+    for (const body of [pagesQuery('등대', [], '등대', true), passagesQuery('등대', [], 10, '등대', { alone: true })])
+      expect(least(body)).toContain('2<70% 5<50% 10<25%');
+  });
+
+  it('asks for as many as it did where meaning is searched too', () => {
+    for (const body of [pagesQuery('등대', []), passagesQuery('등대', [])]) {
+      expect(least(body)).toContain('2<70%');
+      expect(least(body).some((m) => m?.includes('10<'))).toBe(false);
+    }
   });
 });

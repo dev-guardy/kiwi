@@ -27,10 +27,15 @@ export type AccessAction =
   | 'group.member_removed'
   | 'collection.created'
   | 'collection.changed'
-  | 'document.secured';
+  | 'document.secured'
+  | 'space.created'
+  | 'space.member_set'
+  | 'space.member_removed'
+  | 'space.removed'
+  | 'space.restored';
 
-export type AccessSubject = 'user' | 'group' | 'collection' | 'document';
-export const ACCESS_SUBJECTS: readonly AccessSubject[] = ['user', 'group', 'collection', 'document'];
+export type AccessSubject = 'user' | 'group' | 'collection' | 'document' | 'space';
+export const ACCESS_SUBJECTS: readonly AccessSubject[] = ['user', 'group', 'collection', 'document', 'space'];
 
 export interface AccessChange {
   action: AccessAction;
@@ -58,7 +63,8 @@ export async function recordAccessChange(
  * changing a collection's readers changed the actor's own right to read it.
  */
 export const readsWith = (actor: Viewer, readers: { principals: string[]; level: number }): boolean =>
-  actor.clearance >= readers.level && readers.principals.some((p) => actor.principals.includes(p));
+  !!actor.readsAll ||
+  (actor.clearance >= readers.level && readers.principals.some((p) => actor.principals.includes(p)));
 
 export interface AccessChangeRow {
   id: string;

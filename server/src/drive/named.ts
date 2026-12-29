@@ -13,7 +13,7 @@ export interface Listed {
 const NUMBER = String.raw`(?<![\w-])([FN])(\d{1,3})(?![\w-])`;
 /** The number beside the name it stands for: "the security folder (F4)", "'당직 규정'(N25)를". */
 const BESIDE = /\s*\((?:[FN]\d{1,3}(?:\s*[,·]\s*)?)+\)/g;
-/** The number before the name in quotation marks: "F1 '국방 연구' 폴더". */
+/** The number before the name in quotation marks: "F1 '교통 연구' 폴더". */
 const BEFORE = new RegExp(String.raw`${NUMBER}\s+(?=['"‘“「『])`, 'g');
 /** The number alone, or with what it holds said after it ("F6(인사·교육) 폴더", "N1(구별 견인 데이터)은"), and its particle. */
 const ALONE = new RegExp(

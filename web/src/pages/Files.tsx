@@ -25,7 +25,9 @@ import {
   useCheck,
   type Verdict,
 } from './upload/check';
-import { folderOf, fromDrop, fromList, PICK_CAP, type Picking } from './upload/pick';
+import { useFileDrop } from './upload/drop';
+import { type Format, type Formats, familiesOf, familyName } from './upload/formats';
+import { folderOf, fromList, PICK_CAP, type Picking } from './upload/pick';
 import { type PipelineFile, ProcessingList, reasonOf, Steps } from './upload/processing';
 import {
   active,
@@ -51,51 +53,6 @@ interface Collection {
   documents: number;
 }
 
-interface Format {
-  id: string;
-  extensions: string[];
-  reads: { text: boolean; tables: boolean; figures: boolean; pages?: 'pages' | 'slides' | 'sheets' };
-  converter: string | null;
-  container: 'archive' | 'attachments' | null;
-  available: boolean;
-}
-
-interface Formats {
-  extensions: string[];
-  formats: Format[];
-  limits?: { max_file_bytes: number; archive_files: number; max_unpacked_bytes: number; mail_attachments: number };
-}
-
-/** The families formats are named by on this page; a format the server adds later is named by its id. */
-const FAMILY: Record<string, string> = {
-  pdf: 'pdf',
-  hwp: 'hwp',
-  hwpx: 'hwp',
-  hwp3: 'hwp',
-  docx: 'word',
-  doc: 'word',
-  odt: 'word',
-  rtf: 'word',
-  pptx: 'slides',
-  ppt: 'slides',
-  odp: 'slides',
-  xlsx: 'sheet',
-  xls: 'sheet',
-  ods: 'sheet',
-  csv: 'table',
-  tsv: 'table',
-  html: 'web',
-  mht: 'web',
-  eml: 'mail',
-  epub: 'epub',
-  md: 'text',
-  txt: 'text',
-  image: 'image',
-  tiff: 'image',
-  zip: 'zip',
-};
-const familyName = (t: ReturnType<typeof useT>, id: string) =>
-  FAMILY[id] ? t(`files.fmt.${FAMILY[id]}` as Key) : id.toUpperCase();
 /** A format by its extensions; the old HWP that shares its extension with the current one is told apart. */
 const formatName = (f: Format) => (f.id === 'hwp3' ? 'HWP 3.0' : f.extensions.map((e) => e.toUpperCase()).join(' · '));
 /** Focus, once React has drawn what replaces the control that held it. */
@@ -243,14 +200,9 @@ function Drop({
   capped: boolean;
 }) {
   const t = useT();
-  const [over, setOver] = useState(false);
   const [dropError, setDropError] = useState(false);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
-  const pick = useRef(onPick);
-  useEffect(() => {
-    pick.current = onPick;
-  }, [onPick]);
   // The field is emptied once its files are taken, so that choosing the same file again is noticed.
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
     setDropError(false);
@@ -258,69 +210,16 @@ function Drop({
     e.target.value = '';
   };
 
-  useEffect(() => {
-    let active = true;
-    let depth = 0;
-    let expiry = 0;
-    const reset = () => {
-      window.clearTimeout(expiry);
-      depth = 0;
-      setOver(false);
-    };
-    const carries = (e: DragEvent) => e.dataTransfer?.types.includes('Files');
-    const enter = (e: DragEvent) => {
-      if (!carries(e)) return;
-      e.preventDefault();
-      depth++;
-      setOver(true);
-    };
-    const leave = () => {
-      if (depth && --depth === 0) reset();
-    };
-    const overIt = (e: DragEvent) => {
-      if (!carries(e)) return;
-      e.preventDefault();
-      e.dataTransfer!.dropEffect = 'copy';
-      // The OS may cancel a file drag without sending a final dragleave.
-      setOver(true);
-      window.clearTimeout(expiry);
-      expiry = window.setTimeout(reset, 900);
-    };
-    const drop = (e: DragEvent) => {
-      if (!carries(e)) return;
-      e.preventDefault();
-      reset();
+  const over = useFileDrop(
+    true,
+    (p) => {
       setDropError(false);
-      void fromDrop(e.dataTransfer!).then(
-        (p) => {
-          if (active) pick.current(p);
-        },
-        () => {
-          if (active) setDropError(true);
-        },
-      );
-    };
-    window.addEventListener('dragend', reset);
-    window.addEventListener('blur', reset);
-    window.addEventListener('dragenter', enter);
-    window.addEventListener('dragleave', leave);
-    window.addEventListener('dragover', overIt);
-    window.addEventListener('drop', drop);
-    return () => {
-      active = false;
-      window.clearTimeout(expiry);
-      window.removeEventListener('dragend', reset);
-      window.removeEventListener('blur', reset);
-      window.removeEventListener('dragenter', enter);
-      window.removeEventListener('dragleave', leave);
-      window.removeEventListener('dragover', overIt);
-      window.removeEventListener('drop', drop);
-    };
-  }, []);
+      onPick(p);
+    },
+    () => setDropError(true),
+  );
 
   const accept = formats ? formats.extensions.map((e) => `.${e}`).join(',') : undefined;
-  const readable = formats?.formats.filter((f) => f.available) ?? [];
-  const families = [...new Set(readable.map((f) => familyName(t, f.id)))];
   const off = formats?.formats.filter((f) => !f.available) ?? [];
   const limits = formats?.limits;
 
@@ -364,7 +263,7 @@ function Drop({
       />
       {formats && (
         <div className="up-formats">
-          <p>{t('files.formats', { list: families.join(', ') })}</p>
+          <p>{t('files.formats', { list: familiesOf(t, formats).join(', ') })}</p>
           {off.length > 0 && (
             <p className="up-formats-off">{t('files.formats.off', { list: off.map(formatName).join(', ') })}</p>
           )}
@@ -413,6 +312,7 @@ function readsOf(t: ReturnType<typeof useT>, f: Format): string {
   const parts = [what, f.reads.pages ? t(`files.formats.unit.${f.reads.pages}` as Key) : ''];
   if (f.container === 'attachments') parts.push(t('files.formats.attachments'));
   if (f.converter) parts.push(t(f.available ? 'files.formats.converter' : 'files.formats.noConverter'));
+  if (f.transcribed) parts.push(t(f.available ? 'files.formats.transcribed' : 'files.formats.noTranscriber'));
   return parts.filter(Boolean).join(', ');
 }
 
@@ -661,6 +561,7 @@ function verdictWords(
   if (v.supported && v.vision === 'pages')
     badges.push({ tone: visionAvailable ? 'accent' : 'warn', text: t('files.verdict.vision') });
   if (v.supported && v.converter) badges.push({ tone: '', text: t('files.verdict.converter') });
+  if (v.supported && v.transcribed) badges.push({ tone: '', text: t('files.verdict.transcribed') });
   if (emptyBox(v)) {
     badges.push({ tone: '', text: t('files.verdict.nothingNew') });
     notes.push(t('files.check.nothingNew'));

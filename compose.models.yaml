@@ -11,6 +11,9 @@
 #                   chosen a model with LLM_HF_MODEL; see the service below)
 #   layout   :8005  Docling Serve: where a PDF's tables and cells are → LAYOUT_BASE_URL
 #                   (not OpenAI-compatible: its own REST API, asked for layouts only)
+#   transcribe :8006 Speaches: what is said in a recording       → TRANSCRIBE_BASE_URL
+#                   (opt-in: started only with --profile transcribe; its model is fetched once
+#                   by hand, see docs/DEPLOY.md)
 #
 #   sh scripts/check-model-host.sh          # is there room? (read-only)
 #   docker compose -f compose.models.yaml up -d                   # vision, embed, rerank
@@ -24,6 +27,8 @@
 #   RERANK_MIN_SCORE=0.01                       # measured for bge-reranker-v2-m3; see docs/DEPLOY.md
 #   LLM_BASE_URL=http://GPU_HOST:8004/v1        LLM_MODEL=writer      LLM_API_KEY=<MODELS_API_KEY>
 #   LAYOUT_BASE_URL=http://GPU_HOST:8005        LAYOUT_API_KEY=<MODELS_API_KEY>
+#   TRANSCRIBE_BASE_URL=http://GPU_HOST:8006/v1 TRANSCRIBE_API_KEY=<MODELS_API_KEY>
+#   TRANSCRIBE_MODEL=deepdml/faster-whisper-large-v3-turbo-ct2
 #
 # Needs: NVIDIA driver + NVIDIA Container Toolkit. Without the writer: about 45 GB of disk
 # (weights ~23 GB, images ~30 GB shared with other vLLM users) and about 28 GB of GPU
@@ -38,7 +43,8 @@
 # machine, copy it over, and set HF_OFFLINE=1. The layout service's models are inside its
 # image: `docker save` it on a connected machine and `docker load` it on the server.
 #
-# If a port is taken on the server, move it: VISION_PORT, EMBEDDING_PORT, RERANK_PORT, LLM_PORT, LAYOUT_PORT.
+# If a port is taken on the server, move it: VISION_PORT, EMBEDDING_PORT, RERANK_PORT, LLM_PORT, LAYOUT_PORT,
+# TRANSCRIBE_PORT.
 #
 # Ports are bound to MODELS_BIND (default 0.0.0.0, so the KiWi stack on another
 # machine can reach them). They serve models, not your documents, but anyone who can
@@ -234,3 +240,30 @@ services:
               device_ids: ["${SEARCH_GPU:-1}"]
               capabilities: [gpu]
     logging: *logging
+
+  # What is said in a recording, written down: Whisper run by faster-whisper (Speaches, MIT; the model MIT). Started only
+  # with --profile transcribe, and without a model at first: it is fetched once by asking for it (docs/DEPLOY.md), into a
+  # volume of its own, because the server runs as another user than root. For a machine without a GPU take the -cpu image
+  # (SPEACHES_VERSION=0.8.3-cpu, and leave out `deploy`): an hour of speech then takes about as long to write down.
+  transcribe:
+    profiles: ["transcribe"]
+    image: ghcr.io/speaches-ai/speaches:${SPEACHES_VERSION:-0.8.3-cuda}
+    restart: unless-stopped
+    environment:
+      API_KEY: ${MODELS_API_KEY:-}
+      ENABLE_UI: "false"
+    ports:
+      - "${MODELS_BIND:-0.0.0.0}:${TRANSCRIBE_PORT:-8006}:8000"
+    volumes:
+      - transcribe-models:/home/ubuntu/.cache/huggingface/hub
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SEARCH_GPU:-1}"]
+              capabilities: [gpu]
+    logging: *logging
+
+volumes:
+  transcribe-models:

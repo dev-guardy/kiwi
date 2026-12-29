@@ -2,10 +2,12 @@ import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, use
 import { createPortal } from 'react-dom';
 import Markdown from 'react-markdown';
 import { Link } from 'react-router-dom';
+import { remarkAsMeant } from '../as-meant';
 import { useT } from '../i18n';
 import { cardsWarm, cardWait, REST_MS, useCard, usePresence } from '../motion';
 import { type AnswerSource, answerLink } from '../pages/Search';
-import { closedSoFar, rehypeKeepDots, rehypeKeepMarks, rehypeWords } from '../typeset';
+import { closedSoFar, rehypeKeepMarks, rehypeWords } from '../typeset';
+import { rehypeKeepTogether } from '../unparted';
 
 /** The answer's numbers, each with the word it follows (typeset.tsx). */
 const KEEP_MARKS = rehypeKeepMarks((href) => href.startsWith('ans:'));
@@ -18,9 +20,10 @@ export function AnswerText({ body, sources, writing }: { body: string; sources: 
   return (
     <Markdown
       urlTransform={(url) => url}
+      remarkPlugins={[remarkAsMeant]}
       // A word and the middle dot after it on one line: no line starts with the dot (typeset.tsx). Its spans are the
       // only ones: Markdown's own HTML is not read.
-      rehypePlugins={writing ? [KEEP_MARKS, rehypeKeepDots, rehypeWords] : [KEEP_MARKS, rehypeKeepDots]}
+      rehypePlugins={writing ? [KEEP_MARKS, rehypeKeepTogether, rehypeWords] : [KEEP_MARKS, rehypeKeepTogether]}
       allowedElements={['p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'span']}
       unwrapDisallowed
       components={{

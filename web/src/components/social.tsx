@@ -7,11 +7,13 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type CommentRef, post } from '../api';
 import { useSession } from '../app';
+import { boldClosed } from '../as-meant';
 import { copyText } from '../clipboard';
 import { useT } from '../i18n';
 import { AgentFace } from '../office/bits';
 import { lookFor } from '../office/cast';
-import { keepDots } from '../typeset';
+import { BASE } from '../space';
+import { keepTogether } from '../typeset';
 import { Check, Heart, Share, Vote } from './icons';
 import { PixelMotion, type PixelName } from './KiwiMotion';
 import { TableWrap } from './ui';
@@ -159,7 +161,7 @@ export function ShareButton({ path, className = 'thread-act' }: { path: string; 
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = () => {
-    copyText(new URL(path, window.location.origin).href).then(
+    copyText(new URL(BASE + path, window.location.origin).href).then(
       () => setState('copied'),
       () => setState('failed'),
     );
@@ -328,7 +330,7 @@ function inline(
   // Where the last number ended: two with nothing between them read as a list, ¹,² rather than ¹².
   let citedTo = -1;
   for (const m of text.matchAll(pattern)) {
-    if (m.index! > at) out.push(keepDots(text.slice(at, m.index), `${key}t${at}`));
+    if (m.index! > at) out.push(keepTogether(text.slice(at, m.index), `${key}t${at}`));
     const k = `${key}-${i++}`;
     if (m[1]) {
       const id = m[1].slice(2, -1);
@@ -355,7 +357,7 @@ function inline(
           {(shown ?? target)!.trim()}
         </Link>,
       );
-    } else if (m[3]) out.push(<b key={k}>{m[3].slice(2, -2)}</b>);
+    } else if (m[3]) out.push(<b key={k}>{inline(m[3].slice(2, -2), refs, number, `${k}b`)}</b>);
     else if (m[4]) out.push(<code key={k}>{m[4].slice(1, -1)}</code>);
     else if (m[5])
       out.push(
@@ -365,7 +367,7 @@ function inline(
       );
     at = m.index! + m[0].length;
   }
-  if (at < text.length) out.push(keepDots(text.slice(at), `${key}t${at}`));
+  if (at < text.length) out.push(keepTogether(text.slice(at), `${key}t${at}`));
   return out;
 }
 
@@ -375,7 +377,7 @@ function addresses(line: string, key: string): ReactNode[] {
   let at = 0;
   let i = 0;
   for (const m of line.matchAll(/https?:\/\/[^\s)]+/g)) {
-    if (m.index! > at) out.push(keepDots(line.slice(at, m.index), `${key}t${at}`));
+    if (m.index! > at) out.push(keepTogether(line.slice(at, m.index), `${key}t${at}`));
     out.push(
       <a key={`${key}-${i++}`} href={m[0]} rel="noopener noreferrer nofollow ugc" target="_blank">
         {m[0]}
@@ -383,7 +385,7 @@ function addresses(line: string, key: string): ReactNode[] {
     );
     at = m.index! + m[0].length;
   }
-  if (at < line.length) out.push(keepDots(line.slice(at), `${key}t${at}`));
+  if (at < line.length) out.push(keepTogether(line.slice(at), `${key}t${at}`));
   return out;
 }
 
@@ -448,7 +450,7 @@ export function SocialText({
     list = null;
   };
   const raws = text.split('\n');
-  const lines = raws.map((raw) => withEmbeds(raw, refs));
+  const lines = raws.map((raw) => boldClosed(withEmbeds(raw, refs)));
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n]!;
     const key = `b${n}`;

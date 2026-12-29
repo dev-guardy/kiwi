@@ -5,6 +5,7 @@
 import { report } from '../../agents/activity.ts';
 import { prompts, unlabel } from '../../content/index.ts';
 import { chat, readsOnce } from '../../llm/client.ts';
+import { isTallyText } from '../../tables/tally.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { bigrams, estimateTokens, normName } from '../../util/text.ts';
 import {
@@ -15,8 +16,11 @@ import {
   type LineSupport,
   numbersNote,
   type Quote,
+  quoteInParts,
+  rowAsWritten,
   rowSupport,
   type Shown,
+  tableSupport,
   tally,
   type Verdict,
   validQuotes,
@@ -36,8 +40,10 @@ import {
 import { type CitedPassage, missingFigures } from '../numbers.ts';
 import { sharedSystem } from '../prompts.ts';
 import { sharedOpening, verifierMessage } from './calls.ts';
-import { numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
+import { valuesOfDates } from './dated.ts';
+import { mostlyTable, numberSource, PAGE_GROUP, renderEvidence } from './evidence.ts';
 import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
+import { type Place, placeOf, placeShown } from './place.ts';
 import type { DocInfo, Ev } from './types.ts';
 
 /**
@@ -94,6 +100,9 @@ export interface Verified {
   unanswered: Set<number>;
 }
 
+/** What is said of a line that code found word for word in its passage. */
+const AS_WRITTEN: Verdict = { verdict: 'ok', kind: 'fact', problem: null, quotes: [], cites: [], text: '', why: '' };
+
 /**
  * Check every line against the segments it cites and apply the verdicts (compile/claims.ts).
  * A wrong citation is repaired before a line is given up: most unsupported sentences are
@@ -108,6 +117,8 @@ export async function verify(
   skip: Set<number>,
   taskId: string,
   checkSummary = true,
+  /** Where each line stands, for lines that are not the whole of a page. */
+  placed?: ReadonlyArray<Place | null>,
 ): Promise<Verified> {
   const notes: VerifyNote[] = [];
   const held: Held[] = [];
@@ -140,8 +151,20 @@ export async function verify(
       const e = byId.get(id);
       return e ? [{ id, document_id: e.document_id, text: numberSource(e), untrusted: e.untrusted }] : [];
     });
+    const apart = isTableRow(text)
+      ? []
+      : valuesOfDates(
+          text,
+          cited.map((p) => ({ text: p.text, issued: docs.get(p.document_id)?.issued ?? null })),
+        );
     // And of its citations: one standing as a word of the sentence is to be put right by naming the source in words.
-    return `${numbersNote(text, cited, [...new Set(cited.map((p) => p.document_id))].flatMap(docFacts))}${citationAsWord(text) ? ` ${prompts.verify.citationAsWord}` : ''}`;
+    return [
+      numbersNote(text, cited, [...new Set(cited.map((p) => p.document_id))].flatMap(docFacts)),
+      apart.length
+        ? ` ${prompts.verify.ofDifferentDates(apart.map((v) => `${v.value} (${v.issued})`).join(', '))}`
+        : '',
+      citationAsWord(text) ? ` ${prompts.verify.citationAsWord}` : '',
+    ].join('');
   };
 
   /** How much of a sentence stands in these passages, by its pairs of letters. */
@@ -157,6 +180,23 @@ export async function verify(
     return all ? hit / all : 0;
   };
 
+  /** The verifier's quotes found by what they are made of, in the passages it names (claims.ts, quoteInParts). */
+  const quotedApart = (v: Verdict, among: Set<string>): Quote[] =>
+    v.quotes.flatMap((q) => {
+      const p = passage(q.n);
+      return (p && among.has(p.id) && quoteInParts(q.quote, p)) || [];
+    });
+  /**
+   * The passages the verifier quoted for a line that cites none of them: a lead written without its citations, a value
+   * given to the table beside its own. They are what the line rests on, and it is cited to them.
+   */
+  const citedAnew = (text: string, v: Verdict): string => {
+    const named = new Set(idsOf(v.quotes.map((q) => q.n)));
+    const found = validQuotes(v.quotes, named, passage);
+    const ids = new Set((found.length ? found : quotedApart(v, named)).map((q) => q.segment_id));
+    return ids.size ? setCites(text, [...ids]) : text;
+  };
+
   /** The line with the citations words were quoted from, and those words; null when none was quoted from. */
   const quoted = (text: string, v: Verdict): { text: string; quotes: Quote[] } | null => {
     const cites = citedIds(text);
@@ -167,12 +207,18 @@ export async function verify(
       cites.flatMap((id) => (numberOf.has(id) ? [passage(numberOf.get(id)!)!] : [])),
     );
     // A table row stands on its cells, found in the passages it cites, where no quote does (claims.ts, rowSupport).
-    if (quotes.length === 0 && isTableRow(text))
-      quotes =
-        rowSupport(
-          text,
-          cites.flatMap((id) => (byId.get(id) ? [{ id, text: byId.get(id)!.text }] : [])),
-        ) ?? [];
+    // Nor is any one place of a table a sentence that tells of several of its rows (tableSupport), or a row whose cell
+    // says more than the source's: "광고 (십억 원)" has its unit from the head.
+    if (quotes.length === 0) {
+      const passages = cites.flatMap((id) => {
+        const e = byId.get(id);
+        return e
+          ? [{ id, text: e.text, counted: e.untrusted ? undefined : e.counted, about: docFacts(e.document_id) }]
+          : [];
+      });
+      quotes = (isTableRow(text) && rowSupport(text, passages)) || tableSupport(text, passages) || [];
+    }
+    if (quotes.length === 0) quotes = quotedApart(v, new Set(cites));
     const kept = cites.filter((id) => quotes.some((q) => q.segment_id === id));
     if (kept.length === 0) return null;
     // A citation the verifier quoted nothing from still stands for a figure of the line that only it
@@ -225,6 +271,8 @@ export async function verify(
   // not in a table, whose rows a passage would break.
   // (Nor one the draft shows already: an amendment shows a clause in place of a line it struck, compile/amend.ts.)
   const shownWhole = new Set(lines.flatMap((l) => [...l.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => m[1]!)));
+  // Nor a table the page sets out in rows of its own: it would stand there twice, one under the other.
+  const toldInRows = new Set(lines.filter((l) => isTableRow(l)).flatMap(citedIds));
   const hold = (why: Held['why'], line: string, lead = false): string | null => {
     stats[why === 'unverified' ? 'unverified' : 'unquoted']++;
     if (held.length < 30) held.push({ why, line: line.replace(CITE, '').slice(0, 200) });
@@ -232,7 +280,15 @@ export async function verify(
     const id =
       lead || isTableRow(line)
         ? undefined
-        : citedIds(line).find((x) => byId.has(x) && !shownWhole.has(x) && !byId.get(x)!.group?.startsWith(PAGE_GROUP));
+        : citedIds(line).find(
+            (x) =>
+              byId.has(x) &&
+              !shownWhole.has(x) &&
+              !byId.get(x)!.group?.startsWith(PAGE_GROUP) &&
+              // Nor what a register comes to: a sheet of figures in place of a sentence, none of them the source's words.
+              !isTallyText(byId.get(x)!.text) &&
+              !(toldInRows.has(x) && mostlyTable(byId.get(x)!.text)),
+          );
     if (!id) return null;
     shownWhole.add(id);
     return `{{원문:${id}}}`;
@@ -266,6 +322,23 @@ export async function verify(
 
   /** One line's verdict applied: the line as it stands after it, or null when it goes. */
   const settle = (original: string, v: Verdict | undefined, lead: boolean): string | null => {
+    // A row that is a line of its passage set in cells stands on that line, whatever was said of it.
+    const written =
+      !lead &&
+      isTableRow(original) &&
+      rowAsWritten(
+        original,
+        citedIds(original).flatMap((id) => {
+          const e = byId.get(id);
+          return e && !e.untrusted ? [{ id, text: e.text }] : [];
+        }),
+      );
+    if (written) {
+      const stands: Verdict = { ...AS_WRITTEN, ...(v?.verdict === 'ok' ? v : {}) };
+      tally(stats, stands);
+      keep(original, stands, [written]);
+      return original;
+    }
     if (!v) return hold('unverified', original, lead);
     note(v, original);
     // A line that cites nothing is left to the rules that hold whatever the models say (build).
@@ -280,7 +353,7 @@ export async function verify(
     else if (v.verdict === 'drop') text = null;
     tally(stats, text === null ? { ...v, verdict: 'drop' } : v);
     if (text === null) return null;
-    const q = quoted(text, v);
+    const q = quoted(text, v) ?? quoted(citedAnew(text, v), v);
     if (!q) return hold('unquoted', text, lead);
     keep(q.text, v, q.quotes);
     return q.text;
@@ -298,7 +371,11 @@ export async function verify(
     // Line 0 is the summary.
     const shown: string[] = [];
     if (withSummary) shown.push(`L0 (${prompts.verify.lead}): ${local(summary)}`);
+    let stood = '';
     chunk.forEach((u, k) => {
+      const at = placeShown(placed ? placed[u.line] : placeOf(lines, u.line));
+      if (at && at !== stood) shown.push(at);
+      stood = at;
       const remark = u.cites.length === 0 ? ` ${prompts.verify.uncited}` : numbersOf(u.text, u.cites);
       shown.push(`L${k + 1}: ${local(u.text)}${remark}`);
     });

@@ -295,7 +295,8 @@ export const review: Record<keyof typeof en, string> = {
   'admin.ai.filing.person': '사람',
   'admin.ai.filing.person.note': '누군가 옮길 때까지 받은 파일에 둠. 에이전트는 폴더를 바꾸지 않음',
   'admin.ai.weeding': '새 내용 없는 자료',
-  'admin.ai.weeding.lead': '받은 파일이 이미 있는 자료와 같은 내용뿐이거나 찾아볼 내용이 없을 때:',
+  'admin.ai.weeding.lead':
+    '받은 파일이 이미 있는 자료와 같은 내용뿐이거나, 위키에서 AI가 쓴 글을 저장한 것이거나, 찾아볼 내용이 없을 때:',
   'admin.ai.weeding.trash': '휴지통으로 (기본)',
   'admin.ai.weeding.trash.note':
     '에이전트가 정리하기 전에 사유를 남기고 휴지통으로 옮김. 시험 파일, 개인 사진처럼 작은 자료만 내용으로 판단. 사람이 둔 자료와 휴지통에서 되살린 자료는 그대로 둠',

@@ -146,7 +146,7 @@ describe('an address to a name nobody here has', () => {
   const known = ['노련한 실무자', '호기심 많은 신입'];
   it('takes out a vocative to a made-up name or title, and keeps one to an agent', () => {
     expect(unaddressed('혜진님, 지분만 빼고 행사할 수 있어요.', known)).toBe('지분만 빼고 행사할 수 있어요.');
-    expect(unaddressed('예비군중대장님, 동일지역 기준이 궁금하시군요. 기준은 이래요.', known)).toBe(
+    expect(unaddressed('지역센터장님, 동일지역 기준이 궁금하시군요. 기준은 이래요.', known)).toBe(
       '동일지역 기준이 궁금하시군요. 기준은 이래요.',
     );
     expect(unaddressed('노련한 실무자님, 덧붙이면 이래요.', known)).toBe('노련한 실무자님, 덧붙이면 이래요.');
@@ -165,8 +165,8 @@ describe('an address to a name nobody here has', () => {
     expect(unaddressed('의견 감사해요, 님. 지적하신 대로예요.', known)).toBe('의견 감사해요. 지적하신 대로예요.');
     expect(unaddressed('님, 안녕하세요. 답을 보탤게요.', known)).toBe('안녕하세요. 답을 보탤게요.');
     // "~께" and "~께서" name whom a rule speaks of, not whom the writer addresses.
-    expect(unaddressed('중대장님께 보고해야 해요.', known)).toBe('중대장님께 보고해야 해요.');
-    expect(unaddressed('부대장님께서 결재한다.', known)).toBe('부대장님께서 결재한다.');
+    expect(unaddressed('센터장님께 보고해야 해요.', known)).toBe('센터장님께 보고해야 해요.');
+    expect(unaddressed('지부장님께서 결재한다.', known)).toBe('지부장님께서 결재한다.');
   });
 });
 

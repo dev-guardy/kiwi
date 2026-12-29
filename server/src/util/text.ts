@@ -1,9 +1,15 @@
 /** Text helpers shared by parsing, matching and search. */
 
+/**
+ * The letters an equation editor sets its variables in ("𝑡", "𝐇", "ℎ"): letters of their own to Unicode, which nobody can
+ * type and no word is found by. They are the plain letters in another typeface, and are kept as those.
+ */
+const MATH_LETTERS = /[\u{1d400}-\u{1d7ff}\u210e]+/gu;
+export const plainLetters = (s: string): string => s.replace(MATH_LETTERS, (run) => run.normalize('NFKC'));
+
 /** Unicode-normalise and collapse whitespace; keeps line breaks. */
 export function cleanText(s: string): string {
-  return s
-    .normalize('NFC')
+  return plainLetters(s.normalize('NFC'))
     .replace(/ | | | |　/g, ' ')
     .replace(/[\u200b-\u200d\ufeff]/g, '') // zero-width space, non-joiner and joiner; byte order mark
     .replace(/[ \t]+/g, ' ')
@@ -45,18 +51,27 @@ export function normForHash(s: string): string {
     .normalize('NFKC')
     .toLowerCase();
   let out = '';
+  // The last sign kept, beside the text itself: asking a text being built for its last sign copies it whole each time,
+  // and a wide table took seconds.
+  let prev: string | undefined;
   for (let i = 0; i < t.length; i++) {
     const ch = t[i]!;
-    if (/[\p{L}\p{N}]/u.test(ch)) out += ch;
-    else if ('.,-~%'.includes(ch)) {
-      const prev = out[out.length - 1];
-      const next = t[i + 1];
-      const digit = (c: string | undefined) => !!c && c >= '0' && c <= '9';
-      if (ch === '%' ? digit(prev) : digit(prev) && digit(next)) out += ch;
+    if (isLetter(ch) || ('.,-~%'.includes(ch) && isDigit(prev) && (ch === '%' || isDigit(t[i + 1])))) {
+      out += ch;
+      prev = ch;
     }
   }
   return out;
 }
+
+const isDigit = (c: string | undefined): boolean => !!c && c >= '0' && c <= '9';
+/** A letter or a figure of any script; the Latin and Hangul ones without asking the pattern. */
+const isLetter = (c: string): boolean =>
+  (c >= 'a' && c <= 'z') ||
+  (c >= '가' && c <= '힣') ||
+  isDigit(c) ||
+  (c > '\x7f' && /[\p{L}\p{N}]/u.test(c)) ||
+  (c >= 'A' && c <= 'Z');
 
 /**
  * A name set as a page's title: one that opens with a plain lower-case word, as a source writes a term in running text
@@ -106,6 +121,26 @@ const NOTE_DATE = String.raw`(?:19|20)\d{2}\s*[.\-/년]`;
 const DATED_NOTE = new RegExp(`[<〈]\\s*(?:\\p{L}+\\s*){0,3}${NOTE_DATE}[^<>〈〉\\p{L}]*[>〉]`, 'gu');
 /** A line that is nothing but a note in square brackets: "[전문개정 2011. 5. 24.]", "[종전 제17조의2는 제17조의3으로 이동 <2023. 10. 31.>]". */
 const NOTE_LINE = /^[ \t]*\[[^\]\n]*\][ \t]*$/gm;
+
+/**
+ * A line too long to keep whole, cut where a sentence ends (after its full stop, never the stop of a number
+ * or a date: "3. 5.") and the marks of its notes ("있다.¹"), or, failing that, at a space.
+ */
+export function cutLine(line: string, limit: number): string[] {
+  const out: string[] = [];
+  let rest = line;
+  while (rest.length > limit) {
+    const head = rest.slice(0, limit);
+    const stops = [...head.matchAll(/(?<!\d)[.!?。][⁰¹²³⁴-⁹⁺⁻⁽⁾,]*(?=\s)/g)];
+    const stop = stops.length ? stops[stops.length - 1]!.index! + stops[stops.length - 1]![0].length : -1;
+    const space = head.lastIndexOf(' ');
+    const at = stop > limit / 2 ? stop : space > limit / 2 ? space : limit;
+    out.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
 
 /**
  * A provision without the notes a statute book sets after it: when a paragraph was amended or added, and what number

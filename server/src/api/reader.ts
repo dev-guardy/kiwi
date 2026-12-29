@@ -31,6 +31,8 @@ export const reader = new Hono<Env>();
 /** As the article payload gives a segment: what the panel draws a passage from. */
 interface ContextPassage {
   id: string;
+  /** Its place in the edition. */
+  ordinal: number;
   label: string;
   path: string[];
   kind: string;
@@ -75,6 +77,7 @@ reader.get('/segments/:id/context', async (c) => {
   const printed = new Map(labels.map((l) => [l.ordinal, l.page_label]));
   const shape = (n: Neighbour): ContextPassage => ({
     id: n.id,
+    ordinal: n.ordinal,
     label: n.label,
     path: n.path ?? [],
     kind: n.kind,

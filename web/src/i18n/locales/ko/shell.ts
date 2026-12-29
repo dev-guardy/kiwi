@@ -15,6 +15,14 @@ export const shell: Record<keyof typeof en, string> = {
   'nav.documents': '자료',
   'nav.recent': '최근 변경',
   'nav.office': '작업실',
+  'nav.files': '파일',
+
+  'spaces.title': '공간',
+  'space.switch': '공간 바꾸기',
+  'space.all': '공간 전체',
+  'space.out': '위키로 나가기',
+  'space.nowhere': '들어갈 수 없는 공간',
+  'space.nowhere.body': '없어졌거나 멤버가 아닌 공간. 공간을 만든 사람이 멤버로 추가하면 열림',
 
   'theme.title': '화면 밝기',
   'theme.toLight': '밝은 화면으로',
@@ -59,6 +67,7 @@ export const shell: Record<keyof typeof en, string> = {
 
   'searchbox.placeholder.short': '검색',
   'searchbox.placeholder': '위키, 블로그, 파일 검색',
+  'searchbox.placeholder.space': '이 공간에서 찾거나 묻기',
   'searchbox.label': '검색',
   'searchbox.clear': '지우기',
 };

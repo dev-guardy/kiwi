@@ -73,8 +73,10 @@ export const PROMPT_VERSION = '2026-12-13.1';
  * about, what it does, then each source's further rules), its lead says the incumbent or the present state where a
  * source does, and a source's incidental rules share one last section; before, it went source by source, and the page
  * on a post opened on its seal and its travel approvals and never said who held it, which its roster source did.
+ * concept 2: a value that changes with time is given as the latest source has it, with its date; before, three
+ * reports' share prices and holdings stood side by side ("53.0% or 53.47%"), none with its day (compile/write/dated.ts).
  */
-export const KIND_VERSION: Record<string, string> = { doc: '6', synthesis: '2', changes: '1', concept: '1' };
+export const KIND_VERSION: Record<string, string> = { doc: '6', synthesis: '2', changes: '1', concept: '2' };
 
 export function promptVersion(kind: string): string {
   const own = KIND_VERSION[kind];

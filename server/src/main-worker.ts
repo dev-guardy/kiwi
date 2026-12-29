@@ -8,6 +8,7 @@ import { guardProcess, migrate, sql, untilDatabase } from './db.ts';
 import { Inbox } from './ingest/watch.ts';
 import { followModels } from './llm/chosen.ts';
 import { seed } from './seed.ts';
+import { tellSettled } from './spaces/news.ts';
 import { buildWorker } from './tasks/handlers.ts';
 import { TRIM_EVERY_MS, trimTasks } from './tasks/retention.ts';
 import { log } from './util/log.ts';
@@ -41,6 +42,8 @@ setTimeout(() => void trimTasks(), 60_000).unref();
 setInterval(() => void trimTasks(), TRIM_EVERY_MS).unref();
 // Web sources whose re-check is due (web/intake.ts); none is checked on a schedule before a person ran it once.
 setInterval(() => void queueDueRuns().catch(() => {}), 60_000).unref();
+// Files put into spaces that can be used now: whoever put them there is told (spaces/news.ts).
+setInterval(() => void tellSettled().catch(() => {}), 10_000).unref();
 const stop = () => {
   worker.stop(config.worker.stopGraceSeconds * 1000);
   inbox?.stop();

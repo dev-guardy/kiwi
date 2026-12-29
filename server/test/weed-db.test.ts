@@ -236,6 +236,84 @@ describe.skipIf(!db)('weeding what arrives', () => {
     expect(d!.filed_by).toBe('none');
   });
 
+  describe("the agents' own writing, handed back", () => {
+    const clause =
+      'The ferry stops running when the wind at the pier head is over fourteen metres a second for ten minutes.';
+    const page = [
+      'Two things settle whether the evening ferry sails, and the harbour master looks at them in this order.',
+      'First comes the wind: a gust does not count, but ten steady minutes at the pier head do.',
+      'Then the swell, which nobody measures and the skipper judges from the slip before the ramp goes down.',
+      'A sailing called off is posted at the ticket office, and its tickets are good for the next day.',
+    ];
+    const put = async (id: string, audiences: string[], by: 'agent' | 'user' = 'agent') => {
+      const { randomId } = await import('../src/util/ids.ts');
+      const [source] = await sql<{ id: string }[]>`select id from segments where text like '%The ferry stops%' limit 1`;
+      const body = `${page.slice(0, 2).join(' [@seg_x1y2]\n')}\n\n> ${clause} [@${source!.id}]\n\n${page.slice(2).join('\n')}`;
+      const [topic, article] = [randomId('top'), randomId('art')];
+      await sql`insert into topics (id, kind, name, name_norm) values (${topic}, 'synthesis', ${id}, ${id})`;
+      await sql`insert into articles (id, topic_id, variant_key, title, title_norm, status, required_audiences)
+        values (${article}, ${topic}, 'all', ${id}, ${id}, 'published', ${audiences})`;
+      await sql`insert into revisions (id, article_id, seq, title, body, evidence_segment_ids, required_audiences, input_hash, change_kind, author, author_type)
+        values (${randomId('rev')}, ${article}, 1, ${id}, ${body}, ${[source!.id]}, ${audiences}, 'x', 'create', 'x', ${by})`;
+    };
+    const saved = (lines: string[]) => lines.map((l) => `${l} [1]`).join('\n');
+
+    beforeAll(async () => {
+      await hand(shared, 'ferry.txt', `Ferry Rules\n\n${clause}\nThe ramp is raised by two hands and never by one.`);
+      await round(shared);
+      await put('When the evening ferry sails', ['aud_all']);
+    });
+
+    it('goes to the trash as what it is', async () => {
+      const id = await hand(second, 'printed.txt', saved(['When the evening ferry sails', ...page, clause]));
+      expect(await round(second)).toMatchObject({ trashed: 1 });
+      expect(await exists(id)).toBe(false);
+      const why =
+        await sql`select 1 from drive_events where kind = 'trashed' and reason like '%When the evening ferry sails%'`;
+      expect(why).toHaveLength(1);
+    });
+
+    it('stays where somebody goes on from it, and so does a source the page quotes', async () => {
+      const memo = await hand(
+        second,
+        'memo.txt',
+        saved([
+          'Memo on the evening ferry',
+          page[0]!,
+          page[1]!,
+          'On the ninth we waited forty minutes at the slip with sixty people and no word from anybody.',
+          'I would rather we rang the school before three, because the late bus is ordered by then.',
+        ]),
+      );
+      const quoted = await hand(
+        second,
+        'ferry-2.txt',
+        `Ferry Rules of the East Pier\n\n${clause}\nDogs travel on deck.`,
+      );
+      await round(second);
+      expect(await exists(memo)).toBe(true);
+      expect(await exists(quoted)).toBe(true);
+    });
+
+    it('stays where some of its readers may not read the page, or a person wrote it', async () => {
+      const [col] = await sql<{ audience_id: string }[]>`select audience_id from collections where id = ${closed}`;
+      await sql`delete from revisions where title = 'When the evening ferry sails'`;
+      await put('Ferry notes of the port office', [col!.audience_id]);
+      const open = await hand(second, 'printed-2.txt', saved(['Evening ferry, printed', ...page]));
+      await round(second);
+      expect(await exists(open)).toBe(true);
+      await sql`delete from revisions where title = 'Ferry notes of the port office'`;
+      await put('Ferry notes by hand', ['aud_all'], 'user');
+      const third = await hand(
+        second,
+        'printed-3.txt',
+        saved(['Evening ferry, printed again', ...page.slice().reverse()]),
+      );
+      await round(second);
+      expect(await exists(third)).toBe(true);
+    });
+  });
+
   it('leaves everything when an administrator turns weeding off', async () => {
     await settings.setSetting('drive.weeding', 'keep', null);
     const test = await hand(shared, 'upload-test-2.txt', 'Upload test two\n\nAnother sentence testing the upload.');

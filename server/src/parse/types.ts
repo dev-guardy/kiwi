@@ -7,14 +7,18 @@ export interface Line {
   /** The line names a part of the file (a sheet's tab), not what the file says: never its title (ingest/cover.ts). */
   part?: boolean;
   table?: boolean;
-  /** PDF only: the visual line reached the right margin, so the next line may continue it. */
+  /** The first line of an item of a list the file marks as one: how many other lists it lies in, 0 for none. */
+  nested?: number;
+  /** The first row of a table: one right under another table begins a table of its own, with its own head. */
+  begins?: boolean;
+  /** PDF and plain text: the visual line reached the right margin, so the next line may continue it. */
   full?: boolean;
   /** PDF only: the visual line ended with a space character. */
   trailingSpace?: boolean;
   /** The words stand apart from the lines around them, as the words a picture drew in a box do: never the rest of the line above. */
   apart?: boolean;
   /**
-   * PDF only: how many times larger than the document's body text the line is printed, given when
+   * PDF, HWP and Word: how many times larger than the document's body text the line is printed, given when
    * 1.2 or more, or 0.9 or less (small print). A cover's headline is told from the header
    * boilerplate around it by the larger sizes (ingest/cover.ts), and a heading from the text below
    * it where the file marks none (segment/segmenter.ts, printedHeadings), which may be small print.
@@ -25,11 +29,16 @@ export interface Line {
    * margin. A heading that wrapped left less room than the word its next line opens with (segment/segmenter.ts).
    */
   room?: number;
+  /**
+   * PDF, HWP and Word: the line is a heading by how it is printed, and how deep it lies (parse/pdf-outline.ts, parse/print.ts). A text cut by its
+   * own contents, or by its articles, goes by those.
+   */
+  printed?: number;
   /** This line stands for a picture at this place in the reading order. `text` is its caption, or empty. */
   figure?: Figure /** This text stands in for the picture with this hash until the picture has been read; then the reading replaces it. */;
   fallbackFor?: string;
-  /** What is wrong with how this line was read, as passage flags (parse/quality.ts): table_flattened, value_missing. */
-  quality?: Array<'table_flattened' | 'value_missing'>;
+  /** How this line was read, where that bears on how far it is to be trusted, as passage flags (parse/quality.ts). */
+  quality?: Array<'table_flattened' | 'value_missing' | 'from_recording'>;
 }
 
 /** A picture found in the file, kept as bytes in `ParsedFile.media` under its hash. */
@@ -56,6 +65,24 @@ export interface Figure {
   reading?: { kind: string; description: string; text: string };
 }
 
+/**
+ * Rows of a long sheet between its head and its last rows, with the row that names their columns. A register of five
+ * thousand entries is not written about entry by entry, but each of them is looked up: they are passages of the source
+ * that are searched and opened, and that no page is written from (segment/segmenter.ts, recordPassages).
+ */
+export interface Records {
+  /** The sheet's name, or empty where the file has one sheet with no name of its own. */
+  name: string;
+  /** The sheet's place among the tabs, as its lines carry it. */
+  page?: number;
+  /** The columns the rows are of ("CW–GR"), where they are part of a sheet wider than its table is written. */
+  columns?: string;
+  /** The rows that name the columns, as table rows. */
+  head: string[];
+  /** Each row as a table row, with its number in the sheet. */
+  rows: Array<{ r: number; text: string }>;
+}
+
 export interface ParsedFile {
   format: string;
   pageCount?: number;
@@ -65,9 +92,18 @@ export interface ParsedFile {
    * header or footer band when neighbouring pages agree. Never guessed.
    */
   pageLabels?: Array<string | null>;
+  /**
+   * The part of the document each page says it belongs to, by page as above: the chapter, or the company, whose name is
+   * printed over its pages and is no line of the text (PDF).
+   */
+  pageParts?: Array<string | null>;
   lines: Line[];
+  /** Spreadsheets: rows kept to be found that `lines` says only the number of. */
+  records?: Records[];
   /** Title found in file metadata or layout, if any. */
   titleHint?: string;
+  /** The title a PDF's first page prints in a face of its own, all its lines together. */
+  printedTitle?: string;
   warnings: string[];
   /** Bytes of every figure in `lines`, by hash. */
   media?: Map<string, StoredImage>;
@@ -101,6 +137,8 @@ export interface ParseStats {
   remoteSkipped?: number;
   /** Text was taken without its structure: paragraphs and table cells are not kept apart. */
   textOnly?: boolean;
+  /** Recordings: seconds of it the transcription service gave no words for because it failed on them. */
+  secondsUnheard?: number;
   /** Slides could not be drawn, so laid-out slides were read from their text alone. */
   slidesNotDrawn?: number;
   /** Read after LibreOffice converted it to this format. */
@@ -174,6 +212,9 @@ export class ParseFailure extends Error {
     super(message);
   }
 }
+
+/** A file whose own structure does not hold together: cut short, overwritten, or named as a format it is not. */
+export const damagedFile = (message: string) => new ParseFailure('failed', 'damaged', message);
 
 export interface StoredImage {
   data: Uint8Array;

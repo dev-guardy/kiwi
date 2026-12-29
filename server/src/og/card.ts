@@ -111,7 +111,7 @@ function surface(ctx: SKRSContext2D): void {
 }
 
 export interface PageCard {
-  /** What the page is, small above its title: "위키 · 규정 · 국방부", "커뮤니티 · 회계 · 질문". */
+  /** What the page is, small above its title: "위키 · 규정 · 교통부", "커뮤니티 · 회계 · 질문". */
   kicker: string;
   title: string;
   /** Said at the foot, on the right: the site's line about itself. */

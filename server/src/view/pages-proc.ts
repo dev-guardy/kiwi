@@ -5,7 +5,7 @@
  * Imported anywhere else (the image's self-check loads every module), it does nothing.
  */
 import { createHash } from 'node:crypto';
-import { loadRhwp } from '../parse/hwp.ts';
+import { loadRhwp } from '../parse/rhwp.ts';
 import type { PagesJob, PagesReply, Run } from './pages.ts';
 import { cleanPageSvg } from './svg.ts';
 

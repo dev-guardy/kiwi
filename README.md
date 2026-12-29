@@ -167,6 +167,9 @@ RERANK_BASE_URL=http://<gpu host>:8003
 RERANK_MODEL=BAAI/bge-reranker-v2-m3
 RERANK_MIN_SCORE=0.01
 LAYOUT_BASE_URL=http://<gpu host>:8005
+# recordings and videos, with --profile transcribe (docs/DEPLOY.md):
+# TRANSCRIBE_BASE_URL=http://<gpu host>:8006/v1
+# TRANSCRIBE_MODEL=deepdml/faster-whisper-large-v3-turbo-ct2
 # each server's key: EMBEDDING_API_KEY, RERANK_API_KEY, VISION_API_KEY, LAYOUT_API_KEY=<MODELS_API_KEY>
 ```
 
@@ -341,16 +344,22 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 
 **Reading sources**
 
-- PDF, Hangul (HWP, HWPX), Word, PowerPoint, Excel, OpenDocument, web pages, e-mail, e-books, CSV, Markdown,
-  plain text, images and ZIP archives of these; legacy Office formats through LibreOffice
-  ([docs/FORMATS.md](docs/FORMATS.md)).
-- Tables recovered from the file's structure, from ruling lines, and, with the optional layout service
-  (Docling Serve), from PDFs that print them without rules. The cells are filled with the PDF's own text, every
-  piece of it once.
+- PDF, Hangul (HWP, HWPX), Word, PowerPoint, Excel, Visio, OpenDocument, Pages and Keynote, web pages, e-mail
+  (Outlook's and whole mailboxes too), recordings and videos, captions, e-books, notebooks, Markdown, reStructuredText, AsciiDoc, plain text,
+  CSV, JSON and XML, images and photographs of phones, and archives of these, in archives too
+  ([docs/FORMATS.md](docs/FORMATS.md)). A file is read as what it is, whatever it is called.
+- Tables recovered from the file's structure, from ruling lines, from where their figures stand in PDFs that print
+  them without rules, and, with the optional layout service (Docling Serve), any others such PDFs hold. The cells are
+  filled with the PDF's own text, every piece of it once.
+- Recordings and videos written down by a transcription service (any OpenAI-compatible one, optional). A page cites what
+  was said, and the citation plays the recording from that moment.
 - Figures, charts and scanned pages read by a vision model; slides whose arrangement carries meaning drawn and
   read with their exact text beside the picture.
 - Sources from uploads, the CLI, a watched folder, or web collections within an allow-list and robots.txt
   ([docs/WEB-INTAKE.md](docs/WEB-INTAKE.md)). A new edition is recognised as one and aligned with the last.
+- Cases counted: questions and answers, complaints, findings, incidents and tickets read out of letters, registers and
+  minutes, so that "who asks about this most?" and "what is still open?" have an answer
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#cases)).
 
 **Writing and upkeep**
 
@@ -392,6 +401,9 @@ buys on your own documents ([docs/COMPARISON.md](docs/COMPARISON.md)).
 
 **People, permissions and interfaces**
 
+- Spaces: a small wiki of one's own files, for one person or the people they ask in. Put files in, be told when they
+  can be used, then search them, ask them and read what is written from them; nothing of a space is found outside it
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#spaces)).
 - Collections with reader lists, groups, clearance levels, single sign-on over OpenID Connect, optional guest
   access with server-rendered pages, sitemaps and `llms.txt`.
 - An MCP server and a REST API for AI assistants, answering with the permissions of the person they work for: a
@@ -447,8 +459,10 @@ authoritative list. The ones changed most often:
 | `RERANK_BASE_URL`, `RERANK_MODEL`, `RERANK_MIN_SCORE` | A `/rerank` endpoint and the score under which a result is not one (`0.01` for `bge-reranker-v2-m3`) |
 | `VISION_MODEL`, `VISION_BASE_URL`, `VISION_PROVIDER` | The model that reads figures and scanned pages. Empty model: pictures are kept but not read |
 | `LAYOUT_BASE_URL` | Docling Serve, for PDF tables printed without ruling lines |
+| `TRANSCRIBE_BASE_URL`, `TRANSCRIBE_MODEL` | OpenAI-compatible `/audio/transcriptions`, for recordings and videos. Empty: they are kept but not read, and their page says why |
 | `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | The first administrator's password, where the first visitor should not make the account; the token a trusted server uses for its users |
 | `PERSONAL_TOKENS` | Whether people may connect assistants of their own (`on` by default) |
+| `PLATFORM_ACCOUNTS` | `make`: a trusted server's users get an account here with its first request for them; `refuse` (default): only users KiWi knows |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | Reading without signing in; single sign-on with an OpenID Connect provider |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | The site-wide interface language (`en` or `ko`) and the language pages are written in |
 | `WATCH_DIR`, `PATROL_MINUTES` | A folder watched for new files; minutes between rounds of upkeep |
@@ -463,7 +477,8 @@ authoritative list. The ones changed most often:
 | [React](https://react.dev), [Vite](https://vite.dev), [react-markdown](https://github.com/remarkjs/react-markdown) | The web app | MIT |
 | [pdf.js](https://mozilla.github.io/pdf.js/) | PDF text, positions and drawing | Apache-2.0 |
 | [Docling Serve](https://github.com/docling-project/docling-serve) with Docling's layout model and TableFormer | Where the tables and cells of a PDF page are (optional service) | MIT; models Apache-2.0 and CDLA-Permissive-2.0 |
-| [rhwp](https://www.npmjs.com/package/@rhwp/core), [mammoth](https://github.com/mwilliamson/mammoth.js), [LibreOffice](https://www.libreoffice.org) | Hangul documents, Word documents, legacy formats and drawn slides | MIT, BSD-2-Clause, MPL-2.0 |
+| [Speaches](https://github.com/speaches-ai/speaches) with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Writing down what is said in recordings (optional service) | MIT; Whisper's weights MIT |
+| [rhwp](https://www.npmjs.com/package/@rhwp/core), [LibreOffice](https://www.libreoffice.org), [libheif](https://github.com/strukturag/libheif) | Hangul documents, legacy formats and drawn slides, photographs of phones | MIT, MPL-2.0, LGPL-3.0 |
 | [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) (Skia) | Drawing pages and pictures for the vision model | MIT |
 | [Zod](https://zod.dev), [postgres.js](https://github.com/porsager/postgres) | Validating what models return; the database client | MIT, Unlicense |
 | [vLLM](https://github.com/vllm-project/vllm), [Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference) | Serving the models on your own GPUs (`compose.models.yaml`) | Apache-2.0 |
@@ -519,8 +534,9 @@ what works, what is partial and what is known to be wrong. The main limits:
   development and the end-to-end test are on Korean sources; Korean statutes (`제12조`, `부칙`, `별표`) are split by
   their structure, other sources at their headings.
 - **Reading.** Scanned pages yield text only with a vision model (there is no built-in OCR), a PDF set in narrow
-  columns the parser does not tell apart is read across them, and tables printed without rules need the layout
-  service.
+  columns the parser does not tell apart is read across them, and tables of words printed without rules need the
+  layout service. Recordings need a transcription service, which does not tell who is speaking; of a video, what is
+  shown is not read.
 - **Deployment** is a single-host Docker Compose stack, HTTP only behind a TLS proxy, with no high availability.
   It has not been load-tested.
 - **Sign-on** is OpenID Connect only (no SAML, no LDAP bind).

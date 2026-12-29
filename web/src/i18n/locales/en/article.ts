@@ -35,9 +35,6 @@ export const article = {
   'article.sectionLink.copied': 'Link copied',
   'article.rail.family': 'Pages from this source',
   'article.rail.overview': 'Overview',
-  'article.restricted.hint':
-    'Written from restricted sources ({sources}). It is shown only to people who can read every source of this page.',
-  'article.restricted.byClearance': 'restricted by clearance',
   'article.aka': 'Also known as: {names}',
   'article.byAI': 'Written by AI',
   'article.sources_one': '{n} citation',

@@ -1760,11 +1760,17 @@
   margin-top: var(--sp-12);
 }
 /* A page across sources: what kind of page it is, its name, what it says, and from how many sources, when. */
+/* Names start on one line across the row, and feet stand on one, however long the words between them are. */
 .across-card {
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--sp-3);
 }
 .across-card-kind {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
   color: var(--text-3);
   font-size: var(--fs-caption);
   font-weight: 500;
@@ -1775,6 +1781,10 @@
   line-height: var(--lh-snug);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+.across-card-foot {
+  margin-top: auto;
+  padding-top: var(--sp-2);
 }
 .across-card-foot > * + *::before {
   margin-right: var(--sp-3);
@@ -2640,6 +2650,16 @@
 }
 .thread-card > .vote .vote-score {
   min-width: var(--sp-6);
+}
+/* Beside what not everybody may read (components/ui.tsx, Restricted): in the line of facts, a step stronger than they are. */
+.restricted-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .thread-meta {
   grid-area: meta;

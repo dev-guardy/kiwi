@@ -12,6 +12,7 @@ import { ModelsTab } from '../admin/Models';
 import { OverviewTab } from '../admin/Overview';
 import { RelationsTab } from '../admin/Relations';
 import { SettingsTab } from '../admin/Settings';
+import { SpacesTab } from '../admin/Spaces';
 import { TasksTab } from '../admin/Tasks';
 import { UsageTab } from '../admin/Usage';
 import { UsersTab } from '../admin/Users';
@@ -25,6 +26,7 @@ import {
   Contents,
   Files,
   Filter,
+  Folder,
   History,
   Link2,
   Pencil,
@@ -55,6 +57,7 @@ const GROUPS: Array<{ label: Key | null; tabs: Array<[AdminTab, Key]> }> = [
     label: 'admin.group.sources',
     tabs: [
       ['collections', 'admin.tab.collections'],
+      ['spaces', 'spaces.title'],
       ['usage', 'admin.tab.usage'],
       ['relations', 'admin.tab.relations'],
       ['disagreements', 'admin.tab.disagreements'],
@@ -84,6 +87,7 @@ const NAV_ICONS: Record<AdminTab, typeof User> = {
   groups: Users,
   audit: History,
   collections: Files,
+  spaces: Folder,
   usage: Book,
   relations: Link2,
   disagreements: Alert,
@@ -198,6 +202,7 @@ export function AdminPage() {
             {tab.id === 'groups' && <GroupsTab onOpenCollections={() => open('collections')} />}
             {tab.id === 'audit' && <AuditTab />}
             {tab.id === 'collections' && <CollectionsTab />}
+            {tab.id === 'spaces' && <SpacesTab />}
             {tab.id === 'usage' && <UsageTab />}
             {tab.id === 'editors' && <EditorsTab onOpen={open} />}
             {tab.id === 'agents' && <AgentsTab />}

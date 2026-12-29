@@ -55,6 +55,8 @@ import {
 } from './app-markup.ts';
 import { requestBase } from './client.ts';
 import { popularPages } from './popular.ts';
+import { quotedHtml } from './quoted.ts';
+import { keepTogether } from './typeset.ts';
 import {
   homeEvents,
   latestChanges,
@@ -97,9 +99,12 @@ export const baseUrl = (c: Context): string => requestBase(c);
 
 export { esc };
 
+/** Before a sentence that rests on no source (social/ground.ts, GENERAL). */
+const GENERAL = /\[(?:일반|general)\][ \t]*/gi;
+
 /** A page's markup as plain words: no citation marks, no embeds, links as their text. */
 export function plain(markup: string): string {
-  return stripMarks(markup)
+  return stripMarks(markup.replace(GENERAL, ''))
     .replace(/\[@[a-z0-9_]+\]/g, '')
     .replace(/\{\{[^{}]*\}\}/g, '')
     .replace(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g, (_m, target: string, display?: string) =>
@@ -134,6 +139,36 @@ export interface CiteMarks {
   old?: (id: string) => boolean;
   /** The cited passage that holds a picture a table cell shows (parse/cell-pictures.ts). */
   picture?: (digits: string) => string | undefined;
+  /** A passage shown whole, drawn (quoted.ts); without it the passage is left out. */
+  quote?: (id: string) => string;
+}
+
+/** A line that is a passage shown whole, and the mark it goes through the page's markup as. */
+const QUOTE_LINE = /^[ \t]*(?:[-*+][ \t]+)?\{\{원문:([a-z0-9_]+)\}\}[ \t]*$/gm;
+const QUOTE_AT = /^\uE002([a-z0-9_]+)$/;
+
+/**
+ * The columns of a table that held nothing but marks ("근거"), once the marks went up to its head: an empty column under
+ * a heading reads as something missing. Lines are the head, the rule and the rows.
+ */
+function withoutMarkColumns(table: string[], rows: readonly string[]): string[] {
+  const cells = (row: string) =>
+    row
+      .trim()
+      .replace(/^\||\|$/g, '')
+      .split('|');
+  const before = rows.map(cells);
+  const width = cells(table[1]!).length;
+  if (![table[0]!, ...rows].every((r) => cells(r).length === width)) return table;
+  const only = (c: string) => c.includes('[@') && !c.replace(/\[@[a-z0-9_]+\]/g, '').trim();
+  const gone = Array.from({ length: width }, (_, c) => before.every((r) => only(r[c]!)));
+  if (!gone.includes(true) || !gone.includes(false)) return table;
+  return table.map(
+    (row) =>
+      `|${cells(row)
+        .filter((_, c) => !gone[c])
+        .join('|')}|`,
+  );
 }
 
 /**
@@ -153,8 +188,9 @@ export function collapseTableCitations(text: string): string {
     const keys = body.map((r) => [...new Set(idsOf(r))].sort().join(' '));
     if (body.length >= 2 && keys[0] && keys.every((k) => k === keys[0]) && idsOf(lines[i]!).length === 0) {
       const run = [...new Set(body.flatMap(idsOf))].map((id) => `[@${id}]`).join('');
+      const kept = withoutMarkColumns(lines.slice(i, end), body);
+      for (const [k, row] of kept.entries()) lines[i + k] = k < 2 ? row : row.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
       lines[i] = lines[i]!.replace(/\s*\|\s*$/, () => ` ${run} |`);
-      for (let k = i + 2; k < end; k++) lines[k] = lines[k]!.replace(/[ \t]*\[@[a-z0-9_]+\]/g, '');
     }
     i = end - 1;
   }
@@ -213,17 +249,6 @@ function citeRun(run: string, cites: CiteMarks): string {
   return drawn.length ? `\u2060${drawn.join('<span class="cite-sep" aria-hidden="true">,</span>\u2060')}` : '';
 }
 
-/**
- * Each word with the middle dot after it on one line, in the text of some HTML (never in its tags): a line breaks after
- * a dot and never before one, as the app sets it (web/src/typeset.tsx, which says why). Nothing invisible is added.
- */
-const DOT_UNIT = /[^\s·・ㆍ<>]+ ?[·・ㆍ]/g;
-export const keepDots = (html: string): string =>
-  html.replace(
-    /(^|>)([^<]+)/g,
-    (_m, lead: string, text: string) => lead + text.replace(DOT_UNIT, (unit) => `<span class="nb">${unit}</span>`),
-  );
-
 /** A line of markup as HTML. With `cites`, citation marks are drawn; without, they are left out. */
 const inline = (text: string, cites?: CiteMarks): string => {
   // Runs of marks are held aside while the words are escaped, then drawn in their place.
@@ -246,10 +271,12 @@ const inline = (text: string, cites?: CiteMarks): string => {
         `<a href="/w/${encodeURIComponent(target.trim().replace(/&amp;/g, '&'))}">${(display ?? target).trim()}</a>`,
     )
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    // A line break in a table's cell (web/src/as-meant.ts).
+    .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
     .replace(/\uE000(\d+)\uE001/g, (_m, i: string) => citeRun(runs[Number(i)]!, cites!))
     .replace(/\uE002(\d+)\uE003/g, (_m, i: string) => pictures[Number(i)]!)
     .trim();
-  return keepDots(html);
+  return keepTogether(html);
 };
 
 /**
@@ -320,7 +347,7 @@ export function contentsBoxHtml(t: Translate, items: readonly OutlineItem[]): st
     `<ol>${nodes
       .map(
         (n) =>
-          `<li><a href="#${esc(n.item.id)}"><span class="toc-num">${esc(n.item.number)}.</span><span class="toc-text">${keepDots(esc(n.item.text))}</span></a>${n.children.length ? list(n.children) : ''}</li>`,
+          `<li><a href="#${esc(n.item.id)}"><span class="toc-num">${esc(n.item.number)}.</span><span class="toc-text">${keepTogether(esc(n.item.text))}</span></a>${n.children.length ? list(n.children) : ''}</li>`,
       )
       .join('')}</ol>`;
   return `<nav class="toc-box" id="toc" aria-labelledby="toc-title"><div class="toc-box-head"><h2 id="toc-title">${esc(t('page.article.toc'))}</h2><button type="button" class="toc-box-toggle" aria-expanded="true" aria-controls="toc-list"><span data-when="open">${esc(t('page.article.toc.fold'))}</span><span data-when="closed">${esc(t('page.article.toc.unfold'))}</span>${CHEVRON_13}</button></div><div class="toc-box-body" id="toc-list"><div class="toc-box-in">${list(roots)}</div></div></nav>`;
@@ -331,7 +358,7 @@ export function railContentsHtml(t: Translate, items: readonly OutlineItem[]): s
   return `<div class="rail-contents"><h2>${esc(t('page.article.toc'))}</h2><ul class="outline-links">${items
     .map(
       (h) =>
-        `<li class="d${Math.min(h.depth, 3)}"><a href="#${esc(h.id)}"><span class="toc-num">${esc(h.number)}.</span><span class="toc-text">${keepDots(esc(h.text))}</span></a></li>`,
+        `<li class="d${Math.min(h.depth, 3)}"><a href="#${esc(h.id)}"><span class="toc-num">${esc(h.number)}.</span><span class="toc-text">${keepTogether(esc(h.text))}</span></a></li>`,
     )
     .join('')}</ul></div>`;
 }
@@ -359,6 +386,8 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
   let headings = 0;
   let list: 'ul' | 'ol' | null = null;
   let table: Array<Array<{ html: string; cite: boolean }>> | null = null;
+  /** Whether the line of dashes of the table being read has passed. */
+  let ruled = false;
   let para: string[] = [];
   let quote: string[] = [];
   const closePara = () => {
@@ -381,9 +410,16 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     list = null;
   };
   const closeTable = () => {
+    ruled = false;
     if (!table) return;
     // A column that held only citation marks has no words left in it when marks are not drawn.
-    const kept = table[0]!.map((_h, col) => col).filter((col) => table!.slice(1).some((row) => row[col]?.html));
+    const kept = table[0]!
+      .map((_h, col) => col)
+      .filter((col) => cites || table!.slice(1).some((row) => row[col]?.html));
+    if (!kept.length) {
+      table = null;
+      return;
+    }
     const [head, ...rows] = table.map((row) => kept.map((col) => row[col] ?? { html: '', cite: false }));
     // A cell of marks alone is set as the app sets it (cite-cell).
     const td = (c: { html: string; cite: boolean }) =>
@@ -399,8 +435,15 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     closeTable();
     closeQuote();
   };
-  for (const raw of collapseTableCitations(stripMarks(markup)).split('\n')) {
+  const quoting = cites?.quote ? markup.replace(QUOTE_LINE, '\uE002$1') : markup;
+  for (const raw of collapseTableCitations(stripMarks(quoting)).split('\n')) {
     const line = raw.trim();
+    const whole = QUOTE_AT.exec(line)?.[1];
+    if (whole) {
+      close();
+      out.push(cites!.quote!(whole));
+      continue;
+    }
     const heading = /^(#{2,5})\s+(.*)$/.exec(line);
     const item = /^(?:([-*+])|(\d{1,3})[.)])\s+(.*)$/.exec(line);
     const quoted = /^>\s?(.*)$/.exec(line);
@@ -435,8 +478,12 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     } else if (line.startsWith('|') && line.endsWith('|')) {
       closePara();
       closeList();
-      // The line of dashes under a table's head row carries no words.
-      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      // The line of dashes under a table's head row carries no words. A head of blank cells has no dash in it, and a row
+      // of dashes further down is a row.
+      if ((table?.length ?? 0) <= 1 && !ruled && /^\|[\s:|-]*-[\s:|-]*\|$/.test(line)) {
+        ruled = true;
+        continue;
+      }
       table ??= [];
       table.push(
         line
@@ -465,6 +512,13 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
   close();
   return out.join('\n');
 }
+
+/** What an agent wrote in the community, where a sentence of general knowledge is marked as one (web: social.tsx). */
+const talkHtml = (t: Translate, markup: string, under = ''): string =>
+  bodyHtml(markup.replace(GENERAL, '\uE003'), under).replaceAll(
+    '\uE003',
+    `<span class="general-mark">${esc(t('page.community.general'))}</span> `,
+  );
 
 /* ───────────────────────── the shell ───────────────────────── */
 
@@ -538,6 +592,7 @@ export function pageModuleFor(pathname: string): string | null {
   if (/^\/community(?:\/[^/]+)?$/.test(path)) return 'Community';
   if (/^\/community\/[^/]+\/[^/]+$/.test(path)) return 'Thread';
   if (/^\/d\/[^/]+$/.test(path)) return 'Document';
+  if (path === '/cases') return 'Cases';
   if (path === '/recent') return 'Recent';
   if (path === '/office') return 'Office';
   if (path === '/search') return 'Search';
@@ -850,6 +905,7 @@ function articlePage(t: Translate, base: string, a: ArticleRow, head?: ArticleHe
     (head?.segments ?? []).flatMap((s) => (s.document_id ? [[s.id, s.document_id] as const] : [])),
   );
   const old = new Set((head?.segments ?? []).filter((s) => s.current === false).map((s) => s.id));
+  const quotable = new Map((head?.segments ?? []).map((s) => [s.id, s] as const));
   const pictureAt = new Map<string, string>();
   for (const s of head?.segments ?? [])
     for (const p of picturesIn(s.text ?? '')) if (!pictureAt.has(p)) pictureAt.set(p, s.id);
@@ -860,6 +916,10 @@ function articlePage(t: Translate, base: string, a: ArticleRow, head?: ArticleHe
         label: (n) => t('page.article.cite', { n }),
         old: (id) => old.has(id),
         picture: (digits) => pictureAt.get(digits),
+        quote: (id) => {
+          const s = quotable.get(id);
+          return s && cites ? quotedHtml(t, s, citeRun(`[@${id}]`, cites)) : '';
+        },
       }
     : undefined;
   return {
@@ -1056,6 +1116,8 @@ pages.get('/robots.txt', (c) => {
         'Disallow: /admin',
         'Disallow: /files',
         'Disallow: /login',
+        'Disallow: /s/',
+        'Disallow: /spaces',
         'Disallow: /search',
         'Allow: /',
         '',
@@ -1410,6 +1472,7 @@ pages.get('/documents', (c) => moved(c, '/docs'));
  */
 const APP_PAGES: Array<[RegExp, Parameters<Translate>[0]?]> = [
   [/^\/search\/?$/, 'page.search.title'],
+  [/^\/cases\/?$/, 'page.cases.title'],
   [/^\/recent\/?$/, 'page.recent.title'],
   [/^\/office\/?$/, 'page.office.title'],
   [/^\/a\/[^/]+\/history\/?$/, 'page.history.title'],
@@ -1419,6 +1482,7 @@ const APP_PAGES: Array<[RegExp, Parameters<Translate>[0]?]> = [
   [/^\/files\/?$/],
   [/^\/admin\/?$/],
   [/^\/account\/?$/, 'page.account.title'],
+  [/^\/spaces\/?$/, 'page.spaces.title'],
   [/^\/login\/?$/, 'page.login.title'],
 ];
 
@@ -1852,15 +1916,18 @@ pages.get('/community/:board/:ref', async (c) => {
     body: [
       `<article>`,
       `<header><p>${esc(x.board)}</p><h1>${esc(x.title)}</h1><p>${esc(x.author)} · <time datetime="${x.created_at.toISOString()}">${esc(dateText(x.created_at))}</time></p></header>`,
-      `<div class="prose">${bodyHtml(x.body, x.title)}</div>`,
+      `<div class="prose">${talkHtml(t, x.body, x.title)}</div>`,
       ...said.map(
         (k) =>
-          `<section id="${esc(k.id)}"><h2>${esc(k.name ?? t('auth.guest'))}${k.accepted ? ` · ${esc(t('page.community.accepted'))}` : ''}</h2><div class="prose">${bodyHtml(k.body, '')}</div></section>`,
+          `<section id="${esc(k.id)}"><h2>${esc(k.name ?? t('auth.guest'))}${k.accepted ? ` · ${esc(t('page.community.accepted'))}` : ''}</h2><div class="prose">${talkHtml(t, k.body)}</div></section>`,
       ),
       `</article>`,
     ].join('\n'),
   });
 });
+
+// A space (/s/<id>/…) is its members' alone: the bare app, whoever asks and whether or not there is one by that id.
+pages.get('/s/*', (c) => send(c, APP_ONLY));
 
 pages.get('*', (c) => {
   const t = translator(defaultLocale());

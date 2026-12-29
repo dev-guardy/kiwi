@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Breaker } from '../src/search/breaker.ts';
 import { sourceLine } from '../src/search/indexer.ts';
 import { planSearches } from '../src/search/plan.ts';
-import { firstsThenBy, inTurn, inTurnByStrength, sourcesInTurn } from '../src/search/turns.ts';
+import { firstsThenBy, inTurn, inTurnByStrength, placesInTurn, sourcesInTurn } from '../src/search/turns.ts';
 import { amendedNote, sentenceDiff } from '../src/segment/amended.ts';
 
 describe('a question as the searches it takes', () => {
@@ -231,6 +231,35 @@ describe('what an amendment did to a passage', () => {
       '[Added by the amendment on 2026-05-11: the edition before had no such passage.]',
     );
   });
+
+  it('of a long table is its words that changed and how it opened, not both of it again', () => {
+    const table = (n: number) =>
+      Array.from({ length: 40 }, (_, i) => `| 창고 ${i} | 상자 ${i === 7 ? n : i}개 |`).join(' ');
+    const note = amendedNote({
+      since: '2026-05-11',
+      before: null,
+      was: [table(70)],
+      now: [table(90)],
+      words: [{ out: '70개', in: '90개' }],
+    });
+    expect(note.length).toBeLessThan(420);
+    expect(note).toContain('it read: | 창고 0 |');
+    expect(note).toContain('"70개" became "90개"');
+    expect(note).not.toContain('Now it reads');
+    // Rows put in are named by no word that changed: they are said.
+    const added = Array.from({ length: 12 }, (_, i) => `| 별관 창고 ${i} | 상자 ${i}개 |`).join(' ');
+    expect(
+      amendedNote({
+        since: null,
+        before: null,
+        was: [table(70)],
+        now: [table(90), added],
+        words: [{ out: '70개', in: '90개' }],
+      }),
+    ).toContain('별관 창고 11');
+    // With nothing to say which words changed, both are said.
+    expect(amendedNote({ since: null, before: null, was: [table(70)], now: [table(90)] })).toContain('Now it reads');
+  });
 });
 
 describe('a model server that does not answer', () => {
@@ -328,5 +357,40 @@ describe('a model server that does not answer', () => {
     expect(b.resting()).toBe(true);
     expect(await passing(30, early)).toBe('ok');
     expect(b.resting()).toBe(false);
+  });
+});
+
+describe('the passages of places asked for by number (search/turns.ts, placesInTurn)', () => {
+  const part = (id: string, said: string, long = 2500) => ({
+    id,
+    text: `${said} ${'물때와 바람을 적는다. '.repeat(long / 12)}`,
+  });
+  const annex = ['가 해안등대', '나 안개신호 담당 부서', '다 선착장', '라 기름창고'].map((said, i) =>
+    part(`1-${i + 1}`, said),
+  );
+  const ids = (list: Array<{ id: string }>) => list.map((p) => p.id);
+
+  it('are given in their order where they are short, or where nothing more is asked', () => {
+    const short = [part('a', '첫째', 60), part('b', '둘째', 60)];
+    expect(ids(placesInTurn([{ named: '등대 규정 별표 1', parts: short }], '등대 규정 별표 1에서 둘째'))).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(ids(placesInTurn([{ named: '등대 규정 별표 1', parts: annex }], '등대 규정 별표 1 보여 줘'))).toEqual(
+      ids(annex),
+    );
+  });
+
+  it('of a long one, the part that has what the question says comes first', () => {
+    const asked = '등대 규정 별표 1에서 안개신호를 맡은 부서';
+    expect(ids(placesInTurn([{ named: '등대 규정 별표 1', parts: annex }], asked))[0]).toBe('1-2');
+  });
+
+  it('a long one does not keep out the other place asked about', () => {
+    const places = [
+      { named: '등대 규정 별표 1', parts: annex },
+      { named: '부두 규정 별표 20', parts: [part('20', '구분번호', 300)] },
+    ];
+    expect(ids(placesInTurn(places, '등대 규정 별표 1과 부두 규정 별표 20')).slice(0, 2)).toEqual(['1-1', '20']);
   });
 });

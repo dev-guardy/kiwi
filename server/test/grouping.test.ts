@@ -1,6 +1,6 @@
 /** One source, one place on a results page (search/grouping.ts). */
 import { describe, expect, it } from 'vitest';
-import { foldBySource, heldShare, MORE_KEPT, ORIGINAL_KEPT, rowSaid } from '../src/search/grouping.ts';
+import { foldBySource, heldShare, MORE_KEPT, markWhole, ORIGINAL_KEPT, rowSaid } from '../src/search/grouping.ts';
 import type { PassageHit, SearchHit } from '../src/search/results.ts';
 
 const hit = (id: string, o: Partial<SearchHit> = {}): SearchHit => ({
@@ -143,8 +143,30 @@ describe("the source's own text under a page written from it", () => {
     expect(rowSaid('표가 없는 글', '당직조장')).toBeUndefined();
   });
 
+  it('marks a word of the query whole where the engine marked the pieces it cut it into', () => {
+    expect(markWhole('새로 체결된 <mark>수</mark>의<mark>계약</mark>은 6건', '수의계약은 몇 건')).toBe(
+      '새로 체결된 <mark>수의계약은</mark> 6건',
+    );
+    expect(markWhole('<mark>수</mark>의<mark>계약</mark>을 맺은 <mark>계약</mark> 상대', '수의계약')).toBe(
+      '<mark>수의계약</mark>을 맺은 <mark>계약</mark> 상대',
+    );
+    // A word the engine did not mark is left as it is, and so is what the query does not have.
+    expect(markWhole('수의계약과 <mark>일반</mark> 경쟁', '수의계약 일반')).toBe('수의계약과 <mark>일반</mark> 경쟁');
+    expect(markWhole('a &lt;b&gt; <mark>kiln</mark>', 'kiln (b)')).toBe('a &lt;b&gt; <mark>kiln</mark>');
+    expect(markWhole('no marks here', 'marks')).toBe('no marks here');
+  });
+
   it('counts a word with its particle or without', () => {
     expect(heldShare('당직조장의 이름은', '당직조장 이름')).toBe(1);
     expect(heldShare('당직조장 전화번호', '당직조장 이름')).toBe(0.5);
+  });
+});
+
+describe('a picture found by its words', () => {
+  it('is not found by a bare number of a query that has words', async () => {
+    const { markedWord } = await import('../src/search/ranking.ts');
+    expect(markedWord('사서장은 <mark>28</mark>년 근속이 필요하다', '도서관법 28조')).toBe(false);
+    expect(markedWord('<mark>도서관법</mark>에 따른 <mark>28</mark>개 관', '도서관법 28조')).toBe(true);
+    expect(markedWord('회원 <mark>2,048</mark>명', '2,048')).toBe(true);
   });
 });

@@ -7,6 +7,8 @@
  * that restricted work exists at all: a seat at such work says only what it is doing
  * ("Reading"), the feed leaves the work out, and the counts that take in all work (the
  * queue, what each agent did today, the orders waiting for it) are not given.
+ * Work in a space is nobody's outside it: the office is the wiki's, so everyone there is told
+ * of it what a guest is told of restricted work.
  * The text is put together here, per viewer and in the viewer's language, so a name is
  * never inside a string that was written for someone else.
  *
@@ -19,7 +21,7 @@
  * with NOTIFY), at most about twice a second, and each watcher gets its own view of it.
  */
 
-import { canSee, type Viewer } from '../auth/acl.ts';
+import { canSee, notOfSpace, ofSpace, type Viewer } from '../auth/acl.ts';
 import { DEFAULT_PARAMS, type DiscoveryParams, discoveryParams } from '../compile/discovery-params.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
@@ -285,9 +287,9 @@ async function countToday(): Promise<Raw['today']> {
   const [n] = await sql<NonNullable<Raw['today']>[]>`
     select
       (select count(*) from articles a join topics t on t.id = a.topic_id
-        where a.created_at > now() - interval '1 day' and t.kind = any(${PAGES}))::int as pages_new,
+        where a.created_at > now() - interval '1 day' and t.kind = any(${PAGES}) and ${notOfSpace('a.required_audiences')})::int as pages_new,
       (select count(distinct r.article_id) from revisions r join articles a on a.id = r.article_id join topics t on t.id = a.topic_id
-        where r.created_at > now() - interval '1 day' and r.seq > 1 and t.kind = any(${PAGES}))::int as pages_updated,
+        where r.created_at > now() - interval '1 day' and r.seq > 1 and t.kind = any(${PAGES}) and ${notOfSpace('a.required_audiences')})::int as pages_updated,
       (select count(*) from articles a join topics t on t.id = a.topic_id
         where a.created_at > now() - interval '1 day' and t.kind = 'post')::int as posts,
       (select count(*) from community_threads where created_at > now() - interval '1 day')::int as questions,
@@ -478,6 +480,10 @@ function subjectFor(viewer: Viewer, g: Guard): { subject: SubjectView | null; re
   };
 }
 
+/** Restricted work this viewer is not told of at all: any, to a guest; what is in a space, to everyone outside it. */
+const isUntold = (viewer: Viewer, g: Guard, restricted: boolean): boolean =>
+  restricted && (!!viewer.guest || g.required_audiences.some(ofSpace));
+
 /** How a subject is named in a sentence: its title in quotes, or that it is restricted, or nothing. */
 function named(t: Translate, g: Guard, subject: SubjectView | null, restricted: boolean): string | null {
   if (subject) return t('office.quoted', { title: subject.title });
@@ -526,8 +532,8 @@ export function viewOf(raw: Raw, viewer: Viewer, locale: Locale): OfficeSnapshot
     const state: ShownState = !a.live ? 'offline' : a.state;
     const working = state !== 'offline' && state !== 'idle';
     const seen = working ? subjectFor(viewer, a) : { subject: null, restricted: false };
-    // To a guest, restricted work is work on nothing in particular.
-    const hidden = viewer.guest && seen.restricted;
+    // Restricted work a viewer is not told of is work on nothing in particular.
+    const hidden = isUntold(viewer, a, seen.restricted);
     const { subject, restricted } = hidden ? { subject: null, restricted: false } : seen;
     return {
       id: a.id,
@@ -555,7 +561,7 @@ export function viewOf(raw: Raw, viewer: Viewer, locale: Locale): OfficeSnapshot
   const seatOf = new Map(raw.agents.map((a) => [a.id, a.seat]));
   const feed = raw.feed
     .map((e) => ({ e, ...subjectFor(viewer, e) }))
-    .filter((x) => !(viewer.guest && x.restricted))
+    .filter((x) => !isUntold(viewer, x.e, x.restricted))
     .slice(0, 40)
     .map(({ e, subject, restricted }): FeedItem => {
       const verb = saidAs(e.verb, e.facts);

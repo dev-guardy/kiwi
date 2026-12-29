@@ -9,6 +9,7 @@ import { get } from '../../api';
 import { Empty, SkeletonRows } from '../../components/ui';
 import { useT } from '../../i18n';
 import { useRead } from '../../reads';
+import { at } from '../../space';
 import type { DriveCollection } from './model';
 
 interface Figure {
@@ -82,7 +83,7 @@ export function ExtractsView({
               <Link to={`/d/${f.document_id}#${f.segment_id}`}>
                 <span className="drive-figure-frame">
                   <img
-                    src={`/api/media/${f.segment_id}?w=320`}
+                    src={at(`/api/media/${f.segment_id}?w=320`)}
                     alt={f.caption || f.label}
                     loading="lazy"
                     decoding="async"

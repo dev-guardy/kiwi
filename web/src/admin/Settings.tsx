@@ -74,20 +74,72 @@ function AiLink({ onOpen }: { onOpen: OpenTab }) {
   );
 }
 
-const UPLOADERS: Array<[value: OpsSettings['upload_by'], label: Key, note: Key]> = [
-  ['admins', 'admin.settings.upload.admins', 'admin.settings.upload.admins.note'],
-  ['unsorted', 'admin.settings.upload.unsorted', 'admin.settings.upload.unsorted.note'],
-  ['members', 'admin.settings.upload.members', 'admin.settings.upload.members.note'],
-];
-
-const SAVED: Record<OpsSettings['upload_by'], Key> = {
-  admins: 'admin.settings.upload.saved.admins',
-  unsorted: 'admin.settings.upload.saved.unsorted',
-  members: 'admin.settings.upload.saved.members',
-};
+type RuleKey = 'upload_by' | 'admins_read';
+interface Rule<K extends RuleKey> {
+  key: K;
+  title: Key;
+  hint: Key;
+  options: Array<{ value: OpsSettings[K]; label: Key; note: Key; saved: Key }>;
+}
 
 /** Who may add files to the wiki. */
-function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSaved: () => Promise<void> }) {
+const UPLOADERS: Rule<'upload_by'> = {
+  key: 'upload_by',
+  title: 'admin.settings.upload',
+  hint: 'admin.settings.upload.hint',
+  options: [
+    {
+      value: 'admins',
+      label: 'admin.settings.upload.admins',
+      note: 'admin.settings.upload.admins.note',
+      saved: 'admin.settings.upload.saved.admins',
+    },
+    {
+      value: 'unsorted',
+      label: 'admin.settings.upload.unsorted',
+      note: 'admin.settings.upload.unsorted.note',
+      saved: 'admin.settings.upload.saved.unsorted',
+    },
+    {
+      value: 'members',
+      label: 'admin.settings.upload.members',
+      note: 'admin.settings.upload.members.note',
+      saved: 'admin.settings.upload.saved.members',
+    },
+  ],
+};
+
+/** What an administrator reads: everything, or what anyone in their groups reads. */
+const ADMINS_READ: Rule<'admins_read'> = {
+  key: 'admins_read',
+  title: 'admin.settings.adminsRead',
+  hint: 'admin.settings.adminsRead.hint',
+  options: [
+    {
+      value: 'all',
+      label: 'admin.settings.adminsRead.all',
+      note: 'admin.settings.adminsRead.all.note',
+      saved: 'admin.settings.adminsRead.saved.all',
+    },
+    {
+      value: 'own',
+      label: 'admin.settings.adminsRead.own',
+      note: 'admin.settings.adminsRead.own.note',
+      saved: 'admin.settings.adminsRead.saved.own',
+    },
+  ],
+};
+
+/** A rule with a few answers, one of which holds: saved as it is picked. */
+function RuleRow<K extends RuleKey>({
+  rule,
+  value,
+  onSaved,
+}: {
+  rule: Rule<K>;
+  value: OpsSettings[K];
+  onSaved: () => Promise<void>;
+}) {
   const t = useT();
   const notify = useNotify();
   const ids = useSettingIds();
@@ -97,15 +149,16 @@ function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSav
     if (!saving) setShown(value);
   }, [value, saving]);
 
-  const choose = async (next: OpsSettings['upload_by']) => {
+  const choose = async (next: OpsSettings[K]) => {
     if (next === shown || saving) return;
     const before = shown;
     setShown(next);
     setSaving(true);
     try {
-      const r = await patch<{ upload_by: OpsSettings['upload_by'] }>('/api/admin/settings', { upload_by: next });
-      setShown(r.upload_by);
-      notify(t(SAVED[r.upload_by]));
+      const r = await patch<Pick<OpsSettings, K>>('/api/admin/settings', { [rule.key]: next });
+      setShown(r[rule.key]);
+      const saved = rule.options.find((o) => o.value === r[rule.key])?.saved;
+      if (saved) notify(t(saved));
       void onSaved();
     } catch (e) {
       setShown(before);
@@ -116,14 +169,14 @@ function UploadRule({ value, onSaved }: { value: OpsSettings['upload_by']; onSav
   };
 
   return (
-    <SettingRow title={t('admin.settings.upload')} hint={t('admin.settings.upload.hint')} ids={ids}>
+    <SettingRow title={t(rule.title)} hint={t(rule.hint)} ids={ids}>
       <Choices
         value={shown}
         disabled={saving}
         labelledBy={ids.title}
         describedBy={ids.hint}
         onChoose={(v) => void choose(v)}
-        options={UPLOADERS.map(([v, label, note]) => ({ value: v, label: t(label), note: t(note) }))}
+        options={rule.options.map((o) => ({ value: o.value, label: t(o.label), note: t(o.note) }))}
       />
     </SettingRow>
   );
@@ -193,6 +246,7 @@ function keyLabel(t: Translate, key: string): string {
 const VALUE_WORDS: Record<string, (v: string) => Key> = {
   'upload.by': (v) => `admin.settings.value.${v}` as Key,
   'edit.by': (v) => `admin.settings.value.${v}` as Key,
+  'access.admins': (v) => `admin.settings.adminsRead.${v}` as Key,
   'ai.publish': (v) => `agents.policy.publish.${v}` as Key,
   'ai.publish.important': (v) => `agents.policy.important.${v}` as Key,
   'ai.approval': (v) => `agents.policy.approval.${v}` as Key,
@@ -376,7 +430,8 @@ export function SettingsTab({ onOpen }: { onOpen: OpenTab }) {
       ) : (
         <>
           <ul className="adm-settings">
-            <UploadRule value={data.upload_by} onSaved={reload} />
+            <RuleRow rule={UPLOADERS} value={data.upload_by} onSaved={reload} />
+            <RuleRow rule={ADMINS_READ} value={data.admins_read} onSaved={reload} />
             <AgentsLink agents={data.agents} onOpen={onOpen} />
             <AiLink onOpen={onOpen} />
           </ul>

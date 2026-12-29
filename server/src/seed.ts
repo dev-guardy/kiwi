@@ -18,10 +18,12 @@ export async function seed(): Promise<{ collectionId: string }> {
   // Several processes may start on an empty database at once; each step holds whichever of them comes second.
   await sql`insert into collections (id, name, description, audience_id, level)
             select ${randomId('col')}, ${t('seed.collection')}, ${t('seed.collectionAbout')}, ${ALL_AUDIENCE_ID}, 0
-            where not exists (select 1 from collections where name = any(${shared}))`.catch(() => {});
+            where not exists (select 1 from collections where kind = 'shared' and name = any(${shared}))`.catch(
+    () => {},
+  );
   const [col] = await sql<
     { id: string }[]
-  >`select id from collections where name = any(${shared}) order by created_at limit 1`;
+  >`select id from collections where kind = 'shared' and name = any(${shared}) order by created_at limit 1`;
   const collectionId = col!.id;
   if (await wantsFirstAdmin()) {
     // An empty value (a copied .env.example) is no password at all. A development checkout gets a known one; a

@@ -4,9 +4,10 @@
  * of the pages index (social/threads.ts, indexThread) under the same permission filter as every entry.
  */
 import type { Viewer } from '../auth/acl.ts';
-import { canSee } from '../auth/acl.ts';
+import { canSee, isRestricted, restrictedIn } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { aclFilters } from '../search/acl-filter.ts';
+import { markWhole } from '../search/grouping.ts';
 import { os } from '../search/os.ts';
 import { markedWords } from '../search/queries.ts';
 import { judge } from '../search/query.ts';
@@ -33,6 +34,8 @@ export interface ThreadHit {
   last_activity_at: Date;
   /** What the cross-encoder made of it against the query (0–1), where it judged it. */
   relevance?: number;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   /** The documents its question and its accepted answer rest on, that the reader may read. */
   sources: Array<{ id: string; title: string }>;
 }
@@ -230,7 +233,7 @@ export async function searchThreads(
     return {
       id: r.id,
       title: r.title,
-      snippet: plainSnippet(mark ?? esc(r.body.slice(0, 160))),
+      snippet: markWhole(plainSnippet(mark ?? esc(r.body.slice(0, 160))), text),
       ...(r.accepted
         ? {
             // Its words alone: links as their text, citations (which open as chips on the thread) left out.
@@ -252,6 +255,7 @@ export async function searchThreads(
       author: { id: r.author_id, name: r.author, icon: r.icon },
       created_at: r.created_at,
       last_activity_at: r.last_activity_at,
+      ...(isRestricted(viewer, r) ? { restricted: true as const } : {}),
       ...(x.relevance !== undefined ? { relevance: x.relevance } : {}),
       sources: sources.get(r.id) ?? [],
     };
@@ -281,6 +285,8 @@ export interface PostHit {
   created_at: Date | null;
   /** What the cross-encoder made of it against the query (0–1), where it judged it. */
   relevance?: number;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   /** The documents it was written from that the reader may read. */
   sources: Array<{ id: string; title: string }>;
 }
@@ -344,9 +350,11 @@ export async function searchPosts(viewer: Viewer, q: string, size = 3): Promise<
             name: string | null;
             icon: string | null;
             documents: string[];
+            restricted: boolean;
           }[]
         >`
-          select a.id, a.created_at, r.meta->'post'->>'form' as form, p.id as by, p.name, p.icon, r.evidence_document_ids as documents
+          select a.id, a.created_at, r.meta->'post'->>'form' as form, p.id as by, p.name, p.icon, r.evidence_document_ids as documents,
+                 ${restrictedIn(viewer, 'a')} as restricted
           from articles a join revisions r on r.id = a.current_revision_id
           left join editor_profiles p on p.id = r.meta->'post'->>'by'
           where a.id = any(${ids})`
@@ -359,11 +367,15 @@ export async function searchPosts(viewer: Viewer, q: string, size = 3): Promise<
       return {
         id: h._id,
         title: h._source.title,
-        snippet: plainSnippet(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0] ?? esc(h._source.lead.slice(0, 160))),
+        snippet: markWhole(
+          plainSnippet(h.highlight?.lead?.[0] ?? h.highlight?.body?.[0] ?? esc(h._source.lead.slice(0, 160))),
+          text,
+        ),
         author: f?.by && f.name ? { id: f.by, name: f.name, icon: f.icon ?? '' } : null,
         form: f?.form ?? null,
         created_at: f?.created_at ?? null,
         ...(x.relevance !== undefined ? { relevance: x.relevance } : {}),
+        ...(f?.restricted ? { restricted: true as const } : {}),
         sources: sources.get(h._id) ?? [],
       };
     });

@@ -86,7 +86,7 @@ The project was developed on Korean public regulations and reports. These parts 
 | --- | --- |
 | The form of Korean statutes: articles (`제12조`), addenda (`부칙`), annexes (`별표`), and the kinds of rule (훈령, 예규 …) as identities of passages | `server/src/segment/segmenter.ts`; search handling of article codes in `server/src/search/schema.ts` and `server/src/search/query.ts` |
 | Ranking of Korean legal instruments by authority (법률 above 규칙) when sources are linked | `server/src/ingest/link-task.ts` |
-| Military and civil-service wording in the content packs ("부대", "군인과 공무원", "soldiers and civil servants") | `server/src/content/ko.ts`, `server/src/content/en.ts` |
+| Wording of offices and their staff in the content packs ("기관, 지부, 직군") | `server/src/content/ko.ts`, `server/src/content/en.ts` |
 | Korean clause references in writing and checking | `server/src/compile/write/lines.ts` |
 
 Documents of other kinds, English rules included, are split at their headings and work, but no

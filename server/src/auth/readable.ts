@@ -2,7 +2,7 @@
  * Whether a viewer may read what a file, a collection or a task is about: the read rule
  * (acl.ts) for things that are not pages or sources themselves.
  *
- * Administrators are held to it like anyone else. Acting on something (removing a file, reading
+ * Administrators are held to it like anyone else, and read everything only where the setting says so (acl.ts). Acting on something (removing a file, reading
  * it again, retrying or cancelling the work on it) or being shown its error text is for those who
  * may read it; to anyone else it does not exist.
  */
@@ -28,6 +28,7 @@ export async function readableVersions(viewer: Viewer, ids: string[]): Promise<S
         (r) =>
           canSee(viewer, { required_audiences: [r.audience_id], level: r.level }) &&
           (r.marked.length === 0 ||
+            !!viewer.readsAll ||
             (!!viewer.userId && r.uploaded_by === viewer.userId) ||
             r.marked.some((g) => viewer.principals.includes(`group:${g}`))),
       )
@@ -59,7 +60,7 @@ async function readableDocuments(viewer: Viewer, ids: string[]): Promise<Set<str
 
 /** Tasks keyed by an uploaded file, by a source, by a page's topic. */
 const BY_VERSION = new Set(['parse', 'link']);
-const BY_DOCUMENT = new Set(['plan', 'index_document', 'relate', 'profile']);
+const BY_DOCUMENT = new Set(['plan', 'index_document', 'relate', 'profile', 'records']);
 /** Rounds over the whole wiki: about nothing in particular, so nothing to hide. */
 const ROUNDS = new Set(['patrol', 'discover', 'organise', 'file', 'post', 'visit']);
 
@@ -100,6 +101,30 @@ export async function readableTasks(viewer: Viewer, tasks: TaskRef[]): Promise<S
     (t.kind === 'fetch' && webPages.has(t.key)) ||
     (t.kind === 'web_run' && webSources.has(t.key));
   return new Set(tasks.filter(open).map(taskRef));
+}
+
+/**
+ * Of these refs (`article:…`, `document:…`, `segment:…`, `thread:…`, as an assistant is given them), the ones this
+ * viewer may read all of: a thread, with every reply in it. For a platform that keeps what one person was given and is
+ * asked for it by another. What does not exist, or no longer, is not among them.
+ */
+export async function readableRefs(viewer: Viewer, refs: string[]): Promise<string[]> {
+  const ids = (type: string) => refs.filter((r) => r.startsWith(`${type}:`)).map((r) => r.slice(type.length + 1));
+  const rows = await sql<{ ref: string; required_audiences: string[]; level: number }[]>`
+    select 'article:' || id as ref, required_audiences, level from articles where id = any(${ids('article')})
+    union all
+    select 'document:' || id, array[audience_id], level from documents where id = any(${ids('document')})
+    union all
+    select 'segment:' || s.id, array[d.audience_id], d.level
+    from segments s join documents d on d.id = s.document_id where s.id = any(${ids('segment')})
+    union all
+    select 'thread:' || id, required_audiences, level from community_threads where id = any(${ids('thread')})
+    union all
+    select 'thread:' || target_id, required_audiences, level from comments
+    where target_type = 'thread' and target_id = any(${ids('thread')}) and removed_at is null`;
+  const known = new Set(rows.map((r) => r.ref));
+  const kept = new Set(rows.filter((r) => !canSee(viewer, r)).map((r) => r.ref));
+  return [...new Set(refs)].filter((r) => known.has(r) && !kept.has(r));
 }
 
 /** Topics every source of which this viewer may read: the sources of its evidence and the source it is a page of. None: not readable. */

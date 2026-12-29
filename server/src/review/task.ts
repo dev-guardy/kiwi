@@ -40,6 +40,7 @@ import { citedIds, resolveCitations } from '../compile/markup.ts';
 import { fingerprint } from '../compile/proposals.ts';
 import { leadFromBody, withoutEmptyHeadings } from '../compile/shape.ts';
 import { passagesAsEvidence, renderEvidence } from '../compile/write/evidence.ts';
+import { placeShown } from '../compile/write/place.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
 import { verify } from '../compile/write/verify.ts';
 import { prompts } from '../content/index.ts';
@@ -66,7 +67,7 @@ import {
   reviewPassed,
   type Stopped,
 } from './outcome.ts';
-import { asWritten, inWords, namesPassage, replaceClaim, saysSomething, wordForWord } from './sentences.ts';
+import { asWritten, inWords, namesPassage, placeIn, replaceClaim, saysSomething, wordForWord } from './sentences.ts';
 import { settle } from './settle.ts';
 
 /** The longest one review may take, whatever the reviewer's profile says. */
@@ -222,7 +223,7 @@ async function weigh(
       out.sound.add(i.id);
       return [];
     }
-    return [{ id: i.id, line }];
+    return [{ id: i.id, line, place: placeIn(text, i.claimObj) }];
   });
   const fixes = items
     .filter((i) => !out.sound.has(i.id) && (i.fix.action === 'replace' || i.fix.action === 'both') && i.fix.text)
@@ -230,6 +231,7 @@ async function weigh(
       id: i.id,
       line: resolveCitations(i.fix.text!, (k) => shown.ev[k - 1]?.id).text.trim(),
       before: i.claim,
+      place: placeIn(text, i.claimObj),
     }))
     .filter((f) => !namesPassage(f.line, f.before) && !brokenAtQuote(f.line, f.before));
   const asked = [...doubted, ...fixes];
@@ -245,6 +247,7 @@ async function weigh(
     new Set(),
     taskId,
     false,
+    asked.map((a) => a.place),
   );
   if (checked.stats.failed) return null;
   const stands = (k: number): string | null => {
@@ -501,13 +504,25 @@ export async function runReview(
         .filter(Boolean)
         .map((n) => `S${n}`)
         .join(', ');
+    // A row is read with its columns' names (inWords); what its table is of, and a list, stands above it on the page.
     const lines = [
-      ...chosen.map((c, i) => ({ gone: false, text: prompts.review.claim(i + 1, inWords(reading, c), label(c)) })),
-      ...removed.map((c, i) => ({ gone: true, text: prompts.review.gone(i + 1, c.text, label(c)) })),
+      ...chosen.map((c, i) => ({
+        gone: false,
+        text: prompts.review.claim(i + 1, inWords(reading, c), label(c)),
+        at: placeShown({ under: placeIn(reading, c)?.under ?? [], columns: [] }),
+      })),
+      ...removed.map((c, i) => ({
+        gone: true,
+        text: prompts.review.gone(i + 1, c.text, label(c)),
+        at: placeShown({ under: (base && placeIn(base, c)?.under) || [], columns: [] }),
+      })),
     ];
     const sources = renderShown(shown);
     const ask = (asked: typeof lines, calls: number): Promise<z.infer<typeof Reply>> => {
-      const said = (gone: boolean) => asked.filter((l) => l.gone === gone).map((l) => l.text);
+      const said = (gone: boolean) =>
+        asked
+          .filter((l) => l.gone === gone)
+          .flatMap((l, i, all) => (l.at && l.at !== all[i - 1]?.at ? [l.at, l.text] : [l.text]));
       const user = prompts.review.user(
         sources,
         prompts.review.page(p.title),

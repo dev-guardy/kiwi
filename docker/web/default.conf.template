@@ -128,6 +128,29 @@ server {
         proxy_buffering off;
     }
 
+    # The same inside a space (/s/<id>/…): its answers streamed, its uploads handed on, its tools for agents. The
+    # rest under /s/ is pages of the app, like everything else.
+    location ~ ^/s/[\w-]+/api/answer$ {
+        proxy_pass $kiwi_api;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 900s;
+        gzip off;
+        add_header X-Accel-Buffering "no" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Strict-Transport-Security $kiwi_hsts always;
+    }
+    location ~ ^/s/[\w-]+/api/ {
+        proxy_pass $kiwi_api;
+        proxy_request_buffering off;
+    }
+    location ~ ^/s/[\w-]+/mcp$ {
+        proxy_pass $kiwi_api;
+        proxy_buffering off;
+    }
+
     # ── static app ──
     # Vite puts a content hash in every file name under /assets/, so they never change.
     location /assets/ {

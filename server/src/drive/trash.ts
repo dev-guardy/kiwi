@@ -17,6 +17,7 @@
  * dropped for good, by the patrol (`expireTrash`).
  */
 import { sql } from '../db.ts';
+import { takeOutEdition } from '../ingest/placement.ts';
 import { dropStored, removeDocument } from '../ingest/remove.ts';
 import { registerUpload } from '../ingest/upload.ts';
 import { getSetting } from '../settings.ts';
@@ -102,6 +103,42 @@ export async function trashSource(
   if (!removed) return undefined;
   await sql`update trashed_sources set pages = ${removed.articles}, rewritten = ${removed.rewritten} where id = ${id}`;
   return { id, title: removed.title, pages: removed.articles, rewritten: removed.rewritten };
+}
+
+/**
+ * One file of a source, by itself: the source goes on with the others. A source's only file takes the source with it.
+ * A file kept beside an edition as the same text in another format goes from there without a trace in what is written.
+ */
+export async function trashFile(versionId: string, by: string): Promise<Trashed | undefined> {
+  const [v] = await sql<{ document_id: string | null; status: string; others: number }[]>`
+    select v.document_id, v.status,
+           (select count(*)::int from document_versions x where x.document_id = v.document_id and x.id <> v.id) as others
+    from document_versions v where v.id = ${versionId}`;
+  if (!v?.document_id) return undefined;
+  if (!v.others) return trashSource(v.document_id, by);
+  if (v.status === 'linked') {
+    const alone = await takeOutEdition(versionId, by);
+    return alone ? trashSource(alone, by) : undefined;
+  }
+  const id = randomId('trs');
+  const title = await sql.begin(async (tx) => {
+    const [kept] = await tx<{ title: string }[]>`
+      insert into trashed_sources (id, collection_id, document_id, title, doc_type, issuer, folder_id, folder_path, filed_by, audience_id, level, trashed_by, security)
+      select ${id}, d.collection_id, d.id, d.title, d.doc_type, d.issuer, d.folder_id, '{}', d.filed_by, d.audience_id, d.level, ${by}, d.security
+      from documents d where d.id = ${v.document_id} returning title`;
+    if (!kept) return undefined;
+    await tx`
+      insert into trashed_files (trash_id, seq, filename, format, bytes, sha256, storage_key, uploaded_by, uploaded_at)
+      select ${id}, 1, filename, format, bytes, sha256, storage_key, uploaded_by, created_at from document_versions where id = ${versionId}`;
+    await tx`
+      insert into removed_files (collection_id, sha256, filename, removed_by)
+      select collection_id, sha256, filename, ${by} from document_versions where id = ${versionId}
+      on conflict (collection_id, sha256) do update set removed_at = now(), removed_by = excluded.removed_by`;
+    await tx`delete from tasks where status = 'queued' and kind in ('parse', 'link') and key = ${versionId}`;
+    await tx`delete from document_versions where id = ${versionId}`;
+    return kept.title;
+  });
+  return title === undefined ? undefined : { id, title, pages: 0, rewritten: 0 };
 }
 
 interface TrashedRow {

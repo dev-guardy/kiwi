@@ -2,6 +2,7 @@ import { audienceFor } from '../auth/groups.ts';
 import { sql, type Tx, withLock } from '../db.ts';
 import { queueFiling } from '../drive/librarian.ts';
 import { queueReconsider } from '../knowledge/upkeep.ts';
+import { queueRecords } from '../records/task.ts';
 import { alignSegments } from '../segment/align.ts';
 import type { DocumentHeader, SegmentDraft } from '../segment/segmenter.ts';
 import { enqueue } from '../tasks/queue.ts';
@@ -12,7 +13,7 @@ import { applyDisplay, followRename, type Retitled } from './identity.ts';
 import { candidatesFor, type Judged, loadEdition, relateEdition } from './relate.ts';
 import { joinsDocument } from './relation-decide.ts';
 import { recordRelation } from './relations.ts';
-import { recordSuccessors } from './successors.ts';
+import { recordSuccessors, setOutAnew } from './successors.ts';
 
 /**
  * Decides which source an edition belongs to, where it sits in that source's history, and
@@ -147,7 +148,7 @@ async function materialize(
   versionId: string,
   drafts: SegmentDraft[],
   prevId: string | undefined,
-): Promise<string[]> {
+): Promise<void> {
   const prev = prevId
     ? await tx<{ id: string; key: string; kind: string; norm_hash: string; text: string }[]>`
         select s.id, vs.key, s.kind, s.norm_hash, s.text
@@ -177,15 +178,15 @@ async function materialize(
   );
   await tx`delete from version_segments where version_id = ${versionId}`;
   await tx`delete from version_removed where version_id = ${versionId}`;
-  // What each picture of this document was read as until now, to notice a reading that changed.
+  // What each passage of this document was read as until now, to notice a reading that changed.
   const readBefore = new Map(
     (
       await tx<
         { norm_hash: string; text: string }[]
-      >`select norm_hash, text from segments where document_id = ${documentId} and kind = 'figure'`
+      >`select norm_hash, text from segments where document_id = ${documentId}`
     ).map((r) => [r.norm_hash, r.text]),
   );
-  const reread: string[] = [];
+  const reread: Array<{ id: string; type: 'figure_read' | 'table_read' }> = [];
   for (const d of drafts) {
     const m = alignment.matches[d.ordinal]!;
     const [row] = await tx<{ id: string }[]>`
@@ -198,11 +199,18 @@ async function materialize(
       on conflict (document_id, norm_hash) do update set
         text = case when excluded.text <> segments.text and (segments.kind <> 'figure' or length(excluded.text) * 2 >= length(segments.text)) then excluded.text else segments.text end,
         tokens = case when excluded.text <> segments.text and (segments.kind <> 'figure' or length(excluded.text) * 2 >= length(segments.text)) then excluded.tokens else segments.tokens end,
-        material = segments.material or (segments.kind = 'figure' and excluded.material)
+        -- Whether a passage is told or only found (the rows of a register) is the latest reading's to say.
+        kind = case when 'rows' in (segments.kind, excluded.kind) then excluded.kind else segments.kind end,
+        material = case when 'rows' in (segments.kind, excluded.kind) then excluded.material
+                        else segments.material or (segments.kind = 'figure' and excluded.material) end
       returning id`;
     const segmentId = row!.id;
-    const was = d.kind === 'figure' ? readBefore.get(d.norm_hash) : undefined;
-    if (was !== undefined && was !== d.text && d.text.length * 2 >= was.length) reread.push(segmentId);
+    const was = readBefore.get(d.norm_hash);
+    if (was !== undefined && was !== d.text) {
+      if (d.kind !== 'figure') {
+        if (setOutAnew(was, d.text)) reread.push({ id: segmentId, type: 'table_read' });
+      } else if (d.text.length * 2 >= was.length) reread.push({ id: segmentId, type: 'figure_read' });
+    }
     await tx`
       insert into version_segments (version_id, ordinal, segment_id, key, label, path, page_start, page_end, prev_segment_id, change, similarity)
       values (${versionId}, ${d.ordinal}, ${segmentId}, ${d.key}, ${d.label}, ${d.path}, ${d.page_start ?? null}, ${d.page_end ?? null},
@@ -213,16 +221,15 @@ async function materialize(
   }
   // What this edition's record now covers. Reading the file again starts from a clean record (the parse replaces meta).
   await tx`update document_versions set meta = meta || ${tx.json({ reads: { figures: true } } as never)} where id = ${versionId}`;
-  // A picture read anew (a better model, a better way of reading) keeps its place and its id, so
-  // nothing downstream would notice. Pages written from it are told, each once per picture.
-  for (const segmentId of reread) {
+  // A picture read anew (a better model, a better way of reading) keeps its place and its id, and so does a passage
+  // whose words now stand in a table: nothing downstream would notice. Pages written from it are told, each once.
+  for (const { id, type } of reread) {
     await tx`
-      update topics t set dirty = true, updated_at = now(), dirty_reasons = dirty_reasons || ${tx.json([{ type: 'figure_read', to: segmentId, version_id: versionId }] as never)}
-      where t.status = 'active' and exists (select 1 from topic_evidence te where te.topic_id = t.id and te.segment_id = ${segmentId})`;
+      update topics t set dirty = true, updated_at = now(), dirty_reasons = dirty_reasons || ${tx.json([{ type, to: id, version_id: versionId }] as never)}
+      where t.status = 'active' and exists (select 1 from topic_evidence te where te.topic_id = t.id and te.segment_id = ${id})`;
   }
   // Passages of an earlier reading of this edition that this one cut differently: cited still, shown where they went.
   await recordSuccessors(tx, versionId, pagesBefore);
-  return reread;
 }
 
 /** What parsing left for linking; for an edition already linked (a person moving it), its segments as linked. */
@@ -497,17 +504,18 @@ export async function followLink(result: Linked): Promise<void> {
   if (result.created && scope) await queueFiling(scope).catch(() => undefined);
   // Relations with sources in other collections, and with candidates no verdict was kept for, are judged now that it is linked.
   await enqueue('relate', result.documentId, { documentId: result.documentId }, { priority: BAND.plan, scope });
+  // The cases it reports, one by one (records/).
+  if (result.becameCurrent) await queueRecords(result.documentId, scope);
   // What it says anew, read against what the wiki, the blog and the community already state (knowledge/reconsider.ts).
   if (result.becameCurrent && result.versionId) await queueReconsider(result.versionId);
-  if (result.leftBehind) {
-    await enqueue(
-      'index_document',
-      result.leftBehind,
-      { documentId: result.leftBehind },
-      { priority: BAND.index, scope },
-    );
-    await enqueue('plan', result.leftBehind, { documentId: result.leftBehind }, { priority: BAND.correct, scope });
-  }
+  if (result.leftBehind) await followBehind(result.leftBehind, scope);
+}
+
+/** What follows for a source an edition was taken out of: it says what the edition now latest says. */
+export async function followBehind(documentId: string, scope: string | null): Promise<void> {
+  await enqueue('index_document', documentId, { documentId }, { priority: BAND.index, scope });
+  await enqueue('plan', documentId, { documentId }, { priority: BAND.correct, scope });
+  await queueRecords(documentId, scope);
 }
 
 /**

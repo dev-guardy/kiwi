@@ -5,6 +5,7 @@
 
 import { isQuoteHeading, prompts, words } from '../../content/index.ts';
 import { chat } from '../../llm/client.ts';
+import { isTallyText } from '../../tables/tally.ts';
 import { bigrams, normName, scriptOf, withoutHistory } from '../../util/text.ts';
 import { citedIds, joinSections, localizeCitations, numberHaystack, resolveCitations, sections } from '../markup.ts';
 import type { Gap } from './calls.ts';
@@ -47,10 +48,70 @@ export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
       gaps.push({ ev: e, lines: [], covered: 0 });
       continue;
     }
+    // What a register comes to is told by what in it is worth telling (prompts.evidence.tallies), not line by line.
+    if (isTallyText(e.text)) continue;
     const c = linesCarried(e.text, text);
     if (c.missing.length) gaps.push({ ev: e, lines: c.missing, covered: c.total ? 1 - c.lost / c.total : 1 });
   }
   return gaps;
+}
+
+/** Letters beyond its heading and the name of its page that a section of an overview has to have to say something. */
+const SAYS_SOMETHING = 24;
+
+/** The letters of a text as they are counted: a word of an alphabet runs to twice the letters of one written in syllables. */
+const weight = (word: string): number => {
+  const letters = normName(word);
+  return /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(letters) ? letters.length : letters.length / 2;
+};
+
+/**
+ * An overview without the sections that say a page's name and nothing of what it sets out ("This part covers matters
+ * of early return", "Early return is governed by these rules"): asked for forty sections at once, a writer came to
+ * write the middle ones so, and a mention was all the overview owed (build). `standsFor` are the passages that stand
+ * for pages. Told by what is there and by no list of phrases: nothing much beyond the words of its heading, no figure,
+ * and no line of the passages it cites. `put` brings back what a section said where nothing better came. Pure.
+ */
+export function withoutBareNames(
+  body: string,
+  standsFor: ReadonlyMap<string, Pick<Ev, 'text'>>,
+  title: string,
+): { body: string; bare: string[]; put: (later: string) => string } {
+  const secs = sections(body);
+  const was = new Map<string, string>();
+  const bare: string[] = [];
+  for (const s of secs) {
+    const lines = s.text.split('\n').filter((l) => l.trim());
+    const ids = [...new Set(citedIds(s.text))];
+    if (!s.heading || !ids.length || !ids.every((id) => standsFor.has(id))) continue;
+    if (lines.some((l) => isTableRow(l) || l.includes('{{') || /^#{3,}\s/.test(l))) continue;
+    if (hardNumbers(s.text, false).length) continue;
+    const named = bigrams(normName(`${s.heading} ${title}`));
+    const beyond = lines.map((l) =>
+      l
+        .replace(CITE, '')
+        .split(/[\s·,()「」『』“”‘’"']+/)
+        .filter((w) => {
+          const pairs = [...bigrams(normName(w)).keys()];
+          return !pairs.length || pairs.filter((g) => named.has(g)).length < pairs.length / 2;
+        })
+        .reduce((n, w) => n + weight(w), 0),
+    );
+    if (Math.max(...beyond) > SAYS_SOMETHING) continue;
+    if (ids.some((id) => linesCarried(standsFor.get(id)!.text, s.text).carried > 0)) continue;
+    was.set(s.heading, s.text);
+    bare.push(...ids);
+    s.text = '';
+  }
+  return {
+    body: was.size ? joinSections(secs) : body,
+    bare,
+    put: (later) => {
+      const now = sections(later);
+      for (const s of now) if (!s.text && was.has(s.heading)) s.text = was.get(s.heading)!;
+      return was.size ? joinSections(now) : later;
+    },
+  };
 }
 
 /**
@@ -71,6 +132,7 @@ export function carriedBy(
   let lines = 0;
   let carried = 0;
   for (const e of required) {
+    if (isTallyText(e.text)) continue;
     // A passage shown whole is carried word for word.
     const c = linesCarried(e.text, quoted.has(e.id) ? e.text : (said.get(e.id) ?? ''));
     lines += c.lines;
@@ -118,6 +180,11 @@ export const lostIn = (gaps: Gap[]): number => gaps.reduce((n, g) => n + (1 - g.
 
 /** A line of a source shorter than this, without spacing and punctuation, says too little to be looked for. */
 const CARRIED_LINE_MIN = 12;
+/** When a paragraph of a recording or of captions was said ("[1:04:30] …"): where to listen, and nothing a page owes. */
+const SAID_AT = /^\[(?:\d{1,3}:)?\d{1,2}:\d{2}\]\s*/;
+/** What a form has printed at its foot, "210mm×297mm[백상지(80g/㎡)]": the paper it is run off on, and nothing a page owes. */
+const PAPER =
+  /\d{3}\s*(?:mm|㎜)\s*[×xX]\s*\d{3}\s*(?:mm|㎜)\s*(?:\[[^\]|]*\]|\((?:[^()|]|\([^()|]*\))*\))(?<=\d\s*g\s*[/‧·]\s*(?:㎡|m²|m2)[^|]{0,24})/g;
 /** The share of a source line's pairs of characters the lines citing it must hold for it to count as carried. */
 const CARRIED_PAIRS = 0.5;
 
@@ -166,7 +233,8 @@ export function linesCarried(source: string, citing: string): Carried {
     figuresCarried: 0,
   };
   const figures = new Set<string>();
-  for (const line of withoutHistory(source).split('\n')) {
+  for (const spoken of withoutHistory(source).split('\n')) {
+    const line = spoken.replace(SAID_AT, '').replace(PAPER, '').trimEnd();
     if (isTableRule(line)) continue;
     const norm = normName(line.replace(/〃/g, ''));
     if (norm.length < CARRIED_LINE_MIN) continue;
@@ -248,6 +316,30 @@ export function namesSubject(line: string, names: string[]): boolean {
   });
 }
 
+/**
+ * The additions of a reply, each its section and its text. In a reply that ran out of room the last is cut inside a
+ * line: the lines before it are whole, and stand. Without them a long table that nearly fit was left out altogether. Pure.
+ */
+export const addsIn = (reply: string, truncated = false): RegExpMatchArray[] => {
+  const cut = truncated && reply.lastIndexOf('<add') > reply.lastIndexOf('</add>');
+  const text = cut ? `${reply.slice(0, reply.lastIndexOf('\n') + 1)}</add>` : reply;
+  return [...text.matchAll(/<add\s+section="([^"]*)"\s*>([\s\S]*?)<\/add>/g)];
+};
+
+/**
+ * A passage with the lines a page left out marked in it, as the patch is asked for them (prompts.patch). Given by
+ * themselves they had lost what they stand under: rows without the head of their table, and the fields of three printed
+ * forms, whose names the page did have, were all written down as the fields of a fourth. Pure.
+ */
+export function markedIn(text: string, missing: readonly string[]): string {
+  const left = new Set(missing);
+  return withoutHistory(text)
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => (left.has(l.replace(SAID_AT, '')) ? `▶ ${l}` : `  ${l}`))
+    .join('\n');
+}
+
 /** Ask for lines covering what the article left out, and place them. Returns the lines that were added. */
 export async function patchCoverage(
   body: string,
@@ -260,9 +352,14 @@ export async function patchCoverage(
   const secs = sections(body);
   const wanted = gaps.map((g) => {
     const head = `[S${numberOf.get(g.ev.id)}] ${g.ev.label}`;
-    if (g.lines.length) return `${head} — ${prompts.patch.linesMissing}\n${g.lines.map((l) => `  · ${l}`).join('\n')}`;
+    if (g.lines.length) return `${head} — ${prompts.patch.linesMissing}\n${markedIn(g.ev.text, g.lines)}`;
     // On a page on one subject a source is owed what it says of the subject, if anything: not all of it.
-    return `${head} — ${subject ? prompts.patch.ofSubject(subject.name) : prompts.patch.allMissing}\n${g.ev.shown}`;
+    const asked = subject
+      ? prompts.patch.ofSubject(subject.name)
+      : g.brief
+        ? prompts.patch.namedOnly
+        : prompts.patch.allMissing;
+    return `${head} — ${asked}\n${g.ev.shown}`;
   });
   const res = await chat({
     purpose: 'compile.patch',
@@ -279,7 +376,7 @@ export async function patchCoverage(
   });
   const names = subject ? [subject.name, ...subject.aliases] : [];
   const added = new Set<string>();
-  for (const m of res.text.matchAll(/<add\s+section="([^"]*)"\s*>([\s\S]*?)<\/add>/g)) {
+  for (const m of addsIn(res.text, res.truncated)) {
     let text = resolveCitations(m[2]!.trim(), (n) => ev[n - 1]?.id).text.trim();
     // On a page on one subject, a line that names nothing of it was written for its source's other matters (namesSubject).
     if (subject)

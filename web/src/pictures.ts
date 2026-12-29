@@ -4,6 +4,8 @@
  * tokens as the server reads the page (server/src/compile/table-pictures.ts). The picture is asked
  * for through the passage, which decides who may see it.
  */
+import { at } from './space';
+
 export const PICTURE = /\{\{(?:그림|사진|picture|image|photo)\s*[:：]\s*([0-9a-f]{16})\s*\}\}/gi;
 
 /** The pictures a text names, by their digits. */
@@ -11,7 +13,7 @@ export const picturesIn = (text: string): string[] => [...text.matchAll(PICTURE)
 
 /** A picture of a passage, as the server gives it; `w` asks for it no wider than that. */
 export const pictureUrl = (segment: string, picture: string, w?: number): string =>
-  `/api/media/${segment}/${picture}${w ? `?w=${w}` : ''}`;
+  at(`/api/media/${segment}/${picture}${w ? `?w=${w}` : ''}`);
 
 /** The text without its picture tokens. */
 export const withoutPictures = (text: string): string => text.replace(PICTURE, '').replace(/[ \t]{2,}/g, ' ');

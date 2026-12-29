@@ -23,7 +23,7 @@ A request is answered for one reader, in one of these ways:
 | The session cookie set by `POST /api/auth/login` (or single sign-on) | the browser app |
 | A personal token (`kiwi_pat_…`) as `Authorization: Bearer <token>`, made under **My account** | a person's own assistant or script: `/mcp` and reading, as that person, and nothing that changes anything |
 | The session token as a bearer | scripts that do what the app does |
-| The service token (`KIWI_SERVICE_TOKEN`) as a bearer plus `X-KiWi-User: <login>` | a trusted platform (a chat platform) acting for one of its users |
+| The service token (`KIWI_SERVICE_TOKEN`) as a bearer plus `X-KiWi-User: <login>` | a trusted platform (a chat platform) acting for one of its users. A login KiWi does not know is refused with 403; with `PLATFORM_ACCOUNTS=make` its account is made, named by `X-KiWi-Name` when that is sent (`b64:` + Base64 for non-ASCII) |
 
 With `GUEST_ACCESS=on`, a request with none of these is answered as a guest; otherwise it is
 refused with 401. The service token is refused on any request that carries an `Origin` header,
@@ -83,7 +83,7 @@ limit in front of it as well (for example nginx `limit_req`); see [DEPLOY.md](DE
 | Password sign-in | 8 attempts a minute per address and login | 429 |
 | AI summary for guests (`/api/answer`) | `GUEST_ANSWERS_PER_MINUTE` (6) a minute per address | the stream sends an `error` event; search itself is not limited |
 | AI summary for a signed-in person, and an assistant's question read by the model (`/api/answer`, `/api/agent/search`, MCP `search`) | `MEMBER_ASKS_PER_MINUTE` (30) a minute per person; a guest's are counted with their answers | an answer sends an `error` event; a search is searched as asked, without the model's reading |
-| Search | `q` cut at 300 characters; `size` at most 50; `page` at most 20 | the values are clamped |
+| Search | 300 characters of `q`: a longer one is searched by the sentences that ask and its last, with as much of the rest beside them as fits; `size` at most 50; `page` at most 20 | the values are clamped |
 | Narrowing a search | at most 20 collections | the rest are dropped |
 
 "Address" is the address of the connection, or, on a connection from a proxy in
@@ -124,11 +124,13 @@ Words in double quotes must appear as written, in that order. The answer:
 | `places[]` | the places the query asks for by number ("the Records Act 제28조", "별표 2", "제6장"), or the passage a pasted sentence is from, on the first page: see [A place asked for by its number](#a-place-asked-for-by-its-number) |
 | `did_you_mean`, `searched_for` | another spelling offered (for words in quotes, only when they found nothing); the spelling searched instead when the typed one found nothing |
 | `situation` | on a first page with no page in it: `no_match`, `no_page` (sources match, no page yet), or `unread` (a source of that name could not be read, or is still being read). Only from what this reader may read |
+| `cases` | on the first page of the `all` tab, where the query names a person or a matter this reader's sources tell two cases or more of: `by` (`who`, `theme`), `key`, `name`, `total`, `open`, `last`, `most[]` |
 | `figures` | pictures that match, in the `all` tab only beside other results (the `figures` tab lists them all) |
 | `choices` | the collections, kinds of source and issuers this reader can narrow to |
 
 `GET /api/suggest?q=…` completes page names as they are typed. `GET /api/answer?q=…` streams a
-short summary of the top results as server-sent events (`sources`, `delta`, `done`, `error`).
+short summary of the top results as server-sent events (`sources`, `delta`, `again`, `done`, `error`). `again` says
+that what came so far is to be taken away, because it is written anew: it stated a figure that none of its sources has.
 `POST /api/search/request` with `{"q": "…"}` (signed in) records that a reader wants a page on
 words that found none; it never writes one.
 
@@ -146,12 +148,13 @@ replaced, and are never used as page candidates or ranking signals.
 
 | Field of `places[]` | |
 | --- | --- |
-| `place`, `source`, `document_id`, `as_of` | the place ("제28조", "별표 2", "제6장 제1절"), the title of its source, or the name as typed where the wiki does not hold it |
+| `place`, `source`, `document_id`, `as_of` | the place ("제28조", "별표 2", "제6장 제1절", "88쪽"), the title of its source, or the name as typed where the wiki does not hold it |
 | `passages[]` | its words, whole, in the source's order: `segment_id`, `label`, `path`, `text`, `page`, `page_label`; `pictures[]` (`segment_id`, `label`, `text`, `width`, `height`: tables and drawings the source prints as images in that article, each at `/api/media/<segment_id>`) and `pictures_at`, the character offset in `text` where its words break off and the picture belongs; `breaks_off`, that offset where the table or drawing there was not read |
 | `part` | when a paragraph or an item of it was asked for: `said` ("제2항") and its `text`, or `lacks` where the place has none such |
 | `divisions[]` | for a chapter or a section: `title` and `holds[]` (`segment_id`, `label`), every article in it; several where each chapter has a section of that number |
 | `missing` | why there is no text: `source` (the wiki does not hold the source, or this reader may not know that it does), `place` (the source has no such place), `text` (its file has only the title of the appendix) |
-| `before`, `after` | the articles beside it |
+| `pages` | true for pages or slides asked for by number: `passages[]` is all that stands on them |
+| `before`, `after` | the articles beside it; for a page, what stands on the pages beside it |
 | `links` | what it refers to and what refers to it: see `GET /api/segments/:id/links` |
 | `citing[]` | where there is no text, the passages that cite the place |
 | `quote`, `also[]` | when it was found by a sentence of it: the sentence, and the other passages that have it |
@@ -184,9 +187,10 @@ The object (`PageRecord`):
 | `language` | the language pages are written in |
 | `as_of` | as of when its content is: the newest content date of its sources, as a day, a month or a year (never a day made up); null when no source is dated |
 | `modified`, `created` | when its published text last changed, when it was created |
+| `restricted` | true where not everybody may read it; left out otherwise (and in a space, whose pages are all its members' alone) |
 | `revision` | `seq`, `change_kind`, `at` of the revision in force |
 | `summary`, `body` | Markdown; every statement is followed by a footnote reference `[^seg_…]` |
-| `citations[]` | each passage cited: `id`, `document_id`, `document_title`, `source` (who issued the document and as of when, in one line, where known), `version_id` (the version that holds it), `label`, `page`, `url` |
+| `citations[]` | each passage cited: `id`, `document_id`, `document_title`, `source` (who issued the document and as of when, in one line, where known), `version_id` (the version that holds it), `label`, `page`, `url`, `restricted` |
 | `sources[]` | each source it rests on that the reader may read: `document_id`, `title`, `version_id`, `issued`, `issuer`, `url`, `passages`, and `corrected`: the fields of it a person set over what the source says (`field`, `by`, `at`) |
 | `disagreements[]` | places its sources disagree: `topic`, `status`, `note`, `sides` |
 
@@ -194,10 +198,48 @@ The Markdown file has the same fields as YAML front matter, the body, and one fo
 citation linking to the passage in its version. A response carries an `ETag` (and answers 304
 to `If-None-Match`) and `Link: <canonical>; rel="canonical"`.
 
+## Cases
+
+`GET /api/cases` lists the cases the reader's sources report (questions and answers, complaints, findings, incidents,
+tickets), the newest first; `GET /api/cases.csv`, with the same parameters, is all of them as a table. All are optional:
+`q` (words), `who` (a `facets.people[].who`), `theme`, `office`, `kind`, `state` (`open`, `done`), `on` (`YYYY` or
+`YYYY-MM`), `offset`.
+
+| Field | |
+| --- | --- |
+| `all`, `total`, `open` | cases there are for this reader, those that fit, and those of them still open |
+| `facets` | `people[]` (`who`, `name`, `count`), `themes[]`, `offices[]`, `kinds[]`: each counted under the other choices |
+| `periods[]` | `period`, `count`: by month, or by year over a long time |
+| `cases[]` | `kind`, `title`, `raised_by`, `role`, `raised_on`, `asked`, `outcome`, `outcome_on`, `handled_by`, `state`, `theme`, `fields[]`, `materials[]` (`name`, `as`: `table`, `picture`, `file`, `text`, and its passage), `sources[]` |
+| `next` | the `offset` of what follows, or null |
+
+## Spaces
+
+A space is a wiki of a person's own ([ARCHITECTURE.md](ARCHITECTURE.md#spaces)). Everything here is open to a person
+signed in and to a trusted platform acting for one.
+
+| Request | |
+| --- | --- |
+| `GET /api/spaces` | `spaces[]` (`id`, `name`, `description`, `role`, `count`, `members`, `fresh`: files others added since this person last looked), `removed[]`, `may_make`, `files_most`, `trash_days`, `admins_read` |
+| `POST /api/spaces` `{ "name", "description" }` | 201 `{ space }`. 403 where only administrators make them, 409 past the number one person may own |
+| `GET /api/spaces/:id` | `space`, `members[]`, `files[]` |
+| `PATCH /api/spaces/:id`, `DELETE /api/spaces/:id` | renamed; taken away, for its owner. `POST …/restore` brings it back, `POST …/end` ends it now |
+| `PUT /api/spaces/:id/members` `{ "principal", "role" }` | `principal`: `user:<id>` or `group:<id>`, found by name with `GET /api/spaces/people?q=`; `role`: `owner`, `editor`, `reader` |
+| `DELETE /api/spaces/:id/members/:principal` | taken out, or gone of their own accord |
+
+Each of `files[]` has its `state`: `waiting`, `reading`, `ready`, `partly` (with `reason`) or `failed` (with `reason`),
+and `writing` while its pages are still being written. `count` adds them up: a space can be asked about as soon as
+`ready` or `partly` is above 0, and knows all of its files once `waiting` and `reading` are 0.
+
+Inside a space, the requests of the wiki are made under its address, and answer for what is in it alone:
+`POST /s/<id>/api/collections/<id>/upload`, `GET /s/<id>/api/search?q=…`, `GET /s/<id>/api/answer?q=…`,
+`GET /s/<id>/api/documents/<doc>`, `DELETE /s/<id>/api/documents/<doc>`, `POST /s/<id>/mcp`. To whoever is not among its
+members, and for what a space has not (the blog, the community, administration), the answer is 404.
+
 ## Original files as printed
 
 `GET /api/versions/:id/view` is the file as printed: a PDF as it is, a Word file, a deck or a workbook as the
-server prints it to PDF once (kept beside the original), a picture as itself; 415 for a file shown otherwise.
+server prints it to PDF once (kept beside the original), a picture or a recording as itself; 415 for a file shown otherwise.
 `GET /api/versions/:id/file` is the file as it was uploaded. Both, and pictures (`GET /api/media/…`), are read from the
 disk as they are sent, answer a `Range` with that part of the file (206), so that a viewer opens a long PDF by the
 pages it draws, and carry an `ETag` of their content (304 to `If-None-Match`).
@@ -221,8 +263,17 @@ compressed where it takes them.
 `GET /api/agent/search?q=…&k=…` (and `collection`, `type`, `issuer`, `from`, `to`, `question`) and
 `GET /api/agent/open?ref=…`, or the same two as MCP tools at `POST /mcp` (Streamable HTTP,
 stateless). The MCP tool `search` takes `query`, `limit` (results for each thing the query asks, default 10, the most;
-REST's `k` defaults to 6), `from`, `to`, `issuer` (who issued the source, named exactly as passages name it) `plan` (`false` searches the query exactly as given, as one search, for a caller that has already split and phrased its queries; by default the query is read first and may become several searches, which costs a model call for queries of five words or more) and `question` (the person's question word for word, where the query is a search the assistant made of it: it is searched as well, and passages are judged by how well they answer it, so that an abbreviation of a post searched for "who holds it" still puts the roster that names the holder first). A part of a query that is the title or an alias of a page the reader may open is also searched as that page's other names (an abbreviated post as its full title, an acronym as the agency's full name). The MCP tools answer in text written for a model to read, unless
+REST's `k` defaults to 6), `from`, `to`, `issuer` (who issued the source, named exactly as passages name it) `plan` (`false` searches the query exactly as given, as one search, for a caller that has already split and phrased its queries; by default the query is read first and may become several searches, which costs a model call for queries of five words or more) `tables` (`false` leaves out what is counted from whole tables, from the list of the sources and from the cases they report, for a caller that looks for passages or pictures alone) and `question` (the person's question word for word, where the query is a search the assistant made of it: it is searched as well, and passages are judged by how well they answer it, so that an abbreviation of a post searched for "who holds it" still puts the roster that names the holder first). A part of a query that is the title or an alias of a page the reader may open is also searched as that page's other names (an abbreviated post as its full title, an acronym as the agency's full name). The MCP tools answer in text written for a model to read, unless
 `format: "json"` is asked for; REST answers with JSON, unless `format=text` is asked for.
+
+`GET /api/agent/readable?refs=…` (refs of `article`, `document`, `segment` and `thread`, separated by commas, at most
+200) answers `{"readable": [...]}` with those the person may read, a thread only where they may read every reply in it. A
+platform that keeps what it wrote for one person asks it before showing that to another: every result, page and citation
+that not everybody may read comes with `restricted: true`, and the copy is for those who may read all of them.
+
+`GET /api/agent/records` answers `{"records": [...]}`: the sorts of cases the person's sources report ([Cases](#cases)),
+each with its `kind`, `count`, `open`, `from`, `to` and the titles of the `sources` that tell most of them. An assistant
+asked "how many are still open?" knows from it what is meant; the MCP `initialize` says the same in its `instructions`.
 
 The MCP `search` also takes `scope`: `knowledge` (the default: the wiki and the documents, what an answer is drawn
 from), `blog` (the posts the AI bloggers wrote, each with its form, author, date, `ref` `article:…` and address) or
@@ -256,8 +307,10 @@ each passage with the `ref` that opens it; or a passage with where it stands and
 | --- | --- |
 | `passages[]` | The passages that bear on the query, best first, whichever page or source each is from: `ref` (`segment:…` a passage of a source, `article:…#…` a section of a page, `article:…` the page's own lead, `document:…` a source's table of contents), `from` (the `ref` of its entry in `results`), `title`, `part_of`, `source` (who issued what it is from, and as of when, in one line), `as_of`, `heading`, `about` (for a passage of a source: the names of the wiki's sections written from it, which say what it is about where its own words do not), `text` (for a section of a page drawn from several sources, with each citation where it stands as `[n]`, the `n` of its document in `citations`, so that every line says which source and which date it rests on; a section of one source as it reads), `partial` (true when `text` is one or two parts of a long passage: see below), `relevance` (what the cross-encoder made of it, 0 to 1, where one is configured), `amended` (for a passage the last amendment changed: `since` and `before`, the dates of the two editions, and the sentences it had (`was`) and has (`now`), and, where a sentence was reworded, `words`: the words taken `out` and the words put `in` their place, compared word for word; `added` when the amendment put it in), `citations` (the passages of sources it rests on, as `PassageRef` above with `n`, the number of their document, counted from 1 in the order documents are first cited and shared by passages of one document, in the order their marks first stand in `text`; a passage of a source cites itself, a part of a long section cites what that part does, and a passage the reader may not open is left out with its marks), and `image` for a picture. At most three for every result asked for (`k`, default 6, at most 10) |
 | | `breaks_off` (for an article whose table or drawing was not read: what to say of it), `asked` (true when it is the place the question asks for by number), `refers_to[]` and `referred_by[]` (the passages at the other end of its references, by the sources' own words: `ref`, `title`, `heading`, `said`, `special`), `cites_elsewhere[]` (places it names in sources the wiki does not hold) and `cites_missing[]` (places it names that their source no longer has: `said`, `source`, `lacks`, `why`) |
-| `places[]` | The places asked for by number: `place`, `source`, `document`, `refs` (its passages, which lead `passages`), and where they apply `part` (`said`, with `text` or `lacks`), `divisions` (`title` and `holds[]` of a chapter, each with `ref` and `heading`), `missing` (`source`, `place` or `text`, as above) and `cited_by`. An assistant told `missing` can say so instead of answering from an article that is near it |
-| `results[]` | The pages and sources those passages are from, in the order of their passages: `ref`, `url`, `title` (its own name), `part_of`, `kind`, `as_of`, `modified`, `sources`, `disagreements` |
+| | `defines` (true when it says what the term asked about means), `reckoned` (true when it is what a question over a whole table came to, worked out by code from all of its rows) and `note` (what an answer has to know of it: that the rows given are a part, what its table comes to, that a newer edition is held) |
+| `places[]` | The places asked for by number: `place`, `source`, `document`, `refs` (its passages, which lead `passages`), `pages` (true for pages or slides), and where they apply `part` (`said`, with `text` or `lacks`), `divisions` (`title` and `holds[]` of a chapter, each with `ref` and `heading`), `missing` (`source`, `place` or `text`, as above) and `cited_by`. An assistant told `missing` can say so instead of answering from an article that is near it |
+| `catalogue` | For a question about the sources themselves (which there are, how many, who issued them, a rule's number, dates, citations, appendices): what the wiki's own list of them says, as text. The passages it rests on have the ref `document:…` |
+| `results[]` | The pages and sources those passages are from, in the order of their passages: `ref`, `url`, `title` (its own name), `part_of`, `kind`, `as_of`, `modified`, `sources`, `disagreements`, `restricted` (true where not everybody may read it, so that whoever passes its words on knows; a citation of a passage says it too) |
 | `searches[]` | Only for a question that asks several things: the searches it was read as, one for each (`SEARCH_PLAN`) |
 | `degraded` | Only when a server did not answer in time, what the search went without: `meaning` (no vector for the query: it was searched by words alone), `index` (a part of the search index did not answer), `order` (the cross-encoder did not order some of the passages: they come in the retrievers' order) and `reading` (the model that reads the question first was late: the question was searched as it stood). Such an answer is not kept, so asking again a moment later gets the whole search |
 

@@ -25,7 +25,7 @@ const PICTURES_MOST = 3;
 const PROMISES = /(?:(?:다음|아래)[^\n]{0,24}?같(?:다|음)[^\n]{0,90}|(?:as follows|the following)[^\n]{0,60})$/i;
 /** A line that is what was promised: a row, an item, a paragraph's own list. */
 const LISTS =
-  /^\s*(?:\||\d{1,3}(?:\s*의\s*\d+)?\s*[.)]|[가-하]\s*[.)]|[a-z]\s*[.)]|[-*•·○●◦▪■□◇◆▶▷※☞]|[(（](?:\d+|[가-하])[)）]|[㉠-㉻➀-➓]|\{\{)/;
+  /^\s*(?:\||\d{1,3}(?:\s*의\s*\d+)?\s*[.)]|[가나다라마바사아자차카타파하]\s*[.)]|[a-z]\s*[.)]|[-*•·○●◦▪■□◇◆▶▷※☞]|[(（](?:\d+|[가나다라마바사아자차카타파하])[)）]|[㉠-㉻➀-➓]|\{\{)/;
 
 /** Where, in an article's text, what it promises is not there: the end of the line that promises. Undefined where nothing is missing. Pure. */
 export function brokenOff(text: string): number | undefined {
@@ -133,6 +133,17 @@ export async function picturesIn(ids: readonly string[]): Promise<Map<string, Pi
     out.set(r.at, list);
   }
   return out;
+}
+
+/** Pictures by their passages, in the order given: those of a page asked for (search/clause.ts). */
+export async function picturesOf(ids: readonly string[]): Promise<Picture[]> {
+  const rows = await sql<Picture[]>`
+    select s.id as segment_id, coalesce(min(vs.label), '') as label, s.text, m.width, m.height
+    from segments s join media m on m.id = s.media_id join version_segments vs on vs.segment_id = s.id
+    where s.id = any(${ids as string[]}) group by s.id, m.id`;
+  return rows
+    .sort((a, b) => ids.indexOf(a.segment_id) - ids.indexOf(b.segment_id))
+    .map((r) => ({ ...r, text: figureForReader(r.text) }));
 }
 
 /** Whether a text ends by promising what does not follow. */

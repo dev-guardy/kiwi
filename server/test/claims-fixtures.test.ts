@@ -62,9 +62,9 @@ describe('two units’ rules on the same subject', () => {
   });
 
   it('are told apart by what their profiles say they apply to', () => {
-    expect(fits(new Set(['가람부대']), new Set(['누리부대']), false)).toBe(false);
+    expect(fits(new Set(['가람지부']), new Set(['누리지부']), false)).toBe(false);
     // An edition and its revision: related, whatever their profiles say.
-    expect(fits(new Set(['누리부대']), new Set(['누리부대']), true)).toBe(true);
+    expect(fits(new Set(['누리지부']), new Set(['누리지부']), true)).toBe(true);
   });
 });
 

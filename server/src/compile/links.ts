@@ -8,9 +8,11 @@
  * could be affected by them: those written to one of their names, those that pointed at them,
  * and their own. Every link is re-read once a day as well (`relinkWhole`), for what no change
  * to a page announces: which of two pages of one name is linked to more, and pages that went
- * with their document.
+ * with their document. A page links within the wiki, or within the space it is in (spaces/store.ts),
+ * never from one to the other.
  */
 import { sql } from '../db.ts';
+import { keepNamed, pagesNaming, pagesToNameAgain } from './named.ts';
 
 /**
  * The order in which the pages carrying a name are preferred as the target of a link to it: a
@@ -70,6 +72,15 @@ export async function relink(scope: LinkScope): Promise<number> {
   const norms = scope.norms ?? [];
   const topicIds = scope.topicIds ?? [];
   if (articleIds.length + norms.length + topicIds.length === 0) return 0;
+  // What the changed pages name, and which pages name them, is read again first, with where each name leads
+  // (compile/named.ts): that goes by the sources of both pages, not by the name alone.
+  const named = await keepNamed([
+    ...new Set([
+      ...articleIds,
+      ...(await pagesNaming(articleIds, norms)),
+      ...(await pagesToNameAgain({ articleIds, norms, topicIds })),
+    ]),
+  ]);
   // The pages a name can lead to are ranked once per name, not once per link: a name many pages
   // link to is the common case, and the costly one.
   const moved = await sql<{ was: string | null; now: string | null }[]>`
@@ -79,24 +90,26 @@ export async function relink(scope: LinkScope): Promise<number> {
     ), topics_changed as (
       select a.topic_id from articles a where a.id = any(${articleIds})
       union select unnest(${topicIds}::text[])
+    ), touched as (
+      select l.from_article_id, l.target_norm, l.to_topic_id as was from links l where not l.named and l.target_norm in (select norm from names)
+      union
+      select l.from_article_id, l.target_norm, l.to_topic_id from links l where not l.named and l.to_topic_id in (select topic_id from topics_changed)
+      union
+      select l.from_article_id, l.target_norm, l.to_topic_id from links l where not l.named and l.from_article_id = any(${articleIds})
     ), affected as materialized (
-      select l.from_article_id, l.target_norm, l.to_topic_id as was from links l where l.target_norm in (select norm from names)
-      union
-      select l.from_article_id, l.target_norm, l.to_topic_id from links l where l.to_topic_id in (select topic_id from topics_changed)
-      union
-      select l.from_article_id, l.target_norm, l.to_topic_id from links l where l.from_article_id = any(${articleIds})
+      select x.*, t.space_id as space from touched x join articles f on f.id = x.from_article_id join topics t on t.id = f.topic_id
     ), ranked as materialized (
-      select n.norm, c.article_id, c.topic_id, c.nth
-      from (select distinct target_norm as norm from affected) n
+      select n.norm, n.space, c.article_id, c.topic_id, c.nth
+      from (select distinct target_norm as norm, space from affected) n
       cross join lateral (
         select a.id as article_id, a.topic_id, row_number() over (order by ${NAME_ORDER}) as nth
-        from article_names an join articles a on a.id = an.article_id
-        where an.norm = n.norm and a.status <> 'retired' and a.current_revision_id is not null
+        from article_names an join articles a on a.id = an.article_id join topics t on t.id = a.topic_id
+        where an.norm = n.norm and a.status <> 'retired' and a.current_revision_id is not null and t.space_id is not distinct from n.space
         order by ${NAME_ORDER} limit ${CANDIDATES}
       ) c
     ), fresh as (
       select distinct on (x.from_article_id, x.target_norm) x.from_article_id, x.target_norm, x.was, r.topic_id
-      from affected x left join ranked r on r.norm = x.target_norm and r.article_id <> x.from_article_id
+      from affected x left join ranked r on r.norm = x.target_norm and r.space is not distinct from x.space and r.article_id <> x.from_article_id
       order by x.from_article_id, x.target_norm, r.nth
     )
     update links l set to_topic_id = f.topic_id from fresh f
@@ -110,7 +123,9 @@ export async function relink(scope: LinkScope): Promise<number> {
         union select to_topic_id from links where from_article_id = any(${articleIds}) and to_topic_id is not null`
     : [];
   await recountInlinks(
-    [...moved.flatMap((m) => [m.was, m.now]), ...touched.map((t) => t.topic_id)].filter((id): id is string => !!id),
+    [...named, ...moved.flatMap((m) => [m.was, m.now]), ...touched.map((t) => t.topic_id)].filter(
+      (id): id is string => !!id,
+    ),
   );
   return moved.length;
 }
@@ -120,16 +135,19 @@ export async function relink(scope: LinkScope): Promise<number> {
  * instead of one lookup per link. Returns how many links now point somewhere else.
  */
 export async function relinkWhole(): Promise<number> {
+  await keepNamed();
   const moved = await sql`
     with ranked as materialized (
-      select norm, article_id, topic_id, nth from (
-        select an.norm, a.id as article_id, a.topic_id, row_number() over (partition by an.norm order by ${NAME_ORDER}) as nth
-        from article_names an join articles a on a.id = an.article_id
+      select norm, space, article_id, topic_id, nth from (
+        select an.norm, t.space_id as space, a.id as article_id, a.topic_id, row_number() over (partition by an.norm, t.space_id order by ${NAME_ORDER}) as nth
+        from article_names an join articles a on a.id = an.article_id join topics t on t.id = a.topic_id
         where a.status <> 'retired' and a.current_revision_id is not null
       ) c where nth <= ${CANDIDATES}
     ), fresh as (
       select distinct on (l.from_article_id, l.target_norm) l.from_article_id, l.target_norm, l.to_topic_id as was, r.topic_id
-      from links l left join ranked r on r.norm = l.target_norm and r.article_id <> l.from_article_id
+      from links l join articles f on f.id = l.from_article_id join topics t on t.id = f.topic_id
+      left join ranked r on r.norm = l.target_norm and r.space is not distinct from t.space_id and r.article_id <> l.from_article_id
+      where not l.named
       order by l.from_article_id, l.target_norm, r.nth
     )
     update links l set to_topic_id = f.topic_id from fresh f

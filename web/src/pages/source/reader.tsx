@@ -5,7 +5,7 @@
  * source says there, as it was printed. So the page is the file: drawn by the app's own viewer
  * (components/PdfViewer.tsx) for a PDF and for anything the server prints to PDF (Word, a deck, a workbook),
  * page by page as the server draws it for an HWP or HWPX file (components/HwpViewer.tsx), as a picture for a
- * picture, and as its text laid out like a document for a file with no printed form here (plain text, a web
+ * picture, played over its transcript for a recording, and as its text laid out like a document for a file with no printed form here (plain text, a web
  * page), or whose pages could not be drawn. The passage asked for (`#seg_…`) is opened at and marked; the
  * words searched for (`?q=`) are marked wherever they stand. How the file was read (its extracted text with
  * its flags, its structure, its versions and relations, its processing) is the administrators': they keep
@@ -22,13 +22,17 @@ import type { DocumentView, Version } from '../../api';
 import { Download, External, KindIcon, Lock } from '../../components/icons';
 import { termsOf } from '../../components/PageFrame';
 import { PassageLinks } from '../../components/PlaceLinks';
-import { Figure, SegText } from '../../components/SegText';
+import { momentOf, momentsIn, RecordingPlayer, usePlaying, withMoments } from '../../components/Recording';
+import { Figure, opensWith, SegText } from '../../components/SegText';
+import { KeepJoined } from '../../components/ui';
 import { HwpViewer, PdfViewer } from '../../components/viewers';
 import { useT } from '../../i18n';
 import { usePresence } from '../../motion';
+import { at } from '../../space';
 import { fmtBytes, fmtDate, kindLabel } from '../../util';
 import { FileGlyph } from '../drive/glyphs';
 import { CitationLists, citationCount } from './citations';
+import { fileKind } from './words';
 
 export function ReaderSource({
   doc,
@@ -55,10 +59,10 @@ export function ReaderSource({
   const [asText, setAsText] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another version is drawn afresh
   useEffect(() => setAsText(false), [shown?.id]);
-  const file = shown ? `/api/versions/${encodeURIComponent(shown.id)}/file` : null;
+  const file = shown ? at(`/api/versions/${encodeURIComponent(shown.id)}/file`) : null;
   const download = shown && file && (
     <a className="btn small" href={file} download>
-      <Download size={14} /> {t('reader.download', { format: shown.format.toUpperCase(), size: fmtBytes(shown.bytes) })}
+      <Download size={14} /> {t('reader.download', { format: fileKind(shown), size: fmtBytes(shown.bytes) })}
     </a>
   );
 
@@ -76,7 +80,9 @@ export function ReaderSource({
             </span>
           )}
         </div>
-        <h1>{doc.title}</h1>
+        <h1>
+          <KeepJoined text={doc.title} />
+        </h1>
         <div className="reader-actions">
           {download}
           <UsedBy doc={doc} />
@@ -105,14 +111,14 @@ export function ReaderSource({
       ) : view === 'pdf' ? (
         <PdfViewer
           key={shown.id}
-          src={`/api/versions/${encodeURIComponent(shown.id)}/view`}
+          src={at(`/api/versions/${encodeURIComponent(shown.id)}/view`)}
           title={doc.title}
           mark={mark}
           terms={terms}
           tools={
             <a
               className="pdf-btn"
-              href={`/api/versions/${encodeURIComponent(shown.id)}/view`}
+              href={at(`/api/versions/${encodeURIComponent(shown.id)}/view`)}
               target="_blank"
               rel="noreferrer"
               title={t('reader.newTab')}
@@ -133,14 +139,19 @@ export function ReaderSource({
         />
       ) : view === 'image' ? (
         <figure className="reader-picture">
-          <img src={`/api/versions/${encodeURIComponent(shown.id)}/view`} alt={doc.title} />
+          <img src={at(`/api/versions/${encodeURIComponent(shown.id)}/view`)} alt={doc.title} />
         </figure>
       ) : (
         <TextReader
           doc={doc}
           target={asked?.id ?? null}
           terms={terms}
-          format={shown.format}
+          format={fileKind(shown)}
+          recording={
+            view === 'recording'
+              ? { src: at(`/api/versions/${encodeURIComponent(shown.id)}/view`), video: shown.format === 'video' }
+              : undefined
+          }
           note={
             asText ? (
               <>
@@ -221,7 +232,9 @@ function UsedBy({ doc }: { doc: DocumentView }) {
             <li key={p.id}>
               <Link to={articlePath(p.id, p.title)} onClick={close}>
                 <KindIcon kind={p.kind} />
-                <span className="reader-used-title">{p.title}</span>
+                <span className="reader-used-title">
+                  <KeepJoined text={p.title} />
+                </span>
                 <span className="reader-used-kind">{kindLabel(t, p.kind)}</span>
               </Link>
             </li>
@@ -242,6 +255,7 @@ export function TextReader({
   terms,
   format,
   note,
+  recording,
 }: {
   doc: DocumentView;
   target: string | null;
@@ -249,11 +263,21 @@ export function TextReader({
   format: string;
   /** What is said above the text in place of the usual note (why the file is shown as text). */
   note?: ReactNode;
+  /** A recording, whose text is what is said in it: played above it, from the moment chosen in it. */
+  recording?: { src: string; video: boolean };
 }) {
   const t = useT();
   const at = useRef<HTMLDivElement>(null);
   const segs = useMemo(() => [...doc.segments].sort((a, b) => a.ordinal - b.ordinal), [doc.segments]);
-  const mark = useMemo(() => markerOf(terms), [terms]);
+  const moments = useMemo(() => (recording ? segs.flatMap((s) => momentsIn(s.text)) : []), [segs, recording]);
+  const playing = usePlaying(moments);
+  const { now, play } = playing;
+  const words = useMemo(() => markerOf(terms), [terms]);
+  const mark = useMemo(
+    () => (recording ? withMoments({ now, play }, (moment) => t('recording.playFrom', { moment }), words) : words),
+    [recording, now, play, words, t],
+  );
+  const cued = segs.find((s) => s.id === target);
   useEffect(() => {
     if (target) at.current?.scrollIntoView({ block: 'center' });
   }, [target]);
@@ -261,7 +285,16 @@ export function TextReader({
   let before: string[] = [];
   return (
     <article className="reader-text">
-      <p className="reader-note">{note ?? t('reader.asText', { format: format.toUpperCase() })}</p>
+      {recording && (
+        <RecordingPlayer
+          src={recording.src}
+          title={doc.title}
+          video={recording.video}
+          from={cued && momentOf(cued.text)}
+          playing={playing}
+        />
+      )}
+      <p className="reader-note">{note ?? t(recording ? 'recording.note' : 'reader.asText', { format })}</p>
       <div className="reader-text-body">
         {segs.map((s) => {
           const path = s.path ?? [];
@@ -269,6 +302,12 @@ export function TextReader({
           while (same < path.length && same < before.length && path[same] === before[same]) same++;
           const heads = path.slice(same).map((h, i) => ({ h, depth: same + i }));
           before = path;
+          // The passage's own heading, the first line of its text, stands as one too. A name its first sentence goes on
+          // from ("Article 3 (Hours) The reading room …") is read as part of it, where it stands.
+          const over = heads.at(-1)?.h;
+          const own =
+            over && opensWith(s.text, over) ? over : !s.media && opensWith(s.text, s.label) ? s.label : undefined;
+          if (own && own !== over) heads.push({ h: own, depth: path.length });
           return (
             <div key={s.id}>
               {heads.map(({ h, depth }) =>
@@ -291,13 +330,14 @@ export function TextReader({
                 {s.kind === 'figure' && s.media ? (
                   <Figure id={s.id} media={s.media} text={s.text} mark={mark} />
                 ) : (
-                  <SegText text={s.text} label={s.label} mark={mark} id={s.id} />
+                  <SegText text={s.text} label={own} mark={mark} id={s.id} />
                 )}
               </div>
             </div>
           );
         })}
       </div>
+      {doc.row_runs_left ? <p className="reader-note">{t('doc.text.rowsLeft')}</p> : null}
     </article>
   );
 }

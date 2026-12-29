@@ -11,7 +11,8 @@
  * "Other words may find it" is the did-you-mean the search already offers, and "within what you
  * can read" is said to everyone the same way by the page, whatever exists: neither is decided here.
  */
-import { canSee, type Viewer } from '../auth/acl.ts';
+import type { Viewer } from '../auth/acl.ts';
+import { readableVersions } from '../auth/readable.ts';
 import { sql } from '../db.ts';
 import { normName } from '../util/text.ts';
 
@@ -30,17 +31,19 @@ export async function unreadSources(
 ): Promise<Extract<Situation, { kind: 'unread' }> | undefined> {
   const want = normName(q);
   if (want.length < 2) return undefined;
-  const rows = await sql<{ name: string; status: string; audience_id: string; level: number }[]>`
-    select coalesce(nullif(v.title, ''), v.filename) as name, v.status, c.audience_id, c.level
-    from document_versions v join collections c on c.id = v.collection_id
+  const rows = await sql<{ id: string; name: string; status: string }[]>`
+    select v.id, coalesce(nullif(v.title, ''), v.filename) as name, v.status
+    from document_versions v
     where v.status in ('failed', 'uploaded', 'parsed')
       and not exists (select 1 from documents d where d.current_version_id = v.id)
     order by v.created_at desc limit ${LOOKED_AT}`;
-  const named = rows.filter(
-    (r) =>
-      canSee(viewer, { required_audiences: [r.audience_id], level: r.level }) &&
-      normName(r.name.replace(/\.[a-z0-9]{2,5}$/i, '')).includes(want),
+  const like = rows.filter((r) => normName(r.name.replace(/\.[a-z0-9]{2,5}$/i, '')).includes(want));
+  // Read as each file is: by its source's readers, or before it is one, by its collection's or its security folder's.
+  const readable = await readableVersions(
+    viewer,
+    like.map((r) => r.id),
   );
+  const named = like.filter((r) => readable.has(r.id));
   const failed = named.filter((r) => r.status === 'failed');
   const pick = failed.length ? failed : named;
   if (pick.length === 0) return undefined;

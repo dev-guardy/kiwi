@@ -60,12 +60,14 @@ shows.
 Weights: 400 for text, 500 for controls, row titles and headings, 600 for the chosen tab and emphasis in prose, 300
 for a large figure. Headings are set tight (`--ls-2`, `--ls-3` for display); interface text is not tracked.
 
-No line starts with a middle dot. Korean joins words with one (인사·복무, 영구·준영구·30년), and a browser will break a
-line before it; no CSS setting prevents that. Text with a dot goes through `keepDots` (`web/src/typeset.tsx`; on the
-server `keepDots` in `api/seo.ts`), which keeps each word whole with the dot after it, so a line breaks after the dot.
-A title keeps a short joined word whole (`KeepJoined`). A separator between two names (`source · section`) goes with
-the name before it. Nothing invisible is inserted: copied text must still find itself in a search. In the same way a
-citation number stays on the line of the word it follows.
+No line starts with a middle dot. Korean joins words with one (인사·복무, 영구·준영구·30년), and a browser will break a line
+before it; no CSS setting prevents that. Text with a dot goes through `keepTogether` (`web/src/typeset.tsx`, its rules
+in `unparted.ts`; on the server `keepTogether` in `api/typeset.ts`), which keeps each word whole with the dot after
+it, so a line breaks after the dot. The same function keeps a particle with the closing mark before it (20%면, (특별승진)은,
+「가람법」에), a figure with its unit (30㎞) and a model's name whole (KF-16): `word-break: keep-all` lets a line end after
+each of those marks. A title keeps a short joined word whole (`KeepJoined`). A separator between two names (`source ·
+section`) goes with the name before it. Nothing invisible is inserted: copied text must still find itself in a search.
+In the same way a citation number stays on the line of the word it follows.
 
 ## Shape and space
 

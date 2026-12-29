@@ -141,6 +141,8 @@ describe.skipIf(!db)('the drive', () => {
     sql = dbm.sql;
     await assertThrowaway(sql);
     await dbm.migrate();
+    // An administrator held to the read rule as anyone else is (settings.ts, adminsRead).
+    await (await import('../src/settings.ts')).setSetting('access.admins', 'own', null);
     col = (await (await import('../src/seed.ts')).seed()).collectionId;
     ({ app } = await import('../src/api/app.ts'));
     ({ config } = await import('../src/config.ts'));

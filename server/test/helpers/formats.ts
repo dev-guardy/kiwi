@@ -139,6 +139,91 @@ export function makeCompound(streams: Array<[name: string, data: Uint8Array]>): 
   return new Uint8Array(Buffer.concat([header, table, directory, ...padded.map((s) => s.data)]));
 }
 
+/**
+ * A compound file with streams in storages, each named by its path ("__attach_version1.0_#00000000/__substg1.0_…"):
+ * as many as fit the 109 tables its head has room for, every one in sectors of its own at its true size.
+ */
+export function makeCompoundTree(streams: Array<[path: string, data: Uint8Array]>): Uint8Array {
+  interface Node {
+    name: string;
+    children: Node[];
+    data?: Uint8Array;
+    id: number;
+  }
+  const root: Node = { name: 'Root Entry', children: [], id: 0 };
+  const nodes = [root];
+  for (const [path, data] of streams) {
+    let at = root;
+    const steps = path.split('/');
+    for (const [k, name] of steps.entries()) {
+      let next = at.children.find((c) => c.name === name);
+      if (!next) {
+        next = { name, children: [], id: nodes.length };
+        at.children.push(next);
+        nodes.push(next);
+      }
+      if (k === steps.length - 1) next.data = data;
+      at = next;
+    }
+  }
+  const sectorsOf = (bytes: number) => Math.max(1, Math.ceil(bytes / SECTOR));
+  const directory = Buffer.alloc(sectorsOf(nodes.length * 128) * SECTOR, 0);
+  const bodies = nodes.flatMap((n) => (n.data ? [{ n, count: sectorsOf(n.data.length) }] : []));
+  const used = directory.length / SECTOR + bodies.reduce((sum, b) => sum + b.count, 0);
+  let tables = 1;
+  while (tables * (SECTOR / 4) < used + tables) tables++;
+  const fat = new Array<number>(tables).fill(0xfffffffd);
+  const chained = (count: number) => {
+    const start = fat.length;
+    for (let i = 0; i < count; i++) fat.push(i === count - 1 ? END : fat.length + 1);
+    return start;
+  };
+  const directoryAt = chained(directory.length / SECTOR);
+  const starts = new Map(bodies.map((b) => [b.n.id, chained(b.count)]));
+  const siblings = new Map(nodes.flatMap((n) => n.children.map((c, i) => [c.id, n.children[i + 1]?.id])));
+  for (const n of nodes) {
+    const o = n.id * 128;
+    directory.write(n.name, o, 'utf16le');
+    directory.writeUInt16LE(n.name.length * 2 + 2, o + 64);
+    directory[o + 66] = n === root ? 5 : n.data ? 2 : 1;
+    directory[o + 67] = 1;
+    directory.writeUInt32LE(NONE, o + 68);
+    directory.writeUInt32LE(siblings.get(n.id) ?? NONE, o + 72);
+    directory.writeUInt32LE(n.children[0]?.id ?? NONE, o + 76);
+    directory.writeUInt32LE(starts.get(n.id) ?? END, o + 116);
+    directory.writeUInt32LE(n.data?.length ?? 0, o + 120);
+  }
+  const header = Buffer.alloc(SECTOR, 0);
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).copy(header);
+  for (const [at, v] of [
+    [24, 0x3e],
+    [26, 3],
+    [28, 0xfffe],
+    [30, 9],
+    [32, 6],
+  ] as const)
+    header.writeUInt16LE(v, at);
+  // No stream is too small for a sector of its own (56).
+  for (const [at, v] of [
+    [44, tables],
+    [48, directoryAt],
+    [56, 0],
+    [60, END],
+    [68, END],
+  ] as const)
+    header.writeUInt32LE(v, at);
+  header.fill(0xff, 76);
+  for (let i = 0; i < tables; i++) header.writeUInt32LE(i, 76 + i * 4);
+  const table = Buffer.alloc(tables * SECTOR, 0xff);
+  for (const [i, v] of fat.entries()) table.writeUInt32LE(v, i * 4);
+  const padded = bodies.map(({ n, count }) => {
+    const out = Buffer.alloc(count * SECTOR, 0);
+    out.set(n.data!);
+    return out;
+  });
+  return new Uint8Array(Buffer.concat([header, table, directory, ...padded]));
+}
+
 /** A minimal XLSX with one sheet of the given rows (inline strings and numbers). */
 export function makeXlsx(rows: Array<Array<string | number>>, opts: { name?: string } = {}): Uint8Array {
   const col = (k: number) => {
@@ -194,6 +279,8 @@ export function makeTextPdf(
      * each run's x, y is then where it stands in the page's own space, its letters running up the page.
      */
     rotate?: boolean;
+    /** Sheets laid on their side, as those with two pages on them are: 842 points wide and 595 high. */
+    landscape?: boolean;
   } = {},
 ): Uint8Array {
   const objects: string[] = [
@@ -213,7 +300,7 @@ export function makeTextPdf(
       }),
     ].join('\n');
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]${opts.rotate ? ' /Rotate 90' : ''} /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${opts.landscape ? '842 595' : '595 842'}]${opts.rotate ? ' /Rotate 90' : ''} /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`,
     );
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   }

@@ -553,11 +553,12 @@ async function standingNow(memo: Memo): Promise<Memo> {
   };
 }
 
+/** What a version says, for the reading: a long sheet's entries (segment/segmenter.ts, recordPassages) are looked up, not read. */
 async function versionSegments(versionId: string): Promise<MemoSegment[]> {
   return sql<MemoSegment[]>`
     select s.id, vs.ordinal, s.kind, vs.label, s.text, s.tokens, vs.prev_segment_id as prev
     from version_segments vs join segments s on s.id = vs.segment_id
-    where vs.version_id = ${versionId} order by vs.ordinal`;
+    where vs.version_id = ${versionId} and s.kind <> 'rows' order by vs.ordinal`;
 }
 
 /**

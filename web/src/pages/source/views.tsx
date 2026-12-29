@@ -10,9 +10,11 @@ import { Contents, Download, External, Link2 } from '../../components/icons';
 import { PassageLinks } from '../../components/PlaceLinks';
 import { Figure, SegText } from '../../components/SegText';
 import { Sheet } from '../../components/Sheet';
-import { Badge, Empty, SectionLabel, Time } from '../../components/ui';
+import { Badge, Empty, KeepJoined, SectionLabel, Time } from '../../components/ui';
 import { HwpViewer, PdfViewer } from '../../components/viewers';
 import { type Key, Rich, useT } from '../../i18n';
+import { withinRule } from '../../item-names';
+import { at } from '../../space';
 import { fmtBytes, fmtDate, fmtNum } from '../../util';
 import { useMedia, useReaderMode } from '../reading';
 import { RelationDecide, RemoveSource, Reread } from './actions';
@@ -21,6 +23,7 @@ import { TextReader } from './reader';
 import {
   extractionSentence,
   FLAGS,
+  fileKind,
   flagName,
   flagWhy,
   groupOf,
@@ -64,11 +67,11 @@ export function OriginalView({ doc, shown }: { doc: DocumentView; shown: Version
   const [undrawn, setUndrawn] = useState<string | null>(null);
   if (!shown) return <Empty title={t('doc.original.none')} />;
   const page = Math.max(0, Math.trunc(Number(params.get('page'))) || 0);
-  const file = `/api/versions/${shown.id}/file`;
-  const view = `/api/versions/${shown.id}/view`;
+  const file = at(`/api/versions/${shown.id}/file`);
+  const view = at(`/api/versions/${shown.id}/view`);
   const download = (
     <a className="btn small" href={file} target="_blank" rel="noreferrer">
-      <Download size={13} /> {t('doc.original', { format: shown.format.toUpperCase(), size: fmtBytes(shown.bytes) })}
+      <Download size={13} /> {t('doc.original', { format: fileKind(shown), size: fmtBytes(shown.bytes) })}
     </a>
   );
   // As printed (a PDF, or what the server prints of a Word file, a deck, a workbook), in the app's own viewer.
@@ -108,6 +111,16 @@ export function OriginalView({ doc, shown }: { doc: DocumentView; shown: Version
         />
       </div>
     );
+  if (shown.view === 'recording')
+    return (
+      <TextReader
+        doc={doc}
+        target={null}
+        terms={[]}
+        format={fileKind(shown)}
+        recording={{ src: view, video: shown.format === 'video' }}
+      />
+    );
   if (shown.view === 'image')
     return (
       <div className="doc-original">
@@ -121,11 +134,11 @@ export function OriginalView({ doc, shown }: { doc: DocumentView; shown: Version
         doc={doc}
         target={null}
         terms={[]}
-        format={shown.format}
+        format={fileKind(shown)}
         note={shown.view === 'pages' ? t('reader.notDrawn') : undefined}
       />
     );
-  return <Empty title={t('doc.original.cannot', { format: shown.format.toUpperCase() })} action={download} />;
+  return <Empty title={t('doc.original.cannot', { format: fileKind(shown) })} action={download} />;
 }
 
 // ───────── the extracted text ─────────
@@ -346,6 +359,7 @@ export function TextView({
             </section>
           ))
         )}
+        {!only && doc.row_runs_left ? <p className="doc-note">{t('doc.text.rowsLeft')}</p> : null}
       </div>
       {!railed && contents.length > 1 && (
         <>
@@ -457,7 +471,7 @@ function Passage({
           {t('doc.text.citedBy')}
           {s.articles.map((a) => (
             <Link key={a.id} className="chip" to={`/a/${a.id}`}>
-              {a.title}
+              <KeepJoined text={a.title} />
             </Link>
           ))}
         </div>
@@ -482,7 +496,9 @@ export function StructureView({ doc, unit }: { doc: DocumentView; unit: Unit }) 
           out.push({ id: s.id, label: names[i]!, level: names.slice(0, i).filter(Boolean).length });
       });
       path = s.path;
-      const h = headingOf(s);
+      const own = headingOf(s);
+      // Under the heading of its rule, an article goes by its own name.
+      const h = names[0] && own.startsWith(`${names[0]} `) ? withinRule(own) : own;
       const real = names.filter(Boolean);
       if (h && h !== real[real.length - 1] && !s.media) out.push({ id: s.id, label: h, level: real.length });
     }
@@ -639,7 +655,9 @@ export function UsedView({ doc, isCurrent }: { doc: DocumentView; isCurrent: boo
           {pages.map((p) => (
             <li key={p.id} className="row">
               <span className="main">
-                <Link to={`/a/${p.id}`}>{p.title}</Link>
+                <Link to={`/a/${p.id}`}>
+                  <KeepJoined text={p.title} />
+                </Link>
                 <span className="meta">
                   {PAGE_KIND[p.kind] ? t(PAGE_KIND[p.kind]!) : ''}
                   {p.passages.size > 0 && ` · ${t.n('doc.used.passages', p.passages.size)}`}
@@ -743,9 +761,7 @@ export function VersionsView({ doc, admin }: { doc: DocumentView; admin: boolean
                     {on && !current && <Badge tone="accent">{t('doc.versions.shown')}</Badge>}
                     {v.state && v.state !== 'ok' && <Badge tone={STATE_TONE[v.state]}>{stateName(t, v.state)}</Badge>}
                   </span>
-                  <span className="meta doc-filename">
-                    {[v.filename, v.format.toUpperCase(), fmtBytes(v.bytes)].join(' · ')}
-                  </span>
+                  <span className="meta doc-filename">{[v.filename, fileKind(v), fmtBytes(v.bytes)].join(' · ')}</span>
                   <span className="meta">
                     {t('date.collected')} <Time iso={e?.collected_at ?? v.created_at} mode="date" />
                     {e?.changed_source && (

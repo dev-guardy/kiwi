@@ -41,7 +41,7 @@ describe('note marks in a source', () => {
 
   it('leaves the note itself, bracketed words, a link and a spaced bracket as text', () => {
     for (const text of [
-      '[1] 국방부, 2026년 업무계획',
+      '[1] 교통부, 2026년 업무계획',
       '[별표 1]에 따른다',
       '근거[1](https://example.org)',
       '목록 [2]',
@@ -51,7 +51,7 @@ describe('note marks in a source', () => {
   });
 
   it("leaves a date's day and a number's last digits as text, after a period or a comma that follows a figure", () => {
-    for (const text of ["개정 국방부예규 제 90호('72. 7.14)", '총액(1,234) 중', '비율(1.5)과', "제정('70. 8. 8)"])
+    for (const text of ["개정 교통부예규 제 90호('72. 7.14)", '총액(1,234) 중', '비율(1.5)과', "제정('70. 8. 8)"])
       expect(noteMarks(text)).toEqual([{ words: text }]);
     // After a sentence's period, a figure and a parenthesis is a note all the same.
     expect(noteMarks('규정을 따른다.3) 다음')).toEqual([

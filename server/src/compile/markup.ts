@@ -411,12 +411,17 @@ export function numberHaystack(sources: string[]): string {
 }
 
 /**
- * Dotted dates spread into their parts ("2009.12.7." → "2009 12 7"). Done to the text that is
+ * Dates spread into their parts ("2009.12.7." and "2009-12-07" → "2009 12 7"). Done to the text that is
  * checked as well as to the sources, or "2009.12.7." in a line would be read as the decimal
  * 2009.12 and found nowhere.
  */
 export const spreadDates = (text: string): string =>
-  text.replace(/(\d{2,4})\.\s?(\d{1,2})\.\s?(\d{1,2})\.?/g, '$1 $2 $3 ');
+  text
+    .replace(/(\d{2,4})\.\s?(\d{1,2})\.\s?(\d{1,2})\.?/g, '$1 $2 $3 ')
+    // "2025-03-05" in a sheet is "2025년 3월 5일" in a sentence: the 3 is no other number than the 03.
+    .replace(/(?<![\d-])((?:19|20)\d{2})-(0?[1-9]|1[0-2])(?:-(0?[1-9]|[12]\d|3[01]))?(?![\d-])/g, (_, y, m, d) =>
+      [y, +m, ...(d ? [+d] : []), ''].join(' '),
+    );
 
 /** Numbers in `text` that do not occur in any of the cited source texts. */
 export function ungroundedNumbers(text: string, sources: string[]): string[] {

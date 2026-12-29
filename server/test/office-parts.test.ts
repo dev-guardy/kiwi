@@ -5,10 +5,10 @@
  * Every file here is made in the test.
  */
 import { describe, expect, it } from 'vitest';
+import { parseDocx } from '../src/parse/docx.ts';
 import { equationText } from '../src/parse/equation.ts';
 import { putBack } from '../src/parse/put-back.ts';
 import { parseXlsx } from '../src/parse/sheet.ts';
-import { parseDocx } from '../src/parse/text.ts';
 import type { Line } from '../src/parse/types.ts';
 import { storedZip } from '../src/parse/zip.ts';
 
@@ -86,6 +86,33 @@ describe('a worksheet', () => {
     expect(note).toBeLessThan(box);
     expect(box).toBeLessThan(chart);
     expect(texts).toContain('| 2분기 | 1,730 |');
+  });
+});
+
+describe('a chart set on a sheet of its own', () => {
+  it('is read under the name of its tab', () => {
+    const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const rels = (...list: Array<[string, string]>) =>
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([type, target], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/${type}" Target="${target}"/>`).join('')}</Relationships>`;
+    const { lines } = parseXlsx(
+      pkg({
+        '_rels/.rels': rels(['officeDocument', 'xl/workbook.xml']),
+        'xl/workbook.xml': `<workbook xmlns="${S}" xmlns:r="${REL}"><sheets><sheet name="집계" sheetId="1" r:id="rId1"/><sheet name="출하 추이" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+        'xl/_rels/workbook.xml.rels': rels(
+          ['worksheet', 'worksheets/sheet1.xml'],
+          ['chartsheet', 'chartsheets/sheet1.xml'],
+        ),
+        'xl/worksheets/sheet1.xml': `<worksheet xmlns="${S}"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row></sheetData></worksheet>`,
+        'xl/chartsheets/sheet1.xml': `<chartsheet xmlns="${S}" xmlns:r="${REL}"><drawing r:id="rId1"/></chartsheet>`,
+        'xl/chartsheets/_rels/sheet1.xml.rels': rels(['drawing', '../drawings/drawing1.xml']),
+        'xl/drawings/drawing1.xml': `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="${REL}"><xdr:absoluteAnchor><xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:absoluteAnchor></xdr:wsDr>`,
+        'xl/drawings/_rels/drawing1.xml.rels': rels(['chart', '../charts/chart1.xml']),
+        'xl/charts/chart1.xml': CHART,
+      }),
+    );
+    const at = lines.findIndex((l) => l.text === '출하 추이');
+    expect(lines[at]).toMatchObject({ heading: 1, page: 2 });
+    expect(lines.slice(at + 1).some((l) => l.text === '| 2분기 | 1,730 |' && l.page === 2)).toBe(true);
   });
 });
 

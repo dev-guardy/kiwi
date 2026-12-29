@@ -16,7 +16,7 @@ import { fmtDate } from '../util';
 import { Chevron } from './icons';
 import { Sheet } from './Sheet';
 import { AgentAvatar } from './social';
-import { Time } from './ui';
+import { KeepJoined, Time } from './ui';
 import '../knowledge.css';
 
 type T = ReturnType<typeof useT>;
@@ -118,7 +118,7 @@ function Claim({ c }: { c: ClaimView }) {
             <li key={`${s.segment_id}:${s.relation}`} data-relation={s.relation}>
               <span className="claim-relation">{t(`knowledge.relation.${s.relation}` as Key)}</span>
               <Link to={`/d/${s.document_id}#${s.segment_id}`}>
-                {s.title}
+                <KeepJoined text={s.title} />
                 {s.label && s.label !== s.title && <span className="claim-label"> · {s.label}</span>}
               </Link>
             </li>
@@ -305,7 +305,7 @@ export function KnowledgeFeed({ events }: { events: KnowledgeEvent[] | null }) {
               </span>
               {e.kind !== 'arrived' && (
                 <span className="knowledge-event-on">
-                  {e.title}
+                  <KeepJoined text={e.title} />
                   {e.source && (
                     <span className="knowledge-event-source"> · {t('knowledge.event.from', { source: e.source })}</span>
                   )}

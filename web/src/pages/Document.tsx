@@ -3,16 +3,19 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import type { DocumentView } from '../api';
 import { useSession } from '../app';
 import { Book, Clock, Contents, Doc, Download, History, KindIcon, Link2, Lock } from '../components/icons';
+import { KeepJoined } from '../components/ui';
 import { type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
 import { useArriving, useRead } from '../reads';
 import { reportSeen } from '../seen';
 import { fmtBytes, fmtDate, fmtNum } from '../util';
 import { TitleNotes } from './source/actions';
+import { useAsked } from './source/asked';
 import { ReaderSource } from './source/reader';
 import { OriginalView, ProcessingView, StructureView, TextView, UsedView, VersionsView } from './source/views';
-import { inFlight, isProblem, kindName, stateName, troubled, unitOf } from './source/words';
+import { fileKind, inFlight, isProblem, kindName, stateName, troubled, unitOf } from './source/words';
 import '../sources.css';
+import { at } from '../space';
 
 /** The views of a source, in the order the page offers them, and the address word of each. */
 type View = 'original' | 'text' | 'structure' | 'used' | 'versions' | 'processing';
@@ -68,8 +71,8 @@ export function DocumentPage() {
     error,
     reload,
   } = useRead<DocumentView>(`/api/documents/${id}${version ? `?version=${version}` : ''}`);
-  const doc = useArriving(arrived);
-  const target = decodeURIComponent(location.hash.slice(1));
+  // The passage the address names, brought along when the source came without it (source/asked.ts).
+  const { doc, target } = useAsked(useArriving(arrived), decodeURIComponent(location.hash.slice(1)));
   const views = admin ? VIEWS : VIEWS.filter(([v]) => READER_VIEWS.includes(v));
   // A reader opens a source on its original; an administrator, on the text read out of it.
   const home: View = admin ? 'text' : 'original';
@@ -198,7 +201,9 @@ export function DocumentPage() {
             </span>
           )}
         </div>
-        <h1>{doc.title}</h1>
+        <h1>
+          <KeepJoined text={doc.title} />
+        </h1>
         <TitleNotes key={`${doc.id}:${doc.title}`} doc={doc} admin={admin} />
         <dl className="doc-facts">
           {doc.issuer && (
@@ -246,9 +251,8 @@ export function DocumentPage() {
         </dl>
         <div className="doc-actions">
           {shown && (
-            <a className="btn small" href={`/api/versions/${shown.id}/file`} target="_blank" rel="noreferrer">
-              <Download size={13} />{' '}
-              {t('doc.original', { format: shown.format.toUpperCase(), size: fmtBytes(shown.bytes) })}
+            <a className="btn small" href={at(`/api/versions/${shown.id}/file`)} target="_blank" rel="noreferrer">
+              <Download size={13} /> {t('doc.original', { format: fileKind(shown), size: fmtBytes(shown.bytes) })}
             </a>
           )}
           {isCurrent && overview && (

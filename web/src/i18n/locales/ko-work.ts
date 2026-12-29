@@ -11,6 +11,7 @@ import { files } from './ko/work/files';
 import { mock } from './ko/work/mock';
 import { office } from './ko/work/office';
 import { review } from './ko/work/review';
+import { spaces } from './ko/work/spaces';
 import { web } from './ko/work/web';
 
 export const koWork: WorkWords = {
@@ -24,6 +25,7 @@ export const koWork: WorkWords = {
   ...office,
   ...mock,
   ...review,
+  ...spaces,
   ...web,
   ...agents,
   ...editing,

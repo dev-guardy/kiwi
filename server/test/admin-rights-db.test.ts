@@ -93,6 +93,8 @@ describe.skipIf(!db)('an administrator held to the read rule', () => {
     sql = dbm.sql;
     await assertThrowaway(sql);
     await dbm.migrate();
+    // An administrator held to the read rule as anyone else is (settings.ts, adminsRead).
+    await (await import('../src/settings.ts')).setSetting('access.admins', 'own', null);
     openCol = (await (await import('../src/seed.ts')).seed()).collectionId;
     ({ app } = await import('../src/api/app.ts'));
     acl = await import('../src/auth/acl.ts');
@@ -393,6 +395,36 @@ describe.skipIf(!db)('an administrator held to the read rule', () => {
     await sql`update articles set required_audiences = ${[closedAud]} where id = 'art_closed'`;
     await links.relink({ articleIds: ['art_closed'] });
     expect(await inlinks()).toBe(1);
+  });
+
+  it('reads everything where the setting gives administrators that, and gives it to nobody else', async () => {
+    const said = async (who: string | null) => (await call(who, 'GET', '/api/documents/doc_closed')).status;
+    expect([await said('boss'), await said('insider'), await said('reader'), await said(null)]).toEqual([
+      404, 200, 404, 404,
+    ]);
+    const { loadViewerClasses } = await import('../src/auth/acl.ts');
+    const classes = await loadViewerClasses();
+    const before = (await call('boss', 'GET', '/api/admin/settings')).body;
+    expect(before.admins_read).toBe('own');
+    expect((await call('reader', 'PATCH', '/api/admin/settings', { admins_read: 'all' })).status).toBe(403);
+    expect((await call('boss', 'PATCH', '/api/admin/settings', { admins_read: 'everyone' })).status).toBe(400);
+    expect((await call('boss', 'PATCH', '/api/admin/settings', { admins_read: 'all' })).body.admins_read).toBe('all');
+    try {
+      expect([await said('boss'), await said('insider'), await said('reader'), await said(null)]).toEqual([
+        200, 200, 404, 404,
+      ]);
+      expect((await call('boss', 'GET', '/api/articles/art_closed')).status).toBe(200);
+      expect((await call('boss', 'GET', '/api/admin/tasks?status=failed')).text).toContain(CLOSED);
+      // Readers made after the administrator was looked up are held too, before the lookup is made anew.
+      const viewer = (await acl.loadViewer(boss))!;
+      expect(acl.canSee(viewer, { required_audiences: ['aud_made_since'], level: 9 })).toBe(true);
+      expect(acl.canSee(viewer, { required_audiences: [], level: 0 })).toBe(false);
+      // The agents read as the groups make them: nothing is written for administrators alone.
+      expect(await loadViewerClasses()).toEqual(classes);
+    } finally {
+      await call('boss', 'PATCH', '/api/admin/settings', { admins_read: 'own' });
+    }
+    expect(await said('boss')).toBe(404);
   });
 
   it('records who changed who may read what, marks changes to one’s own rights, and lets them take effect at once', async () => {

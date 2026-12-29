@@ -5,7 +5,7 @@
  */
 
 import { config } from '../../config.ts';
-import { prompts } from '../../content/index.ts';
+import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
 import { profileLines } from '../../ingest/profile.ts';
 import { blankPictures } from '../../parse/cell-pictures.ts';
@@ -13,6 +13,8 @@ import { looseSlideText } from '../../parse/office.ts';
 import { formatSpec } from '../../parse/registry.ts';
 import { rewordings } from '../../segment/reworded.ts';
 import { figureForReader, isFigureText } from '../../segment/segmenter.ts';
+import { tableFacts } from '../../tables/facts.ts';
+import { isTallyText } from '../../tables/tally.ts';
 import { CONCEPT_MAX_DOCUMENTS } from '../../tasks/schedule.ts';
 import { normName } from '../../util/text.ts';
 import { overviewEvidence, pagePassage } from '../context.ts';
@@ -36,8 +38,11 @@ const isDeck = (d: Pick<DocInfo, 'format' | 'unit'> | undefined): boolean =>
  * Numbers the system adds to a label (the piece of a long clause, "(2/3)") are left out; so is
  * the label of a picture, whose caption is already the first line of its text.
  */
-export const numberSource = (e: { label: string; text: string }): string =>
-  isFigureText(e.text) ? e.text : `${e.label.replace(/\s\(\d+\/\d+\)$/, '')}\n${e.text}`;
+export const numberSource = (e: Pick<Ev, 'label' | 'text' | 'counted' | 'untrusted'>): string =>
+  isFigureText(e.text) ? e.text : `${e.label.replace(/\s\(\d+\/\d+\)$/, '')}\n${e.text}${countedOf(e)}`;
+
+/** What the tables of a passage come to, where they were read reliably. */
+const countedOf = (e: Pick<Ev, 'counted' | 'untrusted'>): string => (e.counted && !e.untrusted ? `\n${e.counted}` : '');
 
 export async function docInfos(ids: string[]): Promise<Map<string, DocInfo>> {
   if (ids.length === 0) return new Map();
@@ -97,6 +102,7 @@ export const asEv = (r: SegRow, group?: string): Ev => ({
   role: 'current',
   group,
   kind: r.kind,
+  counted: tableFacts(r, words.parse.facts),
 });
 
 /** The kinds of passage that are the text of a rule: a clause, an addendum, an annex. */
@@ -111,10 +117,16 @@ const RULE_KINDS = new Set(['article', 'addendum', 'appendix']);
  */
 export function writtenOut(e: { kind?: string; text: string }): boolean {
   if (e.kind === 'figure' || isFigureText(e.text)) return false;
+  // What a register comes to is there to be told: shown whole, it is a sheet of figures nobody asked for.
+  if (isTallyText(e.text)) return true;
   if (e.kind && RULE_KINDS.has(e.kind)) return false;
-  const lines = e.text.split('\n').filter((l) => l.trim());
-  const rows = lines.filter((l) => isTableRow(l)).length;
-  return !(lines.length > 0 && rows / lines.length >= 0.5);
+  return !mostlyTable(e.text);
+}
+
+/** Whether a passage is a table more than it is anything else. */
+export function mostlyTable(text: string): boolean {
+  const lines = text.split('\n').filter((l) => l.trim());
+  return lines.length > 0 && lines.filter((l) => isTableRow(l)).length / lines.length >= 0.5;
 }
 
 /**
@@ -240,7 +252,7 @@ export async function docEvidence(
     select s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal
     from documents d join version_segments vs on vs.version_id = d.current_version_id
     join segments s on s.id = vs.segment_id
-    where d.id = ${topic.document_id} order by vs.ordinal`;
+    where d.id = ${topic.document_id} and s.kind <> 'rows' order by vs.ordinal`;
   // What the planner left to the overview has no page of its own (plan.ts): the overview reads it first.
   const held = (
     await sql<
@@ -348,11 +360,11 @@ export async function changesEvidence(topic: Topic): Promise<{ ev: Ev[]; omitted
   const changed = await sql<(SegRow & { change: string; similarity: number | null; prev_segment_id: string | null })[]>`
     select s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal, vs.change, vs.similarity, vs.prev_segment_id
     from version_segments vs join segments s on s.id = vs.segment_id
-    where vs.version_id = ${ver.id} and vs.change in ('modified', 'added') order by vs.ordinal`;
+    where vs.version_id = ${ver.id} and vs.change in ('modified', 'added') and s.kind <> 'rows' order by vs.ordinal`;
   const oldRows = await sql<SegRow[]>`
     select distinct on (s.id) s.id, s.document_id, s.kind, vs.label, vs.path, s.text, s.tokens, s.material, vs.ordinal
     from version_segments vs join segments s on s.id = vs.segment_id
-    where vs.version_id = ${prev.id}
+    where vs.version_id = ${prev.id} and s.kind <> 'rows'
       and (s.id = any(${changed.map((c) => c.prev_segment_id).filter((x): x is string => !!x)})
            or s.id in (select segment_id from version_removed where version_id = ${ver.id}))
     order by s.id, vs.ordinal`;
@@ -435,12 +447,16 @@ export function renderEvidence(ev: Ev[], docs: Map<string, DocInfo>): string {
     const where = e.path.length ? ` — ${e.path.join(' > ')}` : '';
     // A laid-out slide that nobody could look at: its lines are a heap, and the writer must not read an order into them.
     const loose = isDeck(docs.get(e.document_id)) && !isFigureText(e.text) && looseSlideText(e.text);
-    const notes = [loose ? looseNote : '', e.untrusted ? prompts.evidence.untrusted : '']
+    const notes = [
+      loose ? looseNote : '',
+      e.untrusted ? prompts.evidence.untrusted : '',
+      e.heard ? prompts.evidence.heard : '',
+    ]
       .filter(Boolean)
       .map((n) => `${n}\n`)
       .join('');
     out.push(
-      `[S${i + 1}]${tag} ${e.label}${where}\n${notes}${e.shown}${e.differs?.length ? `\n${prompts.evidence.differs(e.differs)}` : ''}`,
+      `[S${i + 1}]${tag} ${e.label}${where}\n${notes}${e.shown}${countedOf(e)}${e.differs?.length ? `\n${prompts.evidence.differs(e.differs)}` : ''}`,
     );
   });
   return out.join('\n\n');

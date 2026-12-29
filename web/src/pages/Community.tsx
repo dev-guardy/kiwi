@@ -9,7 +9,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Board, Member, ThreadCard } from '../api';
 import { Chat, Flame, Rising, Rows, Sparkle } from '../components/icons';
 import { AgentAvatar, AiMark, KiwiPlate, ShareButton, VoteRail } from '../components/social';
-import { Empty, KeepJoined, Time } from '../components/ui';
+import { Empty, KeepJoined, Restricted, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { crossFade, Sliding } from '../motion';
 import { read, useRead } from '../reads';
@@ -405,6 +405,7 @@ function ThreadItem({ thread: th, showBoard, view }: { thread: ThreadCard; showB
           <AiMark />
         </span>
         <Time iso={th.created_at} />
+        {th.restricted && <Restricted />}
         <ThreadTags flair={th.flair} status={th.status} />
       </div>
       <h3 className="thread-title" id={title}>

@@ -1,9 +1,11 @@
 import { words } from '../content/index.ts';
 import { ownPictures, PICTURE_DIGITS } from './cell-pictures.ts';
-import { looksBinary } from './encoding.ts';
+import { decodeText, looksBinary } from './encoding.ts';
 import { dropRepeatedFigures, sniffImage } from './figures.ts';
 import { openCompound } from './ole.ts';
 import { isPptx } from './pptx.ts';
+import { readPrivate } from './private-use.ts';
+import { sniffRecording } from './recording.ts';
 import { type FileFormat, formatSpec, type ParseOptions } from './registry.ts';
 import { type ParsedFile, UnsupportedFormat } from './types.ts';
 import { openZip } from './zip.ts';
@@ -30,11 +32,9 @@ const OTHER_ARCHIVES: Array<[string, (b: Uint8Array) => boolean]> = [
   ['RAR', (b) => startsWith(b, 'Rar!\x1a\x07')],
   ['ALZ', (b) => startsWith(b, 'ALZ\x01')],
   ['EGG', (b) => startsWith(b, 'EGGA')],
-  ['GZIP', (b) => startsWith(b, [0x1f, 0x8b])],
   ['BZIP2', (b) => startsWith(b, 'BZh')],
   ['XZ', (b) => startsWith(b, [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00])],
   ['CAB', (b) => startsWith(b, 'MSCF')],
-  ['TAR', (b) => startsWith(b, 'ustar', 257)],
 ];
 
 /** Which ZIP-based format this is, by the parts in it. */
@@ -67,19 +67,26 @@ function zipFormat(b: Uint8Array, ext: string): FileFormat {
   if (mime.startsWith('application/vnd.oasis.opendocument.text')) return 'odt';
   if (mime.startsWith('application/vnd.oasis.opendocument.spreadsheet')) return 'ods';
   if (mime.startsWith('application/vnd.oasis.opendocument.presentation')) return 'odp';
+  if (mime.startsWith('application/vnd.oasis.opendocument.graphics')) return 'odg';
   if (mime === 'application/epub+zip') return 'epub';
   const types = lower.has('[content_types].xml') ? read('[Content_Types].xml') : '';
   if (lower.has('word/document.xml') || types.includes('wordprocessingml.document')) return 'docx';
-  // Binary workbooks (XLSB) and Apple's packages (Keynote, Pages, Numbers) have no reader here that was verified.
-  if (lower.has('xl/workbook.bin')) throw new UnsupportedFormat('format', words.parse.unsupported(ext || 'xlsb'));
+  if (lower.has('visio/document.xml')) return 'visio';
+  if (lower.has('xl/workbook.bin')) return 'xlsb';
   if (lower.has('xl/workbook.xml') || types.includes('spreadsheetml.')) return 'xlsx';
+  // Apple's packages do not say which program wrote them, but by their name.
   if (
-    lower.has('index/document.iwa') ||
-    lower.has('index.zip') ||
-    lower.has('index.apxl') ||
-    lower.has('index.apxl.gz')
-  )
-    throw new UnsupportedFormat('format', words.parse.unsupported(ext));
+    ['index/document.iwa', 'index.zip', 'index.apxl', 'index.apxl.gz', 'index.xml', 'index.xml.gz'].some((n) =>
+      lower.has(n),
+    )
+  ) {
+    if (ext === 'key' || [...lower].some((n) => n.startsWith('index.apxl') || n.startsWith('index/slide')))
+      return 'key';
+    if (ext === 'pages') return 'pages';
+    // Numbers: LibreOffice gets the figures of its tables wrong, which is worse than not reading them.
+    if (ext === 'numbers') throw new UnsupportedFormat('format', words.parse.saveAs(ext, 'xlsx'));
+    if (lower.has('index/document.iwa')) throw new UnsupportedFormat('format', words.parse.unsupported(ext));
+  }
   if (!names.length) {
     if (ext === 'hwpx') return 'hwpx';
     if (ext === 'docx') return 'docx';
@@ -96,6 +103,8 @@ const TEXT_BY_EXT: Record<string, FileFormat> = {
   markdown: 'md',
   txt: 'txt',
   text: 'txt',
+  vtt: 'captions',
+  srt: 'captions',
   csv: 'csv',
   tsv: 'tsv',
   tab: 'tsv',
@@ -106,7 +115,81 @@ const TEXT_BY_EXT: Record<string, FileFormat> = {
   mht: 'mht',
   mhtml: 'mht',
   eml: 'eml',
+  json: 'json',
+  jsonl: 'json',
+  ndjson: 'json',
+  geojson: 'json',
+  xml: 'xml',
+  rss: 'xml',
+  atom: 'xml',
+  rst: 'rst',
+  rest: 'rst',
+  adoc: 'adoc',
+  asciidoc: 'adoc',
+  org: 'org',
+  ipynb: 'ipynb',
+  log: 'txt',
+  yaml: 'txt',
+  yml: 'txt',
+  toml: 'txt',
+  ini: 'txt',
+  cfg: 'txt',
+  conf: 'txt',
 };
+
+/** Names of files that hold only sound, in containers that may hold a video as well. */
+const SOUND_NAME = /^(?:m4a|m4b|weba|oga|opus|mp3|aac|amr)$/;
+
+/** Names of office files, under which programs hand out a web page, a saved page or lines of text. */
+const OFFICE_NAME = /^(?:xls[xmb]?|xlt|doc[xm]?|dot|ppt[xm]?|rtf|hwpx?)$/;
+
+const MAIL_HEAD =
+  /^(?:(?:Return-Path|Received|From|To|Subject|Date|Message-ID|MIME-Version|Delivered-To|Content-[\w-]+|X-[\w-]+):[^\n]*\r?\n(?:[ \t][^\n]*\r?\n)*)+/i;
+
+/**
+ * What a text is, by how it begins, whatever it is called: a report "saved as Excel" is as often as not a web page with
+ * a table in it, or lines with tabs, under the name of a workbook.
+ */
+function textKind(b: Uint8Array, ext: string): FileFormat | undefined {
+  const utf16 = (b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff);
+  const head = (utf16 ? decodeText(b.subarray(0, 8192)) : Buffer.from(b.subarray(0, 4096)).toString('latin1')).replace(
+    /^(?:\ufeff|\xef\xbb\xbf)/,
+    '',
+  );
+  const mail = MAIL_HEAD.exec(head)?.[0];
+  if (mail && /^MIME-Version:/im.test(mail) && /^Content-Type:\s*multipart\/related/im.test(mail)) return 'mht';
+  if (mail && /^Subject:/im.test(mail) && /^From:/im.test(mail)) return 'eml';
+  if (
+    /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:!doctype html|html|head|meta|body|style|table|div)[\s>]/i.test(
+      head,
+    )
+  )
+    return 'html';
+  if (/^\s*<\?xml|^\s*<[\w-]+:?[\w-]*[\s>]/.test(head)) {
+    // Office 2003 wrote its documents as XML; LibreOffice opens them as it opens the older files.
+    if (/progid="Excel\.Sheet"|<(?:\w+:)?Workbook[^>]*office:spreadsheet/i.test(head)) return 'xls';
+    if (/progid="Word\.Document"|<w:wordDocument/i.test(head)) return 'doc';
+    return 'xml';
+  }
+  if (/^xl/.test(ext)) {
+    const [line = ''] = head.split(/\r?\n/);
+    return line.includes('\t') ? 'tsv' : line.includes(',') ? 'csv' : 'txt';
+  }
+  return ext && ext !== 'doc' && ext !== 'dot'
+    ? undefined
+    : /^\s*[[{]/.test(head) && /[\]}]\s*$/.test(Buffer.from(b.subarray(-64)).toString('latin1'))
+      ? 'json'
+      : 'txt';
+}
+
+/** A mailbox: "From " and who sent it and when, and the headers of the mail under it. */
+const isMailbox = (b: Uint8Array): boolean =>
+  startsWith(b, 'From ') &&
+  /^From [^\r\n]*\d{4}[^\r\n]*\r?\n[\w-]+:/.test(Buffer.from(b.subarray(0, 2048)).toString('latin1'));
+
+/** A message saved with the line its mailbox begins it with, and nothing after it: a mail, as its name says. */
+const isOneMail = (b: Uint8Array): boolean =>
+  !/\n\r?\nFrom [^\r\n]*\d{4}[^\r\n]*\r?\n[\w-]+:/.test(Buffer.from(b).toString('latin1'));
 
 /** An XML document whose root is HWPML: the declaration and a DOCTYPE with entities come first. */
 function isHwpml(b: Uint8Array): boolean {
@@ -136,10 +219,14 @@ export function detectFormat(data: Uint8Array, filename: string): FileFormat {
     const streams = compoundStreams(b);
     const has = (s: string) => streams.includes(s);
     if (has('PowerPoint Document')) return 'ppt';
+    if (has('__properties_version1.0')) return 'msg';
     // A password-protected DOCX, PPTX or XLSX is not a ZIP any more but a container around the encrypted package.
     if (has('EncryptedPackage')) throw new UnsupportedFormat('encrypted', words.parse.officeEncrypted);
     if (has('WordDocument')) return 'doc';
     if (has('Workbook') || has('Book')) return 'xls';
+    if (has('VisioDocument')) return 'vsd';
+    // Microsoft Works keeps its writing in a stream of its own, which LibreOffice reads.
+    if (ext === 'wps' && (has('CONTENTS') || has('MN0'))) return 'doc';
     if (has('FileHeader') || ext === 'hwp' || ext === '') return 'hwp';
     // Only when the container itself cannot be read is the name all there is to go by.
     if (!streams.length && (ext === 'ppt' || ext === 'pps' || ext === 'pot')) return 'ppt';
@@ -160,28 +247,27 @@ export function detectFormat(data: Uint8Array, filename: string): FileFormat {
     return zipFormat(b, ext);
   for (const [kind, test] of OTHER_ARCHIVES)
     if (test(b)) throw new UnsupportedFormat('archive', words.parse.archiveKind(kind));
+  if (startsWith(b, [0x1f, 0x8b]) || startsWith(b, 'ustar', 257)) return 'tar';
+  if (isMailbox(b)) return ext === 'eml' && isOneMail(b) ? 'eml' : 'mbox';
   const image = sniffImage(b);
-  if (image === 'png' || image === 'jpeg' || image === 'webp' || image === 'gif' || image === 'bmp') return 'image';
+  if (image === 'png' || image === 'jpeg' || image === 'webp' || image === 'gif' || image === 'bmp' || image === 'avif')
+    return 'image';
+  if (image === 'heif') return 'heic';
+  // A recording by how it begins; a name of a text says what it is before two bytes that look like sound do.
+  const recorded = TEXT_BY_EXT[ext] ? undefined : sniffRecording(b);
+  if (recorded) return recorded.video && !SOUND_NAME.test(ext) ? 'video' : 'audio';
   if (image === 'tiff') return 'tiff';
+  // A drawing in a page or in a text is part of it; one that is the whole file is a picture.
+  if (image === 'svg' && (ext === 'svg' || !TEXT_BY_EXT[ext] || ext === 'xml')) return 'image';
   const text = TEXT_BY_EXT[ext];
   if (text) {
     if (looksBinary(b)) throw new UnsupportedFormat('notText', words.parse.notText);
-    return text;
+    return text === 'xml' ? (textKind(b, ext) ?? text) : text;
   }
-  // Without a name that says, a page or a mail is known by how it begins.
-  if (!ext && !looksBinary(b)) {
-    const head = Buffer.from(b.subarray(0, 2048))
-      .toString('latin1')
-      .replace(/^﻿|^\xef\xbb\xbf/, '');
-    if (/^\s*(?:<!doctype html|<html[\s>])/i.test(head)) return 'html';
-    if (
-      /^(?:(?:Return-Path|Received|From|To|Subject|Date|Message-ID|MIME-Version|Delivered-To|X-[\w-]+):[^\n]*\r?\n)+/i.test(
-        head,
-      ) &&
-      /^Subject:/im.test(head) &&
-      /^From:/im.test(head)
-    )
-      return 'eml';
+  // A name that says nothing of it, or that says an office file it is not: it is what it begins as.
+  if ((!ext || OFFICE_NAME.test(ext)) && !looksBinary(b)) {
+    const kind = textKind(b, ext);
+    if (kind) return kind;
   }
   throw new UnsupportedFormat('format', words.parse.unsupported(ext));
 }
@@ -222,13 +308,21 @@ export async function parseFile(data: Uint8Array, format: FileFormat, opts: Pars
   const spec = formatSpec(format);
   if (!spec) throw new UnsupportedFormat('format', words.parse.unsupported(format));
   const parsed = storableAll(await spec.parse(data, opts));
+  await readPrivate(parsed.lines);
   const held = new Set([...(parsed.media?.keys() ?? [])].map((hash) => hash.slice(0, PICTURE_DIGITS)));
+  const own = (text: string) => (text.includes('{{') ? ownPictures(text, held) : text);
   const lines = parsed.lines.map((l) => {
-    const text = l.text.includes('{{') ? ownPictures(l.text, held) : l.text;
+    const text = own(l.text);
     const whole = l.table ? unspreadRow(text) : unspread(text);
     return whole === l.text ? l : { ...l, text: whole };
   });
-  return { ...parsed, lines: dropRepeatedFigures(lines, parsed.pageCount) };
+  // The rows of a long sheet kept to be found are read by the same rules.
+  const records = parsed.records?.map((r) => ({
+    ...r,
+    head: r.head.map((h) => unspreadRow(own(h))),
+    rows: r.rows.map((row) => ({ ...row, text: unspreadRow(own(row.text)) })),
+  }));
+  return { ...parsed, lines: dropRepeatedFigures(lines, parsed.pageCount), ...(records ? { records } : {}) };
 }
 
 export type { ParsedFile } from './types.ts';

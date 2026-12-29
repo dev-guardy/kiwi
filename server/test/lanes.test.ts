@@ -359,6 +359,8 @@ describe.skipIf(!db)('the queue in lanes', () => {
       'write',
       'profile',
       'relate',
+      'records',
+      'themes',
       'discover',
       'review',
       'organise',

@@ -11,7 +11,20 @@ export interface MenuEntry {
   danger?: boolean;
 }
 
-export function Menu({ x, y, entries, onClose }: { x: number; y: number; entries: MenuEntry[]; onClose: () => void }) {
+export function Menu({
+  x,
+  y,
+  toLeft = false,
+  entries,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  /** x is where the menu ends, as under a button at the end of a row, not where it begins. */
+  toLeft?: boolean;
+  entries: MenuEntry[];
+  onClose: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
   // Kept inside the window: a menu asked for near an edge opens toward the room there is.
@@ -20,11 +33,11 @@ export function Menu({ x, y, entries, onClose }: { x: number; y: number; entries
     if (!el) return;
     const r = el.getBoundingClientRect();
     setAt({
-      x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      x: Math.max(8, Math.min(toLeft ? x - r.width : x, window.innerWidth - r.width - 8)),
       y: y + r.height > window.innerHeight - 8 ? Math.max(8, y - r.height) : y,
     });
     el.querySelector<HTMLButtonElement>('button')?.focus();
-  }, [x, y]);
+  }, [x, y, toLeft]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const away = (e: PointerEvent) => {

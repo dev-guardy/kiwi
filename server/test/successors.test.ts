@@ -3,7 +3,7 @@
  * reading that holds most of its text, whatever the new reading changed around it.
  */
 import { describe, expect, it } from 'vitest';
-import { HELD, heldIn, shingles, successorsOf } from '../src/ingest/successors.ts';
+import { HELD, heldIn, setOutAnew, shingles, successorsOf } from '../src/ingest/successors.ts';
 
 const at = (id: string, text: string) => ({ id, text });
 
@@ -104,5 +104,33 @@ describe('the successor of a passage read again', () => {
     expect(
       successorsOf([at('fig2', "[그림]\n킥보드를 세우는 사람의 사진. '제자리'")], [slide, at('s7', '언제나 제자리')]),
     ).toEqual([]);
+  });
+});
+
+describe('a passage whose rows were set out anew', () => {
+  const rows = '| 순찰 일지 누락 | | ◉ | |\n| 열쇠 분실 | ◉ | | |\n| 전등 고장 미신고 | | | ◉ |';
+  const named = '| 어긴 일 | 처분 | 처분 | 처분 |\n| 어긴 일 | 정직 | 경고 | 주의 |';
+
+  it('tells its page: its columns have names they did not have, or its lines have become a table', () => {
+    // The second row of the head was left out of the part of a long table that goes on over a page.
+    expect(setOutAnew(`별표 (계속)\n| 어긴 일 | 처분 | 처분 | 처분 |\n${rows}`, `별표 (계속)\n${named}\n${rows}`)).toBe(
+      true,
+    );
+    // A part that began at its first row, and has its head now.
+    expect(setOutAnew(rows, `${named}\n${rows}`)).toBe(true);
+    expect(
+      setOutAnew(
+        '분기별 반납\n1분기 2분기\n본관 1,240 1,310\n동관 860 905\n서관 412 388',
+        '분기별 반납\n| | 1분기 | 2분기 |\n| --- | --- | --- |\n| 본관 | 1,240 | 1,310 |\n| 동관 | 860 | 905 |\n| 서관 | 412 | 388 |',
+      ),
+    ).toBe(true);
+  });
+
+  it('says nothing where the same table was only cut elsewhere, or is no table', () => {
+    const whole = `${named}\n${rows}`;
+    expect(setOutAnew(whole, whole)).toBe(false);
+    expect(setOutAnew(whole, `${whole}\n| 초소 이탈 | ◉ | | |`)).toBe(false);
+    expect(setOutAnew(`${whole}\n| 초소 이탈 | ◉ | | |`, whole)).toBe(false);
+    expect(setOutAnew('본관은 1층에 있다.\n동관은 2층에 있다.', '본관은 1층에 있다. 동관은 2층에 있다.')).toBe(false);
   });
 });

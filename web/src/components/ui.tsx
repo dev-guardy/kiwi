@@ -5,8 +5,9 @@
  */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { keepDots } from '../typeset';
+import { keepTogether } from '../typeset';
 import { fmtDate, fmtDateTime, fmtDay, fmtTime, relTime } from '../util';
+import { Lock } from './icons';
 
 /**
  * A table's frame, which scrolls it sideways when it is wider than the column. While it scrolls,
@@ -81,7 +82,7 @@ export function KeepJoined({ text }: { text: string }) {
           {part}
         </span>
       );
-    const kept = keepDots(part, String(start));
+    const kept = keepTogether(part, String(start));
     return typeof kept === 'string' ? kept : <Fragment key={start}>{kept}</Fragment>;
   });
 }
@@ -220,6 +221,24 @@ export function Time({
     <time dateTime={iso} title={full} className={className}>
       {text}
     </time>
+  );
+}
+
+/**
+ * Beside what not everybody may read: a lock and the word for it, so that nobody passes on what they took for
+ * everybody's. `readers`, where they are known, are who may: one group is named, several are told on pointing.
+ */
+export function Restricted({ readers, className = 'restricted-mark' }: { readers?: string[]; className?: string }) {
+  const t = useT();
+  const names = readers?.join(' · ') ?? '';
+  const one = readers?.length === 1 && names.length <= 24;
+  const hint = !names
+    ? t('common.restricted.hint')
+    : t(readers!.length > 1 ? 'common.restricted.inAll' : 'common.restricted.only', { readers: names });
+  return (
+    <span className={className} title={hint}>
+      <Lock size={12} /> {one ? t('common.restricted.for', { readers: names }) : t('common.restricted')}
+    </span>
   );
 }
 

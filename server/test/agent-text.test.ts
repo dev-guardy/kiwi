@@ -135,6 +135,22 @@ describe('a search as the text a model reads', () => {
     expect(text).toContain('[S1] Lawyers swap');
   });
 
+  it('gives what came whole as the part it was found by, where the whole does not fit', () => {
+    const whole = 'The clerk read the list of exhibits aloud. '.repeat(40);
+    const long: Given = {
+      ...passage,
+      found: { text: passage.p.text, part: { k: 2, n: 3 } },
+      p: { ...passage.p, text: `${whole}${passage.p.text}` },
+    };
+    const roomy = searchText(found([across, long, ofOne]), '', { budget: 5000 });
+    expect(roomy.text).toContain('list of exhibits');
+    const tight = searchText(found([across, long, ofOne]), '', { budget: 330 });
+    expect(tight.shown).toBeGreaterThanOrEqual(2);
+    expect(tight.text).not.toContain('list of exhibits');
+    expect(tight.text).toContain('part of it · ref segment:seg_techcr01');
+    expect(tight.text).toContain('knowingly committed fraud');
+  });
+
   it('says how the question was read, what was searched for instead, and what a late model server cost', () => {
     const { text } = searchText(
       found([passage], {

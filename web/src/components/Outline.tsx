@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { useT } from '../i18n';
 import { duration } from '../motion';
+import { keepTogether } from '../typeset';
 import { slug, stripMarkup } from '../util';
 import { Chevron } from './icons';
 
@@ -266,7 +267,7 @@ function OutlineList({
         <li key={item.id}>
           <a href={`#${item.id}`} onClick={(e) => onGo(item.id, e)} data-folded={closed.has(item.id) || undefined}>
             <span className="toc-num">{item.number}.</span>
-            <span className="toc-text">{item.text}</span>
+            <span className="toc-text">{keepTogether(item.text)}</span>
           </a>
           {children.length > 0 && <OutlineList nodes={children} closed={closed} onGo={onGo} />}
         </li>
@@ -367,7 +368,7 @@ export function OutlineLinks({
             onClick={onGo ? (e) => onGo(h.id, e) : undefined}
           >
             {h.number && <span className="toc-num">{h.number}.</span>}
-            <span className="toc-text">{h.text}</span>
+            <span className="toc-text">{keepTogether(h.text)}</span>
           </a>
         </li>
       ))}

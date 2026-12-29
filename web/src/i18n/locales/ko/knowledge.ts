@@ -103,5 +103,12 @@ export const knowledge: Record<keyof typeof en, string> = {
   'notifications.unread_other': '읽지 않은 알림 {n}개',
   'notifications.evidence_found': '{days}일 전에 남긴 질문에 새 근거를 찾음',
   'notifications.answered': '질문에 답이 달림',
+  'notifications.space_asked': '{name} 님이 공간에 초대함',
+  'notifications.space_ready_one': '파일 {n}개 사용 가능',
+  'notifications.space_ready_other': '파일 {n}개 사용 가능',
+  'notifications.space_failed_one': '{n}개는 읽지 못함',
+  'notifications.space_unread_one': '파일 {n}개 읽지 못함',
+  'notifications.space_failed_other': '{n}개는 읽지 못함',
+  'notifications.space_unread_other': '파일 {n}개 읽지 못함',
   'notifications.by': '{name} · 「{source}」에서 답함',
 };

@@ -306,7 +306,8 @@ export const review = {
   'admin.ai.filing.person': 'People',
   'admin.ai.filing.person.note': 'Files wait in the inbox until someone moves them. The agents change no folder.',
   'admin.ai.weeding': 'What says nothing new',
-  'admin.ai.weeding.lead': 'When a file handed in only repeats a source already here, or holds nothing to look up:',
+  'admin.ai.weeding.lead':
+    'When a file handed in only repeats a source already here, is a page the agents wrote saved from this wiki, or holds nothing to look up:',
   'admin.ai.weeding.trash': 'Into the trash (default)',
   'admin.ai.weeding.trash.note':
     'Before filing, the agents move it to the trash with the reason. Only small files (test files, personal photos) are judged by what they hold. What a person placed or took back out of the trash stays.',

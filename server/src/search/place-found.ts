@@ -9,12 +9,25 @@ import { canSee, type Viewer } from '../auth/acl.ts';
 import { withoutPlace } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { withoutPictures } from '../parse/cell-pictures.ts';
-import { onlyNamed } from '../segment/annex.ts';
+import { isAnnexKey, onlyNamed } from '../segment/annex.ts';
+import { nameNorm } from '../segment/refs.ts';
+import { withoutRule } from '../segment/rules.ts';
+import { figureForReader } from '../segment/segmenter.ts';
 import { type PartRead, partName, partOf } from '../segment/within.ts';
-import { brokenOff, holeIn, type Picture, picturesIn } from './beside.ts';
-import { type Division, divisionsAt, type PlaceAsked, placesAsked } from './clause.ts';
+import { joinedPieces } from '../util/items.ts';
+import { brokenOff, holeIn, type Picture, picturesIn, picturesOf } from './beside.ts';
+import {
+  annexesAt,
+  annexFiles,
+  type Division,
+  divisionsAt,
+  isAnnexKind,
+  type PlaceAsked,
+  placesAsked,
+} from './clause.ts';
+import { editionsAmong, newestFirst } from './editions.ts';
 import { type Linked, type Links, linksOf } from './linked.ts';
-import { isDivision } from './places.ts';
+import { isDivision, pagesBeside, pagesOf } from './numbered.ts';
 
 /** Places answered for one query, at the most: a range of articles, or one from each of several sources. */
 const PLACES_MOST = 6;
@@ -56,8 +69,13 @@ export interface PlaceFound {
   part?: { said: string; text?: string; lacks?: string; of?: number };
   /** The passages that are the place, in order; of a chapter, the first of them. */
   passages: PlacePassage[];
-  /** For a chapter or a section: its heading and everything it holds. Several where each chapter has a section of that number. */
-  divisions?: Division[];
+  /**
+   * For a chapter or a section: its heading and everything it holds. Several where each chapter has a section of that
+   * number. For a kind of appendix asked for without a number, all of them.
+   */
+  divisions?: Array<Pick<Division, 'title' | 'holds'>>;
+  /** Set where pages or slides were asked for: the passages are all that is on them, each under its own heading. */
+  pages?: true;
   before?: { segment_id: string; label: string };
   after?: { segment_id: string; label: string };
   /** What it refers to and what refers to it. */
@@ -71,7 +89,44 @@ export interface PlaceFound {
 
 /** What the wiki holds of each place `query` asks for by number, as this reader may read it; none when it asks for none. */
 export async function placesFound(viewer: Viewer, query: string): Promise<PlaceFound[]> {
-  return told(viewer, (await placesAsked(query, viewer)).slice(0, PLACES_MOST));
+  const asked = await placesAsked(query, viewer);
+  // Of the editions of one rule held as sources of their own, the newest first (search/editions.ts).
+  const editions = await editionsAmong(
+    asked.flatMap((a) => a.document_id ?? []),
+    query,
+  );
+  const inTurn = newestFirst(asked, (a) =>
+    a.document_id ? { edition: editions.get(a.document_id), heading: a.place } : undefined,
+  );
+  const found = await told(viewer, inTurn.slice(0, PLACES_MOST));
+  return (await Promise.all(found.map((p) => (p.missing ? inItsOwnFile(viewer, p) : [p]))))
+    .flat()
+    .slice(0, PLACES_MOST);
+}
+
+/** An appendix whose rule comes without it, from the file that holds it alone; the place as it was found where there is none. */
+async function inItsOwnFile(viewer: Viewer, p: PlaceFound): Promise<PlaceFound[]> {
+  if (!isAnnexKey(p.place)) return [p];
+  const names = p.document_id
+    ? (await sql<{ name: string }[]>`select name from document_names where document_id = ${p.document_id}`).map(
+        (r) => r.name,
+      )
+    : [];
+  const files = await annexFiles(viewer, p.place, [...new Set([nameNorm(p.source), ...names])], p.document_id);
+  if (files.length === 0) return [p];
+  const own = await told(
+    viewer,
+    files.map(({ document_id, title, segments }) => ({
+      place: p.place,
+      source: title,
+      document_id,
+      segments,
+      citing: [],
+    })),
+  );
+  const held = own.filter((o) => o.passages.length);
+  // What cites it cites the rule's appendix, wherever its text is.
+  return held.length ? held.map((o) => ({ ...o, links: o.links ?? p.links, citing: p.citing })) : [p];
 }
 
 /** The passage that says `quote` word for word, set out as a place asked for by number is, with the others that say it (`segments`, best first). */
@@ -90,7 +145,7 @@ export async function quoteFound(viewer: Viewer, quote: string, segments: readon
   if (!first) return [];
   const [place] = await told(viewer, [
     {
-      place: first.key.replace(/#\d+$/, ''),
+      place: withoutRule(first.key.replace(/#\d+$/, '')),
       source: first.title,
       document_id: first.document_id,
       segments: [first.segment_id],
@@ -110,7 +165,7 @@ function partRead(asked: PlaceAsked, here: ReadonlyArray<{ key: string; text: st
   const whole = new Map<string, string>();
   for (const { key, text } of here) {
     const k = key.replace(/#\d+$/, '');
-    whole.set(k, whole.has(k) ? `${whole.get(k)}\n${text}` : text);
+    whole.set(k, whole.has(k) ? joinedPieces(whole.get(k)!, text) : text);
   }
   const read = [...whole.values()].map((text) => partOf(text, asked.part!));
   const said = partName(asked.part);
@@ -136,11 +191,12 @@ async function told(viewer: Viewer, asked: PlaceAsked[]): Promise<PlaceFound[]> 
             audience_id: string;
             level: number;
             key: string;
+            kind: string;
             ordinal: number;
             version_id: string;
           })[]
         >`
-          select vs.segment_id, vs.key, vs.label, vs.path, s.text, vs.page_start as page, vs.page_label, vs.ordinal, vs.version_id,
+          select vs.segment_id, vs.key, s.kind, vs.label, vs.path, s.text, vs.page_start as page, vs.page_label, vs.ordinal, vs.version_id,
                  d.id as document_id, d.title, d.audience_id, d.level
           from documents d join version_segments vs on vs.version_id = d.current_version_id
           join segments s on s.id = vs.segment_id where vs.segment_id = any(${ids})`
@@ -176,12 +232,31 @@ async function told(viewer: Viewer, asked: PlaceAsked[]): Promise<PlaceFound[]> 
         : [];
       const at = (r: (typeof beside)[number] | undefined) =>
         r ? { segment_id: r.segment_id, label: withoutPlace(r.label, r.page_start, r.page_end) } : undefined;
-      const before = at(beside.find((r) => r.ordinal < first!.ordinal));
-      const after = at(beside.find((r) => r.ordinal > last!.ordinal));
+      // Beside a page, the pages before and after it.
+      const named = pagesBeside(a.place);
+      const [before, after] = [
+        { r: at(beside.find((r) => r.ordinal < first!.ordinal)), label: named.before },
+        { r: at(beside.find((r) => r.ordinal > last!.ordinal)), label: named.after },
+      ].map(({ r, label }) => (r && label ? { ...r, label } : r));
       // An article cut in parts is one place: what each part refers to, together.
       const own = here.flatMap((r) => (links.has(r.segment_id) ? [links.get(r.segment_id)!] : []));
       const part = partRead(a, here);
-      const divisions = first && isDivision(a.place) ? await divisionsAt(first.version_id, a.place) : [];
+      const divisions = !first
+        ? []
+        : isDivision(a.place)
+          ? // One that is a passage of its own ("3.2.1") is read, not listed.
+            await divisionsAt(first.version_id, a.place, a.rule).then((list) =>
+              list.length > 1 || list.some((d) => d.holds.length > 1)
+                ? list.map(({ title, holds }) => ({ title, holds }))
+                : [],
+            )
+          : isAnnexKind(a.place)
+            ? await annexesAt(first.version_id, a.place, a.rule).then(({ holds }) =>
+                holds.length > 1 ? [{ title: a.place, holds }] : [],
+              )
+            : [];
+      const onPages = pagesOf(a.place) ? { pages: true as const } : {};
+      const drawnOn = a.figures?.length ? await picturesOf(a.figures) : [];
       const once = (list: Linked[]) => [...new Map(list.map((l) => [l.segment_id, l])).values()];
       return {
         place: a.place,
@@ -199,12 +274,18 @@ async function told(viewer: Viewer, asked: PlaceAsked[]): Promise<PlaceFound[]> 
             : {}
           : { missing: a.document_id ? ('place' as const) : ('source' as const) }),
         ...(part ? { part } : {}),
-        passages: here.map(({ segment_id, label, path, text: marked, page, page_label }, i) => {
-          const text = withoutPictures(marked);
+        passages: here.map(({ segment_id, kind, label, path, text: marked, page, page_label }, i) => {
+          const text = kind === 'figure' ? figureForReader(marked) : withoutPictures(marked);
           // Each part of an article is said to have the pictures of all of it: shown once, with the last.
-          const drawn = samePlace(here[i], here[i + 1]) ? undefined : pictures.get(segment_id);
-          const stand = drawn && brokenOff(text);
-          const hole = holeIn(label, text, pictures.has(segment_id));
+          const drawn = onPages.pages
+            ? i === here.length - 1 && drawnOn.length
+              ? drawnOn
+              : undefined
+            : samePlace(here[i], here[i + 1])
+              ? undefined
+              : pictures.get(segment_id);
+          const stand = onPages.pages ? undefined : drawn && brokenOff(text);
+          const hole = onPages.pages ? undefined : holeIn(label, text, pictures.has(segment_id));
           return {
             segment_id,
             label,
@@ -218,6 +299,7 @@ async function told(viewer: Viewer, asked: PlaceAsked[]): Promise<PlaceFound[]> 
           };
         }),
         ...(divisions.length ? { divisions } : {}),
+        ...onPages,
         ...(before ? { before } : {}),
         ...(after ? { after } : {}),
         ...(own.length

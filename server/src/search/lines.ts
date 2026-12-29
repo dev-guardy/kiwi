@@ -16,7 +16,8 @@
  * whole. A passage that answers as a whole (a list whose items are the answer, an argument that runs through it) has
  * no line that answers alone, and is given whole. Pure.
  */
-import { headRows } from '../util/table.ts';
+import { linesAbove, overLine } from '../util/items.ts';
+import { headRows, rowsAbove } from '../util/table.ts';
 import { estimateTokens } from '../util/text.ts';
 import { linesOf } from './parts.ts';
 
@@ -85,27 +86,52 @@ export function reflowed(text: string): string {
  * a line longer than LINE_TOKENS cut where a sentence ends (search/parts.ts, linesOf). A row of a table is a line.
  */
 export function unitsOf(text: string): string[] {
-  return reflowed(text)
-    .split('\n')
-    .flatMap((line) => {
-      const tokens = estimateTokens(line);
-      return tokens > LINE_TOKENS ? linesOf(line, Math.floor((LINE_TOKENS * line.length) / tokens)) : [line];
-    })
-    .filter((u) => u.trim() && u.trim() !== GAP);
+  const units: string[] = [];
+  let apart = false;
+  for (const line of reflowed(text).split('\n')) {
+    if (line.trim() === GAP) continue;
+    if (!line.trim()) {
+      apart = true;
+      continue;
+    }
+    // The empty line between two tables stays with the first row of the second: where a table begins, its head is.
+    const under = apart && isRow(line) && isRow(units.at(-1) ?? '') ? '\n' : '';
+    apart = false;
+    const tokens = estimateTokens(line);
+    const cut = tokens > LINE_TOKENS ? linesOf(line, Math.floor((LINE_TOKENS * line.length) / tokens)) : [line];
+    units.push(...cut.map((u, i) => (i === 0 ? under + u : u)));
+  }
+  return units;
 }
 
-/** For each row of a table among the units, the units that are its table's head (the rows that name its columns). */
+/** Whether a unit is the first row of a table under another. */
+const begins = (unit: string) => unit.startsWith('\n');
+
+/**
+ * For each row of a table among the units, the units it is read under: its table's head, and the row that names its
+ * section. For each item of a list, the lines the list hangs from: the duties of the second of four offices, given
+ * without the line that names it, were told as those of the first (util/items.ts).
+ */
 function headsOf(units: string[]): Map<number, number[]> {
   const out = new Map<number, number[]>();
+  const above = linesAbove(units);
+  for (const i of above.keys()) {
+    const over = overLine(units, i, above);
+    if (over.length) out.set(i, over);
+  }
   for (let i = 0; i < units.length; ) {
     if (!isRow(units[i]!)) {
       i++;
       continue;
     }
-    let end = i;
-    while (end < units.length && isRow(units[end]!)) end++;
-    const head = Array.from({ length: headRows(units.slice(i, end)) }, (_, k) => i + k);
-    for (let k = i + head.length; k < end; k++) out.set(k, head);
+    let end = i + 1;
+    while (end < units.length && isRow(units[end]!) && !begins(units[end]!)) end++;
+    const rows = units.slice(i, end);
+    for (let k = i + headRows(rows); k < end; k++)
+      out.set(
+        k,
+        rowsAbove(rows, k - i).map((r) => i + r),
+      );
     i = end;
   }
   return out;
@@ -116,8 +142,8 @@ function tableOf(units: string[], i: number): number[] {
   if (!isRow(units[i]!)) return [];
   let from = i;
   let to = i;
-  while (from > 0 && isRow(units[from - 1]!)) from--;
-  while (to < units.length - 1 && isRow(units[to + 1]!)) to++;
+  while (from > 0 && !begins(units[from]!) && isRow(units[from - 1]!)) from--;
+  while (to < units.length - 1 && isRow(units[to + 1]!) && !begins(units[to + 1]!)) to++;
   return Array.from({ length: to - from + 1 }, (_, k) => from + k);
 }
 
@@ -131,7 +157,7 @@ export function answeredByALine(whole: number | undefined, lines: number[]): boo
  * The lines given of a passage, in the passage's order, with … where lines are left out; nothing where they would be
  * most of it (MOST_OF_IT), and the passage is then given whole. Within `most` tokens: first the lines that answer, those
  * that earn at least LINES_EXPLAIN of what the best line earned, best first (the best whatever its length), each row
- * of a table with that table's head; then what they stand in, for a row its whole table and the line above the table
+ * of a table with that table's head and each item of a list with the lines it stands under; then what they stand in, for a row its whole table and the line above the table
  * that says what it is, for a line of prose the line before and after it, the best line's first; then whatever else
  * fits, best first. A line that answers may
  * lean on its neighbour, "her daughter" on the line that says whose, and a share of a total on the total: the cross-
@@ -163,7 +189,7 @@ export function bestLines(units: string[], scores: number[], most = LINES_MOST, 
     // A row with its table, and the line above the table that says what it is; a line of prose with those around it.
     if (table.length)
       for (const ks of [table, [table[0]! - 1]]) take(ks.filter((k) => !isRow(units[k] ?? '|') || table.includes(k)));
-    else for (const k of [i - 1, i + 1]) take([k]);
+    else for (const k of [i - 1, i + 1]) take([k, ...(heads.get(k) ?? [])]);
   }
   for (const i of best) {
     if (spent >= most) break;

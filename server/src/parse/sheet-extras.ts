@@ -10,7 +10,7 @@
  *
  * All of it follows the sheet's rows, in the order it stands on the sheet: from the top, then from the left.
  */
-import { chartLines, cleanText } from './chart.ts';
+import { chartLines, chartPart, chartRef, cleanText } from './chart.ts';
 import { relationships } from './package.ts';
 import type { Line } from './types.ts';
 import { decodeEntities, descendants, parseXml, type XmlElement } from './xml.ts';
@@ -35,6 +35,20 @@ const textOf = (el: XmlElement | undefined) =>
       )
       .join(' '),
   );
+
+/**
+ * The shapes, pictures and charts of an anchor, groups opened. What an older Excel cannot draw is kept in two versions,
+ * the thing itself and what stands in for it ("this chart isn't available"): the first that can be read is taken.
+ */
+function drawnIn(el: XmlElement): XmlElement[] {
+  return el.children.flatMap((c) => {
+    const name = local(c);
+    if (name === 'grpSp') return drawnIn(c);
+    if (name !== 'AlternateContent') return ['sp', 'pic', 'graphicFrame'].includes(name) ? [c] : [];
+    const versions = [...kids(c, 'Choice'), ...kids(c, 'Fallback')].map(drawnIn);
+    return versions.find((v) => v.length) ?? [];
+  });
+}
 
 /** A cell reference's place, for ordering: its row, then its column. */
 function placeOf(ref: string): [number, number] {
@@ -62,10 +76,7 @@ export function sheetExtras(zip: Zip, sheetPath: string, limit = 200): SheetExtr
         Number(kids(from, 'row')[0]?.text ?? 0) + 1,
         Number(kids(from, 'col')[0]?.text ?? 0) + 1,
       ];
-      // A group holds shapes, pictures and charts of its own.
-      const items = [anchor, ...descendants(anchor, 'xdr:grpSp')].flatMap((g) =>
-        g.children.filter((c) => ['sp', 'pic', 'graphicFrame'].includes(local(c))),
-      );
+      const items = drawnIn(anchor);
       for (const item of items) {
         if (placed.length >= limit) break;
         if (local(item) === 'sp') {
@@ -77,12 +88,15 @@ export function sheetExtras(zip: Zip, sheetPath: string, limit = 200): SheetExtr
           const data = target ? zip.read(target) : undefined;
           if (data) placed.push({ at, lines: [], picture: data });
         } else {
-          const id = descendants(item, 'c:chart')[0]?.attrs['r:id'];
-          const target = id ? drawingRels.get(id)?.target : undefined;
-          const chart = target ? zip.read(target) : undefined;
-          if (!chart) continue;
+          const target = drawingRels.get(chartRef(descendants(item, 'a:graphicData')[0]) ?? '')?.target;
+          if (!target) continue;
           try {
-            const lines = chartLines(parseXml(chart));
+            const read = (part: string) => {
+              const data = zip.read(part);
+              return data && parseXml(data);
+            };
+            const over = (from: string, id: string) => relationships(zip, from).get(id)?.target;
+            const lines = chartLines(chartPart(target, read, over));
             if (lines.length) placed.push({ at, lines });
           } catch {
             // A chart part that does not parse is left out; the cells it was drawn from are read.

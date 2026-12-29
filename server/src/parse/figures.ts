@@ -14,7 +14,7 @@ type Canvas = typeof import('@napi-rs/canvas');
 let canvasModule: Promise<Canvas> | undefined;
 export const canvas = (): Promise<Canvas> => (canvasModule ??= import('@napi-rs/canvas'));
 
-export type ImageType = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'tiff' | 'emf' | 'wmf' | 'svg';
+export type ImageType = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'tiff' | 'avif' | 'heif' | 'emf' | 'wmf' | 'svg';
 
 /** What the bytes are, whatever the file name says. */
 export function sniffImage(b: Uint8Array): ImageType | undefined {
@@ -39,6 +39,14 @@ export function sniffImage(b: Uint8Array): ImageType | undefined {
     (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0x00 && b[3] === 0x2a)
   )
     return 'tiff';
+  // AVIF and HEIF: a file type box, whose brands say how the picture in it is written.
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) {
+    const end = Math.min(b.length, 256, b[2]! * 256 + b[3]!);
+    const brands = Buffer.from(b.subarray(8, end)).toString('latin1');
+    if (/avi[fs]/.test(brands)) return 'avif';
+    if (/hei[cxms]|hev[cxms]|mif1|msf1/.test(brands)) return 'heif';
+    return undefined;
+  }
   // EMF: record type 1, and " EMF" at offset 40. WMF: placeable header, or a bare metafile header.
   if (
     b[0] === 0x01 &&
@@ -93,6 +101,14 @@ export function pixelsOf(b: Uint8Array, type: ImageType): number | undefined {
     if (chunk === 'VP8 ') return (at(26, 2, true) & 0x3fff) * (at(28, 2, true) & 0x3fff);
     return undefined;
   }
+  if (type === 'avif' || type === 'heif') {
+    // The size of each picture in the file, a tile of a large one among them, is in a box of its own; the largest is the picture's.
+    const head = Buffer.from(b.subarray(0, 1 << 16));
+    let most: number | undefined;
+    for (let o = head.indexOf('ispe'); o >= 0 && o + 16 <= head.length; o = head.indexOf('ispe', o + 4))
+      most = Math.max(most ?? 0, at(o + 8, 4, false) * at(o + 12, 4, false));
+    return most;
+  }
   if (type === 'jpeg') {
     // The frame header (SOF0 to SOF15, but DHT, JPG and DAC, which share the range) gives the height, then the width.
     for (let o = 2; o + 9 < b.length; ) {
@@ -112,6 +128,27 @@ export function pixelsOf(b: Uint8Array, type: ImageType): number | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * How a photograph says it was held, 1 to 8 (Exif): 1 is upright. Whoever only looks at its pixels sees one that was
+ * not on its side, so it is kept turned upright.
+ */
+export function heldAs(b: Uint8Array): number {
+  const head = Buffer.from(b.subarray(0, 1 << 16));
+  const start = head.indexOf('Exif\0\0');
+  if (start < 0 || b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  const tiff = start + 6;
+  const little = head[tiff] === 0x49;
+  const u16 = (o: number) => (o + 2 > head.length ? 0 : little ? head.readUInt16LE(o) : head.readUInt16BE(o));
+  const u32 = (o: number) => (o + 4 > head.length ? 0 : little ? head.readUInt32LE(o) : head.readUInt32BE(o));
+  const ifd = tiff + u32(tiff + 4);
+  for (let i = 0, n = Math.min(u16(ifd), 200); i < n; i++)
+    if (u16(ifd + 2 + i * 12) === 0x0112) {
+      const v = u16(ifd + 10 + i * 12);
+      return v >= 1 && v <= 8 ? v : 1;
+    }
+  return 1;
 }
 
 /** Longest side kept. Enough to read small print in a scanned table; more only costs storage and model input. */
@@ -216,9 +253,9 @@ export class FigureSink {
       this.skipped.unreadable++;
       return undefined;
     }
-    if (type === 'emf' || type === 'wmf' || type === 'tiff') {
-      // Windows metafiles and TIFF need a converter this process does not have.
-      if (type === 'tiff') this.skipped.unreadable++;
+    if (type === 'emf' || type === 'wmf' || type === 'tiff' || type === 'heif') {
+      // Windows metafiles, TIFF and HEIF need a converter this process does not have.
+      if (type === 'tiff' || type === 'heif') this.skipped.unreadable++;
       else this.skipped.vector++;
       return undefined;
     }
@@ -243,7 +280,9 @@ export class FigureSink {
         return undefined;
       }
       const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
-      if (scale === 1 && (type === 'png' || type === 'jpeg' || type === 'gif' || type === 'webp')) {
+      const photo = type === 'jpeg' || type === 'avif';
+      const asIs = type === 'png' || type === 'gif' || type === 'webp' || (type === 'jpeg' && heldAs(data) === 1);
+      if (scale === 1 && asIs) {
         stored = { data, mime: `image/${type}`, width: w, height: h };
       } else {
         const cw = Math.max(1, Math.round(w * scale));
@@ -251,15 +290,14 @@ export class FigureSink {
         const c = createCanvas(cw, ch);
         const g = c.getContext('2d');
         // Photographs stay JPEG; everything else may have sharp edges or transparency.
-        if (type === 'jpeg') {
+        if (photo) {
           g.fillStyle = '#fff';
           g.fillRect(0, 0, cw, ch);
         }
         g.drawImage(img, 0, 0, cw, ch);
-        stored =
-          type === 'jpeg'
-            ? { data: new Uint8Array(c.toBuffer('image/jpeg', 86)), mime: 'image/jpeg', width: cw, height: ch }
-            : { data: new Uint8Array(c.toBuffer('image/png')), mime: 'image/png', width: cw, height: ch };
+        stored = photo
+          ? { data: new Uint8Array(c.toBuffer('image/jpeg', 86)), mime: 'image/jpeg', width: cw, height: ch }
+          : { data: new Uint8Array(c.toBuffer('image/png')), mime: 'image/png', width: cw, height: ch };
       }
     } catch {
       this.skipped.unreadable++;

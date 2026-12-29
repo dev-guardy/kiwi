@@ -1,4 +1,5 @@
 import { config } from '../config.ts';
+import { LOANWORDS } from './loanwords.ts';
 import { os, SearchError } from './os.ts';
 
 /**
@@ -31,8 +32,44 @@ export const INDEX = {
   suggest: `${p}_suggest`,
 } as const;
 
+/** Text as a mapping filter's rules spell it. */
+function escaped(s: string): string {
+  return Array.from({ length: s.length }, (_, i) => `\\u${s.charCodeAt(i).toString(16).padStart(4, '0')}`).join('');
+}
+
+/**
+ * Signs that stand for letters and figures and are typed as those: a unit cut as one sign ("㎡", "㎏", "℃"), a Roman
+ * numeral ("Ⅱ"), a fraction ("½"), full-width letters ("ＡＢＣ"), a raised figure ("m²"), "㈜", Chinese characters of the
+ * compatibility block. Korean documents are full of them and no keyboard has them, so the index and the question both
+ * read them as what they stand for. Numbers in circles are left out: "제1항①" would read as 제1항1.
+ */
+export const PLAIN_SIGNS: string[] = [
+  [0x00b2, 0x00b3],
+  [0x00b9, 0x00b9],
+  [0x00bc, 0x00be],
+  [0x2070, 0x209c],
+  [0x2100, 0x214e],
+  [0x2150, 0x217f],
+  [0x3200, 0x321e],
+  [0x3300, 0x33ff],
+  [0xf900, 0xfad9],
+  [0xfb00, 0xfb06],
+  [0xff01, 0xff5e],
+].flatMap(([from, to]) =>
+  Array.from({ length: to! - from! + 1 }, (_, i) => String.fromCodePoint(from! + i)).flatMap((sign) => {
+    const plain = sign
+      .normalize('NFKC')
+      .normalize('NFC')
+      .replace(/\u2044/g, '/');
+    return plain === sign || !/[\p{L}\p{N}]/u.test(plain) ? [] : [`${escaped(sign)} => ${escaped(plain)}`];
+  }),
+);
+
 const analysis = {
   char_filter: {
+    plain_signs: { type: 'mapping', mappings: PLAIN_SIGNS },
+    // A loan word spelled another way is read as the spelling the index has for it (search/loanwords.ts).
+    loanwords: { type: 'mapping', mappings: LOANWORDS.map(([as, readAs]) => `${escaped(as)} => ${escaped(readAs)}`) },
     code_join: { type: 'pattern_replace', pattern: '([A-Za-z]+)-(\\d+)', replacement: '$1$2' },
     // Middle dots, two of which Unicode classes as letters: without this "접수ㆍ처리"
     // is one unknown word and a search for "처리" does not find it.
@@ -109,7 +146,7 @@ const analysis = {
   analyzer: {
     ko: {
       type: 'custom',
-      char_filter: ['dots', 'code_join'],
+      char_filter: ['plain_signs', 'loanwords', 'dots', 'code_join'],
       tokenizer: 'ko_tok',
       filter: [
         'ko_pos',
@@ -118,9 +155,24 @@ const analysis = {
         ...(config.contentLang === 'en' ? ['en_possessive', 'en_stem'] : []),
       ],
     },
-    code: { type: 'custom', tokenizer: 'whitespace', filter: ['code_parts', 'lowercase'] },
-    bigram: { type: 'custom', char_filter: ['dots'], tokenizer: 'bigram_tok', filter: ['lowercase'] },
-    joined: { type: 'custom', char_filter: ['dots', 'hangul_join'], tokenizer: 'bigram_tok', filter: ['lowercase'] },
+    code: {
+      type: 'custom',
+      char_filter: ['plain_signs', 'loanwords'],
+      tokenizer: 'whitespace',
+      filter: ['code_parts', 'lowercase'],
+    },
+    bigram: {
+      type: 'custom',
+      char_filter: ['plain_signs', 'loanwords', 'dots'],
+      tokenizer: 'bigram_tok',
+      filter: ['lowercase'],
+    },
+    joined: {
+      type: 'custom',
+      char_filter: ['plain_signs', 'loanwords', 'dots', 'hangul_join'],
+      tokenizer: 'bigram_tok',
+      filter: ['lowercase'],
+    },
   },
 };
 
@@ -171,6 +223,14 @@ const facets = () => ({
 const partOf = () => ({
   // For a passage of a source: the names of the wiki's sections written from it (search/indexer.ts, aboutOf).
   about: text(),
+  // For a passage of a source: the chapters and sections it stands in, which are printed once, over all their passages.
+  within: text(),
+  // The terms it says the meaning of (segment/defined.ts), in normal form.
+  defines: { type: 'keyword' },
+  // The dates, telephone numbers, sums and measures it states, each in one form (search/values.ts).
+  values: { type: 'keyword' },
+  // The names it writes, each after how it sounds, for a query that writes them in other letters (search/heard.ts).
+  heard: { type: 'keyword' },
   part: { type: 'object', enabled: false },
   // The passages a section of a page, or this part of it, cites: read back with the entry, not searched.
   cites: { type: 'keyword', index: false, doc_values: false },

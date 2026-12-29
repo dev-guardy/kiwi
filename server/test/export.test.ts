@@ -114,6 +114,8 @@ describe.skipIf(!db)('export', () => {
     sql = dbm.sql;
     await assertThrowaway(sql);
     await dbm.migrate();
+    // An administrator held to the read rule as anyone else is (settings.ts, adminsRead).
+    await (await import('../src/settings.ts')).setSetting('access.admins', 'own', null);
     openCollection = (await (await import('../src/seed.ts')).seed()).collectionId;
     acl = await import('../src/auth/acl.ts');
     exp = await import('../src/api/export.ts');

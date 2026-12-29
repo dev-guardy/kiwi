@@ -8,6 +8,7 @@ import { parseFile } from './index.ts';
 import type { ReaderJob, ReaderMessage } from './isolate.ts';
 import { onConverterSpawn } from './office.ts';
 import { probePdf } from './probe.ts';
+import { takeApart } from './recording.ts';
 import { ParseFailure, UnsupportedFormat } from './types.ts';
 
 const send = (m: ReaderMessage) => new Promise<void>((resolve) => process.send!(m, undefined, {}, () => resolve()));
@@ -18,13 +19,15 @@ if (process.send) {
   process.once('message', read);
 }
 
-async function read({ job, data, format, layout }: ReaderJob) {
+async function read({ job, data, format, layout, transcript, limits }: ReaderJob) {
   try {
     const bytes = new Uint8Array(data);
-    await send({
-      kind: 'done',
-      parsed: job === 'probe' ? await probePdf(bytes) : await parseFile(bytes, format, layout ? { layout } : {}),
-    });
+    let parsed: unknown;
+    if (job === 'probe') parsed = await probePdf(bytes);
+    else if (job === 'cut') parsed = takeApart(bytes, limits!);
+    else
+      parsed = await parseFile(bytes, format, { ...(layout ? { layout } : {}), ...(transcript ? { transcript } : {}) });
+    await send({ kind: 'done', parsed });
   } catch (e) {
     const err = e as Error;
     await send({

@@ -20,7 +20,7 @@
  */
 
 import { numberRuns, numbersWithoutTable } from '../parse/quality.ts';
-import { COMPUTED_MARK as COMPUTED, factualNumbers, numberHaystack } from './markup.ts';
+import { COMPUTED_MARK as COMPUTED, factualNumbers, numberHaystack, sentencesOf } from './markup.ts';
 
 /** A computed value as the page states it. */
 export interface Computed {
@@ -221,8 +221,20 @@ export function untrustedFigures(text: string, cited: CitedPassage[]): string[] 
   });
 }
 
-/** The figures of a line that none of the passages it cites, nor what is known of their documents, holds. */
+/** What a count is said with: "13개 지점", "7곳", "12 stores". */
+const COUNTED = /^(?:\s?(?:개|곳|명|건|가지|종|팀|대|점|편|권|항목)|\s[a-z]{3,})/i;
+/** Whether a number is how many things its own sentence lists: the reader has them there to count. */
+const countsItsList = (text: string, n: string): boolean =>
+  sentencesOf(text).some((s) => {
+    const at = new RegExp(`(?<![\\d.,])${n}(?![\\d.,]\\d|\\d)`).exec(s);
+    return !!at && COUNTED.test(s.slice(at.index + n.length)) && s.split(/[,、]\s/).length === Number(n);
+  });
+
+/**
+ * The figures of a line that none of the passages it cites, nor what is known of their documents, holds: but for the
+ * count of what the line itself lists.
+ */
 export function missingFigures(text: string, cited: CitedPassage[], about: string[] = []): string[] {
   const hay = numberHaystack([...cited.map((p) => p.text), ...about]);
-  return figures(text).filter((n) => !occurs(n, hay));
+  return figures(text).filter((n) => !occurs(n, hay) && !countsItsList(text, n));
 }

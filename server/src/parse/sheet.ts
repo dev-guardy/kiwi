@@ -10,18 +10,25 @@
  * stored results. Merged cells are filled in the way table.ts fills them.
  *
  * A sheet is read from the top up to a row limit, and its last rows are kept too (a
- * total is usually there); the rows between are replaced by one line that says how
- * many were left out, and the header row is repeated before the last rows. The
- * sheet XML is scanned, not built into a tree: a sheet can hold millions of cells.
+ * total is usually there); one line stands for the rows between, and the header row is
+ * repeated before the last rows. Those rows are not lost: they are kept apart, to be
+ * searched and opened and not written about (types.ts, Records), up to a limit of their
+ * own, and only what is beyond that is left out. The same is done with the columns of a
+ * sheet wider than a table is written, each part of them beside the columns that name its
+ * rows, and with the sheets of a workbook that come after its cells are used up: their
+ * first rows are read and the rest is kept to be found. The sheet XML is scanned, not
+ * built into a tree: a sheet can hold millions of cells.
  */
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { raised } from '../util/raised.ts';
+import { HEAD_WITHIN, headRows } from '../util/table.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { relationships } from './package.ts';
 import { type SheetExtras, sheetExtras } from './sheet-extras.ts';
 import { rowLine } from './table.ts';
-import { type Line, markAt, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
+import { type Line, markAt, type ParsedFile, type ParseStats, type Records, UnsupportedFormat } from './types.ts';
 import { decodeBytes, decodeEntities, parseXml, type XmlElement } from './xml.ts';
 import { openZip, type Zip } from './zip.ts';
 
@@ -34,19 +41,26 @@ export interface SheetLimits {
   columns: number;
   /** Cells read in the whole workbook. */
   cells: number;
+  /** Rows between the head and the tail kept to be found, in the whole workbook; none unless given. */
+  found?: number;
 }
 
-const limitsFromConfig = (): SheetLimits => ({
+export const sheetLimits = (): SheetLimits => ({
   rows: config.parse.sheetRows,
   tail: config.parse.sheetTailRows,
   columns: config.parse.sheetColumns,
   cells: config.parse.sheetCells,
+  found: config.parse.sheetFoundRows,
 });
 
 /** Columns looked at in any row; cells further right than this are counted as left out. */
 const COLUMN_SCAN = 1024;
-/** Characters kept of one cell. */
-const CELL_CHARS = 2000;
+/** Characters kept of one cell: as many as Excel lets one hold. */
+const CELL_CHARS = 32_767;
+/** Rows read from the top of a sheet that comes after the workbook's cells are used up: enough to say what it holds. */
+const LATE_ROWS = 30;
+/** Of a wide sheet's first columns, as many name its rows (a number, a name, a department) at the most. */
+const KEY_COLUMNS = 3;
 /** A merged range repeats its value in this many cells at most. */
 const MERGES = 10_000;
 
@@ -58,7 +72,9 @@ interface Row {
   missing?: boolean;
 }
 interface Omitted {
+  /** Rows between the head and the tail; `rows` are those of them kept to be found. */
   omitted: number;
+  rows: Row[];
 }
 type Entry = Row | Omitted;
 const isRow = (e: Entry): e is Row => 'cells' in e;
@@ -68,6 +84,10 @@ interface Sheet {
   rows: Entry[];
 }
 
+/** What stands for the rows between the head and the tail: how many are found by search, or left out. */
+const gapLine = (e: Omitted): string =>
+  e.rows.length >= e.omitted ? words.parse.sheetRowsFound(e.omitted) : words.parse.sheetRowsOmitted(e.omitted);
+
 const tidy = (v: string) =>
   v
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
@@ -76,113 +96,284 @@ const tidy = (v: string) =>
     .slice(0, CELL_CHARS);
 
 const filled = (row: Row) => row.cells.reduce((n, c) => n + (c ? 1 : 0), 0);
+/** The letters a column goes by. */
+function columnName(k: number): string {
+  let name = '';
+  for (let n = k + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return name;
+}
+
+/** How many of a table's first columns name its rows: those before the first that holds mostly numbers, and one at the least. */
+function keyColumns(cols: number[], rows: Row[]): number {
+  let n = 0;
+  for (; n < KEY_COLUMNS && n < cols.length; n++) {
+    const held = rows.map((row) => row.cells[cols[n]!] ?? '').filter(Boolean);
+    if (held.filter((c) => /^[-+(]?[\d.,]+[%)]?$/.test(c)).length > held.length / 2) break;
+  }
+  return Math.max(1, n);
+}
+
 /** Different values in a row: a title merged across the columns is one value however many cells it fills. */
 const distinct = (row: Row) => new Set(row.cells.filter((c) => c && c !== '〃')).size;
 
+/** A table of a sheet, with the lines of one value right over and right under it. */
+interface Block {
+  over: Row[];
+  /** The gap stands among the rows where it is: the rows after it are those kept to be found, and then the tail. */
+  body: Array<Row | Omitted>;
+  under: Row[];
+  /** The columns its rows use, and its first row. */
+  columns: Set<number>;
+  first?: Row;
+}
+
+/** A cell that says how much or how many, or that it does not say. A year may name a column. */
+const FIGURE = /^(?:[-+(]?[\d.,]+[%)]?|[-–—])$/;
+const YEAR = /^(?:19|20)\d\d$/;
+const isFigure = (c: string | undefined): boolean => !!c && FIGURE.test(c) && !YEAR.test(c);
+/** Rows looked at under a row to say whether it names their columns. */
+const ROWS_UNDER_HEAD = 20;
+
+/** The columns of these rows that hold something, or something of the kind asked for. */
+function usedBy(rows: Row[], kind: (c: string) => boolean = Boolean): Set<number> {
+  const used = new Set<number>();
+  for (const row of rows) for (const [k, c] of row.cells.entries()) if (c && kind(c)) used.add(k);
+  return used;
+}
+
 /**
- * The lines of one sheet. Blocks are runs of rows between empty rows; in a block, the
- * leading and trailing rows that hold a single value are lines of their own, the rest
- * is a table whose empty columns are dropped.
+ * Whether the rows after an empty one are a table of their own, and not more of the one above it. People leave a row
+ * empty between the groups of one table too. A table of its own says the head of the one above again, stands in other
+ * columns than that one, or begins with words over each of its columns of figures.
+ */
+function ownTable(rows: Row[], columns: Set<number>, above: Block): boolean {
+  const [first, ...rest] = rows;
+  if (!first || !above.first) return true;
+  const said = (row: Row) => row.cells.join('\n').trimEnd();
+  if (said(first) === said(above.first)) return true;
+  const shared = [...columns].filter((k) => above.columns.has(k)).length;
+  if (shared < columns.size / 2) return true;
+  if (first.cells.some(isFigure)) return false;
+  const figures = usedBy(rest.slice(0, ROWS_UNDER_HEAD), isFigure);
+  const named = [...(figures.size ? figures : columns)].every((k) => first.cells[k]);
+  // In the columns of the table above, one word where the other rows have a figure may as well be a value not known yet.
+  return named && (figures.size > 1 || shared < columns.size || (figures.size === 1 && shared < above.columns.size));
+}
+
+/** The tables of a sheet and the lines around them: runs of rows between empty rows, a table that goes on after one put together. */
+function blocksOf(sheet: Sheet, found: Set<Row>): Block[] {
+  const runs: Block['body'][] = [];
+  let run: Block['body'] = [];
+  let last = 0;
+  // After rows that are neither read nor found nobody knows whether one of them was empty.
+  let unread = false;
+  const close = () => {
+    if (run.length) runs.push(run);
+    run = [];
+  };
+  const add = (row: Row) => {
+    // Rows that are not there are empty rows.
+    if (filled(row) === 0) return close();
+    if (run.some(isRow) && row.r > last + 1 && !unread) close();
+    run.push(row);
+    unread = false;
+    last = row.r;
+  };
+  for (const e of sheet.rows) {
+    if (isRow(e)) {
+      add(e);
+      continue;
+    }
+    run.push(e);
+    for (const row of e.rows) {
+      found.add(row);
+      add(row);
+    }
+    unread = e.omitted > e.rows.length;
+  }
+  close();
+
+  const blocks: Block[] = [];
+  for (const rows of runs) {
+    const alone = (e: Row | Omitted | undefined) => !!e && isRow(e) && distinct(e) <= 1;
+    let i = 0;
+    while (i < rows.length && alone(rows[i])) i++;
+    let j = rows.length;
+    while (j > i && alone(rows[j - 1])) j--;
+    const body = rows.slice(i, j);
+    const own = body.filter(isRow);
+    const block: Block = {
+      over: rows.slice(0, i) as Row[],
+      body,
+      under: rows.slice(j) as Row[],
+      columns: usedBy(own),
+      first: own[0],
+    };
+    const above = blocks.at(-1);
+    if (
+      above?.first &&
+      block.first &&
+      !above.under.length &&
+      !block.over.length &&
+      !ownTable(own, block.columns, above)
+    ) {
+      for (const e of body) above.body.push(e);
+      for (const k of block.columns) above.columns.add(k);
+      above.under = block.under;
+    } else blocks.push(block);
+  }
+  return blocks;
+}
+
+/**
+ * The lines of one sheet. In a run of rows between empty rows, the leading and trailing rows that hold a single value
+ * are lines of their own, the rest is a table whose empty columns are dropped.
  */
 export function sheetLines(
   sheet: Sheet,
   opts: { heading?: number; limits: SheetLimits },
   stats: ParseStats,
   warnings: string[],
+  records?: Records[],
 ): Line[] {
   const out: Line[] = [];
   if (opts.heading) out.push({ text: sheet.name, heading: opts.heading, part: true });
-  const blocks: Entry[][] = [];
-  let block: Entry[] = [];
-  let last = 0;
-  for (const e of sheet.rows) {
-    if (!isRow(e)) {
-      block.push(e);
-      continue;
-    }
-    if (filled(e) === 0) {
-      if (block.length) blocks.push(block);
-      block = [];
-      last = e.r;
-      continue;
-    }
-    // Rows that are not there are empty rows: they separate blocks, except across the rows left out.
-    const prev = block[block.length - 1];
-    if (prev && isRow(prev) && e.r > last + 1) {
-      blocks.push(block);
-      block = [];
-    }
-    block.push(e);
-    last = e.r;
-  }
-  if (block.length) blocks.push(block);
-
+  const found = new Set<Row>();
   let widest = 0;
-  for (const rows of blocks) {
-    let i = 0;
-    while (i < rows.length && isRow(rows[i]!) && distinct(rows[i] as Row) <= 1) i++;
-    let j = rows.length;
-    while (j > i && isRow(rows[j - 1]!) && distinct(rows[j - 1] as Row) <= 1) j--;
-    const single = (e: Entry) =>
-      isRow(e) ? { text: e.cells.find(Boolean)! } : { text: words.parse.sheetRowsOmitted(e.omitted) };
-    for (const e of rows.slice(0, i)) out.push(single(e));
-    const body = rows.slice(i, j);
-    if (body.length) {
-      const used = new Set<number>();
-      for (const e of body) {
-        if (!isRow(e)) continue;
-        for (const [k, c] of e.cells.entries()) if (c) used.add(k);
+  const onlyCell = (row: Row) => row.cells.find(Boolean)!;
+  const alone = (rows: Row[]) => {
+    for (const row of rows) if (!found.has(row)) out.push({ text: onlyCell(row) });
+  };
+  for (const { over, body, under, columns } of blocksOf(sheet, found)) {
+    const rows = body.filter(isRow);
+    const all = [...columns].sort((a, b) => a - b);
+    const cols = all.slice(0, opts.limits.columns);
+    const says = (row: Row) => cols.some((k) => row.cells[k]);
+    const textOf = (row: Row) => rowLine(cols.map((k) => row.cells[k] ?? ''));
+    const line = (row: Row): Line => ({
+      text: textOf(row),
+      table: true,
+      ...(row.missing ? { quality: ['value_missing' as const] } : {}),
+    });
+    const head = rows.slice(0, headOf(rows, textOf).length);
+    alone(over);
+    // A table begins with its head, and so do its rows after the gap.
+    let begins = true;
+    for (const e of body) {
+      if (!isRow(e)) {
+        out.push({ text: gapLine(e) });
+        begins = true;
+        continue;
       }
-      let cols = [...used].sort((a, b) => a - b);
-      widest = Math.max(widest, cols.length);
-      if (cols.length > opts.limits.columns) {
-        stats.columnsOmitted = (stats.columnsOmitted ?? 0) + (cols.length - opts.limits.columns);
-        cols = cols.slice(0, opts.limits.columns);
-      }
-      const header = body.find(isRow);
-      const line = (row: Row): Line => ({
-        text: rowLine(cols.map((k) => row.cells[k] ?? '')),
-        table: true,
-        ...(row.missing ? { quality: ['value_missing' as const] } : {}),
-      });
-      for (const e of body) {
-        if (!isRow(e)) {
-          out.push({ text: words.parse.sheetRowsOmitted(e.omitted) });
-          // The rows after the gap are read under the same header.
-          if (header) out.push(line(header));
-          continue;
-        }
-        if (cols.some((k) => e.cells[k])) out.push(line(e));
-      }
+      if (found.has(e) || !says(e)) continue;
+      const [first, ...others] = begins && !head.includes(e) ? [...head.map(line), line(e)] : [line(e)];
+      out.push(begins ? { ...first!, begins } : first!, ...others);
+      begins = false;
     }
-    for (const e of rows.slice(j)) out.push(single(e));
+    const kept = rows.filter((row) => found.has(row) && !head.includes(row) && says(row));
+    // The words over a table name what its rows are of.
+    const naming = kept.length && over.length <= HEAD_WITHIN ? over.filter((row) => found.has(row)) : [];
+    const one = (row: Row) => rowLine([onlyCell(row)]);
+    const single = [...over, ...under].filter((row) => found.has(row) && !naming.includes(row));
+    if (kept.length || single.length)
+      records?.push({
+        name: sheet.name,
+        head: [...naming.map(one), ...head.map(textOf)],
+        rows: [
+          ...kept.map((row) => ({ r: row.r, text: textOf(row) })),
+          ...single.map((row) => ({ r: row.r, text: says(row) ? textOf(row) : one(row) })),
+        ].sort((a, b) => a.r - b.r),
+      });
+    if (all.length > cols.length) {
+      const further = columnsApart(all, cols.length, rows, sheet.name, opts.limits);
+      const read = further.reduce((n, part) => n + part.count, 0);
+      if (all.length > cols.length + read) {
+        widest = Math.max(widest, all.length);
+        stats.columnsOmitted = (stats.columnsOmitted ?? 0) + (all.length - cols.length - read);
+      }
+      if (read) out.push({ text: words.parse.sheetColumnsFound(read) });
+      records?.push(...further.map((part) => part.records));
+    }
+    alone(under);
   }
   if (widest > opts.limits.columns)
     warnings.push(words.parse.sheetColumnsCut(sheet.name || '1', widest, opts.limits.columns));
   return out;
 }
 
-/** Keeps the first `rows` rows, then a ring of the last `tail`; says how many were between. */
+/** The rows that name a table's columns, as `text` writes them. */
+function headOf(rows: Row[], text: (row: Row) => string): string[] {
+  const head = rows.slice(0, HEAD_WITHIN + 1).map(text);
+  return head.slice(0, headRows(head));
+}
+
+/**
+ * The columns a table has beyond those it is written with, to be found: as many at a time as a table is written with,
+ * each part beside the columns that name its rows. As many rows are kept in all as are kept of a long sheet.
+ */
+function columnsApart(
+  all: number[],
+  from: number,
+  rows: Row[],
+  name: string,
+  limits: SheetLimits,
+): Array<{ count: number; records: Records }> {
+  const keys = all.slice(0, keyColumns(all, rows));
+  const step = limits.columns - keys.length;
+  const out: Array<{ count: number; records: Records }> = [];
+  if (step < 1) return out;
+  let room = limits.found ?? 0;
+  for (let at = from; at < all.length; at += step) {
+    const own = all.slice(at, at + step);
+    const text = (row: Row) => rowLine([...keys, ...own].map((k) => row.cells[k] ?? ''));
+    const head = headOf(rows, text);
+    const named = new Set(rows.slice(0, head.length));
+    const kept = rows.filter((row) => !named.has(row) && own.some((k) => row.cells[k]));
+    room -= kept.length;
+    if (room < 0) break;
+    const columns = `${columnName(own[0]!)}–${columnName(own.at(-1)!)}`;
+    out.push({
+      count: own.length,
+      records: { name, columns, head, rows: kept.map((row) => ({ r: row.r, text: text(row) })) },
+    });
+  }
+  return out;
+}
+
+/** Keeps the first `rows` rows, then those kept to be found, then a ring of the last `tail`; says how many were between. */
 class RowKeeper {
   readonly head: Row[] = [];
+  private readonly found: Row[] = [];
   private readonly ring: Row[] = [];
   total = 0;
-  constructor(private readonly limits: SheetLimits) {}
-  /** Whether a row arriving now would be kept in the head. */
-  get inHead(): boolean {
-    return this.head.length < this.limits.rows;
+  constructor(
+    private readonly limits: SheetLimits,
+    private readonly foundLimit = limits.found ?? 0,
+  ) {}
+  /** Whether a row arriving now would be kept whole: in the head, or among those to be found. */
+  get keeps(): boolean {
+    return this.head.length < this.limits.rows || this.found.length < this.foundLimit;
   }
   add(row: Row): void {
     this.total++;
-    if (this.inHead) this.head.push(row);
-    else {
-      this.ring.push(row);
-      if (this.ring.length > this.limits.tail) this.ring.shift();
+    if (this.head.length < this.limits.rows) {
+      this.head.push(row);
+      return;
     }
+    this.ring.push(row);
+    if (this.ring.length <= this.limits.tail) return;
+    const passed = this.ring.shift()!;
+    if (this.found.length < this.foundLimit) this.found.push(passed);
   }
-  entries(): { rows: Entry[]; omitted: number } {
-    const omitted = this.total - this.head.length - this.ring.length;
-    return { rows: [...this.head, ...(omitted > 0 ? [{ omitted }] : []), ...this.ring], omitted };
+  /** `omitted` are the rows neither read nor found. */
+  entries(): { rows: Entry[]; omitted: number; found: number } {
+    const between = this.total - this.head.length - this.ring.length;
+    const gap = between > 0 ? [{ omitted: between, rows: this.found }] : [];
+    return {
+      rows: [...this.head, ...gap, ...this.ring],
+      omitted: between - this.found.length,
+      found: this.found.length,
+    };
   }
 }
 
@@ -698,6 +889,13 @@ function stringText(inner: string, p: string): string {
   let s = inner;
   if (s.includes('rPh')) s = s.replace(new RegExp(`<${p}rPh\\b[\\s\\S]*?</${p}rPh>`, 'g'), '');
   let out = '';
+  // A cell in several looks is written as runs, each with its own: one set high is a power, or the mark of a note.
+  if (/vertAlign[^>]*superscript/.test(s))
+    s = s.replace(new RegExp(`<${p}r>[\\s\\S]*?</${p}r>`, 'g'), (run) =>
+      /vertAlign[^>]*superscript/.test(run)
+        ? run.replace(new RegExp(`(<${p}t\\b[^>]*>)([^<]*)`), (_, open: string, t: string) => open + raised(t))
+        : run,
+    );
   for (const t of elements(s, p, 't')) out += t.inner;
   return unescapeOoxml(decodeEntities(out));
 }
@@ -790,10 +988,10 @@ function readSheet(
   wb: Workbook,
   limits: SheetLimits,
   stats: ParseStats,
-  counts: { uncomputed: number; cells: number },
-): { rows: Entry[]; total: number } {
+  counts: { uncomputed: number; cells: number; found: number },
+): { rows: Entry[]; total: number; omitted: number } {
   const p = prefixOf(xml, 'worksheet');
-  const keeper = new RowKeeper(limits);
+  const keeper = new RowKeeper(limits, Math.max(0, (limits.found ?? 0) - counts.found));
   const late: Array<{ r: number; inner: string }> = [];
   const dataAt = xml.indexOf(`<${p}sheetData`);
   const dataEnd = xml.indexOf(`</${p}sheetData>`);
@@ -817,7 +1015,8 @@ function readSheet(
       if (value) {
         while (cells.length < k) cells.push('');
         cells[k] = value;
-        counts.cells++;
+        // The rows kept to be found have a limit of their own.
+        if (keeper.head.length < limits.rows) counts.cells++;
       }
     }
     return counts.uncomputed > before ? { r, cells, missing: true } : { r, cells };
@@ -826,17 +1025,18 @@ function readSheet(
     const r = Number(attr(row.attrs, 'r')) || next;
     next = r + 1;
     if (!row.inner.includes('<')) continue;
-    if (keeper.inHead) {
+    if (keeper.keeps) {
       const read = readRow(r, row.inner);
       if (filled(read) > 0) keeper.add(read);
     } else if (/<(?:\w+:)?(?:v|is)\b/.test(row.inner)) {
-      // Past the head only the last rows are read; the others are counted.
+      // Past what is kept only the last rows are read; the others are counted.
       keeper.add({ r, cells: [] });
       late.push({ r, inner: row.inner });
       if (late.length > limits.tail) late.shift();
     }
   }
-  const { rows, omitted } = keeper.entries();
+  const { rows, omitted, found } = keeper.entries();
+  counts.found += found;
   // The last rows were only counted on the way: read them now.
   const tailRows = new Map(late.map((x) => [x.r, x.inner]));
   const out = rows.map((e) =>
@@ -845,7 +1045,7 @@ function readSheet(
   if (omitted > 0) stats.rowsOmitted = (stats.rowsOmitted ?? 0) + omitted;
 
   // Merged ranges: the top-left value fills the range, as in the other formats' tables.
-  const byRow = new Map(out.filter(isRow).map((e) => [e.r, e]));
+  const byRow = new Map(out.flatMap((e) => (isRow(e) ? [e] : e.rows)).map((e) => [e.r, e]));
   let merges = 0;
   const mergeAt = xml.indexOf(`<${p}mergeCells`, to);
   if (mergeAt >= 0) {
@@ -866,18 +1066,18 @@ function readSheet(
       }
     }
   }
-  return { rows: out, total: keeper.total };
+  return { rows: out, total: keeper.total, omitted };
 }
 
 /** Names Excel and other programs give a sheet by default: no heading is made of them when the workbook has one sheet. */
 const DEFAULT_SHEET = /^(?:sheet|시트|워크시트|tabelle|feuil|hoja|foglio|planilha|лист)\s*\d*$/i;
 
 /** A workbook's text, without the pictures drawn over its sheets (parseWorkbook reads those as well). */
-export const parseXlsx = (data: Uint8Array, limits: SheetLimits = limitsFromConfig()): ParsedFile =>
+export const parseXlsx = (data: Uint8Array, limits: SheetLimits = sheetLimits()): ParsedFile =>
   readWorkbook(data, limits).parsed;
 
 /** A workbook as an upload is read: its sheets, what is drawn over them and the notes on their cells, and its pictures. */
-export async function parseWorkbook(data: Uint8Array, limits: SheetLimits = limitsFromConfig()): Promise<ParsedFile> {
+export async function parseWorkbook(data: Uint8Array, limits: SheetLimits = sheetLimits()): Promise<ParsedFile> {
   const { parsed, pictures } = readWorkbook(data, limits);
   if (!pictures.length) return parsed;
   const sink = new FigureSink();
@@ -913,9 +1113,24 @@ function readWorkbook(
   };
   const stats: ParseStats = {};
   const warnings: string[] = [];
-  const counts = { uncomputed: 0, cells: 0 };
+  const counts = { uncomputed: 0, cells: 0, found: 0 };
   // Each sheet's place among the tabs a reader sees (hidden ones are not tabs): its lines carry it as their page.
-  const sheets: Array<{ name: string; rows: Entry[]; total: number; position: number; extras: SheetExtras }> = [];
+  const sheets: Array<{
+    name: string;
+    rows: Entry[];
+    total: number;
+    omitted: number;
+    position: number;
+    extras: SheetExtras;
+  }> = [];
+  const drawnOver = (path: string): SheetExtras => {
+    try {
+      return sheetExtras(zip, path);
+    } catch {
+      // What is drawn over a sheet whose drawing does not read is left out; its cells are read.
+      return { lines: [], pictures: [] };
+    }
+  };
   let position = 0;
   let hidden = 0;
   let notRead = 0;
@@ -928,9 +1143,16 @@ function readWorkbook(
     position++;
     const idKey = Object.keys(s.attrs).find((k) => /(?:^|:)id$/.test(k));
     const rel = idKey ? rels.get(s.attrs[idKey]!) : undefined;
-    // Chart sheets and dialog sheets hold no cells.
+    // A chart set on a sheet of its own has no cells, and is drawn over it as over any other. Dialogs and macros are not read.
+    if (rel?.type.endsWith('/chartsheet')) {
+      const extras = drawnOver(rel.target);
+      if (extras.lines.length || extras.pictures.length)
+        sheets.push({ name, rows: [], total: 0, omitted: 0, position, extras });
+      continue;
+    }
     if (!rel?.type.endsWith('/worksheet')) continue;
-    if (counts.cells >= limits.cells) {
+    const late = counts.cells >= limits.cells;
+    if (late && counts.found >= (limits.found ?? 0)) {
       notRead++;
       markAt(stats, 'sheets_skipped', position);
       continue;
@@ -938,19 +1160,16 @@ function readWorkbook(
     const bytes = zip.read(rel.target);
     if (!bytes) continue;
     const uncomputed = counts.uncomputed;
-    const sheet = readSheet(decodeBytes(bytes), wb, limits, stats, counts);
-    let extras: SheetExtras = { lines: [], pictures: [] };
-    try {
-      extras = sheetExtras(zip, rel.target);
-    } catch {
-      // What is drawn over a sheet whose drawing does not read is left out; its cells are read.
-    }
+    const room = late ? { ...limits, rows: Math.min(limits.rows, LATE_ROWS) } : limits;
+    const sheet = readSheet(decodeBytes(bytes), wb, room, stats, counts);
+    const extras = drawnOver(rel.target);
     if (sheet.rows.some((e) => isRow(e) && filled(e) > 0) || extras.lines.length || extras.pictures.length)
       sheets.push({ name, ...sheet, position, extras });
-    if (sheet.total > limits.rows + limits.tail) {
-      warnings.push(words.parse.sheetCut(name, sheet.total, limits.rows, limits.tail));
+    if (sheet.omitted > 0) {
+      warnings.push(words.parse.sheetCut(name, sheet.total, sheet.total - sheet.omitted));
       markAt(stats, 'rows_omitted', position);
-    }
+    } else if (sheet.total > room.rows + room.tail)
+      warnings.push(words.parse.sheetLong(name, sheet.total, room.rows, room.tail));
     if (counts.uncomputed > uncomputed) markAt(stats, 'formulas_uncomputed', position);
   }
   if (hidden) {
@@ -967,16 +1186,20 @@ function readWorkbook(
   }
   const several = sheets.length > 1;
   const lines: Line[] = [];
+  const records: Records[] = [];
   const pictures: Array<{ at: number; page: number; data: Uint8Array }> = [];
   for (const s of sheets) {
     const cut = stats.columnsOmitted ?? 0;
+    const kept: Records[] = [];
     for (const l of sheetLines(
       s,
       { heading: several || !DEFAULT_SHEET.test(s.name) ? 1 : undefined, limits },
       stats,
       warnings,
+      kept,
     ))
       lines.push({ ...l, page: s.position });
+    for (const r of kept) records.push({ ...r, page: s.position });
     for (const l of s.extras.lines) lines.push({ ...l, page: s.position });
     for (const data of s.extras.pictures) pictures.push({ at: lines.length, page: s.position, data });
     if ((stats.columnsOmitted ?? 0) > cut) markAt(stats, 'columns_omitted', s.position);
@@ -990,7 +1213,15 @@ function readWorkbook(
     if (title) titleHint = title;
   }
   return {
-    parsed: { format: 'xlsx', pageCount: sheets.length || undefined, lines, titleHint, warnings, stats },
+    parsed: {
+      format: 'xlsx',
+      pageCount: sheets.length || undefined,
+      lines,
+      titleHint,
+      warnings,
+      stats,
+      ...(records.length ? { records } : {}),
+    },
     pictures,
   };
 }
@@ -1077,26 +1308,18 @@ export function sniffDelimiter(text: string, preferred: string): string {
   return best;
 }
 
-export function parseCsv(
-  data: Uint8Array,
-  format: 'csv' | 'tsv',
-  limits: SheetLimits = limitsFromConfig(),
-): ParsedFile {
-  if (looksBinary(data)) throw new UnsupportedFormat('notText', words.parse.notText);
-  let text = decodeText(data).replace(/^﻿/, '');
-  // Excel writes "sep=;" on the first line when it is told to.
-  let d: string | undefined;
-  const sep = /^sep=(.)\r?\n/.exec(text);
-  if (sep) {
-    d = sep[1];
-    text = text.slice(sep[0].length);
-  }
-  d ??= sniffDelimiter(text, format === 'tsv' ? '\t' : ',');
-  const stats: ParseStats = {};
-  const warnings: string[] = [];
+/** Rows given one after another, read as one sheet is; `name` is what a warning calls them. */
+export function rowsAsTable(
+  given: Iterable<string[]>,
+  name: string,
+  limits: SheetLimits,
+  stats: ParseStats,
+  warnings: string[],
+  kept: Records[],
+): Line[] {
   const keeper = new RowKeeper(limits);
   let r = 0;
-  for (const rec of records(text, d)) {
+  for (const rec of given) {
     r++;
     if (rec.length > COLUMN_SCAN) {
       stats.columnsOmitted = (stats.columnsOmitted ?? 0) + rec.length - COLUMN_SCAN;
@@ -1109,9 +1332,27 @@ export function parseCsv(
   }
   const { rows, omitted } = keeper.entries();
   if (omitted > 0) {
-    stats.rowsOmitted = omitted;
-    warnings.push(words.parse.sheetCut(format.toUpperCase(), keeper.total, limits.rows, limits.tail));
+    stats.rowsOmitted = (stats.rowsOmitted ?? 0) + omitted;
+    warnings.push(words.parse.sheetCut(name, keeper.total, keeper.total - omitted));
+  } else if (keeper.total > limits.rows + limits.tail)
+    warnings.push(words.parse.sheetLong(name, keeper.total, limits.rows, limits.tail));
+  return sheetLines({ name: '', rows }, { limits }, stats, warnings, kept);
+}
+
+export function parseCsv(data: Uint8Array, format: 'csv' | 'tsv', limits: SheetLimits = sheetLimits()): ParsedFile {
+  if (looksBinary(data)) throw new UnsupportedFormat('notText', words.parse.notText);
+  let text = decodeText(data).replace(/^﻿/, '');
+  // Excel writes "sep=;" on the first line when it is told to.
+  let d: string | undefined;
+  const sep = /^sep=(.)\r?\n/.exec(text);
+  if (sep) {
+    d = sep[1];
+    text = text.slice(sep[0].length);
   }
-  const lines = sheetLines({ name: '', rows }, { limits }, stats, warnings);
-  return { format, lines, warnings, stats };
+  d ??= sniffDelimiter(text, format === 'tsv' ? '\t' : ',');
+  const stats: ParseStats = {};
+  const warnings: string[] = [];
+  const kept: Records[] = [];
+  const lines = rowsAsTable(records(text, d), format.toUpperCase(), limits, stats, warnings, kept);
+  return { format, lines, warnings, stats, ...(kept.length ? { records: kept } : {}) };
 }

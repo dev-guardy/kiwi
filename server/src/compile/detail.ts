@@ -263,7 +263,7 @@ async function relinked(
   const before = extractLinks(r.body.split('\n').filter(isDetailLine).join('\n'));
   const gone = new Set(before.map((l) => normName(l.target)).filter((n) => !own.has(n)));
   const had = await sql<{ target_text: string; target_norm: string; to_topic_id: string | null }[]>`
-    select target_text, target_norm, to_topic_id from links where from_article_id = ${r.id}`;
+    select target_text, target_norm, to_topic_id from links where from_article_id = ${r.id} and not named`;
   const kept = had.filter((l) => !gone.has(l.target_norm));
   const aliases = (
     await sql<{ name: string }[]>`select name from article_names where article_id = ${r.id} and kind = 'alias'`

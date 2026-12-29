@@ -1,19 +1,43 @@
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
-import { opensItem, opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
+import { opensItem } from '../segment/grammar.ts';
+import { opensWithParticle, wrapGlue } from '../segment/segmenter.ts';
+import { errorMessage } from '../util/log.ts';
+import { joinWrapped } from '../util/wrapped.ts';
 import { picturesIn } from './cell-pictures.ts';
 import { canvas, FigureSink, isBlank } from './figures.ts';
 import type { PdfLayout } from './layout.ts';
-import { type Box, collectPainted, FIGURE_CAPTION, figureRegions, picturesInCells } from './pdf-figures.ts';
+import { marginsOf, wrapped } from './margins.ts';
+import { alignedTables } from './pdf-aligned.ts';
+import { chartsIn } from './pdf-chart.ts';
+import { type Across, columnsOfPages, readDown } from './pdf-columns.ts';
+import { withoutCrowding } from './pdf-crowded.ts';
+import { printedOnce } from './pdf-doubled.ts';
+import {
+  type Box,
+  chunksOf,
+  collectPainted,
+  FIGURE_CAPTION,
+  figureRegions,
+  picturesInCells,
+  proseOf,
+} from './pdf-figures.ts';
 import { layoutDrawings, layoutTables, onPage, PICTURE_WORDS } from './pdf-layout.ts';
+import { withoutLineNumbers } from './pdf-numbered.ts';
+import { printedOutline } from './pdf-outline.ts';
+import { hungAtTheirFirstLine, withRaised } from './pdf-rows.ts';
 import { collectRulings, findTables, type Matrix, type PdfTable, type TextRun, tableCells } from './pdf-table.ts';
 import { PDF_OPENING } from './pdfjs.ts';
 import { isNumberWord, numbersWithoutTable } from './quality.ts';
-import { boxedLines, expandCells, oneThingEach, rowLine } from './table.ts';
-import { type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
+import { wingdingsText } from './symbols.ts';
+import { boxedLines, expandCells, oneThingEach, rowLine, rowLines, tableRows, titleInRow } from './table.ts';
+import { textSize, titleInBox } from './title-box.ts';
+import { damagedFile, type Line, markAt, type ParsedFile, ParseFailure, type ParseStats } from './types.ts';
 
 type Item = TextRun;
 
+/** Letters, not a date or a number alone. */
+const NAMED = /\p{L}{2}/u;
 /** A run with a letter or a digit in it: words, not a bullet or a rule. */
 const WORDED = /[\p{L}\p{N}]/u;
 
@@ -27,12 +51,22 @@ interface PageLine {
   right: number;
   /** A table row, already in "| a | b |" form. */
   table?: boolean;
+  /** For the first row of a table: how many columns it has. */
+  begins?: number;
   /** A picture at this height; `text` is its caption. Carried with `table` set so text rules leave it alone. */
   figure?: Line;
   /** The tallest glyph on the line, in page units: how large it is printed. */
   size?: number;
-  /** For a line in a column of a page set in columns: where the column's lines end. */
-  edge?: number;
+  /** For a line in a column of a page set in columns: which of them. */
+  flow?: number;
+  /** The face most of its letters are in, their share, and how large they are: a figure before them may be larger. */
+  font?: string;
+  share?: number;
+  set?: number;
+  /** A title set in a ruled box beside its number (table.ts, titleInRow). */
+  boxed?: boolean;
+  /** Words a ruled box was drawn round. */
+  framed?: boolean;
 }
 
 interface RawPage {
@@ -42,7 +76,8 @@ interface RawPage {
   items: Item[];
   tables: PdfTable[];
   /** Pictures cut from the page, with where they were. */
-  figures: Array<{ line: Line; box: Box }>;
+  /** `named`: the picture has its caption already, and none is looked for beside it. */
+  figures: Array<{ line: Line; box: Box; named?: { top: number } }>;
 }
 
 /** `m` applied first, then `outer`: a point of `m`'s space in `outer`'s. */
@@ -158,6 +193,7 @@ function cellText(
   room: number,
   byWords: boolean,
   standsAlone: (word: string) => boolean,
+  writes: (word: string) => boolean,
 ): string {
   let out = '';
   let prev: PageLine | undefined;
@@ -186,7 +222,7 @@ function cellText(
       } else {
         // Broken by words: inside a word only where the word was too long for a line of its own (a three-letter name in a column
         // two letters wide) and the next line does not open with a word the table writes on its own elsewhere
-        // ("육군특수전사령부" over "참모장"), or before a particle, which never stands alone.
+        // ("동해안연구사업단" over "참모장"), or before a particle, which never stands alone.
         const last = prev.text.split(/\s+/).pop() ?? '';
         const first = l.text.split(/\s+/)[0] ?? '';
         const tooLong = wordWidth(last + first, c.glyph) > room && !standsAlone(first);
@@ -200,9 +236,8 @@ function cellText(
               ? ' '
               : wrapGlue(out, l.text, prev.endsWithSpace);
       }
-      out += glue;
-    }
-    out += l.text;
+      out = joinWrapped(out, l.text, glue, writes);
+    } else out = l.text;
     prev = l;
   }
   return out.replace(/\s+/g, ' ').trim();
@@ -228,26 +263,44 @@ function wordsWritten(raw: RawPage[]): Set<string> {
  */
 export function tableLines(table: PdfTable, pageHeight: number, written: Set<string> = new Set()): PageLine[] {
   const layout = cellLayout(table, pageHeight);
-  const grid = expandCells(
-    tableCells(table, (runs, _left, right) => {
-      const c = layout.cells.get(runs)!;
-      // A word of two letters or more the table or the document writes on its own: a single letter standing alone says
-      // nothing (a label set a letter to a line leaves single letters everywhere).
-      return cellText(
-        c,
-        right,
-        layout.roomOf(c),
-        layout.byWords,
-        (w) => [...w].length >= 2 && (layout.words.has(w) || written.has(w)),
-      );
-    }),
-  );
+  const cells = tableCells(table, (runs, _left, right) => {
+    const c = layout.cells.get(runs)!;
+    // A word of two letters or more the table or the document writes on its own: a single letter standing alone says
+    // nothing (a label set a letter to a line leaves single letters everywhere).
+    return cellText(
+      c,
+      right,
+      // Without rulings nothing shows how much room a cell has: its lines are broken between words.
+      table.unruled ? 0 : layout.roomOf(c),
+      layout.byWords && !table.unruled,
+      (w) => !!table.unruled || ([...w].length >= 2 && (layout.words.has(w) || written.has(w))),
+      (w) => layout.words.has(w) || written.has(w),
+    );
+  });
+  const grid = expandCells(cells);
   const rel = 1 - table.top / pageHeight;
+  const said = (c: { paras: string[] }) => c.paras.join(' ').trim();
+  /** How the words of a cell are printed: a title in a box is known by its print, as one without. */
+  const printOf = (c: (typeof cells)[number][number]) => {
+    const runs = cells.flatMap((row, i) => row.flatMap((own, k) => (own === c ? table.rows[i]![k]!.runs : [])));
+    const words = runs.filter((r) => WORDED.test(r.str));
+    return words.length ? { size: Math.max(...words.map((r) => r.h)), ...faceOf(words) } : {};
+  };
+  const title = titleInRow(cells, said);
+  if (title) return [{ text: title.text, rel, endsWithSpace: false, right: 0, ...printOf(title.name), boxed: true }];
   if (oneThingEach(grid) && !grid.some((row) => row.some((c) => picturesIn(c).length)))
-    return boxedLines(grid).map((text) => ({ text, rel, endsWithSpace: false, right: 0 }));
-  return grid
-    .filter((row) => row.some((c) => c && c !== '〃'))
-    .map((row) => ({ text: rowLine(row), rel, endsWithSpace: false, right: 0, table: true }));
+    return boxedLines(grid).map((text) => {
+      const cell = cells.flat().find((c) => said(c) === text);
+      return { text, rel, endsWithSpace: false, right: 0, ...(cell && printOf(cell)), framed: true };
+    });
+  return tableRows(cells).map((row, i) => ({
+    text: rowLine(row),
+    rel,
+    endsWithSpace: false,
+    right: 0,
+    table: true,
+    ...(i === 0 ? { begins: grid[0]!.length } : {}),
+  }));
 }
 
 /** The glyph size that carries the most characters: the size of the body text. */
@@ -276,7 +329,7 @@ function buildLines(items: Item[], pageHeight: number): PageLine[] {
     else rows.push([it]);
   }
   const lines: PageLine[] = [];
-  for (const row of rows) {
+  for (const row of withRaised(hungAtTheirFirstLine(rows))) {
     row.sort((a, b) => a.x - b.x);
     let text = '';
     let prev: Item | undefined;
@@ -301,14 +354,37 @@ function buildLines(items: Item[], pageHeight: number): PageLine[] {
       left: first.x,
       right: last.x + last.w,
       // How large the line's words are printed: a bullet or a sign set larger than the words beside it ("•" at 12 pt before
-      // 10 pt text) does not make the line larger, or the line under it would read as the start of something else.
-      size: (row.some((it) => WORDED.test(it.str))
-        ? row.filter((it) => WORDED.test(it.str))
+      // 10 pt text) does not make the line larger, or the line under it would read as the start of something else. Nor does a
+      // mark hung beside it.
+      size: (row.some((it) => WORDED.test(it.str) && !it.hung)
+        ? row.filter((it) => WORDED.test(it.str) && !it.hung)
         : row.filter((it) => it.str.trim())
       ).reduce((m, it) => Math.max(m, it.h), 0),
+      ...faceOf(row),
     });
   }
   return lines;
+}
+
+/** The lines of a page by height, each with the stretches of text it covers: words closer together than a wide gap are one. */
+function spansByLine(items: Item[]): Array<{ y: number; items: Item[]; spans: Array<[number, number]> }> {
+  const rows: Array<{ y: number; items: Item[]; spans: Array<[number, number]> }> = [];
+  for (const it of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const row = rows[rows.length - 1];
+    const ref = row?.items[0];
+    if (row && ref && Math.abs(ref.y - it.y) <= Math.max(2, Math.min(ref.h, it.h) * 0.5)) row.items.push(it);
+    else rows.push({ y: it.y, items: [it], spans: [] });
+  }
+  for (const row of rows) {
+    let prev: Item | undefined;
+    for (const it of row.items.filter((x) => x.str.trim()).sort((a, b) => a.x - b.x)) {
+      const last = row.spans[row.spans.length - 1];
+      if (last && prev && it.x - last[1] <= Math.max(prev.h, it.h, 1) * 1.5) last[1] = Math.max(last[1], it.x + it.w);
+      else row.spans.push([it.x, it.x + it.w]);
+      prev = it;
+    }
+  }
+  return rows;
 }
 
 /** Empty vertical bands of a page, as [start, end] fractions of the page width. */
@@ -337,6 +413,64 @@ function gutters(page: RawPage): Array<[number, number]> {
   return out;
 }
 
+/** The name of a face a page is printed in, without the mark of its subset ("ABCDEF+"), once the page has been read. */
+function faceName(page: { commonObjs: { has(id: string): boolean; get(id: string): unknown } }, id?: string) {
+  const face = id && page.commonObjs.has(id) ? (page.commonObjs.get(id) as { name?: string } | null) : undefined;
+  return face?.name?.replace(/^[A-Z]{6}\+/, '');
+}
+
+/** The face most letters of a line are in, their share and their size: its figures and marks are often in another. */
+function faceOf(row: readonly Item[]): Pick<PageLine, 'font' | 'share' | 'set'> {
+  const letters = new Map<string, { n: number; size: number }>();
+  let all = 0;
+  for (const it of row) {
+    const n = it.str.match(/\p{L}/gu)?.length ?? 0;
+    all += n;
+    const of = letters.get(it.font ?? '');
+    if (n) letters.set(it.font ?? '', { n: (of?.n ?? 0) + n, size: Math.max(of?.size ?? 0, it.h) });
+  }
+  const [most] = [...letters].sort((a, b) => b[1].n - a[1].n);
+  return most ? { ...(most[0] ? { font: most[0] } : {}), share: most[1].n / all, set: most[1].size } : {};
+}
+
+/** How far from where one page of a sheet ends, of the sheet's width, the empty band between two pages may stand. */
+const NEAR_CUT = 0.035;
+
+/** Whether a sheet's lines run across the places where one page would end and the next begin: more than the odd dot leader. */
+function setAcross(page: RawPage, boundaries: number[]): boolean {
+  const near = NEAR_CUT * page.width;
+  const lines = spansByLine(page.items).filter((r) => r.spans.length);
+  const over = lines.filter((r) =>
+    r.spans.some(([a, b]) => boundaries.some((at) => a < at * page.width - near && b > at * page.width + near)),
+  ).length;
+  return over >= 3 && over >= lines.length / 10;
+}
+
+/** The lines of a page of text take up this share of its width at least, most of them; a table's cells do not. */
+const PAGE_OF_TEXT = 0.35;
+
+/**
+ * Whether what stands on both sides of the empty bands is the rows of one table printed without rules, "사과 1상자" beside
+ * "32,000원": nearly every line of the side with fewest stands level with one on the other sides, and those of one side
+ * at least are far shorter than the lines of a page. Read as pages side by side, each name lost its value.
+ */
+function rowsAcross(page: RawPage, boundaries: number[]): boolean {
+  const edges = [0, ...boundaries, 1].map((b) => b * page.width);
+  const lines = spansByLine(page.items).filter((r) => r.spans.length);
+  const parts = edges.slice(1).map((end, k) =>
+    lines.flatMap((r, row) => {
+      const own = r.spans.filter(([a, b]) => (a + b) / 2 >= edges[k]! && (a + b) / 2 < end);
+      if (!own.length) return [];
+      return [{ row, width: (own.at(-1)![1] - own[0]![0]) / (end - edges[k]!) }];
+    }),
+  );
+  if (parts.some((p) => !p.length)) return false;
+  const few = parts.reduce((a, b) => (b.length < a.length ? b : a));
+  const level = few.filter((l) => parts.every((p) => p === few || p.some((o) => o.row === l.row))).length;
+  const middle = (p: Array<{ width: number }>) => p.map((l) => l.width).sort((a, b) => a - b)[p.length >> 1]!;
+  return level >= few.length * 0.8 && parts.some((p) => middle(p) < PAGE_OF_TEXT);
+}
+
 /**
  * How many pages of text are printed side by side on each sheet.
  *
@@ -345,24 +479,30 @@ function gutters(page: RawPage): Array<[number, number]> {
  * whole file, so it is decided once from all sheets: a file is N-up when most
  * sheets have an empty band at every k/N of the width. Deciding per sheet would be
  * fooled by tables (whose columns also leave empty bands) and by sheets where a
- * dot leader or a centred page number happens to cross a boundary.
+ * dot leader or a centred page number happens to cross a boundary. What is told per
+ * sheet is one that is no such sheet: a cover, a wide table's page or an appendix set
+ * across the whole width among the others is one page. Where more than one sheet in
+ * four is, the file is slides, many of which have two charts side by side.
  */
 function detectColumns(pages: RawPage[]): { n: number; cuts: (page: RawPage) => number[] } {
   const withText = pages.filter((p) => p.items.filter((i) => i.str.trim()).length >= 12);
   const none = { n: 1, cuts: () => [] as number[] };
   if (withText.length === 0) return none;
-  const landscape = withText.filter((p) => p.width > p.height * 1.15).length / withText.length >= 0.6;
-  const near = (g: [number, number], at: number) => g[0] - 0.035 <= at && at <= g[1] + 0.035;
-  for (const n of landscape ? [3, 2] : [2]) {
+  // Half of an upright sheet is no page, three times as high as it is wide: what stands side by side on it is columns.
+  if (withText.filter((p) => p.width > p.height * 1.15).length / withText.length < 0.6) return none;
+  const near = (g: [number, number], at: number) => g[0] - NEAR_CUT <= at && at <= g[1] + NEAR_CUT;
+  for (const n of [3, 2]) {
     const boundaries = Array.from({ length: n - 1 }, (_, k) => (k + 1) / n);
     const votes = withText.filter((p) => {
       const gs = gutters(p);
-      return boundaries.every((b) => gs.some((g) => near(g, b)));
+      return boundaries.every((b) => gs.some((g) => near(g, b))) && !rowsAcross(p, boundaries);
     }).length;
-    if (votes / withText.length >= (landscape ? 0.5 : 0.75)) {
+    if (votes / withText.length >= 0.5) {
+      if (withText.filter((p) => setAcross(p, boundaries)).length > withText.length / 4) continue;
       return {
         n,
         cuts: (page) => {
+          if (setAcross(page, boundaries)) return [];
           const gs = gutters(page);
           return boundaries.map((b) => {
             const g = gs.find((x) => near(x, b));
@@ -384,6 +524,61 @@ interface Block {
   column: boolean;
 }
 
+/** Where a page's two columns stand, as shares of its width: where each starts, and the middle of the space between them. */
+interface Columns {
+  left: number;
+  right: number;
+  cut: number;
+  /** Where the lines of each start: at the column's edge, or in from it (an item, what goes on under one). */
+  starts: { left: number[]; right: number[] };
+}
+/** The columns a book is set in, on the pages of one side of it. */
+interface Grid extends Columns {
+  /** Which pages: those of even index, those of odd index. */
+  side: 0 | 1;
+}
+/** Columns of one book start this near one another from page to page. */
+const ON_GRID = 0.012;
+/** A line starts where others of its column do when it starts this near to them. */
+const AT_START = 0.004;
+/** Pages set to one grid, for the grid to be the document's; and pages a line's start is seen on, to be one of the column's. */
+const GRID_PAGES = 3;
+/** How far in from its column's edge a line may start: an item under an item under an item. */
+const INDENT = 0.1;
+
+/**
+ * The grid each side of a document is set to: an open book has one for its left pages and one for its right.
+ *
+ * Most lines of a page may start in from the column's edge (a page of numbered items), so the pages of one side are
+ * taken together: the columns most of them have, and every place lines start in from there on several pages.
+ */
+function gridsOf(pages: ReadonlyArray<readonly Columns[]>): Grid[] {
+  const out: Grid[] = [];
+  for (const side of [0, 1] as const) {
+    const seen = pages.flatMap((columns, i) => (i % 2 === side ? columns.map((c) => ({ ...c, page: i })) : []));
+    const same = (a: Columns) =>
+      seen.filter((o) => Math.abs(o.left - a.left) <= AT_START && Math.abs(o.right - a.right) <= AT_START);
+    const most = seen.map((c) => ({ c, n: new Set(same(c).map((o) => o.page)).size })).sort((a, b) => b.n - a.n)[0];
+    if (!most || most.n < GRID_PAGES) continue;
+    const { left, right, cut } = most.c;
+    const among = seen.filter((o) => Math.abs(o.cut - cut) <= 0.05);
+    const starts = (of: 'left' | 'right', edge: number) => {
+      const at = among.flatMap((o) =>
+        o.starts[of].filter((x) => x >= edge - ON_GRID && x <= edge + INDENT).map((x) => ({ x, page: o.page })),
+      );
+      const kept: number[] = [];
+      for (const { x } of at) {
+        if (kept.some((k) => Math.abs(k - x) <= AT_START)) continue;
+        if (new Set(at.filter((o) => Math.abs(o.x - x) <= AT_START).map((o) => o.page)).size >= GRID_PAGES)
+          kept.push(x);
+      }
+      return kept;
+    };
+    out.push({ left, right, cut, side, starts: { left: starts('left', left), right: starts('right', right) } });
+  }
+  return out;
+}
+
 /**
  * The order to read a page in.
  *
@@ -403,15 +598,23 @@ interface Block {
  * band, and tables or pictures that do, end the stretch; above and below it the page is read across as before. A stretch that has
  * the shape of columns but where one side is numbers without labels may be one table read
  * across or a column beside a table: it is read across, and reported (pages_order_uncertain).
+ *
+ * That judges a page by itself, and leaves out what a page alone cannot tell: two columns of short items, three lines
+ * on each side under a picture. In a book set in two columns throughout, `grid` is where they stand (gridsOf), and lines
+ * that start there are read down them, however few. Read across, "하루에 두 번" of the one ran on into the other.
  */
-function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
-  const whole = (): { blocks: Block[]; uncertain: boolean } => ({
+function readingBlocks(page: RawPage, grid?: Grid): { blocks: Block[]; uncertain: boolean; grids: Columns[] } {
+  const whole = (): { blocks: Block[]; uncertain: boolean; grids: Columns[] } => ({
     blocks: [{ items: page.items, tables: page.tables, figures: page.figures, column: false }],
     uncertain: false,
+    grids: [],
   });
   const W = page.width;
   // A table's rows are lines of the page: a page of statements side by side holds little text outside its tables.
-  if (page.items.filter((it) => it.str.trim()).length + page.tables.reduce((n, t) => n + t.rows.length, 0) < 12)
+  if (
+    !grid &&
+    page.items.filter((it) => it.str.trim()).length + page.tables.reduce((n, t) => n + t.rows.length, 0) < 12
+  )
     return whole();
 
   // Lines by height, each with the stretches of text it covers.
@@ -422,22 +625,7 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
     table?: PdfTable;
     figure?: RawPage['figures'][number];
   }
-  const rows: Row[] = [];
-  for (const it of [...page.items].sort((a, b) => b.y - a.y || a.x - b.x)) {
-    const row = rows[rows.length - 1];
-    const ref = row?.items[0];
-    if (row && ref && Math.abs(ref.y - it.y) <= Math.max(2, Math.min(ref.h, it.h) * 0.5)) row.items.push(it);
-    else rows.push({ y: it.y, items: [it], spans: [] });
-  }
-  for (const row of rows) {
-    let prev: Item | undefined;
-    for (const it of row.items.filter((x) => x.str.trim()).sort((a, b) => a.x - b.x)) {
-      const last = row.spans[row.spans.length - 1];
-      if (last && prev && it.x - last[1] <= Math.max(prev.h, it.h, 1) * 1.5) last[1] = Math.max(last[1], it.x + it.w);
-      else row.spans.push([it.x, it.x + it.w]);
-      prev = it;
-    }
-  }
+  const rows: Row[] = spansByLine(page.items);
   const text = rows.filter((r) => r.spans.length);
 
   // The band crossed by the fewest lines, between 30% and 70% of the width; the middle of the widest such band.
@@ -449,7 +637,7 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
     return text.filter((r) => r.spans.some(([a, b]) => a < x && b > x)).length;
   });
   const best = Math.min(...counts);
-  if (best > text.length * 0.6) return whole();
+  if (best > text.length * 0.6 && !grid) return whole();
   // Among the bands crossed by the fewest lines, those no table is drawn across, where there are any: a page whose
   // figures stand in tables side by side has little text to place the band by, and a cut through a table splits it.
   const tableAt = (k: number) =>
@@ -466,7 +654,7 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
       start = -1;
     }
   }
-  const cut = ((run[0] + run[1] + 1) / 2 / BINS) * W;
+  const cut = grid ? grid.cut * W : ((run[0] + run[1] + 1) / 2 / BINS) * W;
 
   const crosses = (r: Row) =>
     r.table
@@ -513,8 +701,32 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
       });
     return [half(true), half(false)] as const;
   };
+  /** Whether the lines of a side are lines of the book's column: they start where its lines do. */
+  const ofColumn = (side: Array<{ start: number }>, starts: number[], share: number) =>
+    side.length > 0 &&
+    side.filter((l) => starts.some((x) => Math.abs(l.start - x) <= AT_START)).length >= side.length * share;
+  /** Where most lines of a side start. */
+  const startOf = (side: Array<{ start: number }>): number => {
+    const near = (at: number) => side.filter((o) => Math.abs(o.start - at) <= 0.004).length;
+    return side.map((l) => l.start).sort((a, b) => near(b) - near(a))[0] ?? 0;
+  };
+  // Text, or rows that start with their label: read down. Numbers without labels: perhaps one table read across.
+  const kind = (side: Array<{ words: string[] }>) => {
+    const numeric = side.filter((l) => numbersWithoutTable(l.words.join(' '))).length / side.length;
+    const labelled = side.filter((l) => l.words[0] && !isNumberWord(l.words[0])).length / side.length;
+    return numeric < 0.5 ? 'text' : labelled >= 0.5 ? 'labelled' : 'numbers';
+  };
+  const grids: Columns[] = [];
   const verdict = (stretch: Row[]): 'columns' | 'across' | 'uncertain' => {
     const [left, right] = sides(stretch);
+    // Under a formula set in the middle of its column a line may start anywhere: half of the left column's, more of the right's.
+    if (
+      grid &&
+      ofColumn(left, grid.starts.left, 0.5) &&
+      ofColumn(right, grid.starts.right, 0.6) &&
+      kind(right) !== 'numbers'
+    )
+      return 'columns';
     if (
       left.length < 5 ||
       right.length < 5 ||
@@ -534,13 +746,15 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
       const text = widths[0] < widths[1] ? right : left;
       if (few < 10 || paired >= few * 0.8 || Math.max(...widths) < 0.35 || edge(text) < 0.85) return 'across';
     }
-    // Text, or rows that start with their label: read down. Numbers without labels: perhaps one table read across.
-    const kind = (side: Array<{ words: string[] }>) => {
-      const numeric = side.filter((l) => numbersWithoutTable(l.words.join(' '))).length / side.length;
-      const labelled = side.filter((l) => l.words[0] && !isNumberWord(l.words[0])).length / side.length;
-      return numeric < 0.5 ? 'text' : labelled >= 0.5 ? 'labelled' : 'numbers';
-    };
-    return kind(left) !== 'numbers' && kind(right) !== 'numbers' ? 'columns' : 'uncertain';
+    if (kind(left) === 'numbers' || kind(right) === 'numbers') return 'uncertain';
+    if (narrow >= 0.25)
+      grids.push({
+        left: startOf(left),
+        right: startOf(right),
+        cut: cut / W,
+        starts: { left: left.map((l) => l.start), right: right.map((l) => l.start) },
+      });
+    return 'columns';
   };
 
   const blocks: Block[] = [];
@@ -617,7 +831,58 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
   }
   if (flow) blocks.push(flow);
   if (!blocks.some((b) => b.column)) return { ...whole(), uncertain };
-  return { blocks, uncertain };
+  return { blocks, uncertain, grids };
+}
+
+/** The order to read a page set in three columns or more in (pdf-columns.ts), its tables and pictures where they stand. */
+function readingColumns(page: RawPage, cols: readonly number[]): ReturnType<typeof readingBlocks> {
+  type Row = Across & { y: number; items: Item[]; table?: PdfTable; figure?: RawPage['figures'][number] };
+  const rows: Row[] = [
+    ...spansByLine(page.items).map((r) => ({
+      y: r.y,
+      items: r.items,
+      spans: r.items.filter((it) => it.str.trim()).map((it) => [it.x, it.x + it.w] as const),
+    })),
+    ...page.tables.map((t) => ({ y: t.top, items: [], spans: [[t.left, t.right] as const], table: t })),
+    ...page.figures.map((f) => ({ y: f.box.y2, items: [], spans: [[f.box.x1, f.box.x2] as const], figure: f })),
+  ]
+    .filter((r) => r.spans.length)
+    .sort((a, b) => b.y - a.y);
+  const blocks = readDown(rows, cols, page.width).map(({ rows: own, from, to, column }): Block => {
+    const inside = (a: number, b: number) => (a + b) / 2 >= from && (a + b) / 2 < to;
+    return {
+      items: own.flatMap((r) => r.items.filter((it) => inside(it.x, it.x + it.w))),
+      tables: own.flatMap((r) => (r.table && inside(r.table.left, r.table.right) ? [r.table] : [])),
+      figures: own.flatMap((r) => (r.figure && inside(r.figure.box.x1, r.figure.box.x2) ? [r.figure] : [])),
+      column,
+    };
+  });
+  return { blocks, uncertain: false, grids: [] };
+}
+
+/**
+ * The order to read a page of a book in two columns in: as the page alone told it, or, where lines of it start as
+ * those of the book's second column do and were read across, down the book's columns.
+ */
+function onGrid(page: RawPage, idx: number, alone: ReturnType<typeof readingBlocks>, grids: readonly Grid[]) {
+  // The lines read across that a grid would part: something starts where its second column's lines do, with nothing over
+  // the space between the columns.
+  const across = alone.blocks.filter((b) => !b.column).flatMap((b) => spansByLine(b.items));
+  const parted = (g: Grid) =>
+    across.filter(
+      ({ spans }) =>
+        spans.some(([a]) => g.starts.right.some((x) => Math.abs(a / page.width - x) <= AT_START)) &&
+        !spans.some(([a, b]) => a < g.cut * page.width && b > g.cut * page.width),
+    ).length;
+  // The grid of the page's own side, unless the other's parts far more: a page left out turns the sides round.
+  const [best] = grids
+    .map((g) => ({ g, n: parted(g) }))
+    .sort((a, b) => b.n * (b.g.side === idx % 2 ? 2 : 1) - a.n * (a.g.side === idx % 2 ? 2 : 1));
+  if (!best?.n) return alone;
+  // A page with columns of its own, elsewhere, is as it is.
+  if (alone.grids.some((g) => Math.abs(g.right - best.g.right) > INDENT)) return alone;
+  const read = readingBlocks(page, best.g);
+  return read.blocks.some((b) => b.column) ? { ...read, uncertain: read.uncertain && alone.uncertain } : alone;
 }
 
 /**
@@ -625,24 +890,174 @@ function readingBlocks(page: RawPage): { blocks: Block[]; uncertain: boolean } {
  * alone in the header or footer band ("16", "- 16 -", "16 / 120"), kept only where the
  * next or the previous page has a number at the same distance from its own place in the
  * file. A number no neighbour agrees with may be anything (a figure number, a date) and
- * is left out.
+ * is left out. "2-14" is the fourteenth page of part 2 where the page beside it is "2-13" or "2-15".
  */
 function printedNumbers(columns: Array<{ page: number; lines: PageLine[] }>, pages: number): Array<string | null> {
   const ALONE = /^[-–—\s]*(\d{1,4})(?:\s*[-–—/]\s*\d{1,4})?[-–—\s]*$/;
+  const PAGE_OF_PART = /^[-–—\s]*(\d{1,3})\s*[-–—]\s*(\d{1,4})[-–—\s]*$/;
   const printed = new Map<number, number>();
+  const inPart = new Map<number, readonly [part: number, page: number]>();
   for (const { page, lines } of columns) {
     const text = lines.filter((l) => !l.table && !l.figure);
     const band = text.filter((l) => l.rel <= 0.09 || l.rel >= 0.91);
     const numbers = band.map((l) => ALONE.exec(l.text)?.[1]).filter((n): n is string => !!n);
     if (numbers.length === 1) printed.set(page, Number(numbers[0]));
+    const [pair, ...more] = band.map((l) => PAGE_OF_PART.exec(l.text)).filter((m) => m !== null);
+    if (pair && !more.length) inPart.set(page, [Number(pair[1]), Number(pair[2])]);
   }
+  const goesOn = (p: number, by: 1 | -1) => {
+    const [here, there] = [inPart.get(p), inPart.get(p + by)];
+    return !!here && !!there && here[0] === there[0] && there[1] === here[1] + by;
+  };
   const offset = (p: number) => (printed.has(p) ? printed.get(p)! - p : undefined);
   const out: Array<string | null> = [];
   for (let p = 1; p <= pages; p++) {
+    if (goesOn(p, 1) || goesOn(p, -1)) {
+      out.push(inPart.get(p)!.join('-'));
+      continue;
+    }
     const d = offset(p);
     out.push(d !== undefined && (offset(p - 1) === d || offset(p + 1) === d) ? String(printed.get(p)) : null);
   }
   return out;
+}
+
+/** Pages of one side that carry the name of their chapter, at the least, and their share of those between the first and the last. */
+const HEADED_PAGES = 4;
+const HEADED_SHARE = 0.6;
+/** As many where another chapter's name is known to be printed at that place: a chapter may be short. */
+const HEADED_AGAIN = 2;
+/** Pages of the side without the head (a picture over the whole page) between two with it, at the most. */
+const HEADED_GAP = 3;
+/** A line keeps its place from page to page within this share of the page's height. */
+const SAME_PLACE = 0.012;
+/** A head on more of its side's pages than this names the document, not a part of it. */
+const HEADED_ALL = 0.6;
+/** The pages a document's title stands on: its cover, and the title page after it. */
+const COVER_PAGES = 5;
+/** How far down the page the top band goes, where the name of a part is printed. */
+const TOP_BAND = 0.09;
+/** As far as a head or a foot stands into the page, in a book with deep margins. */
+const DEEP_BAND = 0.16;
+/** A number at either end of a line: a page's own beside the name of its chapter. */
+const BESIDE_NUMBER = /^\d{1,4}(?=\s+\D)|(?<=\D\s+)\d{1,4}$/g;
+
+/** Where a page's text begins and ends, as shares of its height: what stands outside may be its head or its foot. */
+interface EdgeBands {
+  top: number;
+  foot: number;
+}
+
+/**
+ * The bands heads and feet are looked for in. A book with deep margins sets them further in than most: where the first or
+ * the last line of page after page keeps one place, the band goes as far as that.
+ */
+function edgeBands(columns: ReadonlyArray<{ lines: PageLine[] }>): EdgeBands {
+  const most = (rels: number[]): number | undefined => {
+    const near = (rel: number) => rels.filter((r) => Math.abs(r - rel) <= SAME_PLACE).length;
+    const best = rels.map((rel) => ({ rel, n: near(rel) })).sort((a, b) => b.n - a.n)[0];
+    return best && best.n >= Math.max(HEADED_PAGES, columns.length * 0.4) ? best.rel : undefined;
+  };
+  const rels = columns
+    .map((c) => c.lines.filter((l) => !l.table && !l.figure).map((l) => l.rel))
+    .filter((r) => r.length);
+  const head = most(rels.map((r) => Math.min(...r)).filter((rel) => rel <= DEEP_BAND));
+  const foot = most(rels.map((r) => Math.max(...r)).filter((rel) => rel >= 1 - DEEP_BAND));
+  return {
+    top: Math.max(TOP_BAND, (head ?? 0) + SAME_PLACE),
+    foot: Math.min(1 - TOP_BAND, (foot ?? 1) - SAME_PLACE),
+  };
+}
+
+/**
+ * The heads that a book prints over the pages of one chapter: on too few of all its pages to count as running, but at one
+ * place on page after page. Left in, "둘레 3킬로미" ran on over the page into the head before "터 이상".
+ *
+ * They leave the text, and are not lost: `over` is the part each page says it belongs to. A report on five companies
+ * prints each one's name over its pages and nowhere in its statements.
+ */
+function chapterHeads(
+  columns: ReadonlyArray<{ page: number; lines: PageLine[] }>,
+  band: EdgeBands,
+): { is: (l: PageLine, page: number) => boolean; over: Map<number, string> } {
+  const letters = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '');
+  // What the first pages print large is the document's own title: over the pages of one side of a book, and of no part.
+  const body = bodySize(columns.flatMap((c) => c.lines));
+  const cover = new Set(
+    columns
+      .filter((c) => c.page <= COVER_PAGES)
+      .flatMap((c) => c.lines.filter((l) => l.size && l.size >= body * 1.5).map((l) => letters(l.text))),
+  );
+  const titled = (name: string) => {
+    const [first = '', rest = ''] = name.split(/(?<=\p{Script=Hangul})\s+(?!\p{Script=Hangul})(.*)/su);
+    return cover.has(letters(name)) || cover.has(letters(first)) || (!!rest && cover.has(letters(rest)));
+  };
+  const nearEdge = (l: PageLine) => l.rel <= band.top || l.rel >= band.foot;
+  // The number of the page beside the name of its chapter ("8  Ⅰ. 등대의 구조"): another on each page, and no part of the name.
+  const ahead = new Map<number, number>();
+  for (const { page, lines } of columns)
+    for (const l of lines)
+      if (!l.table && nearEdge(l))
+        for (const n of l.text.match(BESIDE_NUMBER) ?? [])
+          ahead.set(Number(n) - page, (ahead.get(Number(n) - page) ?? 0) + 1);
+  const [counted] = [...ahead].sort((a, b) => b[1] - a[1]);
+  const keyOf = (l: PageLine, page: number) => {
+    const text = l.text.replace(/\s+/g, ' ').trim();
+    if (!counted || counted[1] < HEADED_PAGES) return text;
+    return text.replace(BESIDE_NUMBER, (n) => (Number(n) - page === counted[0] ? '' : n)).trim();
+  };
+  type Seen = { page: number; rel: number };
+  const by = new Map<string, Seen[]>();
+  const pagesOf: [Set<number>, Set<number>] = [new Set(), new Set()];
+  for (const { page, lines } of columns) {
+    pagesOf[(page % 2) as 0 | 1].add(page);
+    for (const l of lines) {
+      if (l.table || l.figure || !nearEdge(l) || !WORDED.test(l.text)) continue;
+      const key = `${page % 2} ${keyOf(l, page)}`;
+      const list = by.get(key) ?? [];
+      if (list.at(-1)?.page !== page) list.push({ page, rel: l.rel });
+      by.set(key, list);
+    }
+  }
+  /** The pages of a run: one after another on their side, but for a few without the head, at one place. */
+  const runs = (list: Seen[]): Seen[][] => {
+    const out: Seen[][] = [];
+    for (const at of list) {
+      const run = out.at(-1);
+      if (run && at.page - run.at(-1)!.page <= HEADED_GAP * 2 && Math.abs(at.rel - run[0]!.rel) <= SAME_PLACE)
+        run.push(at);
+      else out.push([at]);
+    }
+    return out.filter((run) => run.length >= ((run.at(-1)!.page - run[0]!.page) / 2 + 1) * HEADED_SHARE);
+  };
+  const found = [...by].flatMap(([key, list]) => runs(list).map((run) => ({ key, run })));
+  const long = found.filter((f) => f.run.length >= HEADED_PAGES);
+  const known = (f: (typeof found)[number]) =>
+    f.run.length >= HEADED_AGAIN &&
+    long.some((o) => o.key !== f.key && Math.abs(o.run[0]!.rel - f.run[0]!.rel) <= SAME_PLACE);
+  const heads = new Set<string>();
+  const over = new Map<number, string>();
+  for (const f of found) {
+    if (f.run.length < HEADED_PAGES && !known(f)) continue;
+    const name = f.key.slice(2);
+    const ofAll = by.get(f.key)!.length > pagesOf[Number(f.key[0]) as 0 | 1].size * HEADED_ALL;
+    for (const { page, rel } of f.run) {
+      heads.add(`${page} ${f.key}`);
+      if (!ofAll && rel <= band.top && NAMED.test(name) && !titled(name) && !over.has(page)) over.set(page, name);
+    }
+  }
+  // A page without its head, between two pages of one part, is of that part. The page a part opens with carries no head
+  // either: the one between the last page of a part and the first headed page of the next; two, where every page is headed.
+  const headed = [...over].sort((a, b) => a[0] - b[0]);
+  for (const [i, [page, name]] of headed.entries()) {
+    const next = headed[i + 1];
+    if (!next) continue;
+    const gap = next[0] - page - 1;
+    const eachPage = over.get(page - 1) === name && over.get(next[0] + 1) === next[1];
+    if (next[1] === name ? gap < HEADED_GAP * 2 : gap === 1 || (gap === 2 && eachPage))
+      for (let p = page + 1; p < next[0]; p++) over.set(p, next[1]);
+  }
+  return { is: (l, page) => heads.has(`${page} ${page % 2} ${keyOf(l, page)}`), over };
 }
 
 /** A period a table is headed by: "2024", "2026F", "1Q26", "4Q25E", "FY24". */
@@ -718,8 +1133,7 @@ export function tablesUnderPeriods(lines: Line[]): Line[] {
         rows.push(row.flatMap((g) => [g.label, ...g.cells]));
       }
       if (rows.length >= 2) {
-        for (const cells of [head.flatMap((g) => [g.label, ...g.cells]), ...rows])
-          out.push({ text: rowLine(cells), page: l.page, table: true });
+        out.push(...rowLines([head.flatMap((g) => [g.label, ...g.cells]), ...rows].map(rowLine), l.page));
         i = j;
         continue;
       }
@@ -775,7 +1189,38 @@ export function garbledText(text: string): boolean {
     total++;
     if (misread(ch)) bad++;
   }
-  return total >= 20 && bad / total >= 0.3;
+  return (total >= 20 && bad / total >= 0.3) || movedAlong(text);
+}
+
+/** The letters English, and every language near it, is mostly written with. */
+const COMMON_LETTER = /[etaoinsr]/i;
+/**
+ * Latin text whose letters all stand the same distance from the ones printed ("5IF GPOU" for "The font", "7KH" for
+ * "The"): a font without a map gives the numbers of its glyphs, and those follow the alphabet from wherever the font
+ * starts it. It reads as letters, so only what the letters are tells: common ones once moved back, and few as they stand.
+ */
+function movedAlong(text: string): boolean {
+  const codes = [...text].map((c) => c.charCodeAt(0)).filter((c) => c > 0x20 && c < 0x7f);
+  const common = (by: number): { letters: number; small: number; share: number } => {
+    let letters = 0;
+    let small = 0;
+    let hits = 0;
+    for (const c of codes) {
+      const ch = String.fromCharCode(c + by);
+      if (!/[a-z]/i.test(ch)) continue;
+      letters++;
+      if (ch >= 'a') small++;
+      if (COMMON_LETTER.test(ch)) hits++;
+    }
+    return { letters, small, share: letters ? hits / letters : 0 };
+  };
+  const asIs = common(0);
+  if (codes.length < 60 || codes.length < 0.7 * characters(text) || asIs.share > 0.4) return false;
+  for (let by = 26; by <= 34; by++) {
+    const moved = common(by);
+    if (moved.letters >= 0.7 * codes.length && moved.small >= 0.7 * moved.letters && moved.share >= 0.55) return true;
+  }
+  return false;
 }
 
 /** The characters of a page's text, without spaces: what is weighed when some of it is garbage. */
@@ -802,6 +1247,8 @@ export function garbledFonts(items: Array<{ str: string; font: string }>): { fon
 /** The share of a page's characters in garbled fonts above which the page is read from its picture: what is lost would be missed. */
 export const GARBLED_FONT_SHARE = 0.1;
 
+/** How much of what is written inside a drawing is kept with it: every name on a map of sixty companies. */
+const DRAWN_WORDS = 2000;
 /** A page with no text at all but this many curved paths has its text drawn as outlines. */
 const OUTLINED_PATHS = 200;
 
@@ -814,6 +1261,8 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   const task = pdfjs.getDocument({
     data: new Uint8Array(data),
     ...PDF_OPENING,
+    // The names of its faces: a heading may be told from the text by nothing else (pdf-outline.ts).
+    fontExtraProperties: true,
   });
   let doc: Awaited<typeof task.promise>;
   try {
@@ -821,6 +1270,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   } catch (e) {
     if ((e as { name?: string }).name === 'PasswordException')
       throw new ParseFailure('encrypted', 'password', words.parse.pdfEncrypted);
+    if ((e as { name?: string }).name === 'InvalidPDFException') throw damagedFile(errorMessage(e));
     throw e;
   }
   const stats: ParseStats = {};
@@ -832,6 +1282,8 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   let tableErrors = 0;
   let figureErrors = 0;
   let layoutTablesFound = 0;
+  /** The size the text is printed in, as the last page with text to tell it by has it. */
+  let printedAt = 0;
   const readPages = Math.min(doc.numPages, config.parse.maxPdfPages);
   for (let p = 1; p <= readPages; p++) {
     const page = await doc.getPage(p);
@@ -843,38 +1295,45 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       ? along([1, 0, 0, -1, 0, viewport.height], viewport.transform as Matrix)
       : undefined;
     const content = await page.getTextContent();
-    const texts = content.items.flatMap((it) => ('str' in it && it.str ? [it] : []));
+    // What is painted on the page. Read first, since only then are the names of its faces known.
+    let ops: Awaited<ReturnType<typeof page.getOperatorList>> | undefined;
+    try {
+      ops = await page.getOperatorList();
+    } catch {
+      // The text is there without it; its tables and pictures are not (below).
+    }
+    const texts = content.items.flatMap((it) =>
+      'str' in it && it.str ? [{ ...it, str: wingdingsText(it.str, faceName(page, it.fontName)) }] : [],
+    );
     // Text that is garbage is no text: a font that gave it is dropped, and a page that loses much to that is read from its picture instead.
     const garbled = garbledFonts(texts.map((it) => ({ str: it.str, font: it.fontName })));
     let unreadable = garbled.unreadable;
-    const items: Item[] = [];
-    // Words drawn twice in the same place (a heading printed again over itself, a page drawn over its template) are
-    // read once: read twice they come out letter by letter in turn ("목목 차차").
-    const drawn = new Set<string>();
+    const drawn: Item[] = [];
     for (const it of unreadable ? [] : texts) {
       if (garbled.fonts.has(it.fontName)) continue;
       const t = upright ? along(upright, it.transform as Matrix) : (it.transform as number[]);
-      const item = {
+      drawn.push({
         str: it.str,
         x: t[4] ?? 0,
         y: t[5] ?? 0,
         w: it.width ?? 0,
         h: (upright ? Math.hypot(t[2] ?? 0, t[3] ?? 0) : it.height) || Math.abs(t[3] ?? 0) || 10,
-      };
-      const at = `${item.str}\u0000${Math.round(item.x * 2)}\u0000${Math.round(item.y * 2)}\u0000${Math.round(item.h)}`;
-      if (drawn.has(at)) continue;
-      drawn.add(at);
-      items.push(item);
+        font: it.fontName,
+      });
     }
+    // Words drawn twice in one place (a heading printed again over itself to look bold, a page drawn over its template)
+    // are read once: read twice they come out letter by letter in turn ("목목 차차").
+    const items = printedOnce(drawn);
     // Tables are found from the lines drawn on the page; their text leaves the normal flow.
     let tables: PdfTable[] = [];
     const inTable = new Set<Item>();
     // Lines that cross like a table's but are a chart's grid or a plotted line: pictures, not tables.
     const charts: Box[] = [];
     const OPS = pdfjs.OPS as unknown as Record<string, number>;
-    let ops: Awaited<ReturnType<typeof page.getOperatorList>> | undefined;
     try {
-      ops = await page.getOperatorList();
+      if (!ops) throw new Error('nothing painted could be read');
+      const faces = new Map(items.map((it) => [it.font, faceName(page, it.font)]));
+      for (const it of items) it.font = faces.get(it.font);
       if (!unreadable)
         tables = findTables(
           collectRulings(ops, OPS, upright),
@@ -927,6 +1386,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
           ),
         );
       }
+      tables = tables.map(withoutCrowding);
     } catch {
       tableErrors++;
       markAt(stats, 'tables_lost', p);
@@ -952,6 +1412,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
             y1: Math.min(t.top, t.bottom),
             y2: Math.max(t.top, t.bottom),
           })),
+          unreadable ? [] : items.filter((it) => !inTable.has(it)),
         );
         // No text layer, no picture of the page, but its letters drawn as shapes: that too is read from the picture.
         if (
@@ -994,7 +1455,8 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
           g.fillRect(0, 0, sheet.width, sheet.height);
           await page.render({ canvas: sheet as never, canvasContext: g as never, viewport: view }).promise;
           for (const r of scan ? [scan] : regions) {
-            const pad = r.kind === 'scan' ? 0 : 4;
+            // A chart under its name ends where the name and the note of its source begin.
+            const pad = r.kind === 'scan' ? 0 : r.name && r.kind === 'drawing' ? 1 : 4;
             const x = Math.max(0, Math.floor((r.x1 - pad) * scale));
             const y = Math.max(0, Math.floor((viewport.height - r.y2 - pad) * scale));
             const w = Math.min(sheet.width - x, Math.ceil((r.x2 - r.x1 + pad * 2) * scale));
@@ -1008,7 +1470,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
               continue;
             }
             // Words drawn inside a drawing are part of the picture, not of the text around it.
-            const within =
+            let within =
               r.kind === 'drawing'
                 ? items.filter(
                     (it) =>
@@ -1019,22 +1481,48 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
                       it.y <= r.y2 + 2,
                   )
                 : [];
+            // A paragraph inside it is the page's text all the same, and is read as text.
+            const paragraphs = new Set<unknown>(
+              proseOf(chunksOf(within)).flatMap((t) => t.lines.flatMap((l) => l.runs)),
+            );
+            if (paragraphs.size) within = within.filter((it) => !paragraphs.has(it));
+            // A box drawn round a title is the title: read as text, over what it opens (parse/title-box.ts).
+            if (within.length && !r.name) {
+              const boxed = new Set(within);
+              const beside = items.filter((it) => !boxed.has(it));
+              if (beside.reduce((n, it) => n + it.str.trim().length, 0) >= 200) printedAt = textSize(beside);
+              const title = titleInBox(within, printedAt);
+              if (title) {
+                for (const { run, x, y } of title) Object.assign(run, { x, y });
+                continue;
+              }
+            }
             for (const it of within) inFigure.add(it);
+            for (const it of r.name?.runs ?? []) inFigure.add(it as Item);
             const big = w * h > 700_000;
             const stored =
               big && r.kind !== 'drawing'
                 ? { data: new Uint8Array(cut.toBuffer('image/jpeg', 88)), mime: 'image/jpeg', width: w, height: h }
                 : { data: new Uint8Array(cut.toBuffer('image/png')), mime: 'image/png', width: w, height: h };
             // Joined as lines of text are, so that a figure split into runs ("200,0" "00") reads as printed.
-            const inner = buildLines(within, viewport.height)
+            // What stands over what in a chart is a table of its own; the other words are said as they stand.
+            const chart = r.kind === 'drawing' ? chartsIn(within) : undefined;
+            const inner = buildLines(
+              chart?.rows.length ? within.filter((it) => !chart.said.has(it)) : within,
+              viewport.height,
+            )
               .map((l) => l.text.trim())
               .filter(Boolean)
               .join(' ')
-              .slice(0, PICTURE_WORDS);
-            figures.push({
-              line: sink.keep(stored, { page: p, scan: r.kind === 'scan', caption: inner || undefined }),
-              box: r,
-            });
+              .slice(0, DRAWN_WORDS);
+            // As much of them as stands for a caption is its caption where it has none; the rest goes with it.
+            const caption = r.name?.text ?? inner.slice(0, PICTURE_WORDS);
+            const line = sink.keep(stored, { page: p, scan: r.kind === 'scan', caption: caption || undefined });
+            const more = [r.name ? inner : inner.slice(PICTURE_WORDS), ...(chart?.rows ?? [])]
+              .filter(Boolean)
+              .join('\n');
+            if (more && line.figure) line.figure = { ...line.figure, words: more };
+            figures.push({ line, box: r, ...(r.name ? { named: { top: r.name.top } } : {}) });
           }
           for (const c of scan ? [] : held.cells) {
             // Inside the cell's rulings: a hair in from the box, so that no line of the table is cut out with it.
@@ -1092,10 +1580,21 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   }
   await task.destroy();
 
+  withoutLineNumbers(raw.map((page) => page.items)).forEach((items, idx) => {
+    raw[idx]!.items = items;
+  });
   // One entry per column of text: a normal page has one, an N-up sheet has N.
   const layout = detectColumns(raw);
   // A page of one sheet is read in the order its columns of text give (readingBlocks).
-  const order = raw.map((page) => (layout.n === 1 ? readingBlocks(page) : undefined));
+  const cutsOf = raw.map((page) => layout.cuts(page));
+  const several = columnsOfPages(raw.map((page, idx) => (cutsOf[idx]!.length ? [] : page.items)));
+  const alone = raw.map((page, idx) =>
+    cutsOf[idx]!.length ? undefined : several[idx] ? readingColumns(page, several[idx]) : readingBlocks(page),
+  );
+  const grids = gridsOf(alone.map((o) => o?.grids ?? []));
+  const order = raw.map((page, idx) =>
+    several[idx] ? alone[idx] : alone[idx] && onGrid(page, idx, alone[idx], grids),
+  );
   order.forEach((o, idx) => {
     if (o?.uncertain) markAt(stats, 'pages_order_uncertain', idx + 1);
   });
@@ -1107,6 +1606,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   const columns: Array<{ page: number; lines: PageLine[] }> = [];
   let chars = 0;
   const written = wordsWritten(raw);
+  let flows = 0;
   /** The lines of one flow of text, with its tables and pictures put in at the height where they start. */
   const place = (
     page: RawPage,
@@ -1115,12 +1615,15 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     figures: RawPage['figures'],
     column: boolean,
   ): PageLine[] => {
-    const lines = buildLines(items, page.height);
+    // Tables with no rulings, whose figures stand in columns all the same: looked for once the page's own columns are
+    // known, which the lines of such a table beside the text show too.
+    const aligned = alignedTables(items);
+    const lines = buildLines(aligned.rest, page.height);
     if (column) {
-      const edge = lines.reduce((m, l) => Math.max(m, l.right), 0);
-      for (const l of lines) l.edge = edge;
+      flows++;
+      for (const l of lines) l.flow = flows;
     }
-    for (const table of tables) {
+    for (const table of [...tables, ...aligned.tables]) {
       const rows = tableLines(table, page.height, written);
       if (rows.length === 0) continue;
       let at = lines.findIndex((l) => !l.table && l.rel > rows[0]!.rel);
@@ -1130,10 +1633,11 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     for (const l of lines) chars += l.text.length;
     // Each picture goes in at the height of its top edge. A line just under or over it that names a figure is its caption.
     for (const f of figures) {
-      const top = 1 - f.box.y2 / page.height;
+      const top = 1 - (f.named?.top ?? f.box.y2) / page.height;
       const bottom = 1 - f.box.y1 / page.height;
       const captionAt = lines.findIndex(
         (l) =>
+          !f.named &&
           !l.table &&
           FIGURE_CAPTION.test(l.text) &&
           ((l.rel >= bottom - 0.01 && l.rel <= bottom + 0.06) || (l.rel <= top + 0.01 && l.rel >= top - 0.05)),
@@ -1142,7 +1646,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       if (captionAt !== -1 && !f.line.figure!.scan) {
         const caption = lines[captionAt]!.text;
         // The words drawn inside the picture (a chart's axes and legend) stay with it, under the caption that names it.
-        const words = f.line.figure!.caption;
+        const words = `${f.line.figure!.caption ?? ''}${f.line.figure!.words ?? ''}`;
         line = { ...f.line, text: caption, figure: { ...f.line.figure!, caption, ...(words ? { words } : {}) } };
         lines.splice(captionAt, 1);
       }
@@ -1161,14 +1665,21 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       });
       return;
     }
-    const cuts = layout.cuts(page);
+    const cuts = cutsOf[idx]!;
     const columnOf = (centre: number) => {
       let k = 0;
       while (k < cuts.length && centre >= cuts[k]!) k++;
       return k;
     };
     const parts: Item[][] = Array.from({ length: cuts.length + 1 }, () => []);
-    for (const it of page.items) parts[columnOf(it.x + it.w / 2)]!.push(it);
+    // A line that runs well over a boundary (a heading over both pages) stays whole, on the page it starts on.
+    const over = spansByLine(page.items).flatMap((r) =>
+      r.spans
+        .filter(([a, b]) => cuts.some((at) => a < at - NEAR_CUT * page.width && b > at + NEAR_CUT * page.width))
+        .map(([a, b]) => ({ items: new Set(r.items.filter((it) => it.x >= a && it.x < b)), k: columnOf(a) })),
+    );
+    for (const it of page.items)
+      parts[over.find((line) => line.items.has(it))?.k ?? columnOf(it.x + it.w / 2)]!.push(it);
     parts.forEach((part, k) => {
       const tables = page.tables.filter((t) => columnOf((t.left + t.right) / 2) === k);
       const figures = page.figures.filter((f) => columnOf((f.box.x1 + f.box.x2) / 2) === k);
@@ -1207,7 +1718,8 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   // first or last line of the column: a sheet printed several pages to a side has page
   // numbers that sit well inside the physical page.
   const PAGE_NO = /^[-–—\s]*\d{1,4}(?:\s*[-–—/]\s*\d{1,4})?[-–—\s]*$/;
-  const nearEdge = (l: PageLine) => l.rel <= 0.09 || l.rel >= 0.91;
+  const band = edgeBands(columns);
+  const nearEdge = (l: PageLine) => l.rel <= band.top || l.rel >= band.foot;
   const outermost = (lines: PageLine[]) => {
     const text = lines.filter((l) => !l.table);
     return new Set([text[0], text[text.length - 1]]);
@@ -1255,9 +1767,10 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   }
   const keepsItsPlace = (l: PageLine) => {
     const sig = furniture(l.text);
-    const same = (places.get(sig) ?? []).filter((rel) => Math.abs(rel - l.rel) <= 0.012).length;
+    const same = (places.get(sig) ?? []).filter((rel) => Math.abs(rel - l.rel) <= SAME_PLACE).length;
     return same >= Math.max(2, (anywhere.get(sig) ?? 0) * 0.6);
   };
+  const ofChapter = chapterHeads(columns, band);
   const common = (l: PageLine) => (counts.get(furniture(l.text)) ?? 0) >= threshold;
   const repeated = (l: PageLine, page: number) => {
     if (common(l)) return true;
@@ -1272,7 +1785,7 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   // on one side only is weaker evidence again, so it is counted and taken at the page's edge alone.
   const isFurniture = (l: PageLine, ends: Set<PageLine | undefined>, page: number) =>
     !l.table &&
-    ((nearEdge(l) && (repeated(l, page) || PAGE_NO.test(l.text))) ||
+    ((nearEdge(l) && (repeated(l, page) || PAGE_NO.test(l.text) || ofChapter.is(l, page))) ||
       (ends.has(l) && common(l) && (keepsItsPlace(l) || PAGE_NO.test(l.text))) ||
       // "20 - 19" in the document's own page-number style is a page number wherever a form pushed it.
       (repeated(l, page) && PAGE_NO.test(l.text) && furniture(l.text).length >= 3));
@@ -1314,6 +1827,38 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
   // A running header's words set again as a title on a page that carries the header (the company's name over the
   // financial statements) are the header's: they stay in the text but do not name the passage.
   const headerWords = new Set(dropped.flatMap((d) => [...d].map((l) => furniture(l.text))));
+  // What of the text is a heading by how it is printed, and the title its first page gives it.
+  const echoed = (l: PageLine, i: number) => dropped[i]!.size > 0 && headerWords.has(furniture(l.text));
+  const read = columns.flatMap(({ page, lines }, i) =>
+    lines.filter((l) => !dropped[i]!.has(l)).map((line) => ({ line, page, echo: echoed(line, i) })),
+  );
+  const outline = printedOutline(
+    read.map(({ line, page, echo }) => ({
+      text: line.text,
+      page,
+      rel: line.rel,
+      right: line.right,
+      ...(line.size ? { size: line.set ?? line.size } : {}),
+      ...(line.font ? { font: line.font, share: line.share } : {}),
+      ...(line.flow === undefined ? {} : { flow: line.flow }),
+      ...(line.table || line.figure ? { aside: true } : {}),
+      ...(line.boxed ? { boxed: true } : {}),
+      ...(line.framed ? { framed: true } : {}),
+      ...(echo ? { echo } : {}),
+    })),
+  );
+  const said = (from: number, to: number) =>
+    read
+      .slice(from, to + 1)
+      .map((r) => r.line.text.trim())
+      .reduce((above, t) => joinWrapped(above, t, /\p{L}{2}-$/u.test(above) ? '' : ' ', (w) => written.has(w)))
+      .replace(/\s+/g, ' ');
+  const headed = new Map(
+    outline.headings.map((h) => [read[h.from]!.line, { level: h.level, text: said(h.from, h.to) }]),
+  );
+  const restOfHeading = new Set(outline.headings.flatMap((h) => read.slice(h.from + 1, h.to + 1).map((r) => r.line)));
+  /** The columns of the last table read. */
+  let columnsAbove = 0;
   for (const [i, { lines }] of columns.entries()) {
     const kept = lines.filter((l) => {
       if (!dropped[i]!.has(l)) return true;
@@ -1323,22 +1868,38 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       return false;
     });
     const page = columns[i]!.page;
-    const echoes = (l: PageLine) => dropped[i]!.size > 0 && headerWords.has(furniture(l.text));
-    const maxRight = kept.reduce((m, l) => (l.table ? m : Math.max(m, l.right)), 0);
-    const minLeftEdge = maxRight; // right edges are compared within one column
+    const echoes = (l: PageLine) => echoed(l, i);
+    // Lines wrap at the edge of their own column.
+    const edges = new Map<PageLine, number>();
+    const goesOnBelow = new Set<PageLine>();
+    const text = kept.filter((l) => !l.table && !l.figure);
+    for (const flow of new Set(text.map((l) => l.flow))) {
+      const own = text.filter((l) => l.flow === flow);
+      const margins = marginsOf(own);
+      const went = wrapped(own, margins);
+      for (const [k, l] of own.entries()) {
+        edges.set(l, margins[k]!);
+        if (went[k]) goesOnBelow.add(l);
+      }
+    }
     for (const l of kept) {
       if (l.figure) {
         out.push({ ...l.figure, page });
         continue;
       }
       if (l.table) {
-        out.push({ text: l.text, page, table: true });
+        // A table that goes on over the page is one table: under one of as many columns that ended the page before.
+        const goesOn = l.begins === columnsAbove && !!out.at(-1)?.table && out.at(-1)!.page !== page;
+        if (l.begins) columnsAbove = l.begins;
+        out.push({ text: l.text, page, table: true, ...(l.begins && !goesOn ? { begins: true } : {}) });
         continue;
       }
+      if (restOfHeading.has(l)) continue;
+      const head = headed.get(l);
       // Record whether the visual line ran to the right margin and whether it ended
       // with a space: the segmenter uses both to rejoin text split by line wrapping.
-      const edge = l.edge ?? maxRight;
-      const full = minLeftEdge > 0 && edge > 0 && l.right >= edge - Math.max(8, edge * 0.03);
+      const edge = edges.get(l) ?? l.right;
+      const full = (edge > 0 && l.right >= edge - Math.max(8, edge * 0.03)) || goesOnBelow.has(l);
       const scale = body && l.size ? Math.round((l.size / body) * 10) / 10 : 0;
       // A row of numbers outside any table found: a table whose structure was lost (parse/quality.ts).
       const flattened = numbersWithoutTable(l.text);
@@ -1347,9 +1908,10 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
       // A heading's room left on its line, in its own letters: what decides whether its next line is its rest.
       const room = scale >= 1.2 && l.size ? Math.max(0, Math.round(((edge - l.right) / l.size) * 10) / 10) : undefined;
       out.push({
-        text: l.text,
+        text: head?.text ?? l.text,
         page,
-        full,
+        full: full && !head,
+        ...(head ? { printed: head.level } : {}),
         trailingSpace: l.endsWithSpace,
         ...(marked ? { scale } : {}),
         ...(marked && room !== undefined ? { room } : {}),
@@ -1372,9 +1934,13 @@ export async function parsePdf(data: Uint8Array, opts: { layout?: PdfLayout } = 
     pageCount: numPages,
     lines: tablesUnderPeriods(out),
     titleHint,
+    ...(outline.title ? { printedTitle: outline.title.map((i) => said(i, i)).join(' ') } : {}),
     warnings,
     media: sink.media,
     stats,
     ...(pageLabels?.some((l) => l) ? { pageLabels } : {}),
+    ...(ofChapter.over.size
+      ? { pageParts: Array.from({ length: readPages }, (_, i) => ofChapter.over.get(i + 1) ?? null) }
+      : {}),
   };
 }

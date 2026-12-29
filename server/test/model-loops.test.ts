@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { config } from '../src/config.ts';
 import { chat, chatJson, closedJson, TruncatedError } from '../src/llm/client.ts';
 import { beforeLoop, repeating } from '../src/llm/repeat.ts';
-import { withLineBreaks } from '../src/llm/vision.ts';
+import { withLineBreaks, wordsInPicture } from '../src/llm/vision.ts';
 import { modelServer, type Reply } from './helpers/model-server.ts';
 
 const Reading = z.object({ kind: z.string(), text: z.string() });
@@ -74,6 +74,17 @@ describe('a reply that goes round in circles', () => {
 });
 
 describe('the words of a picture', () => {
+  it('takes the tags off the words of a picture written as a page of HTML, and leaves a picture of code alone', () => {
+    expect(wordsInPicture('<html><body><div>출장 번호: 00</div><div>기간 &amp; 인원</div></body></html>')).toBe(
+      '출장 번호: 00\n기간 & 인원',
+    );
+    expect(wordsInPicture('<html><body><table><tr><td>가람</td><td>3</td></tr></table></body></html>')).toBe(
+      '가람 | 3',
+    );
+    const code = '<div class="lamp">\n  <p>등대</p>\n</div>';
+    expect(wordsInPicture(code)).toBe(code);
+  });
+
   it('stand on their own lines, also where the breaks were written as letters', () => {
     expect(withLineBreaks('Access Request\\nAsset Database\\nTrust Algorithm')).toBe(
       'Access Request\nAsset Database\nTrust Algorithm',

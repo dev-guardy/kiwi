@@ -9,13 +9,246 @@ how releases are made is in [docs/RELEASING.md](docs/RELEASING.md).
 Nothing has been released yet; the first release will be 0.1.0. What it will contain, and how far
 each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
+### Added
+
+- Cases. Questions and their answers, complaints, inspection findings, incidents, tickets and notes of consultations are
+  read out of the sources one by one, whatever an office calls them and however its forms are drawn, with who raised
+  each, when, what came of it and what was enclosed (a table, a photograph, a file). They are listed under **Cases** by
+  person, matter, month, office and state, with a table to download, and a question such as "what does this person usually
+  ask about?" or "how many are still open?" is answered by counting them, in the wiki and through a connected assistant.
+  A case told by its paper, a yearbook and a register is counted once. Everyone's list is made of the sources they may
+  read and nothing else.
+- A connected assistant is told, as it connects, what sorts of cases the person it works for may ask about, and a platform
+  reads the same from `GET /api/agent/records`, so that "how many are still open?" is looked up and not asked back.
+- "Which three took longest?" gives everything level with the third as well, and says that it does. A case that one source
+  calls a request and another a question counts as both, and is listed once.
+- "How many are about refunds?" counts the cases that are about refunds: also one that asks for its money back and never
+  says the word, and not one that only names the refunds office, nor one with the word inside a longer one that
+  names something else ("the swimmingpool roof leaks" is not about swimming).
+- "What does each office mostly ask about?" is answered office by office, the busiest first, with what each asks about
+  most. An answer that names the first few of a count says how many it leaves out and what they come to.
+- A page or a thread of the wiki saved as a picture or a PDF and handed in as a source goes to the trash with the reason
+  given. Read as a source, what an agent wrote once would bear out the next page. A memo that quotes a page and goes on is
+  kept.
+- A list of cases comes with what it adds up to: how many there are of each subject, desk, person, year, month and state,
+  and of whatever else a form has a box for (a building, a priority), a month with none told as none, and how long each of
+  them waited for its answer, added up and on average. Where only the first few are listed, all of them are counted. Where they were
+  told in several sources, how many each source tells is counted too, and "what did the audit find?" is answered from
+  the audit, not from every finding there is. A report or a table written from it takes those numbers and need not count
+  rows. Whatever a form calls its boxes, "Dept." is the desk and "Asker" the person who asked,
+  and somebody's office is one office however short a form writes it. Something enclosed that a source only names is told
+  as named only.
+- Spaces: a wiki of one's own beside everybody's. A person makes one, puts files in it and asks people or groups in as
+  readers, editors or owners; the files are read, searched and asked about there, pages are written from them there, and
+  nothing of it is found outside, nor anything of the wiki inside. Whoever added files is told when they can be used, or
+  could not be read. A later edition of a document stands beside the earlier one, and either can be taken out without
+  the other. An administrator decides whether everybody may make spaces (administrators only at first), how many
+  and how large, sees who owns each, and can give one whose owner has left to somebody else. A connected platform keeps
+  a person's spaces for them through the same API and MCP endpoint, under `/s/<space>/`. The work agents do in a space
+  is told there and nowhere else, not in the news of the day or the list of who did what outside it.
+- More kinds of files. Visio drawings are read with what their arrows join; the photographs of phones (HEIC) and AVIF
+  and SVG pictures are read as pictures; JSON and XML become tables and lines, their records found one by one; manuals in
+  reStructuredText, AsciiDoc and Org, and notebooks, keep their headings, tables and notes; Pages, Keynote, binary Excel,
+  Works, and what Office 2003 kept as XML go through LibreOffice. A report that a web system calls .xls and that is a web
+  page or lines of text is read as what it is; it was refused before. TAR, GZIP and mailboxes are opened, and archives in
+  archives and in the attachments of a mail. A photograph taken on its side is kept upright.
+- Recordings and videos. Where a transcription service is set (`TRANSCRIBE_BASE_URL`, any with OpenAI's
+  `/audio/transcriptions`; `compose.models.yaml` has one to start with `--profile transcribe`), MP3, M4A, WAV, AAC, OGG,
+  FLAC, MP4, MOV and WebM files are written down, searched and written up like any other source. Hours of them are cut
+  into stretches and joined again where the words are the same. Each paragraph has its moment, and a citation plays the
+  recording from it; what a machine may have misheard is marked, and a figure that makes no sense is left out of a page.
+- `PLATFORM_ACCOUNTS=make`: a trusted platform brings its people with it. The first request it makes for somebody KiWi
+  does not know makes their account, with no password and no more rights than any signed-in person.
+- Whether administrators read every source is a setting. A new installation lets them; one in use keeps each
+  administrator to what they may read until the setting is changed.
+- What not everybody may read says so. A page names who may read it, and lists, search results, posts and discussions
+  carry the mark for those they are shown to. An assistant is told the same of each result, page, source and passage
+  (`restricted`), and so is a page taken away as a Markdown file, so that nobody passes on what they took for everybody's.
+
 ### Changed
 
+- Questions that count cases come out right more often. A site, a priority or a building that many of them have in a
+  field of their own is a column to count by; a case is found by the title or the kind of file of its source as well as
+  by its own words; what an inspection says once at its head (the site, the office) is told of each of its findings; and
+  a register that says "put off" or "taken up" keeps those words beside open and done. Of 28 such questions over two
+  test wikis, 24 were answered in full where 17 were. The words two sources have for their records are made one only where
+  they mean the same: the questions asked at a meeting had been put among the tickets.
+- Every case of a long collection is kept. A volume of seventy questions and answers gave 44 to 60 of them, another each
+  time: a case was cut where one reading ended and the next began, and who asked, told only in its last line, was lost
+  with the rest of it. Readings now overlap, a case belongs to the one that shows where it begins, and what lies between
+  two parts found to hold cases is read as well. The same volume gives 73 every time, with who asked and when on all the
+  67 that say so.
+- What somebody mostly asks about is told also where they never asked the same thing twice. Once cases have ten matters
+  or more, those are put under a handful of subjects; the list can be narrowed by them, a person's page and a search for
+  their name give how many came under each, and an answer says what was asked there. Of 165 cases with 154 matters, that
+  makes twelve subjects. Each subject is then looked at by itself for what was put under it by mistake (a rumour about
+  the porters had made 17 complaints about noise into 18), and what is no matter of any subject counts under none.
+- A search among the cases or a table that finds nothing is written again knowing which of its conditions nothing met. One
+  question in six about mail not answered yet had come to "there is none", over a source name made up for it; twelve of
+  twelve are right now.
+- Numbers that say which and not how many (building 101, room 204, line 3) are counted by value and never added up or
+  ranked: "the largest is 106" was told of a column of buildings, and read as where most complaints came from.
+- The overview of a long document says something of each of its parts. Of a decree in fifty articles, seventeen parts had
+  only their own name in other words ("Discharge is governed by this decree"): such a part is asked for again with its
+  passage. And what one list, or a paragraph and the list under it, say twice is said once however short it is; one page
+  had a list of seventeen offices twice over. Pages already written are put in order at the next round of upkeep.
+- A file read again corrects the pages written from it where its tables came out otherwise: lines that are the rows of a
+  table now, or rows under names of columns they had not. The words being the same, such pages stood as they were, one of
+  them telling the measures for eighty faults as "the second column".
+- The check of a page against its sources knows where each line stands: under which headings, below which line, in which
+  columns. Given the rows of a table alone, it held the second of two tables of one shape against the first of its
+  source, and put three right values wrong. Of 1,032 right lines it now alters or takes out 4 where it did 13, and
+  it finds marks that stand under the wrong column, which it had let pass. A page written again is no longer shown the
+  empty tables and labels that are left of the old one where its passages are gone, which it filled in as they stood.
 - What stands in a source is found by its place. An article, paragraph, appendix or chapter asked for by number is shown
   whole above the results and given first to a connected assistant, however the source's name is typed. Of 185 real
   articles, those asked for by the source's name and the number come first 98.9% of the time where 92.4% did; asked as
   a question, 98.4% where 16.2% did. A sentence pasted out of a source finds the passage it is from (97.9% of 243,
   6.2% before), and a source and a row of one of its tables the table (95.0% of 160, 64.4% before).
+- An act is found by the short name people call it by ("국가계약법", "정보공개법" for the full titles), in a search and in
+  the text of other sources; and an article however its number is typed ("28-2조", "28의2조", "27-29조"). Each article of 32 acts,
+  decrees and rules was asked for by number in eleven ways, some 26,000 in all, and each is found; by a short name one in
+  twenty was. So is each of 8,845 paragraphs and 8,591 items asked for by number.
+- An article asked for by its heading comes first: with the name of its source for 99.7% of 300 (a short name: 100%, 12%
+  before), as a question for 100% (61% before), and by the heading alone for 85% (51% before; the rest are articles
+  headed the same in another source).
+- Of two editions of a rule that are held as two sources, the newer is read first, and an answer is told which is
+  which. An article of the older could be the only one given; one asked for by its number or its year still comes first.
+- A question about what a term means finds the article that defines it, also where a rule defines thirty terms in one:
+  the definition comes first for 99% of the defined terms of 32 acts, decrees and rules, where it did for 24%.
+- The appendices and forms of a rule stand by themselves, each called by its title. A form whose number is printed over
+  it with the rule's name, in a drawn table, or only in a list of forms was read as the end of the addenda or of the
+  contents: of 19 regulations tried, nine had 64 of them buried so. A form is found by its title and by "3호 서식", and an
+  appendix that came in a file of its own is read there when it is asked for by the rule's name and its number.
+- A handbook, a plan or a textbook is cut by its own table of contents where its headings are drawn in tables, set in
+  large print or numbered in ways of their own. Of the parts that 27 such documents list, 98% head their text where 69%
+  did; a sample letter's "1. 행사 개요" no longer heads anything, nor does a form printed in the middle of the book.
+- A heading with nothing under it is no passage of its own. One in fourteen passages was a chapter's name and nothing
+  else, and came first for a search of those words; it now stands with the text that follows it.
+- The lines of a Korean PDF are joined as Korean is written. Where a line ended, the space between two words was lost
+  or put inside one ("전자적형태로", "단체 에서"): one break in five came out wrong in files that break lines at any
+  letter, and two in five in files that break them between words. Three in a hundred do now, and one in a hundred.
+- The day a rule takes effect is the day its own addendum says ("발령한 날부터", "공포 후 6개월이 경과한 날부터" worked
+  out from the day it was issued). The day the rule was first made was taken for it where the file lists its amendments.
+  An addendum named after a long act is one of its own, and not the end of the one before.
+- A question about the sources themselves is answered from the wiki's list of them: which there are, how many, who issued
+  them, a rule's number, dates and amendments, what it cites, its appendices and forms. An answer listed the few sources
+  whose passages were found, or gave a number from an old addendum. Assistants have the same as `catalogue`.
+- A page, a slide, a chapter, a section or a figure is found by its number: "별빛 교재 88쪽", "p. 88", "the first slide of …",
+  "3장", "3.2절", "Chapter 3", "그림 2-1". The page is the one that bears the number, also where a book numbers its parts by
+  themselves ("2-14"); it is shown whole, with its pictures. Of the pages asked for so, 98% come first where 23% did, and
+  all of the slides where 7% did.
+- A PDF is read as its pages are set. Lines that only wrapped are joined also where a caption or a tab at the page's
+  edge is longer than the text: of four textbooks nearly every line had stayed a line of its own, broken inside a word.
+  A page of a book in two columns is read down them where the page alone does not tell (short items, a few lines under a
+  picture). A chapter's title in a drawn box is a heading, and no picture; the head printed over the pages of a chapter,
+  or of one company's part of a report, leaves the text and names what stands under it, a balance sheet that says
+  nowhere whose it is among them. A list with its figures set apart without rules is no longer read as two pages side by
+  side, which took each name from its value.
+- Tables that a PDF prints without rules are read as tables without the layout service, from where their figures stand:
+  a report's statements and forecasts, two of them side by side, a price history, names over several columns. Of the
+  lines of figures in 83 PDFs, 507 are left outside a table where 1,618 were, most of them the marks of charts. Pages on
+  such reports had their true figures taken out, since nothing said which year each was of.
+- PDFs that are no report or regulation are read as well: a guide, a leaflet or a tax form in three columns and more is
+  read down each; headings that only their print tells name the parts under them; powers, squares and marks of notes
+  are read as such, where "10⁴" was 104; a line printed twice to look bold is read once; the numbers beside the lines of
+  a bill are left out; an English word cut at a line's end is whole again; and a page whose font gives other letters than
+  it prints is read from its picture.
+- An HWP or Word file whose headings are only set large or in bold is cut at them, and so is one whose parts are titled in a
+  table of one row ("Ⅰ | 추진 근거", "붙임 2 | …"), as most plans and notices of Korean offices are. Of the passages of 566
+  such files 6.8% go by a page number alone where 13.7% did, and a plan's chapters, parts and items lie in one another.
+- A table or a form of a rule in a file of its own, as the national law database gives them out, is called by its number,
+  its title and the rule it is of, in every part of it. It was "1쪽 (3/11)".
+- Characters only the Korean word processor has are read as what they are drawn as: the brackets of a book's name, numbers
+  in boxes, and its own name, which nobody could find ("한글 2010").
+- A plain text is read by how it is laid out. Lines broken at a margin are one paragraph again, headings that stand
+  apart or are underlined head what is under them, and tables set with spaces are tables. The plain body of a mail is
+  read the same way.
+- The clauses of an English agreement, a licence or terms of use go by their numbers and names, and the chapters of a
+  book under the book they are of.
+- Minutes, hearings, interviews and chats are cut by who speaks, and a passage goes by the speaker's name; questions
+  with their answers by what is asked. They were cut by length, an answer under whoever spoke before.
+- Mail saved from Outlook (`.msg`) and the captions of a recording (`.vtt`, `.srt`) are read.
+- A web page's tables and lists are read as the browser shows them: two values stacked in one cell are two rows, a
+  list keeps its numbers and letters, and a link inside a cell no longer puts a space into the word after it.
+- A source whose cover says only what kind of a document it is ("사용설명서", "고시 제2024-31호") is shown with what it is
+  of after it.
+- An answer no longer says that the sources have nothing before it has looked twice: it searches again in other words,
+  the term of the field or the other language, and reads what it had once more. Of 48 readings that missed the answer
+  in front of them, 20 found it; of 40 questions nothing in the sources answers, none was given a made-up one.
+- An answer that was right but for the number of a paragraph its source does not number is given without that number.
+  It was left out whole.
+- A chart whose values are printed is read as a table of them: which value is which year's. A page gave one year's sales as
+  the year before's.
+- An item of a list is read with the line its list hangs from, wherever the text is cut or a part of it is given alone, so
+  that a duty of one office is not told as another's.
+- An item of a list ("1. …" in a section numbered 2.3) is no longer taken for a heading over everything after it.
+- A page links to the pages it names. The model that writes it links few of them; the names are looked for by code, and
+  a page written later is linked from those that named it before.
+- Fewer true lines are left out of pages for want of one place to quote: a row's name and two of its figures, the first
+  and third paragraph of a rule and the boxes of a slide are found part by part. A line cited to the wrong passage is
+  cited to the one its words are from.
+- Values of one thing at different times are told each with its date, not as alternatives ("53.0% or 53.47%").
+- What is written another way in the sources is found: a date with dots, dashes or words, a telephone number with or
+  without its dashes, an amount in another unit ("3억원" for "300,000,000원"), a loan word in its other spellings.
+- A name asked for in Hangul finds the source that writes it in Latin letters, and the other way round: "헬리오스" finds
+  "Helios", "지알엑스" "GRX". Of 42 questions that named what they ask about so, 90% were given
+  the passage that answers them, where 81% were.
+- A question told at length is answered while the server that reads meaning is late or down. By its words alone a long
+  story found nothing at all (3% of 120); it now finds the passage for 85%, and a question of a sentence or two for 92%
+  (71% before).
+- A question about one row of a table is told which column each value of that row stands in, so that a mark under
+  "경고" is not read as one under "주의".
+- Read regulations, handbooks, textbooks, plans, plain texts and PDFs again to have these (`cli reparse`), and run `cli reindex --drop` for
+  the definitions, the amounts and the loan words.
+- Markdown files are read without their marks: tables are tables, a paragraph number in bold is a paragraph number,
+  and links, footnotes, front matter and the line breaks people type are kept for what they say. Read such files again
+  to have it (`cli reparse`).
+- A query is searched by the whole of its words. The counter after a number, the suffix of a noun and the front of a
+  compound were cut off before the search ("제27조" as "제27", "30일" as "30", "영업이익률" as "영업이익", "순부채비율"
+  as "부채비율"), and a word the analyzer takes for a verb or an exclamation was left out ("괴롭힘", "언비"). A result
+  that shares only some of the words is put to the reranker instead of being dropped unread.
+- A written answer states no figure its sources do not. Each sentence with a number is checked against the passages
+  before it is shown (a figure said in another unit, rounded, or worked out of two given ones counts as theirs); an
+  answer with one that is nowhere in them is written again, and what is still wrong is left out.
+- An answer that is a name, a figure, a date or a yes notes down what it rests on before it is written: the thing, the
+  item, the time and the value, each with its source. The notes are not shown. Of 405 such questions on the same
+  passages, 367 were answered right where 354 were, for half a second more.
+- Answers are written from more of what was found: 12,000 characters where it was 9,000, the first three passages
+  whole. Without a reranker, passages are given in the order the searches agree on. An assistant's search waits
+  longer for the meaning of its question than a person's does, and queries no longer stand in line behind indexing.
+- A question told with its circumstances is searched by what it asks. Beyond 300 letters a question was cut, and people
+  tell the circumstances first and ask last: of 120 questions told that way, the place of the answer now reaches the
+  answer for 97% where it did for 67%; of 105 whose last sentence only points back ("and how many days in that case?"),
+  for 90% where it did for 40%. Shorter ones gain too (95%, 85% before).
+- A file that holds several regulations (a rule book, an act with its decree) is cut regulation by regulation. "제3조" of
+  the second one is found, cited and linked by that regulation's name; before, everything after the first regulation
+  was read as part of its last appendix. References are read again on the first start after updating.
+- Everything in a spreadsheet can be found. Pages are written from its first rows as before; the rows, columns and
+  sheets beyond them are kept to be searched and opened (`SHEET_FOUND_ROWS`). Each of several tables on one sheet is
+  read under its own head, wherever on the sheet it begins.
+- A question over a whole table is reckoned from all of its rows: how many are of one kind, which branch sold most, the
+  average of a month. A model writes the query, the database engine in Node runs it over the rows, and the answer says
+  what was reckoned and from which source. Of 58 such questions, 56 are answered right where 26 were; before, the few
+  rows that were found were counted as if they were all (`SEARCH_TABLES=off` turns it off).
+- What a long register comes to is a passage of its own: its rows, its kinds, sums and averages, months, the largest and
+  the least, counted by code when the file is read. A page on it is written from that, where it copied out the first
+  four hundred rows and was cut off. Read spreadsheets again to have it (`cli reparse`).
+- A page's sentences on a table agree with the table. How many rows it has, how many of each kind, and whose value is
+  the largest and the least are counted by code and given to the writer and to the verifier. A sentence that tells of
+  several rows at once is no longer taken out for want of one place to quote.
+- Words that stand partly in a title and partly in the text find the passage as if they stood together.
+- A name typed in other letters than the question ("GRX" in a Korean one, "가온" in an English one) is looked for by
+  itself when none of the first results writes it. Of 43 Korean questions on English passages, the source asked about is
+  now among those found for all, where it was for 38.
+- What a table comes to stands beside it in what an answer and a connected assistant are given: its rows, its kinds,
+  the largest and the least, how a figure changed from the first year to the last, each in the unit its row is told in. Of
+  89 such questions on tables in PDF, HWP and slides, 66 are answered with the figure asked for where 57 were.
+- A name of the question that an answer writes one letter wrong is put right.
+- Word files are read by a reader of our own: the numbers Word sets by itself ("제3조", "가.") are read, merged cells keep
+  their columns, and equations, comments, footnotes and newer charts are read where they stand. mammoth is gone.
+- PDFs with two pages to a sheet are read in the order of their pages; a chart's axis, legend and figures are kept with it.
+- **After updating, run `cli reindex --drop` once**: the index reads signs and chapter names it did not before.
 - Sources are connected by what they say of one another: what an article refers to, what refers to it, the special rule
   that holds in its place, the sources named and not held, and citations of articles that are not there now
   (Admin → Relations).
@@ -596,6 +829,56 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A source once named by the case it was taken to report has its own heading back when it is found to report none, and is
+  read under that heading: minutes of a meeting named after a remark in them were taken for that remark each time.
+- A label over a table or a list ("Where care was not taken:") is no longer checked as a claim, which had taken it out
+  and left the table under it without its case. Lines of a passage that a page is asked to add come with the whole
+  passage, so that the fields of the third form are not written under the sixth.
+- A page that was renamed is shown under its present name. The heading stayed the name its last revision was written under.
+- The words searched for are marked whole in a result: "수의계약" had been marked as "수" and "계약" side by side.
+- A mail saved with the line its mailbox begins it with is read as the mail it is, not refused as an archive with nothing
+  in it.
+- A Word file, a web page or a text file opened as its original shows the headings of its passages. "1. Background" and
+  "Article 1 (Purpose)" were left out of the reading view, though they were in the text that is searched.
+- A file that is damaged, or not the kind its name says, is said to be so, where it was said that the reader stopped.
+- A passage a page shows whole ("Verbatim") is in the page from its first moment. The server left it out, so a section
+  that is nothing but such a passage was a heading over nothing until the app had loaded, and the text under it then
+  jumped down; what does not run scripts never saw it. A table whose head is blank lost its only row there.
+- A passage shown whole that was written at the end of a sentence or as an item of a list is shown under it. It was left
+  out of the page, and the form the sentence points at with it.
+- Citations and links inside bold words of a comment are drawn; `[@seg_…]` and `[[…]]` stood in the text. The card with
+  the question a comment answers shows its words without markup, and bold words that end in a bracket before a particle
+  ("**가람(대출)**은") are bold.
+- A Korean line no longer breaks before a middle dot, between a closing mark and the particle after it ("20%" / "면",
+  "「가람법」" / "에"), between a figure and its unit or inside a model's name. No setting of CSS prevents these.
+- A line break in a table cell (`<br>`) is one. A column that held only citation marks goes with them when they move to
+  the head of the table; an empty column stood under "근거". A section that says only "none" goes with its heading.
+- Marks set in Wingdings are read out of a PDF as what they look like: "수립ž운영" is "수립·운영", "①②③" and bullets are
+  read where a control character or nothing stood. Read the PDF again to have it.
+- The words of a picture that the model wrote as a page of HTML are its words.
+- "Related sources" no longer stands over nothing at the end of a page after the source it listed was removed.
+- A picture is no longer shown for a query because a bare number of it ("제28조") stands in the picture ("28년 근속").
+- A post or a page no longer shows the head of a table over none of its rows, or announces "the following five cases" and
+  names none. The rows had been taken out one by one for want of a citation of their own. They are kept where they are the
+  source's words, and put back from the source where they are lost; of 914 pages of a wiki, 19 had 9 such tables and 14
+  such lists, and the pages already published are put right by themselves.
+- A model server on a GPU that others fill is asked again by halves where thirty-two passages at once are too many. With
+  130 MB free the reranker had answered 25 of 40 requests and the embedding model 34; both answer all of them, in the
+  same time.
+- The search index is filled while the embedding model does not answer. One refusal had stopped `cli reindex`, and with
+  `--drop` most of the wiki was not found until it was run again. A passage without a vector is found by its words and is
+  given one by the patrol, and a page the index refuses is named at the end instead of keeping out the pages after it.
+- An assistant is given the sources' own passages while the reranker is down, or where there is none. The pages of a wiki
+  say the same in more of a question's words and took all the room: on a wiki of 900 pages the passage with the answer
+  was given for 15 to 35% of the questions of four sets; it is for 87 to 96%, as with the reranker.
+- The running heads and feet of an HWP file are read as a Word file's are: once, without the page number and the logo
+  beside it, and not at all where they repeat the title.
+- Building the search index anew puts the community's questions and answers back in it. They were left out, so after a
+  restore or a change of embedding model a search did not find them until each was next written in.
+- Building the search index anew no longer stops when a source and the act it is under are read at the same moment (seen on
+  a wiki of 960 pages: one key written twice).
+- A text file whose paragraphs, a line each, happen to be about as long as one another is no longer taken for text broken
+  at a measure: a short rule's articles were run together into one passage.
 - The titles of recent changes stand on one edge, whether a line is one change or many, and a result's "and 5 more" is
   never cut off with the names before it.
 - One review in eleven was thrown away whole, because its answer ran longer than its room, and one malformed remark
@@ -682,7 +965,7 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - Note marks set against a word in Korean print ("것임19).", "인바,16)17)") are set small and raised as well.
 - Numbered headings are set at the depth their numbers say: a run that starts again at 1 under an item with text lies
   within it ("14. …" holding "1. 문제의 제기" … "3. 결론"), the next item goes back beside it, and a chapter holds
-  the items numbered in it. A sub-item is named with the item it stands in ("14. 해당 진급연도의… › 3. 결론")
+  the items numbered in it. A sub-item is named with the item it stands in ("14. 해당 승진연도의… › 3. 결론")
   wherever a passage is named. A heading printed larger may run past sixty characters, wrapped over lines.
 - An index whose entries are followed by their volume and page ("… 대상인지 23-41") is a listing, as a table of
   contents is: no agent reads it as text, and a search result shows a passage of text before it.
@@ -743,7 +1026,7 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   kept for it or one put back where the source had it. A reader who may not open the source does not get the picture.
   A table whose rows all rest on the same source is marked once, at the end of its head, not on every row. A Word
   table's rows are now written as every other format's (`| a | b |`), so they are found as tables.
-- A page could show a source's markup as text ("{{원문:…}} 작전본부장은 …") where the writer, adding what a page
+- A page could show a source's markup as text ("{{원문:…}} 운영본부장은 …") where the writer, adding what a page
   still owed, opened a sentence with the passage it meant to show; and could show the same passage whole twice. A
   passage to be shown now always stands on a line of its own, and is shown once, where it is first shown, on pages
   written before as well.

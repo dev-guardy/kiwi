@@ -96,6 +96,8 @@ interface Edition {
   authority: number;
   audience_id: string;
   level: number;
+  /** The space it is in (spaces/store.ts): read against what that space holds, and nothing of the wiki's. */
+  space_id: string | null;
   issued: string | null;
   effective: string | null;
   seq: number | null;
@@ -178,7 +180,7 @@ export function statusFor(r: Relation, effectiveFrom: string | null, today: stri
 
 async function editionOf(versionId: string): Promise<Edition | undefined> {
   const [v] = await sql<Edition[]>`
-    select v.id, v.document_id, d.title, d.issuer, d.rule_no, d.authority, d.audience_id, d.level,
+    select v.id, v.document_id, d.title, d.issuer, d.rule_no, d.authority, d.audience_id, d.level, d.space_id,
            v.issued_date::text as issued, v.effective_date::text as effective, v.version_seq as seq,
            (select p.id from document_versions p where p.document_id = v.document_id and p.status = 'linked'
               and p.version_seq < v.version_seq order by p.version_seq desc limit 1) as prev
@@ -263,7 +265,7 @@ export async function candidatesFor(e: Edition): Promise<Pair[]> {
     throw new Defer(KNOWLEDGE.notIndexedRetryMs, 'the edition is not indexed yet');
   const near = await indexNearness.nearest(
     looked.map((f) => vectors.get(f.id)!),
-    { exclude: [e.document_id], only: null, k: KNOWLEDGE.nearPerPassage },
+    { exclude: [e.document_id], only: null, k: KNOWLEDGE.nearPerPassage, space: e.space_id },
   );
   const close = looked.flatMap((f, i) =>
     (near[i] ?? [])
@@ -662,6 +664,8 @@ export async function drawAgent(
  * question under a page that the sources could not answer. Those the new edition answers are gone back to.
  */
 async function questionsAnswered(e: Edition, taskId: string): Promise<number> {
+  // They were asked in the wiki: a file in a space answers none of them.
+  if (e.space_id) return 0;
   const threads = await sql<{ id: string; title: string; body: string; created_at: Date }[]>`
     select id, title, body, created_at from community_threads
     where status = 'open' and flair = 'question' and created_at < now() - interval '1 hour'

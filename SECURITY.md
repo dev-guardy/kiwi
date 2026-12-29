@@ -188,12 +188,22 @@ It is applied on:
 | Proposals and review | A proposal is shown only to someone who may read both it and its page |
 | Who wrote, approved and decided (pages, history, recent changes, review, source view and who corrected its fields, a page's Markdown and JSON forms, server-rendered pages) | People are named to signed-in readers only; a guest sees the role "Editor" instead (`nameShown`, `server/src/auth/acl.ts`). Agents keep their profile names |
 | Notes and instructions pinned to a page | Kept with the readers of the variant they were written on and shown only to those who may read it. An instruction is given to the writer for a variant whose readers may all read that one, and only while its author may read the variant |
+| Cases, and what is counted of them (`/cases`, the line above a search or under a page's title, the table for a spreadsheet, answers) | Put together for each reader from the sources that reader may read and no others: two readers see different counts, and neither is told that there are more. What cases are about is named within one set of readers, and a name made for one set is not shown to another (`server/src/records/store.ts`) |
+| Spaces (`/s/<id>/…`) | A request for a space is answered for a viewer who holds that space's audience and no other; a request of the wiki never holds a space's. To whoever is not a member the space does not exist (404), and an administrator goes in only where administrators read everything, as a reader, with the members told (`server/src/auth/acl.ts`, `inSpace`; `server/src/spaces/store.ts`) |
 | Counts of links to a page (shown, and ordering the home page, `llms.txt`, search) | Only links from pages that every reader of the page may read are counted |
 
-`server/test/export.test.ts`, `server/test/acl.test.ts` and the end-to-end scenario
+`server/test/spaces-db.test.ts`, `server/test/closed-everywhere-db.test.ts`, `server/test/export.test.ts`, `server/test/acl.test.ts` and the end-to-end scenario
 (`server/test/e2e/pipeline.e2e.ts`, search and removal with a restricted source) test this.
 
-**Administrators.** `canSee` has no exception for administrators, and these paths hold an
+**Administrators.** Whether an administrator reads every source is the installation's choice (Admin →
+Settings, `access.admins`, `server/src/settings.ts`): `all`, each reads everything, marked sources
+included, as whoever runs the server can anyway; or `own`, each reads what any other person with the
+same groups and clearance would. A new installation starts with `all`; one that was in use before the
+setting came keeps `own` until somebody changes it (migration 060), and every change is recorded with
+who made it. The rest of this section says what `own` means; under `all` nothing here is hidden from
+an administrator, and nothing changes for anybody else.
+
+Under `own`, `canSee` has no exception for administrators, and these paths hold an
 administrator to the read rule like anyone else: export, orders (and the variants of a page an
 order to write it again reaches), proposals and review, the AI-work list (rows and counts) and an
 agent's work, agent trials and twins, editorial decisions, the list of source relations, setting a
@@ -204,6 +214,13 @@ web intake, the popularity report, usage, downloads of files and media, uploads.
 exist for them is answered as missing (`server/src/auth/readable.ts` for files, collections and
 tasks). `server/test/admin-rights-db.test.ts` tests this.
 
+**Every route is asked.** `server/test/closed-everywhere-db.test.ts` puts one closed source beside an
+open one with everything that is made of a source (a page of its own, a page and a post written from
+both, a thread, comments, cases and what they are about, names, relations, notifications, failed work,
+a file still waiting to be read), takes the list of GET routes from the application itself, and asks
+each with every id there is as a guest, as a reader and as an administrator under `own`. No answer may
+hold the word only the closed material has. A route added later is asked too.
+
 **Security groups on sources.** A source can be marked with one or more groups (A, B, C…): then
 the members of any of them read it, in place of its collection's readers (`documents.security`,
 `server/src/drive/security.ts`, migration 045). The mark is the source's audience, so everything
@@ -213,7 +230,7 @@ of the groups. An administrator marks sources in the drive, or makes a folder am
 in that marks whatever is dropped in it; a source keeps its marks wherever the agents file it, and
 through the trash. Changing a source's marks is a change of readers, made under the same lock as a
 collection's, with every page written from it brought in line in the same transaction and the index
-following. Administrators are held to the marks like anyone else: what is marked only with groups an
+following. Under `own`, administrators are held to the marks like anyone else: what is marked only with groups an
 administrator is not in is not in their drive, and a folder the agents named after such sources is
 not shown to them (its name was drawn from what they may not read). A group a folder marks with
 cannot be removed.

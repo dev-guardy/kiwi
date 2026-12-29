@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { keepTogetherHtml } from '../../web/src/unparted.ts';
+import { quotedHtml } from '../src/api/quoted.ts';
 import {
   appPageAt,
   articlePath,
@@ -7,7 +9,6 @@ import {
   esc,
   fillShell,
   idOfRef,
-  keepDots,
   pageModuleFor,
   plain,
   readsFor,
@@ -16,7 +17,9 @@ import {
   sitemapXml,
   slugOf,
 } from '../src/api/seo.ts';
+import { keepTogether } from '../src/api/typeset.ts';
 import { config } from '../src/config.ts';
+import { translator } from '../src/i18n/index.ts';
 
 describe('addresses', () => {
   it('keeps letters and digits of any script and joins the rest with hyphens', () => {
@@ -76,6 +79,43 @@ describe('a page as words', () => {
     expect(bodyHtml(body)).toContain(
       '<table><thead><tr><th>구분</th><th>신고 상대</th></tr></thead><tbody><tr><td>당직책임관</td><td>부시장</td></tr></tbody></table>',
     );
+  });
+
+  it('keeps the rows of a table whose head is blank, and a row of dashes', () => {
+    const table = '|  |  |\n|---|---|\n| 사서 | 가람 |\n| - | - |';
+    expect(bodyHtml(table)).toBe(
+      '<table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>사서</td><td>가람</td></tr><tr><td>-</td><td>-</td></tr></tbody></table>',
+    );
+  });
+
+  it('draws a passage shown whole where it stands, and a figure as its picture', () => {
+    const t = translator('ko');
+    const at = (id: string) => ({ number: () => 1, href: () => `/d/doc_1#${id}`, label: (n: number) => `출처 ${n}` });
+    const cites = {
+      ...at('seg_a'),
+      quote: (id: string) =>
+        id === 'seg_a'
+          ? quotedHtml(
+              t,
+              {
+                id,
+                label: '제3조(대출) (4쪽)',
+                page: 4,
+                text: '제3조(대출) ① 열흘이다.\n| 구분 | 기간 |\n| 회원 | 열흘 |',
+              },
+              '<b>1</b>',
+            )
+          : quotedHtml(t, { id, media: { width: 40, height: 20 }, text: '[그림] 서가 <배치>' }, ''),
+    };
+    const html = bodyHtml('## 대출\n\n- {{원문:seg_a}}\n\n{{원문:seg_b}}\n\n끝이다.', '', cites);
+    expect(html).toContain('<div class="verbatim open"><div class="verbatim-head"><b>1</b>');
+    expect(html).toContain('<span class="verbatim-name">제3조(대출) (4쪽)</span><span class="tag">원문 그대로</span>');
+    expect(html).toContain('<p class="clause">① 열흘이다.</p><table><tbody><tr><td>구분</td><td>기간</td></tr>');
+    expect(html).toContain('<img src="/api/media/seg_b?w=760" width="40" height="20"');
+    expect(html).toContain('<figcaption>서가 &lt;배치&gt;</figcaption>');
+    expect(html.endsWith('<p>끝이다.</p>')).toBe(true);
+    // Without what draws it, it is left out.
+    expect(bodyHtml('{{원문:seg_a}}')).toBe('');
   });
 
   it('draws citations as the app does when the reader may follow them', () => {
@@ -239,14 +279,40 @@ describe('the shell', () => {
 
 describe('words joined by a middle dot in the text of a page', () => {
   it('keeps each word with the dot after it, so a line never starts with the dot, and leaves tags alone', () => {
-    expect(keepDots('보존 기간은 영구·준영구·30년의 세 가지')).toBe(
+    expect(keepTogether('보존 기간은 영구·준영구·30년의 세 가지')).toBe(
       '보존 기간은 <span class="nb">영구·</span><span class="nb">준영구·</span>30년의 세 가지',
     );
-    expect(keepDots('<a href="/w/인사·복무">인사·복무</a> 규정')).toBe(
+    expect(keepTogether('<a href="/w/인사·복무">인사·복무</a> 규정')).toBe(
       '<a href="/w/인사·복무"><span class="nb">인사·</span>복무</a> 규정',
     );
-    expect(keepDots('보안 · 신원조사')).toBe('<span class="nb">보안 ·</span> 신원조사');
-    expect(keepDots('가람시 기록관리 규정')).toBe('가람시 기록관리 규정');
+    expect(keepTogether('보안 · 신원조사')).toBe('<span class="nb">보안 ·</span> 신원조사');
+    expect(keepTogether('가람시 기록관리 규정')).toBe('가람시 기록관리 규정');
+  });
+
+  it('keeps a particle with the closing mark before it, a figure with its unit and a name with its number', () => {
+    const nb = (text: string) => `<span class="nb">${text}</span>`;
+    expect(keepTogether('특별승진, 연 20%면 누가')).toBe(`특별승진, 연 2${nb('0%면')} 누가`);
+    expect(keepTogether('제3조(열람의 제한)에 따라')).toBe(`제3조(열람의 제한${nb(')에')} 따라`);
+    expect(keepTogether('「기록물법」과 “열람”을')).toBe(`「기록물법${nb('」과')} “열람${nb('”을')}`);
+    expect(keepTogether('시속 30㎞, 12㎡를 넘는')).toBe(`시속 3${nb('0㎞')}, 1${nb('2㎡를')} 넘는`);
+    expect(keepTogether('HL-20은 부장~관장')).toBe(`H${nb('L-2')}0은 부${nb('장~')}관장`);
+    // The mark ends bold words or a link, and the particle stands after them.
+    expect(keepTogether('<strong>20%</strong>를')).toBe(nb('<strong>20%</strong>를'));
+    expect(keepTogether('<strong>예산의 전용(轉用)은 관장이 정한 범위에서(별표)</strong>만')).not.toContain(
+      '</strong>만</span>',
+    );
+    // Nothing to keep: a mark with a space or a comma after it, and a tag's own text.
+    expect(keepTogether('연 20% 안에서, (별표) 참조')).toBe('연 20% 안에서, (별표) 참조');
+    expect(keepTogether('<a href="/w/20%25면">쪽</a>')).toBe('<a href="/w/20%25면">쪽</a>');
+  });
+
+  it('sets a line as the app does', () => {
+    for (const line of [
+      '영구·준영구·30년, 보안 · 신원조사',
+      '연 20%면 제3조(열람의 제한)에 따라 「기록물법」과 [별표]의 30㎞를',
+      'HL-20은 부장~관장, 10~20명, 12.5℃에서 10°로',
+    ])
+      expect(keepTogether(line)).toBe(keepTogetherHtml(line));
   });
 
   it('does so in a body the server writes', () => {

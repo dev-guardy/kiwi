@@ -6,6 +6,7 @@
  */
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { normForHash } from '../util/text.ts';
 import { decodeText } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { declaredCharset, htmlLines } from './html.ts';
@@ -74,6 +75,9 @@ export async function parseEpub(data: Uint8Array): Promise<ParsedFile> {
     lines.push(...r.lines);
     linked += r.linked;
   }
+  // What the book is called stands in its record, and often on no page of it but a picture of its cover.
+  if (title && lines.length && !lines.slice(0, 40).some((l) => normForHash(l.text) === normForHash(title)))
+    lines.unshift({ text: title, heading: 1 });
   const warnings: string[] = [];
   if (spine.length > most) stats.partsSkipped = spine.length - most;
   if (linked) {

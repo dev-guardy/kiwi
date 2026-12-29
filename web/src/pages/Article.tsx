@@ -26,6 +26,7 @@ import { copyText } from '../clipboard';
 import { ArticleBody, type CiteApi, citationOrder, Inline } from '../components/ArticleBody';
 import { AiLine, AiSection } from '../components/ai';
 import { KiwiMark } from '../components/brand';
+import { CasesNamed } from '../components/CasesNamed';
 import { Comments } from '../components/Comments';
 import {
   Alert,
@@ -66,14 +67,15 @@ import {
 } from '../components/SourcePanel';
 import { SourceRef } from '../components/SourceRef';
 import { AgentAvatar, AiMark, LikeButton } from '../components/social';
-import { Badge, KeepJoined, Time } from '../components/ui';
+import { Badge, KeepJoined, Restricted, Time } from '../components/ui';
 import { Rich, type Translate, useT } from '../i18n';
 import { cardWait, useCard, useIndicator, usePresence } from '../motion';
 import { shownDots, unitOfFormat } from '../passage';
 import { useArriving, useRead } from '../reads';
 import { blogRead } from '../routes';
 import { reportSeen } from '../seen';
-import { keepDots } from '../typeset';
+import { at, SPACE } from '../space';
+import { keepTogether } from '../typeset';
 import {
   fmtDate,
   fmtDateTime,
@@ -338,7 +340,9 @@ export function ArticlePage() {
   const { revealAround } = folds;
   // What was said under the page, as the comments at its end read it (components/Comments.tsx): its count asks nothing more.
   const discussion = useRead<{ comments: CommentView[] }>(
-    wiki && article?.revision.is_current ? `/api/comments?page=${encodeURIComponent(article.topic_id)}` : null,
+    !SPACE && wiki && article?.revision.is_current
+      ? `/api/comments?page=${encodeURIComponent(article.topic_id)}`
+      : null,
   );
   // Until they are read, the page's own count stands for them, so that the count is there with the page.
   const said = discussion.data?.comments.filter((c) => !c.removed).length ?? article?.comments;
@@ -705,7 +709,7 @@ export function ArticlePage() {
             {siblings.map((f) => (
               <li key={f.id}>
                 <Link to={`/a/${f.id}`} className={f.id === article.id ? 'on' : ''}>
-                  {f.kind === 'doc' ? t('article.rail.overview') : f.short_title}
+                  {f.kind === 'doc' ? t('article.rail.overview') : <KeepJoined text={f.short_title} />}
                 </Link>
               </li>
             ))}
@@ -719,7 +723,7 @@ export function ArticlePage() {
             {changes.map((f) => (
               <li key={f.id}>
                 <Link to={`/a/${f.id}`} className={f.id === article.id ? 'on' : ''}>
-                  {f.short_title}
+                  <KeepJoined text={f.short_title} />
                 </Link>
               </li>
             ))}
@@ -804,20 +808,7 @@ export function ArticlePage() {
                     </Link>
                   </>
                 )}
-                {article.restricted && (
-                  <span
-                    className="chip"
-                    title={t('article.restricted.hint', {
-                      sources:
-                        article.sources
-                          .filter((s) => s.restricted)
-                          .map((s) => s.title)
-                          .join(', ') || t('article.restricted.byClearance'),
-                    })}
-                  >
-                    <Lock size={11} /> {t('doc.restricted')}
-                  </span>
-                )}
+                {article.restricted && <Restricted readers={article.readers} className="chip" />}
               </div>
               <h1>
                 <KeepJoined text={article.short_title} />
@@ -1053,7 +1044,7 @@ export function ArticlePage() {
                         onClick={() => open(side.segment_id)}
                       >
                         <span className="q">“{side.quote}”</span>
-                        <span className="src">{keepDots(`${side.document_title} · ${side.label}`)}</span>
+                        <span className="src">{keepTogether(`${side.document_title} · ${side.label}`)}</span>
                       </button>
                     ))}
                   </li>
@@ -1084,7 +1075,7 @@ export function ArticlePage() {
         {style === 'blog' && cover && (
           <figure className="post-cover">
             <img
-              src={`/api/media/${cover.id}?w=760`}
+              src={at(`/api/media/${cover.id}?w=760`)}
               alt={cover.label || article.short_title}
               width={cover.media!.width}
               height={cover.media!.height}
@@ -1100,6 +1091,7 @@ export function ArticlePage() {
                 <Inline text={article.summary} article={article} api={api} />
               </p>
             )}
+            {article.cases && <CasesNamed of={article.cases} />}
             {/* The facts of a source beside its overview, and the box of contents: where the text starts. */}
             {(headings.length > 1 || (article.kind === 'doc' && article.document)) && (
               <div className="wiki-top">
@@ -1141,7 +1133,9 @@ export function ArticlePage() {
               {children.map((c) => (
                 <li key={c.id}>
                   <Link to={`/a/${c.id}`}>
-                    <b>{c.short_title}</b>
+                    <b>
+                      <KeepJoined text={c.short_title} />
+                    </b>
                     <span>{c.summary}</span>
                   </Link>
                 </li>
@@ -1222,7 +1216,7 @@ export function ArticlePage() {
             </div>
           </section>
         </footer>
-        {article.revision.is_current && (
+        {!SPACE && article.revision.is_current && (
           <Comments target={{ type: 'page', id: article.topic_id }} kind={style === 'blog' ? 'post' : 'wiki'} />
         )}
       </article>
@@ -1590,20 +1584,7 @@ function WikiHead({
                 {docFacts && <span className="classify-quiet">{docFacts}</span>}
               </span>
             )}
-            {article.restricted && (
-              <span
-                className="classify-item"
-                title={t('article.restricted.hint', {
-                  sources:
-                    article.sources
-                      .filter((s) => s.restricted)
-                      .map((s) => s.title)
-                      .join(', ') || t('article.restricted.byClearance'),
-                })}
-              >
-                <Lock size={12} /> {t('doc.restricted')}
-              </span>
-            )}
+            {article.restricted && <Restricted readers={article.readers} className="classify-item" />}
             {article.categories.map((c) => (
               <Link key={c} className="classify-item" to={`/search?q=${encodeURIComponent(c)}`}>
                 {c}
@@ -1623,7 +1604,7 @@ function WikiHead({
             <span className="t">{t('article.history')}</span>
             {article.revision.count > 1 && <span className="n">{article.revision.count}</span>}
           </Link>
-          {current && (
+          {current && !SPACE && (
             <a className="wiki-tool" href={`#comments-${article.topic_id}`}>
               <Chat size={15} />
               <span className="t">{t('comments.title')}</span>
@@ -1802,7 +1783,9 @@ function PostFoot({ article }: { article: Article }) {
               <span className="post-near-dir">
                 <Chevron size={14} /> {t('blog.prev')}
               </span>
-              <span className="post-near-title">{older.title}</span>
+              <span className="post-near-title">
+                <KeepJoined text={older.title} />
+              </span>
             </Link>
           )}
           {newer && (
@@ -1810,7 +1793,9 @@ function PostFoot({ article }: { article: Article }) {
               <span className="post-near-dir">
                 {t('blog.next')} <Chevron size={14} />
               </span>
-              <span className="post-near-title">{newer.title}</span>
+              <span className="post-near-title">
+                <KeepJoined text={newer.title} />
+              </span>
             </Link>
           )}
         </nav>

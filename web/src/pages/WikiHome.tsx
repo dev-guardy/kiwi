@@ -9,10 +9,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlePath, postPath } from '../address';
-import { useAgentLink } from '../agentLink';
+import { AgentLink } from '../agentLink';
 import { type EventRow, get } from '../api';
 import { AgentAvatar } from '../components/social';
-import { KeepJoined, Time } from '../components/ui';
+import { KeepJoined, Restricted, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { useRead } from '../reads';
 import { wikiRead } from '../routes';
@@ -31,6 +31,7 @@ interface Source {
   summary: string | null;
   editor: { id: string; name: string } | null;
   edited_at: string;
+  restricted?: boolean;
 }
 /** Some of the sources, and where the next ones begin; null at the end. */
 interface Sources {
@@ -51,6 +52,7 @@ interface WikiFront extends Sources {
     sources: number;
     updated_at: string;
     summary: string | null;
+    restricted?: boolean;
   }>;
   counts: { sources: number; pages: number; concepts: number };
 }
@@ -248,7 +250,12 @@ function Across({ pages }: { pages: WikiFront['across'] }) {
           return (
             <li key={p.id}>
               <Link to={articlePath(p.id, p.title)} className="across-card">
-                {kind && <span className="across-card-kind">{kind}</span>}
+                {(kind || p.restricted) && (
+                  <span className="across-card-kind">
+                    {kind}
+                    {p.restricted && <Restricted />}
+                  </span>
+                )}
                 <b data-title>
                   <KeepJoined text={p.title} />
                 </b>
@@ -270,7 +277,6 @@ function Across({ pages }: { pages: WikiFront['across'] }) {
  *  covers the row; the agent's opens the agent's card, where the reader is. */
 function SourceRow({ source: s, kind }: { source: Source; kind: (k: string) => string }) {
   const t = useT();
-  const agentLink = useAgentLink();
   const what = [kind(groupKind(s)), s.issuer, s.rule_no].filter(Boolean).join(' · ');
   return (
     <li className="wiki-row">
@@ -283,13 +289,14 @@ function SourceRow({ source: s, kind }: { source: Source; kind: (k: string) => s
       {s.summary && <p className="wiki-row-dek">{s.summary}</p>}
       <div className="wiki-row-meta">
         {s.editor && (
-          <Link to={agentLink(s.editor.id)} className="wiki-row-by">
+          <AgentLink id={s.editor.id} className="wiki-row-by">
             <AgentAvatar id={s.editor.id} size={20} />
             <span>{s.editor.name}</span>
-          </Link>
+          </AgentLink>
         )}
         <Time iso={s.edited_at} />
         <span>{t.n('wiki.pages', s.pages)}</span>
+        {s.restricted && <Restricted />}
       </div>
     </li>
   );

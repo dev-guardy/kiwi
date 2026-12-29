@@ -6,6 +6,7 @@ import { normName } from '../util/text.ts';
 import { asPhrase, lexicalFit } from './clauses.ts';
 import type { NamedSource } from './plan.ts';
 import { FILTER_DATE, type SearchFilters } from './results.ts';
+import { valueClauses } from './values.ts';
 
 export const POOL = 60;
 const HIGHLIGHT = { pre_tags: ['<mark>'], post_tags: ['</mark>'], encoder: 'html' };
@@ -189,18 +190,33 @@ export function namedFilters(n: NamedSource | undefined): unknown[][] {
   return [...(when.length ? [[...who, ...when]] : []), who, ...(issuer && title ? [called] : [])];
 }
 
-/** The lexical clause every result must meet: most of the query's key words, in one field or another. */
-function wordsClause(fit: { q: string; fields: string[] }): Record<string, unknown> {
-  return {
-    multi_match: {
-      query: fit.q,
-      fields: fit.fields,
-      type: 'most_fields',
-      operator: 'or',
-      minimum_should_match: '2<70%',
-    },
-  };
+/** What a result counts for whose words stand some in one field and some in another, against one that has them in one. */
+const ACROSS_FIELDS = 0.5;
+
+/** How many of the query's key words a result must hold: most of them. */
+const MOST_WORDS = '2<70%';
+/**
+ * Where the words are all there is to find it by (no embeddings, or their server was late): of a question told at length,
+ * fewer. No passage holds seven in ten of the forty words somebody tells their case in, and by its words alone such a
+ * question had found nothing at all.
+ */
+const WORDS_ALONE = '2<70% 5<50% 10<25%';
+
+/**
+ * The lexical clause every result must meet: most of the query's key words, in one field, or some in one and some in
+ * another. A question names its source and then what it wants of it: "연구팀의 법정교육 평균 점수는?" has half its words in
+ * the title ("법정교육 이수 현황") and half in the rows, neither half is most of them, and by its words nothing was found.
+ */
+function wordsClause(fit: { q: string; fields: string[]; every: string[] }, alone: boolean): Record<string, unknown> {
+  const most = { query: fit.q, operator: 'or', minimum_should_match: alone ? WORDS_ALONE : MOST_WORDS };
+  const inOne = { multi_match: { ...most, fields: fit.fields, type: 'most_fields' } };
+  if (!fit.every.length) return inOne;
+  const across = { multi_match: { ...most, fields: fit.every, type: 'cross_fields', boost: ACROSS_FIELDS } };
+  return { dis_max: { queries: [inOne, across] } };
 }
+
+/** Hangul from one end to the other. */
+const HANGUL = /^\p{Script=Hangul}+$/u;
 
 /** At most this many characters, spaces aside, of a query are asked for as one unbroken run of letters. */
 const RUN_MOST = 40;
@@ -209,16 +225,22 @@ const RUN_MOST = 40;
  * What counts for a result that holds the query's key words as one unbroken run of letters, however it is spaced
  * (search/schema.ts, `joined`): a name or a title split by a line wrapped in a table cell, or typed without spaces.
  * Each key word of three letters or more counts on its own as well, which the pairs otherwise find anywhere in a long
- * text, half of it here and half there.
+ * text, half of it here and half there; and each two words that stand side by side, which are often one name (a
+ * technique, a post, an item of a budget) with another matter asked of it after.
  */
 function runClauses(key: string, fields: Array<[string, number]>): Record<string, unknown>[] {
   const whole = key.replace(/\s+/g, '');
   if (!/\p{Script=Hangul}/u.test(whole) || whole.length < 2 || whole.length > RUN_MOST) return [];
   const words = key.split(/\s+/).filter((w) => /^\p{Script=Hangul}{3,}$/u.test(w));
+  const said = key.split(/\s+/);
+  // Two words are the whole query, which counts as it is.
+  const beside =
+    said.length > 2 ? said.slice(1).flatMap((w, i) => (HANGUL.test(said[i]! + w) ? [`${said[i]} ${w}`] : [])) : [];
   const phrase = (query: string, field: string, boost: number) => ({ match_phrase: { [field]: { query, boost } } });
   return [
     ...fields.map(([f, b]) => phrase(key, f, b)),
     ...(words.length > 1 ? words.slice(0, 4).flatMap((w) => fields.map(([f, b]) => phrase(w, f, b / 2))) : []),
+    ...beside.slice(0, 4).flatMap((w) => fields.map(([f, b]) => phrase(w, f, b / 2))),
   ];
 }
 
@@ -226,8 +248,11 @@ function runClauses(key: string, fields: Array<[string, number]>): Record<string
 export const phraseFilters = (phrases: string[], fields: string[]) =>
   phrases.map((query) => ({ multi_match: { query, type: 'phrase', fields } }));
 
-/** `key`: the query's key words (search/understand.ts); the query itself when they are not known. */
-export function pagesQuery(typed: string, filters: unknown[], key = typed): Record<string, unknown> {
+/**
+ * `key`: the query's key words (search/understand.ts); the query itself when they are not known. `alone`: no search by
+ * meaning stands beside this one.
+ */
+export function pagesQuery(typed: string, filters: unknown[], key = typed, alone = false): Record<string, unknown> {
   const q = key || typed;
   const fields = [
     'title^6',
@@ -258,7 +283,7 @@ export function pagesQuery(typed: string, filters: unknown[], key = typed): Reco
     query: {
       bool: {
         filter: filters,
-        must: [wordsClause(fit)],
+        must: [wordsClause(fit, alone)],
         should: [
           ...runClauses(q, [
             ['title.joined', 4],
@@ -323,26 +348,51 @@ export function pageMarksQuery(ids: string[], said: string[]): Record<string, un
   };
 }
 
-export function passagesQuery(typed: string, filters: unknown[], size = POOL, key = typed): Record<string, unknown> {
+/**
+ * `any`: a passage need hold none of the words, which then only say which comes first: the filters are what it must meet.
+ * `alone`: as of pagesQuery.
+ */
+export function passagesQuery(
+  typed: string,
+  filters: unknown[],
+  size = POOL,
+  key = typed,
+  { any = false, alone = false }: { any?: boolean; alone?: boolean } = {},
+): Record<string, unknown> {
   const q = key || typed;
-  const fields = ['text', 'heading^2', 'title^1.5', 'about^1.5', 'issuers', 'text.bigram^0.2', 'text.joined^0.2'];
+  const fields = [
+    'text',
+    'heading^2',
+    'title^1.5',
+    'about^1.5',
+    'within',
+    'issuers',
+    'text.bigram^0.2',
+    'text.joined^0.2',
+  ];
   if (codeLike(q)) fields.push('text.code^1.5', 'heading.code^3', 'title.code^2');
-  const fit = lexicalFit(q, fields, ['text', 'heading', 'title', 'about', 'issuers']);
+  const fit = lexicalFit(q, fields, ['text', 'heading', 'title', 'about', 'within', 'issuers']);
   const marked = markedWords(q);
+  // A date, a sum or a telephone number the query states is held by a passage however either writes it (search/values.ts).
+  const values = valueClauses(typed);
+  const must = values.length ? { bool: { should: [wordsClause(fit, alone), ...values] } } : wordsClause(fit, alone);
   return {
     size,
     _source: { excludes: ['embedding'] },
     query: {
       bool: {
         filter: filters,
-        must: [wordsClause(fit)],
+        must: any ? [] : [must],
         should: [
+          ...(any && values.length ? values : []),
+          ...(any ? [{ multi_match: { query: fit.q, fields: fit.fields, type: 'most_fields' } }] : []),
           ...runClauses(q, [['text.joined', 2]]),
           ...[...new Set([typed, q])]
             .filter(asPhrase)
             .flatMap((t) => [
               { match_phrase: { text: { query: t, slop: 2, boost: 3 } } },
               { match_phrase: { heading: { query: t, boost: 4 } } },
+              { match_phrase: { within: { query: t, boost: 2 } } },
             ]),
           ...(fit.every.length
             ? [

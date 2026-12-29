@@ -5,6 +5,7 @@ import { useSearchTransfer } from '../handover';
 import { useT } from '../i18n';
 import { usePresence } from '../motion';
 import { ahead } from '../routes';
+import { SPACE } from '../space';
 import { kindLabel } from '../util';
 import { KindIcon, Search, X } from './icons';
 
@@ -46,7 +47,8 @@ function searchAddress(words: string, here: { pathname: string; search: string }
   const next = new URLSearchParams({ q: words });
   const current = new URLSearchParams(here.pathname === '/search' ? here.search : '');
   for (const k of CARRIED) if (current.get(k)) next.set(k, current.get(k)!);
-  if (!next.has('collection')) {
+  // (A space is one collection, and none of the wiki's.)
+  if (!next.has('collection') && !SPACE) {
     let scope = '';
     try {
       scope = localStorage.getItem(SCOPE_KEY) ?? '';
@@ -221,7 +223,11 @@ export function SearchBox({
           ref={input}
           id={inputId}
           value={q}
-          placeholder={bar && !focused && !q ? t('searchbox.placeholder.short') : t('searchbox.placeholder')}
+          placeholder={
+            bar && !focused && !q
+              ? t('searchbox.placeholder.short')
+              : t(SPACE ? 'searchbox.placeholder.space' : 'searchbox.placeholder')
+          }
           aria-label={t('searchbox.label')}
           role="combobox"
           aria-expanded={showList}

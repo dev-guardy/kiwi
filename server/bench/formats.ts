@@ -19,10 +19,10 @@
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
-import { loadRhwp } from '../src/parse/hwp.ts';
 import { detectFormat } from '../src/parse/index.ts';
 import { parseIsolated } from '../src/parse/isolate.ts';
 import type { FileFormat } from '../src/parse/registry.ts';
+import { loadRhwp } from '../src/parse/rhwp.ts';
 import { openZip } from '../src/parse/zip.ts';
 import { mapLimit } from '../src/util/concurrency.ts';
 
@@ -276,7 +276,11 @@ async function measure(path: string, root: string): Promise<Measured> {
     };
   }
   const ms = Math.round(performance.now() - t0);
-  const texts = parsed.lines.flatMap((l) => [l.text, l.figure?.caption ?? '']).filter(Boolean);
+  const texts = [
+    ...parsed.lines.flatMap((l) => [l.text, l.figure?.caption ?? '', l.figure?.words ?? '']),
+    // The rows of a long sheet kept to be found (parse/types.ts, Records).
+    ...(parsed.records ?? []).flatMap((r) => [...r.head, ...r.rows.map((row) => row.text)]),
+  ].filter(Boolean);
   const out: Measured = {
     file,
     ext,

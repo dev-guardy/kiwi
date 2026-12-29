@@ -76,9 +76,9 @@ export async function uploadBy(): Promise<UploadBy> {
 }
 
 /** Whether this person may add files anywhere in a collection they read, and change its drive (folders, moves, the trash). */
-export async function mayUpload(viewer: { isAdmin: boolean; guest?: boolean }): Promise<boolean> {
+export async function mayUpload(viewer: { isAdmin: boolean; guest?: boolean; space?: unknown }): Promise<boolean> {
   if (viewer.isAdmin) return true;
-  if (viewer.guest) return false;
+  if (viewer.guest || viewer.space) return false; // in a space, its members' roles decide (auth/acl.ts, inSpace)
   return (await uploadBy()) === 'members';
 }
 
@@ -86,10 +86,22 @@ export async function mayUpload(viewer: { isAdmin: boolean; guest?: boolean }): 
  * Whether this person may hand files in to a collection they read: loose among what is not filed yet, or into a
  * folder made for handing files in. Whoever may upload may; with 'unsorted', so may every member.
  */
-export async function mayHandIn(viewer: { isAdmin: boolean; guest?: boolean }): Promise<boolean> {
+export async function mayHandIn(viewer: { isAdmin: boolean; guest?: boolean; space?: unknown }): Promise<boolean> {
   if (viewer.isAdmin) return true;
-  if (viewer.guest) return false;
+  if (viewer.guest || viewer.space) return false;
   return (await uploadBy()) !== 'admins';
+}
+
+/**
+ * What an administrator reads. 'all' (unless set): every source and everything written from them, whichever groups they
+ * are marked with. 'own': what any person in the same groups at the same level reads, no more.
+ */
+export const ADMINS_READ = ['all', 'own'] as const;
+export type AdminsRead = (typeof ADMINS_READ)[number];
+export const ADMINS_READ_KEY = 'access.admins';
+
+export async function adminsRead(): Promise<AdminsRead> {
+  return (await getSetting<AdminsRead>(ADMINS_READ_KEY, 'all')) === 'own' ? 'own' : 'all';
 }
 
 /**

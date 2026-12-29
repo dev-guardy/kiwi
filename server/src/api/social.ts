@@ -6,7 +6,7 @@
  */
 
 import { Hono } from 'hono';
-import { canSee, fullest, type Viewer } from '../auth/acl.ts';
+import { canSee, fullest, isRestricted, restrictedIn, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { statusOf } from '../knowledge/status.ts';
 import { viewerScope } from '../search/acl-filter.ts';
@@ -43,6 +43,7 @@ interface PostRow {
   icon: string | null;
   intro: string | null;
   comments: number;
+  restricted: boolean;
 }
 
 async function postCards(viewer: Viewer, rows: PostRow[]) {
@@ -76,6 +77,7 @@ async function postCards(viewer: Viewer, rows: PostRow[]) {
     liked: (mine.get(r.topic_id) ?? 0) > 0,
     comments: r.comments,
     author: r.author_id ? { id: r.author_id, name: r.author, icon: r.icon, intro: r.intro } : null,
+    ...(r.restricted ? { restricted: true } : {}),
     created_at: r.created_at,
     updated_at: r.updated_at,
   }));
@@ -90,13 +92,14 @@ social.get('/blog', async (c) => {
   const tag = c.req.query('tag') ?? null;
   const form = c.req.query('form') ?? null;
   const rows = await sql<PostRow[]>`
-    select a.id as article_id, a.topic_id, a.title, a.summary, r.meta, a.created_at, a.updated_at,
+    select a.id as article_id, a.topic_id, a.title, a.summary, r.meta, a.created_at, a.updated_at, a.restricted,
            p.id as author_id, p.name as author, p.icon, p.intro,
            (select count(*)::int from comments k where k.target_type = 'page' and k.target_id = a.topic_id and k.removed_at is null
               and ${visible(viewer, 'k')}) as comments
     from (
       -- The page of the list first: what a post's text and author say is read for these alone.
-      select a.id, a.topic_id, a.title, a.summary, a.current_revision_id, a.created_at, a.updated_at
+      select a.id, a.topic_id, a.title, a.summary, a.current_revision_id, a.created_at, a.updated_at,
+             ${restrictedIn(viewer, 'a')} as restricted
       from topics t join articles a on a.topic_id = t.id
       ${by || tag || form ? sql`join revisions r on r.id = a.current_revision_id` : sql``}
       where t.kind = 'post' and t.status = 'active' and a.status <> 'retired' and a.current_revision_id is not null
@@ -319,6 +322,7 @@ async function threadCards(viewer: Viewer, rows: ThreadCardRow[]) {
     comments: t.comment_count,
     board: { id: t.board_id, slug: t.slug, name: t.board },
     author: { id: t.author_id, name: t.author, icon: t.icon },
+    ...(isRestricted(viewer, t) ? { restricted: true } : {}),
     // Named only to a reader who may open it, as the thread itself names it.
     origin: hrefs.has(t.id)
       ? { type: t.origin.type ?? 'page', title: placeOf(t.origin.title!), href: hrefs.get(t.id)! }
@@ -475,7 +479,7 @@ social.get('/community/threads/:id', async (c) => {
   const [card] = await threadCards(viewer, [t]);
   // Where it was raised, with the words that raised it: the page, post, passage or thread, named only to a reader who
   // may open it.
-  const origin = card!.origin ? { ...card!.origin, quote: t.origin?.quote ?? '' } : null;
+  const origin = card!.origin ? { ...card!.origin, quote: plainOf(t.origin?.quote ?? '') } : null;
   return c.json({
     thread: { ...card!, body: t.body, views: t.views, accepted_comment_id: t.accepted_comment_id, origin },
     comments: await commentViews(viewer, rows, ''),

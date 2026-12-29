@@ -324,7 +324,7 @@ describe.skipIf(!db)('single sign-on through the routes', () => {
         preferred_username: 'kim.minsu',
         name: '김민수',
         email: 'kim@example.test',
-        groups: ['작전과', 'staff'],
+        groups: ['운영과', 'staff'],
       },
       { next: '/a/art_1?tab=history' },
     );
@@ -342,7 +342,7 @@ describe.skipIf(!db)('single sign-on through the routes', () => {
       { password_hash: string; oidc_sub: string }[]
     >`select password_hash, oidc_sub from users where login = 'kim.minsu'`;
     expect(u).toMatchObject({ password_hash: '!oidc', oidc_sub: 'kc-1001' });
-    expect(await groupsOf('kim.minsu')).toEqual(['oidc:oidc:staff', 'oidc:oidc:작전과']);
+    expect(await groupsOf('kim.minsu')).toEqual(['oidc:oidc:staff', 'oidc:oidc:운영과']);
   });
 
   it('is the same account the second time, and follows a new name', async () => {
@@ -351,7 +351,7 @@ describe.skipIf(!db)('single sign-on through the routes', () => {
       sub: 'kc-1001',
       preferred_username: 'kim.minsu',
       name: '김민수 대위',
-      groups: ['작전과', 'staff'],
+      groups: ['운영과', 'staff'],
     });
     expect((await me(r.session)).body.user).toMatchObject({ login: 'kim.minsu', name: '김민수 대위' });
     expect(await userCount()).toBe(before);

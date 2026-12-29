@@ -3,8 +3,17 @@
  * page is held to when it is written and a document when its coverage is taken (compile/coverage.ts).
  */
 import { describe, expect, it } from 'vitest';
-import { carriedBy, findGaps, linesCarried, onlyItsName } from '../src/compile/write/carried.ts';
+import {
+  addsIn,
+  carriedBy,
+  findGaps,
+  linesCarried,
+  markedIn,
+  onlyItsName,
+  withoutBareNames,
+} from '../src/compile/write/carried.ts';
 import { writtenOut } from '../src/compile/write/evidence.ts';
+import { exempt, standingOf } from '../src/compile/write/lines.ts';
 
 const rule = [
   '제12조(특별휴가) 특별휴가는 30일 이내로 하며 소속 부서장이 허가한다.',
@@ -12,6 +21,17 @@ const rule = [
 ].join('\n');
 
 describe('the lines of a passage a page carries', () => {
+  it('asks for no paper size printed at the foot of a form, and for one that is a rule', () => {
+    const lines = (text: string) => linesCarried(text, '없음').missing;
+    expect(
+      lines('210mm×297mm[백상지(80g/㎡) 또는 중질지(80g/㎡)]\n| 210㎜×297㎜(보존용지(2종) 70g/㎡) | 〃 |'),
+    ).toEqual([]);
+    expect(lines('평가 위원의 소속과 성명을 쓴다 210mm×297mm[백상지 80g/㎡]')).toEqual([
+      '평가 위원의 소속과 성명을 쓴다',
+    ]);
+    const rule = '표지는 210mm×297mm 백상지 80g/㎡로 만들고 등을 풀로 붙인다';
+    expect(lines(rule)).toEqual([rule]);
+  });
   it('counts a line carried when its words and its figures are in the lines citing it', () => {
     const c = linesCarried(
       rule,
@@ -29,6 +49,14 @@ describe('the lines of a passage a page carries', () => {
       '특별휴가는 이내로 하며 소속 부서장이 허가한다.[@seg_a] 다만 부득이한 사유가 있으면 10일의 범위에서 한 차례 연장할 수 있다.[@seg_a]',
     );
     expect(noFigure).toMatchObject({ lines: 2, carried: 1, figures: 2, figuresCarried: 1 });
+  });
+
+  it('does not ask a page for the moment a paragraph of a recording was said', () => {
+    const c = linesCarried(
+      '[0:00] 어린이 자료실 공사는 3월 12일에 시작한다.\n[1:04:46] 반납함 고장 신고가 이번 달에 7건 있었다.',
+      '어린이 자료실 공사는 3월 12일에 시작한다[@seg_a]. 반납함 고장 신고가 이번 달에 7건 있었다[@seg_a].',
+    );
+    expect(c).toMatchObject({ lines: 2, carried: 2, missing: [], figures: 3, figuresCarried: 3 });
   });
 
   it('does not ask a page for when a paragraph was amended, nor for what number the article had', () => {
@@ -141,6 +169,20 @@ describe('what is written out rather than shown whole', () => {
   });
 });
 
+describe('the additions a reply gives', () => {
+  const reply =
+    '<add section="대출">\n- 한 사람이 다섯 권까지 빌린다.[S1]\n</add>\n<add section="이용">\n| 월 | 대출 |\n| --- | --- |\n| 1월 | 120 |[S2]\n| 2월 | 1';
+  const said = (truncated: boolean) => addsIn(reply, truncated).map((m) => [m[1], m[2]!.trim().split('\n').at(-1)]);
+
+  it('keeps the whole lines of one the reply ran out of room in', () => {
+    expect(said(true)).toEqual([
+      ['대출', '- 한 사람이 다섯 권까지 빌린다.[S1]'],
+      ['이용', '| 1월 | 120 |[S2]'],
+    ]);
+    expect(said(false)).toHaveLength(1);
+  });
+});
+
 describe('what a page still owes of its passages', () => {
   const ev = (id: string, label: string, text: string) => ({ id, label, text }) as never;
 
@@ -152,5 +194,132 @@ describe('what a page still owes of its passages', () => {
     expect(findGaps('A page that says nothing of either.', '', [heading, clause]).map((g) => g.ev.id)).toEqual([
       'seg_c',
     ]);
+  });
+});
+
+describe('a section of an overview that has the name of its page and nothing of it', () => {
+  const passages = new Map([
+    [
+      'seg_a',
+      {
+        text: '제5조(조기 반납) ① 대출 기간이 끝나기 전에 자료를 돌려주면 다음 대출의 연장 횟수를 하나 더한다.\n② 분관에 돌려준 자료도 같다.',
+      },
+    ],
+    [
+      'seg_b',
+      {
+        text: '제6조(연체) 돌려주지 않은 자료가 있으면 그 자료를 돌려줄 때까지 새로 빌릴 수 없고, 연체한 날수만큼 대출을 멈춘다.',
+      },
+    ],
+    [
+      'seg_e',
+      {
+        text: 'Late returns. A borrower with an overdue item may not borrow again until it has been returned to any branch.',
+      },
+    ],
+  ]);
+  const said = '## 연체\n\n연체한 자료를 돌려줄 때까지 새로 빌릴 수 없고, 연체한 날수만큼 대출을 멈춘다[@seg_b].';
+
+  it('is taken back to be asked for, and what it said returns where nothing better came', () => {
+    for (const stub of [
+      '이 글은 조기 반납에 관한 사항을 다룬다[@seg_a].\n\n- 조기 반납은 이 규정에서 정한다[@seg_a].',
+      '- 제5조에 따른 조기 반납은 이 규정에서 정한다[@seg_a].',
+    ]) {
+      const out = withoutBareNames(`## 조기 반납\n\n${stub}\n\n${said}`, passages, '별빛도서관 대출 규정');
+      expect(out.bare).toEqual(['seg_a']);
+      expect(out.body).not.toContain('조기 반납은');
+      expect(out.body).toContain(said);
+      expect(out.put(out.body)).toContain(stub);
+      const better = out.body.replace('## 조기 반납\n', '## 조기 반납\n\n일찍 돌려주면 연장 횟수가 는다[@seg_a].');
+      expect(out.put(better).replace(/\n+/g, '\n')).toBe(better.replace(/\n+/g, '\n'));
+    }
+    const english = withoutBareNames(
+      '## Late returns\n\nThis part covers matters concerning late returns.[@seg_e]',
+      passages,
+      'Lending rules',
+    );
+    expect(english.bare).toEqual(['seg_e']);
+  });
+
+  it('is left alone when it says something: words of its own, a line of the passage, a figure, or a table', () => {
+    for (const body of [
+      said,
+      '## 조기 반납\n\n분관에 돌려준 자료도 같다[@seg_a].',
+      '## 조기 반납\n\n조기 반납은 2회까지다[@seg_a].',
+      '## 조기 반납\n\n| 조기 반납 | 연장 |\n| --- | --- |\n| 분관 | 같음 [@seg_a] |',
+      '## 다른 자료\n\n다른 자료도 있다[@seg_x].',
+    ])
+      expect(withoutBareNames(body, passages, '별빛도서관 대출 규정')).toMatchObject({ body, bare: [] });
+  });
+});
+
+describe('the page before, as its writer is shown it', () => {
+  const body = [
+    '## 분실 유형별 배상',
+    '',
+    '유형마다 배상 수준이 정해져 있다[@seg_old].',
+    '',
+    '| 유형 | 전액 | 반액 |',
+    '|---|---|---|',
+    '| 우산을 잃어버림 | ◉ | [@seg_old] |',
+    '',
+    '**고의로 한 경우**',
+    '',
+    '| 금액 | 1만원 미만 |',
+    '|---|---|',
+    '| 배상 | 전액 [@seg_old] |',
+    '',
+    '## 신청',
+    '',
+    '| 창구 | 시간 |',
+    '|---|---|',
+    '| 본관 | 9시 [@seg_new] |',
+  ].join('\n');
+
+  it('has no column names over rows that are gone, nor labels over nothing', () => {
+    expect(
+      standingOf(body, (id) => id === 'seg_new')
+        .split('\n')
+        .filter(Boolean),
+    ).toEqual(['## 분실 유형별 배상', '## 신청', '| 창구 | 시간 |', '|---|---|', '| 본관 | 9시 [@seg_new] |']);
+  });
+
+  it('is whole where every passage stands, and nothing where none does', () => {
+    expect(standingOf(body, () => true)).toBe(body);
+    expect(standingOf(body, () => false)).toBe('');
+  });
+});
+
+describe('what a page is asked to add', () => {
+  const forms = [
+    '[Form 2] Berth receipt',
+    '| Vessel | Length |',
+    '[Form 3] Mooring log',
+    '| Keeper | Hours on watch |',
+  ].join('\n');
+
+  it('is marked in its passage, under the form it is a field of', () => {
+    expect(markedIn(forms, ['| Keeper | Hours on watch |'])).toBe(
+      [
+        '  [Form 2] Berth receipt',
+        '  | Vessel | Length |',
+        '  [Form 3] Mooring log',
+        '▶ | Keeper | Hours on watch |',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves the moment of a recording beside the line that is missing', () => {
+    expect(markedIn('[0:12] The kiln is fired twice a week.', ['The kiln is fired twice a week.'])).toBe(
+      '▶ [0:12] The kiln is fired twice a week.',
+    );
+  });
+});
+
+describe('a line that needs no citation', () => {
+  it('is a label over a table, however long, and not a sentence in bold', () => {
+    expect(exempt('**대여한 책을 기한 안에 돌려주지 못한 사람에게 적용하는 경우**', '')).toBe(true);
+    expect(exempt('**Where the keeper did not take the care that was called for**', '')).toBe(true);
+    expect(exempt('**서고 안에서는 불을 피우는 기구를 어떤 경우에도 쓰지 않는다.**', '')).toBe(false);
   });
 });

@@ -11,20 +11,26 @@
  * number that rests on such a passage alone is the verifier's part.
  */
 import { sql } from '../db.ts';
-import { NUMBERS_UNTRUSTED } from '../parse/quality.ts';
+import { NUMBERS_UNTRUSTED, type PassageFlag } from '../parse/quality.ts';
 
 /**
  * Of these segments, those flagged in any version they appear in. Before the flags were recorded
  * (migration 029) there is no table to read, and nothing is flagged.
  */
-export async function untrustedNumbers(segmentIds: string[]): Promise<Set<string>> {
+export const untrustedNumbers = (segmentIds: string[]): Promise<Set<string>> => flagged(segmentIds, NUMBERS_UNTRUSTED);
+
+/** Of these segments, those a machine wrote down from a recording: a name or a number in them may be misheard, and the writer is told so. */
+export const heardOnly = (segmentIds: string[]): Promise<Set<string>> =>
+  flagged(segmentIds, new Set(['from_recording']));
+
+async function flagged(segmentIds: string[], flags: ReadonlySet<PassageFlag>): Promise<Set<string>> {
   if (segmentIds.length === 0) return new Set();
   const [table] = await sql<{ here: boolean }[]>`select to_regclass('public.passage_quality') is not null as here`;
   if (!table?.here) return new Set();
   const rows = await sql<{ id: string }[]>`
     select distinct vs.segment_id as id
     from version_segments vs join passage_quality q on q.version_id = vs.version_id and q.ordinal = vs.ordinal
-    where vs.segment_id = any(${segmentIds}) and q.flags && ${[...NUMBERS_UNTRUSTED]}::text[]`;
+    where vs.segment_id = any(${segmentIds}) and q.flags && ${[...flags]}::text[]`;
   return new Set(rows.map((r) => r.id));
 }
 

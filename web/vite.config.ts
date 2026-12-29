@@ -13,7 +13,7 @@ const API = process.env.KIWI_API ?? 'http://127.0.0.1:4100';
  * WEB_SHELL_URL points at this server's /index.html; until then every page is the bare app.
  */
 function pagesFromApi(): Plugin {
-  const OWN = /^\/(?:index\.html$|api\/|src\/|assets\/|node_modules\/|@)/;
+  const OWN = /^\/(?:(?:s\/[\w-]+\/)?api\/|index\.html$|src\/|assets\/|node_modules\/|@)/;
   const forward: Connect.NextHandleFunction = (req, res, next) => {
     const url = req.url ?? '/';
     // A page as Markdown or JSON (/a/<id>.md, /a/<id>.json, /w/<name>.md, or a page address asked for
@@ -205,17 +205,19 @@ function pagesAhead(): Plugin {
   };
 }
 
-// The API runs as a separate process; the dev server forwards /api to it so the
-// browser talks to one origin and the session cookie stays first-party.
+// The API runs as a separate process; the dev server forwards /api to it, and what is asked inside a space
+// (/s/<id>/api), so the browser talks to one origin and the session cookie stays first-party.
+const TO_API = '^/(?:s/[\\w-]+/)?api/';
+
 export default defineConfig({
   plugins: [react(), pagesFromApi(), bootInline(), wordsAhead(), faceAhead(), pagesAhead()],
   server: {
     port: 3001,
     strictPort: true,
     host: '127.0.0.1',
-    proxy: { '/api': { target: API, changeOrigin: false } },
+    proxy: { [TO_API]: { target: API, changeOrigin: false } },
   },
-  preview: { port: 3001, strictPort: true, host: '127.0.0.1', proxy: { '/api': { target: API } } },
+  preview: { port: 3001, strictPort: true, host: '127.0.0.1', proxy: { [TO_API]: { target: API } } },
   build: {
     target: 'es2022',
     sourcemap: false,

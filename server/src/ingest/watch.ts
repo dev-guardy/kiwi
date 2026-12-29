@@ -68,7 +68,7 @@ export class Inbox {
   /** One pass over the folder. Returns the files taken in. */
   async scan(): Promise<string[]> {
     const collections = new Map(
-      (await sql<{ id: string; name: string }[]>`select id, name from collections`).map((c) => [
+      (await sql<{ id: string; name: string }[]>`select id, name from collections where kind = 'shared'`).map((c) => [
         c.name.normalize('NFC'),
         c.id,
       ]),

@@ -17,7 +17,6 @@ import {
   withoutEmptyHeadings,
   withoutLoneItems,
   withoutRepeatedLines,
-  withWhatFollows,
 } from '../src/compile/shape.ts';
 import { verifierMessage, writerMessage } from '../src/compile/write/calls.ts';
 import { leadRepeatsBody, leaveToLead } from '../src/compile/write/lead.ts';
@@ -537,6 +536,20 @@ describe('what is left when lines are taken out', () => {
       expect(withoutEmptyHeadings(full)).toBe(full);
   });
 
+  it('takes away a label over nothing, and leaves one that says something', () => {
+    const body =
+      '## 배상\n\n책임에 따라 다르다[@seg_a].\n\n**고의로 한 경우**[@seg_a]\n\n**실수로 한 경우**\n\n## 신청\n\n서면으로 한다[@seg_a].';
+    expect(withoutEmptyHeadings(body)).toBe(
+      '## 배상\n\n책임에 따라 다르다[@seg_a].\n\n## 신청\n\n서면으로 한다[@seg_a].',
+    );
+    for (const full of [
+      '## 배상\n\n**고의로 한 경우**\n\n- 전액을 물어낸다[@seg_a].',
+      '## 배상\n\n**합계 1,240명**[@seg_a]',
+      '## 배상\n\n**서면으로만 신청한다.**[@seg_a]',
+    ])
+      expect(withoutEmptyHeadings(full)).toBe(full);
+  });
+
   it('finds a page a lead in its first cited line that is no table row', () => {
     const body = [
       '## 수당',
@@ -611,6 +624,30 @@ describe('a sentence said twice in one paragraph', () => {
     expect(once.body).toBe(`## 보관\n\n${rule}[@seg_a]. ${but}. [@seg_a][@seg_b] 보관료는 하루 단위로 받는다[@seg_a].`);
   });
 
+  it('stands once where one mark after it stands for both', () => {
+    const once = withoutRepeatedLines(`## 보관\n\n보관료를 받는다. ${but}. [@seg_a] ${but}. 끝나면 돌려준다[@seg_a].`);
+    expect(once.removed).toBe(1);
+    expect(once.body).toBe(`## 보관\n\n보관료를 받는다. ${but}. [@seg_a] 끝나면 돌려준다[@seg_a].`);
+  });
+
+  it('keeps the proviso of a clause and the entries of a list of works whole', () => {
+    const proviso = '다만, 맡기는 날의 요금은 관장과 미리 협의하여 정한다';
+    for (const body of [
+      `## 보관\n\n요금은 접수대가 받는다[@seg_a]. ${proviso}[@seg_a].\n\n제1항에 따른 요금은 접수대가 받고 장부에 적는다. ${proviso}. <2023. 3. 4. 개정>[@seg_a]`,
+      '## References\n\n- Rowan, A. (2021). “Glazes fired in a small kiln.” Harbour Pottery Society.[@seg_a]\n- Rowan, A. (2021). “Glazes fired in a small kiln.” https://example.org/glazes. (read on 4 May).[@seg_a]',
+      '## References\n\n- U.S. Harbour Pottery Society Office. (2023). “Kilns.” U.S. Harbour Pottery Society Office.[@seg_a]',
+    ])
+      expect(withoutRepeatedLines(body)).toEqual({ body, removed: 0 });
+  });
+
+  it('is not said again before each numbered item it opens', () => {
+    const opens = '접수대는 다음 각 호의 일을 본관을 대신하여 맡는다.';
+    const once = withoutRepeatedLines(
+      `## 접수대\n\n- ${opens} 1. 우산을 받아 두는 일[@seg_a]\n- ${opens} 2. 보관료를 받는 일[@seg_a]`,
+    );
+    expect(once.body).toBe(`## 접수대\n\n- ${opens} 1. 우산을 받아 두는 일[@seg_a]\n- 2. 보관료를 받는 일[@seg_a]`);
+  });
+
   it('stays under another heading, and from another passage', () => {
     const body = `## 승용차\n\n${rule}[@seg_a]. 보관료를 받는다[@seg_a].\n\n## 화물차\n\n요금은 따로 정한다[@seg_c]. ${rule}[@seg_b]. ${rule}[@seg_c].`;
     expect(withoutRepeatedLines(body)).toEqual({ body, removed: 0 });
@@ -649,6 +686,26 @@ describe('a list made of the paragraph above it', () => {
     expect(once.body).toContain('- 반장이 자리를 비우면');
   });
 
+  it('goes however short, where the paragraph right above it or the same list says it', () => {
+    const above = '반납함이 이번 달에 일곱 번 고장 났다[@seg_a]. 교체를 요청하기로 했다[@seg_a].';
+    const once = withoutRepeatedLines(`## 반납함\n\n${above}\n\n- 교체를 요청하기로 했다[@seg_a].`);
+    expect(once.body.trimEnd()).toBe(`## 반납함\n\n${above}`);
+    const twice = '- 제8조는 삭제되었다[@seg_a].\n- 제9조는 한 달 뒤 시행한다[@seg_a].\n- 제8조는 삭제되었다[@seg_a].';
+    expect(withoutRepeatedLines(`## 부칙\n\n${twice}`).body).toBe(
+      '## 부칙\n\n- 제8조는 삭제되었다[@seg_a].\n- 제9조는 한 달 뒤 시행한다[@seg_a].',
+    );
+  });
+
+  it('stays in each of two lists, under a line that opens it, and from another passage', () => {
+    for (const body of [
+      '## 허가\n\n임시 허가는 다음 서류로 받는다[@seg_a].\n\n- 신청서 사본 한 부[@seg_a]\n\n정식 허가에는 도장이 든다[@seg_a].\n\n- 신청서 사본 한 부[@seg_a]',
+      '## 허가\n\n교체를 요청하기로 했다[@seg_a]. 할 일은 다음과 같다[@seg_a]:\n\n- 교체를 요청하기로 했다[@seg_a].',
+      '## 허가\n\n교체를 요청하기로 했다[@seg_a].\n\n- 교체를 요청하기로 했다[@seg_b].',
+      '## 허가\n\n- 본관[@seg_a]\n  - 관장이 허가한다[@seg_a]\n- 별관[@seg_a]\n  - 관장이 허가한다[@seg_a]',
+    ])
+      expect(withoutRepeatedLines(body)).toEqual({ body, removed: 0 });
+  });
+
   it('stays where it says it of someone else, or from another source', () => {
     const other = [
       '## 반장',
@@ -684,23 +741,5 @@ describe('a list made of the paragraph above it', () => {
       '\n',
     );
     expect(withoutRepeatedLines(body)).toEqual({ body, removed: 0 });
-  });
-});
-
-describe('withWhatFollows', () => {
-  it('shows the passages a line leads to, where the list after it is gone', () => {
-    expect(
-      withWhatFollows('## 임명\n\n임명 절차는 다음과 같다[@seg_a][@seg_b].\n\n## 임기\n\n임기는 두 해다[@seg_c].'),
-    ).toBe(
-      '## 임명\n\n임명 절차는 다음과 같다[@seg_a][@seg_b].\n\n{{원문:seg_a}}\n\n{{원문:seg_b}}\n\n## 임기\n\n임기는 두 해다[@seg_c].',
-    );
-  });
-
-  it('leaves a line that leads to something, and takes away one that cites nothing', () => {
-    const full = '## 임명\n\n절차는 다음과 같다[@seg_a].\n\n- 추천을 받는다[@seg_a].';
-    expect(withWhatFollows(full)).toBe(full);
-    expect(withWhatFollows('## 임명\n\n절차는 다음과 같다.\n\n## 임기\n\n임기는 두 해다[@seg_c].')).toBe(
-      '## 임기\n\n임기는 두 해다[@seg_c].',
-    );
   });
 });

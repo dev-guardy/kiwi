@@ -8,9 +8,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { loadRhwp } from '../src/parse/hwp.ts';
 import { detectFormat } from '../src/parse/index.ts';
 import { parseIsolated } from '../src/parse/isolate.ts';
+import { loadRhwp } from '../src/parse/rhwp.ts';
 
 const [path, ...rest] = process.argv.slice(2);
 const opt = (n: string, d: number) => (rest.includes(`--${n}`) ? Number(rest[rest.indexOf(`--${n}`) + 1]) : d);

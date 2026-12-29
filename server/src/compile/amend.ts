@@ -97,7 +97,8 @@ const saysNothing = (cells: string[] | null): boolean =>
 /**
  * Tables as a renderer needs them: every row closed and as wide as its header, with the
  * rule under the header that makes it one. Rows that have no header to stand under read as
- * a list; a header left with no rows is taken out. A last row broken off mid-cell
+ * a list; a header without a rule or a row is taken out, and one with its rule keeps its place until it is given its rows
+ * or goes (compile/whole.ts). A last row broken off mid-cell
  * with no source says nothing that can be kept, nor does a piece of a row left with a dash and
  * a citation; a table whose header was lost before its rule is given an empty one, which the
  * reader does not see (styles.css), so that its rows stay a table. Lines that are already right

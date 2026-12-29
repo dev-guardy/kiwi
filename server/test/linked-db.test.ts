@@ -403,6 +403,15 @@ describe.skipIf(!db)('sources that name one another', () => {
     expect(await linked.untoldAnnexes(viewer)).toEqual([]);
   });
 
+  it('are read many at a time, and one of them twice at once, as when a wiki is indexed anew', async () => {
+    const refs = () => sql`select segment_id, n, name, place, said from passage_refs order by segment_id, n`;
+    const before = await refs();
+    const all = [...ids.values()];
+    // An act has the sources under it read again as well: each is read here for itself and for the act, at the same time.
+    for (let round = 0; round < 4; round++) await Promise.all([...all, ...all].map((id) => linked.connectDocument(id)));
+    expect([...(await refs())]).toEqual([...before]);
+  });
+
   it('say of a chapter what it is headed and which articles it holds, all of them', async () => {
     await add(
       'park',
@@ -460,6 +469,33 @@ describe.skipIf(!db)('sources that name one another', () => {
     // One that is read again on its own finds it too.
     await linked.connectDocument(ids.get('shelf-decree')!);
     expect((await links('shelf-act', '제2조'))!.from).toHaveLength(1);
+  });
+
+  it('meet by a name made of the title of an act, whichever comes first, and not by one made of a directive’s', async () => {
+    const act = [
+      '시민의 자료 이용에 관한 법률',
+      '제1조(목적) 이 법은 자료 이용에 필요한 사항을 정함을 목적으로 한다.',
+      '제2조(이용 신청) 자료를 이용하려는 사람은 신청서를 낸다.',
+    ].join('\n');
+    const citing = (n: number) =>
+      [
+        `가람시 자료실 운영 예규 제${n}권`,
+        '제1조(목적) 이 예규는 자료실의 운영에 필요한 사항을 정한다.',
+        '제2조(신청) 신청은 자료이용법 제2조에 따르고, 자리는 「자리 배정 훈령」 제2조에 따른다.',
+      ].join('\n');
+    await add('citing-first', citing(1));
+    await add('short-act', act);
+    await add('citing-after', citing(2));
+    for (const name of ['citing-first', 'citing-after']) {
+      const id = await at(name, '제2조');
+      const l = (await linked.linksOf(viewer, [id])).get(id)!;
+      expect(l.to.map((x) => [x.title, x.label])).toEqual([['시민의 자료 이용에 관한 법률', '제2조(이용 신청)']]);
+      expect(l.elsewhere).toEqual(['자리 배정 훈령 제2조']);
+    }
+    expect(await asked('자료이용법 2조')).toEqual([['시민의 자료 이용에 관한 법률', '제2조', true]]);
+    // Reading again whose names are lent takes none of these back.
+    await linked.connectStale();
+    expect(await asked('자료이용법 2조')).toHaveLength(1);
   });
 
   it('give an article the picture that stands in it where its words break off', async () => {

@@ -35,8 +35,8 @@
  * meaning is close (the embeddings search already keeps): a seed's passages are looked up among
  * other documents' passages, and another document becomes a neighbour only when at least two of
  * the seed's passages each have a close passage in it. A document picked by chance with no such
- * neighbour raises nothing. Whether close passages are about the same subject (a defence chapter
- * of an industry report is near a military regulation in words, not in subject) is for the
+ * neighbour raises nothing. Whether close passages are about the same subject (a chapter on
+ * safety in an industry report is near a safety regulation in words, not in subject) is for the
  * model to judge; it is shown what each document is and who speaks in it (document-facts.ts).
  *
  * Only collections the administrator lets the agents explore are looked at (patrol.ts,
@@ -48,6 +48,7 @@ import type { Scope } from '../agents/profiles.ts';
 import { inScope as inAgentScope, unscoped } from '../agents/scope.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
+import { OF_ANY_SPACE, ofSpace } from '../search/acl-filter.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
 import { vectorsFor } from '../search/vectors.ts';
@@ -293,7 +294,8 @@ export const urgency = (c: Pick<Candidate, 'raised'>): number =>
 /**
  * The documents a round may explore: those with a current edition, in the collections the wiki
  * allows (setting ai.explore) and, when the agent taking the round has a scope, in its collections
- * and languages too (agents/scope.ts). Null: all.
+ * and languages too (agents/scope.ts). Null: all of the wiki's. What is in a space is explored by nobody: a page across
+ * its files is planned when one of them is read, and no more is made of them unasked (spaces/store.ts).
  */
 export async function exploreScope(within?: Scope): Promise<Set<string> | null> {
   const collections = await exploreCollections();
@@ -302,7 +304,7 @@ export async function exploreScope(within?: Scope): Promise<Set<string> | null> 
   if (collections?.length === 0) return new Set();
   const rows = await sql<{ id: string }[]>`
     select d.id from documents d
-     where d.current_version_id is not null ${collections ? sql`and d.collection_id = any(${collections})` : sql``} ${narrowed ? inAgentScope(narrowed) : sql``}`;
+     where d.current_version_id is not null and d.space_id is null ${collections ? sql`and d.collection_id = any(${collections})` : sql``} ${narrowed ? inAgentScope(narrowed) : sql``}`;
   return new Set(rows.map((r) => r.id));
 }
 
@@ -349,10 +351,13 @@ async function seedPassagesOfTopic(topicId: string): Promise<string[]> {
 export interface Nearness {
   /** The stored vectors of these passages, by segment id. */
   vectorsOf(segmentIds: string[]): Promise<Map<string, number[]>>;
-  /** For each vector, the nearest passages of other documents (not `exclude`, and in `only` when given). */
+  /**
+   * For each vector, the nearest passages of other documents (not `exclude`, and in `only` when given). Without `only`,
+   * those of the wiki, or of the space given and nothing else (spaces/store.ts).
+   */
   nearest(
     vectors: number[][],
-    opts: { exclude: string[]; only: string[] | null; k: number },
+    opts: { exclude: string[]; only: string[] | null; k: number; space?: string | null },
   ): Promise<Array<Array<{ segment_id: string; document_id: string; cosine: number }>>>;
 }
 
@@ -385,16 +390,19 @@ export const indexNearness: Nearness = {
     }
     return new Map([...first].map(([id, s]) => [id, s.embedding!]));
   },
-  async nearest(vectors, { exclude, only, k }) {
+  async nearest(vectors, { exclude, only, k, space }) {
     if (vectors.length === 0) return [];
     const filter: unknown[] = [{ term: { type: 'segment' } }];
+    const not: unknown[] = [{ terms: { document_id: exclude } }];
     if (only) filter.push({ terms: { document_id: only } });
+    else if (space) filter.push(ofSpace(space));
+    else not.push(OF_ANY_SPACE);
     const body = (vector: number[]) => ({
       size: k,
       _source: ['segment_id', 'document_id'],
       query: {
         knn: {
-          embedding: { vector, k, filter: { bool: { filter, must_not: [{ terms: { document_id: exclude } }] } } },
+          embedding: { vector, k, filter: { bool: { filter, must_not: not } } },
         },
       },
     });
@@ -575,7 +583,7 @@ async function newMaterial(
   const rows = await sql<{ id: string; at: Date }[]>`
     select d.id, coalesce(v.linked_at, v.created_at) as at
     from documents d join document_versions v on v.id = d.current_version_id
-    where (coalesce(v.linked_at, v.created_at), d.id) > (${walk.at}::timestamptz, ${walk.id})
+    where d.space_id is null and (coalesce(v.linked_at, v.created_at), d.id) > (${walk.at}::timestamptz, ${walk.id})
     order by 2, 1 limit ${limit * 4}`;
   const seeds: string[] = [];
   let last: NewWalk | null = null;
@@ -594,7 +602,7 @@ const notSeededLately = (seed: ReturnType<typeof sql>, start: StartPoint) =>
 async function underUsed(scope: Set<string> | null, limit: number): Promise<string[]> {
   const rows = await sql<{ id: string }[]>`
     select d.id from documents d left join document_usage u on u.document_id = d.id and u.days = 30
-    where d.current_version_id is not null and ${notSeededLately(sql`'doc:' || d.id`, 'under_used')}
+    where d.current_version_id is not null and d.space_id is null and ${notSeededLately(sql`'doc:' || d.id`, 'under_used')}
     order by coalesce(u.citations, 0), coalesce(u.total, 0), d.id limit ${limit * 10}`;
   return rows
     .map((r) => r.id)
@@ -606,12 +614,12 @@ async function underUsed(scope: Set<string> | null, limit: number): Promise<stri
 async function isolated(scope: Set<string> | null, limit: number): Promise<{ documents: string[]; topics: string[] }> {
   const docs = await sql<{ id: string }[]>`
     select d.id from documents d
-    where d.current_version_id is not null and ${notSeededLately(sql`'doc:' || d.id`, 'isolated')}
+    where d.current_version_id is not null and d.space_id is null and ${notSeededLately(sql`'doc:' || d.id`, 'isolated')}
       and not exists (select 1 from topic_evidence te join topics t on t.id = te.topic_id and t.kind in ('concept', 'synthesis') and t.status = 'active' where te.document_id = d.id)
     order by md5(d.id) limit ${limit * 10}`;
   const pages = await sql<{ id: string }[]>`
     select t.id from topics t
-    where t.kind in ('concept', 'synthesis') and t.status = 'active' and ${notSeededLately(sql`'topic:' || t.id`, 'isolated')}
+    where t.kind in ('concept', 'synthesis') and t.status = 'active' and t.space_id is null and ${notSeededLately(sql`'topic:' || t.id`, 'isolated')}
       and exists (select 1 from articles a where a.topic_id = t.id and a.status = 'published' and a.current_revision_id is not null)
       and not exists (select 1 from articles a where a.topic_id = t.id and a.inlinks > 0)
       and not exists (select 1 from topic_relations r where (r.topic_id = t.id or r.related_id = t.id) and r.relation = 'see_also')
@@ -635,7 +643,7 @@ async function thinPages(limit: number): Promise<string[]> {
     join lateral (
       select x.status, x.updated_at from articles x where x.topic_id = t.id and x.status <> 'retired' and x.current_revision_id is not null
       order by cardinality(x.required_audiences) desc limit 1) a on true
-    where t.kind in ('concept', 'synthesis') and t.status = 'active' and not t.dirty and ${notSeededLately(sql`'topic:' || t.id`, 'thin_page')}
+    where t.kind in ('concept', 'synthesis') and t.status = 'active' and t.space_id is null and not t.dirty and ${notSeededLately(sql`'topic:' || t.id`, 'thin_page')}
     order by (a.status = 'needs_review') desc,
              (select count(distinct te.document_id) from topic_evidence te where te.topic_id = t.id),
              a.updated_at, t.id
@@ -651,7 +659,7 @@ async function sample(scope: Set<string> | null, limit: number, seed: string): P
   if (limit <= 0) return [];
   const rows = await sql<{ id: string }[]>`
     select d.id from documents d
-    where d.current_version_id is not null and not exists (select 1 from discovery_seeds x where x.seed = 'doc:' || d.id)
+    where d.current_version_id is not null and d.space_id is null and not exists (select 1 from discovery_seeds x where x.seed = 'doc:' || d.id)
     order by md5(d.id || ${seed}), d.id limit ${limit * 10}`;
   return rows
     .map((r) => r.id)
@@ -663,9 +671,9 @@ async function sample(scope: Set<string> | null, limit: number, seed: string): P
 async function conflicts(scope: Set<string> | null, limit: number, mark: Mark): Promise<Candidate[]> {
   const rows = await sql<{ topic_id: string; a: string; b: string }[]>`
     select a.topic_id, c->'a'->>'segment_id' as a, c->'b'->>'segment_id' as b
-    from articles a join revisions r on r.id = a.current_revision_id
+    from articles a join revisions r on r.id = a.current_revision_id join topics t on t.id = a.topic_id
     cross join lateral jsonb_array_elements(coalesce(r.meta->'conflicts'->'items', '[]'::jsonb)) c
-    where a.status <> 'retired' and ${notSeededLately(sql`'conflict:' || (c->'a'->>'segment_id') || ':' || (c->'b'->>'segment_id')`, 'conflict')}
+    where a.status <> 'retired' and t.space_id is null and ${notSeededLately(sql`'conflict:' || (c->'a'->>'segment_id') || ':' || (c->'b'->>'segment_id')`, 'conflict')}
     order by a.inlinks desc, a.id limit ${limit * 4}`;
   const out: Candidate[] = [];
   for (const r of rows) {

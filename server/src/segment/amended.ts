@@ -38,6 +38,18 @@ const SENTENCES = 6;
 const CHARS = 900;
 /** Places a note names word for word. */
 const PLACES = 12;
+/**
+ * Past this many characters of the two together, a note that names the words that changed gives only the opening of
+ * what the passage said before: what it says now stands in the passage. Of a table of forty rows the note was longer
+ * than the part of the table it came with, and the rows asked for had no room left.
+ */
+const BOTH_CHARS = 600;
+const WAS_CHARS = 300;
+/**
+ * Unless one of the two is longer than the other by more than this: whole sentences went or came then, which the words
+ * that changed do not name, and a note without them would tell of the reworded place alone.
+ */
+const APART_CHARS = 200;
 
 const lines = (text: string): string[] =>
   text
@@ -122,12 +134,19 @@ export function amendedNote(a: Amended): string {
   const when = a.since ? ` on ${a.since}` : '';
   if (a.added)
     return `[Added by the amendment${when}: the edition before${a.before ? ` (${a.before})` : ''} had no such passage.]`;
-  const was = a.was.length
-    ? ` Before${a.before ? ` (${a.before})` : ''} it read: ${a.was.join(' ')}`
+  const [before, reads] = [a.was.join(' '), a.now.join(' ')];
+  const short =
+    !!a.words?.length &&
+    before.length + reads.length > BOTH_CHARS &&
+    Math.abs(before.length - reads.length) <= APART_CHARS;
+  const was = before
+    ? ` Before${a.before ? ` (${a.before})` : ''} it read: ${short && before.length > WAS_CHARS ? `${before.slice(0, WAS_CHARS)}…` : before}`
     : ' Nothing was taken out.';
-  const now = a.now.length
-    ? ` Now it reads: ${a.now.join(' ')}`
-    : ' What it said before was taken out and nothing put in its place.';
+  const now = !reads
+    ? ' What it said before was taken out and nothing put in its place.'
+    : short
+      ? ''
+      : ` Now it reads: ${reads}`;
   const words = a.words?.length ? ` Word for word: ${a.words.map(wordsChanged).join('; ')}.` : '';
   return `[Amended${when}.${was}${now}${words}]`;
 }

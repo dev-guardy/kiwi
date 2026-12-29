@@ -37,9 +37,9 @@ RUN mkdir -p /data && chown node:node /data
 # LibreOffice does two things here (server/src/parse/office.ts): it draws the slides of a
 # deck whose arrangement carries meaning, so that the vision model can read what the text
 # alone does not say; and it converts the formats read through it (DOC, RTF, ODT, HWP 3.0,
-# XLS, XLSB, ODS, ODP, Keynote, TIFF) into ones read natively. Writer and Calc carry the
-# import filters for the documents and the sheets, Impress and Draw those for the decks
-# and pictures. It adds about 600 MB. Build with --build-arg WITH_OFFICE=0 to leave it out:
+# XLS, XLSB, ODS, ODP, Pages, Keynote, old Visio, TIFF) into ones read natively. Writer and
+# Calc carry the import filters for the documents and the sheets, Impress and Draw those for
+# the decks, the drawings and pictures. It adds about 600 MB. Build with --build-arg WITH_OFFICE=0 to leave it out:
 # decks are then read from their text alone, and the converted formats are accepted but
 # reported as unsupported (docs/FORMATS.md).
 ARG WITH_OFFICE=1
@@ -48,8 +48,14 @@ RUN if [ "$WITH_OFFICE" = "1" ]; then \
       && apt-get install -y --no-install-recommends libreoffice-impress libreoffice-writer libreoffice-calc fonts-nanum \
       && rm -rf /var/lib/apt/lists/*; \
     fi
-# Used only if the file is there.
-ENV SOFFICE_PATH=/usr/bin/soffice
+# The photographs of phones (HEIC) are opened by libheif's own program, run beside the server
+# as LibreOffice is (server/src/parse/heif.ts). It adds about 27 MB.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libheif-examples \
+    && rm -rf /var/lib/apt/lists/*
+# Each is used only if the file is there.
+ENV SOFFICE_PATH=/usr/bin/soffice \
+    HEIF_CONVERT_PATH=/usr/bin/heif-convert
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/server/node_modules ./server/node_modules
 COPY server/package.json ./server/

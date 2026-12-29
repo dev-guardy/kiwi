@@ -181,21 +181,41 @@ export function shapeOf(body: string): Shape {
   return { sections: weighed.filter((x) => x.w !== 'empty').length, thin: thin.length, thinHeadings: thin };
 }
 
+/** A line that names what comes under it and says nothing itself: words in bold alone, no sentence, no figure, no link. */
+const LABEL = /^\s*\*\*([^*\d:：[\]]{1,60})\*\*\s*[:：]?\s*(?:\[@[a-z0-9_]+\]\s*)*$/;
+export const isLabel = (line: string): boolean => {
+  const said = LABEL.exec(line)?.[1]?.trim();
+  return !!said && !words.sentenceEnd.test(said);
+};
+
 /**
  * A heading left with nothing under it is taken away: its only sentence went to the lead, a reviewer
  * took its lines out, or the line leading to its detail moved. Taking one away may leave the heading
  * above it with nothing, so this goes on until none is left. Every step that takes lines out of a
- * page ends here: a heading over nothing tells the reader that something is missing.
+ * page ends here: a heading over nothing tells the reader that something is missing. `theirs`: a line a person wrote,
+ * which stays. So does a label in bold that stands where a heading would.
  */
-export function withoutEmptyHeadings(body: string): string {
+export function withoutEmptyHeadings(body: string, theirs: (line: string) => boolean = () => false): string {
   let text = body;
   for (;;) {
     const lines = text.split('\n');
-    // Nothing at all under it: no line of any kind before the next heading of its level or above, or the end.
+    // Nothing at all under it: no line of any kind before the next heading of its level or above, or the end. The
+    // sources quoted under a page are not written, but their heading goes with the last of them.
+    const nothing = (from: number, to: number) => lines.slice(from, to).every((l) => !l.trim());
+    const next = (i: number) => {
+      const at = lines.findIndex((l, k) => k > i && HEADING.test(l));
+      return at < 0 ? lines.length : at;
+    };
+    const quotes = lines.flatMap((l, line) => (isQuoteHeading(l) ? [{ line, end: next(line) }] : []));
+    const labels = lines.flatMap((l, line) => {
+      if (!isLabel(l)) return [];
+      const at = lines.findIndex((x, k) => k > line && !!x.trim());
+      return at < 0 || HEADING.test(lines[at]!) || isLabel(lines[at]!) ? [{ line, end: line + 1 }] : [];
+    });
     const empty = new Set(
-      heads(lines)
-        .filter((h) => lines.slice(h.line + 1, h.end).every((l) => !l.trim()))
-        .map((h) => h.line),
+      [...heads(lines), ...quotes, ...labels].flatMap((h) =>
+        !theirs(lines[h.line]!) && nothing(h.line + 1, h.end) ? [h.line] : [],
+      ),
     );
     if (empty.size === 0) return text;
     text = lines
@@ -206,26 +226,8 @@ export function withoutEmptyHeadings(body: string): string {
   }
 }
 
-/**
- * A line that says what comes next ("절차는 다음과 같다.") with nothing next: the list it led to went to the checks. The
- * passages it cites say it, and are shown there whole; a line that cites none goes. Returns the body.
- */
-export function withWhatFollows(body: string): string {
-  const lines = body.split('\n');
-  const out = lines.flatMap((line, i) => {
-    if (!line.trim() || HEADING.test(line) || EMBED.test(line) || /^\s*\|/.test(line)) return [line];
-    if (!words.leadIn.test(wordsOf(line))) return [line];
-    let next = i + 1;
-    while (next < lines.length && !lines[next]!.trim()) next++;
-    if (next < lines.length && !HEADING.test(lines[next]!)) return [line];
-    const cited = [...new Set(citedIds(line))];
-    return cited.length ? [line, ...cited.flatMap((id) => ['', `{{원문:${id}}}`])] : [];
-  });
-  return withoutEmptyHeadings(out.join('\n'));
-}
-
 /** The words of a sentence as they are compared: without what stands in brackets, and without punctuation. */
-const tokensOf = (sentence: string): string[] =>
+export const tokensOf = (sentence: string): string[] =>
   wordsOf(sentence)
     .replace(/[(（][^()（）]*[)）]/g, '')
     .split(/\s+/)
@@ -235,8 +237,13 @@ const tokensOf = (sentence: string): string[] =>
 /** Letters from which a sentence says of itself what it is about, whatever heading it stands under. */
 const CLEAR_OF_HEADING = 30;
 
+/** The words that tie a sentence to the one before it, and say nothing of their own ("다만,", "이 경우", "However,"). */
+const OPENER =
+  /^(?:(?:다만|단|또한|한편|아울러|그리고|이때|However|Also|Moreover|In addition|In (?:this|that) case)\s*,\s*|(?:다만|또한|이 경우(?:에는)?)\s+)/;
+export const withoutOpener = (sentence: string): string => sentence.replace(OPENER, '');
+
 /** Whether a sentence is another with words left out: all its words, in the order they stand there. */
-function holdsInOrder(whole: readonly string[], part: readonly string[]): boolean {
+export function holdsInOrder(whole: readonly string[], part: readonly string[]): boolean {
   let at = 0;
   for (const w of whole) if (w === part[at]) at++;
   return part.length > 0 && at === part.length;
@@ -298,18 +305,86 @@ export function withoutRepeatedLines(body: string): { body: string; removed: num
     if (extra.length) lines[k] = `${lines[k]!.replace(/\s+$/, '')}${extra.map((id) => `[@${id}]`).join('')}`;
     drop.add(i);
   });
-  const sentences = sentencesOnce(lines.filter((_, i) => !drop.has(i)));
-  const removed = drop.size + sentences.removed;
+  const kept = lines.filter((_, i) => !drop.has(i));
+  const items = itemsOnce(kept);
+  const sentences = sentencesOnce(items);
+  const removed = drop.size + (kept.length - items.length) + sentences.removed;
   return removed ? { body: withoutEmptyHeadings(sentences.lines.join('\n')), removed } : { body, removed };
+}
+
+/** Letters from which an item says something of its own: fewer is a label, or "none". */
+const ITEM_REPEAT = 8;
+
+/**
+ * An item said twice in one list, or a list left of one line that the paragraph right above it says, from the same
+ * passage: too short for the rules of lines, which look a page through, and plain to see where the two stand together.
+ * What two lists each say stays in both, and so does what a line opens a list for ("as follows:").
+ */
+function itemsOnce(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  /** The items of the list being read, and the last line written above it. */
+  let list: Array<{ key: string; at: number; indent: number }> = [];
+  let above = '';
+  for (const line of lines) {
+    if (!line.trim()) {
+      out.push(line);
+      continue;
+    }
+    if (!LIST_MARKER.test(line)) {
+      list = [];
+      above = HEADING.test(line) || EMBED.test(line) || /^\s*\|/.test(line) ? '' : line;
+      out.push(line);
+      continue;
+    }
+    // A numbered item is counted by those after it. What stands under two items is said of each.
+    const indent = /^\s*/.exec(line)![0].length;
+    list = list.filter((x) => x.indent <= indent);
+    if (!/^\s*[-*+]\s/.test(line)) {
+      out.push(line);
+      continue;
+    }
+    const key = tokensOf(line).join('');
+    const cites = citedIds(line);
+    const twin = key.length >= ITEM_REPEAT ? list.find((x) => x.key === key && x.indent === indent) : undefined;
+    const said = twin ? out[twin.at]! : above;
+    const again =
+      cites.length > 0 &&
+      cites.every((id) => citedIds(said).includes(id)) &&
+      (twin !== undefined ||
+        (key.length >= ITEM_REPEAT &&
+          !/[:：]\s*(?:\[@[a-z0-9_]+\])*\s*$/.test(above) &&
+          sentencesOf(above).some((s) => tokensOf(s).join('') === key)));
+    if (again) continue;
+    list.push({ key, at: out.length, indent });
+    out.push(line);
+  }
+  return out;
 }
 
 /** Letters from which a sentence said twice under one heading is a repeat and not a set phrase. */
 const SENTENCE_REPEAT = 20;
 
+/** What a sentence without a mark of its own rests on: the next mark of its paragraph, which stands for those before it. */
+const restingOn = (parts: readonly string[], at: number): string[] => {
+  for (const s of parts.slice(at + 1)) {
+    const cites = citedIds(s);
+    if (cites.length) return cites;
+  }
+  return [];
+};
+
+/** A numbered item written on in the line of the sentence that opens it: "The office does the following. 2. It keeps the keys." */
+const NUMBERED = /^(?:(?:\d{1,3}|[가-하]|[a-z])[.)]\s|[\u2460-\u2473])/;
+
 /**
  * A sentence said twice under one heading, from the same passage, stands once: a review that put one sentence right
  * brought the one after it along, and the paragraph then held it twice. The first copy keeps its place and takes what
  * the later one cited besides.
+ *
+ * Where either copy has no mark of its own the line is more often one saying in several sentences (a clause with its
+ * proviso, an entry of a list of works), and a sentence taken out of it leaves a stump. Such a copy goes only where
+ * nothing is left standing on it: it is its whole line, it repeats the sentence right before it, or it is the opening
+ * that each numbered item of a passage was written with.
  */
 function sentencesOnce(lines: readonly string[]): { lines: string[]; removed: number } {
   const prose = (line: string) => !!line.trim() && !HEADING.test(line) && !EMBED.test(line) && !/^\s*\|/.test(line);
@@ -322,17 +397,23 @@ function sentencesOnce(lines: readonly string[]): { lines: string[]; removed: nu
   for (const h of held) {
     if (HEADING.test(h.line)) said = new Map();
     for (const [at, s] of h.parts.entries()) {
-      const key = tokensOf(s).join('');
-      const cites = citedIds(s);
+      const key = tokensOf(withoutOpener(s)).join('');
+      const own = citedIds(s);
+      const cites = own.length ? own : restingOn(h.parts, at);
       if (key.length < SENTENCE_REPEAT || !cites.length) continue;
       const first = said.get(key);
       if (!first) {
         said.set(key, { of: h, at });
         continue;
       }
-      const had = citedIds(first.of.parts[first.at]!);
+      const marks = citedIds(first.of.parts[first.at]!);
+      const had = marks.length ? marks : restingOn(first.of.parts, first.at);
       if (!cites.some((id) => had.includes(id))) continue;
-      const extra = cites.filter((id) => !had.includes(id));
+      const alone = h.parts.length === 1;
+      const rightAfter = first.of === h && h.parts.slice(first.at + 1, at).every((p) => !p);
+      const opening = at === 0 && first.at === 0 && first.of !== h && NUMBERED.test(h.parts[1] ?? '');
+      if (!(own.length && marks.length) && !alone && !rightAfter && !opening) continue;
+      const extra = own.filter((id) => !had.includes(id));
       if (extra.length) {
         first.of.parts[first.at] += extra.map((id) => `[@${id}]`).join('');
         first.of.changed = true;

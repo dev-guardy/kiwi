@@ -122,7 +122,7 @@ describe.skipIf(!db)('making two sources one', () => {
     await sql`
       insert into document_overrides (document_id, field, value, set_by, note)
       values ('doc_into', 'title', '"보안점검 내규"', 'usr_editor', ''), ('doc_from', 'title', '"사본 제목"', 'usr_editor', '사본'),
-             ('doc_from', 'issuer', '"시험부대"', 'usr_editor', '발행처')`;
+             ('doc_from', 'issuer', '"시험지부"', 'usr_editor', '발행처')`;
     await sql`insert into document_memos (version_id, document_id, recipe, memo) values ('ver_f1', 'doc_from', 'r1', '{"covers": "점검"}')`;
     await sql`insert into plan_decisions (document_id, version_id, rule, title, segments, page, why) values ('doc_from', 'ver_f1', 'r', '점검 주기', ${['seg_doc_from_h1', 'seg_doc_from_h3']}, true, 'page')`;
     // A concept it speaks of, with a verifier's quote and a judged mention; and a page it had planned, not written.
@@ -229,7 +229,7 @@ describe.skipIf(!db)('making two sources one', () => {
     expect(
       await sql`select field, value from document_overrides where document_id = 'doc_into' order by field`,
     ).toEqual([
-      { field: 'issuer', value: '시험부대' },
+      { field: 'issuer', value: '시험지부' },
       { field: 'title', value: '보안점검 내규' },
     ]);
     const [event] = await sql<

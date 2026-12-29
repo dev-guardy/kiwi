@@ -13,7 +13,9 @@
  */
 import { canSee, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
+import { ruleKey, ruleOf, withoutRule } from '../segment/rules.ts';
 import { isDeleted, partAt, partOf } from '../segment/within.ts';
+import { tag } from './linked.ts';
 
 export interface Misfit {
   /** The passage that cites, and the words that do. */
@@ -49,6 +51,8 @@ interface Cited {
 /** The part cited, off the words that cite: "도서관법 제28조 제2항". */
 const partCited = (said: string) => partAt(/^.*제\s*\d+\s*조(?:\s*의\s*\d+)?(.*)$/s.exec(said)?.[1] ?? '')?.part;
 const key = (version: string, place: string) => `${version} ${place}`;
+/** The first article of the rule a place is of: "제1조 [2]" of "제9조 [2]". */
+const firstOf = (place: string) => ruleKey('제1조', ruleOf(place));
 
 /** The citations that do not fit, of the passages given, or of every source this reader may read, in the order of the citing sources. */
 export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<Misfit[]> {
@@ -56,7 +60,7 @@ export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<
   const cited = (
     await sql<Cited[]>`
       with named as (
-        select r.segment_id, r.n, r.said, r.place, r.document_id, coalesce(dn.document_id, r.document_id) as of_document,
+        select r.segment_id, r.n, r.said, r.place || ${tag} as place, r.document_id, coalesce(dn.document_id, r.document_id) as of_document,
                count(*) over (partition by r.segment_id, r.n)::int as sources
         from passage_refs r left join document_names dn on dn.name = r.name
         where r.place like '제%조%' and (r.name is null or dn.document_id is not null)
@@ -80,7 +84,7 @@ export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<
     select vs.version_id, regexp_replace(vs.key, '(#[0-9]+| [(][0-9]+[)])$', '') as place, vs.segment_id, s.text
     from version_segments vs join segments s on s.id = vs.segment_id
     where vs.version_id = any(${[...new Set(cited.map((c) => c.of_version))]}) and s.kind = 'article'
-      and regexp_replace(vs.key, '(#[0-9]+| [(][0-9]+[)])$', '') = any(${[...new Set([...cited.map((c) => c.place), '제1조'])]})
+      and regexp_replace(vs.key, '(#[0-9]+| [(][0-9]+[)])$', '') = any(${[...new Set(cited.flatMap((c) => [c.place, firstOf(c.place)]))]})
     order by vs.version_id, vs.ordinal`;
   const articles = new Map<string, { segment_id: string; text: string }>();
   for (const h of held) {
@@ -92,7 +96,7 @@ export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<
   const out = new Map<string, Misfit>();
   for (const c of cited) {
     // A source that is not laid down in articles lacks none.
-    if (!articles.has(key(c.of_version, '제1조'))) continue;
+    if (!articles.has(key(c.of_version, firstOf(c.place)))) continue;
     const article = articles.get(key(c.of_version, c.place));
     const part = article ? partCited(c.said) : undefined;
     const read = article && part ? partOf(article.text, part) : undefined;
@@ -110,7 +114,7 @@ export async function misfits(viewer: Viewer, ids?: readonly string[]): Promise<
         ...(article ? { segment_id: article.segment_id } : {}),
       },
       why,
-      lacks: why === 'part' && read && 'lacks' in read ? read.lacks : c.place,
+      lacks: why === 'part' && read && 'lacks' in read ? read.lacks : withoutRule(c.place),
     };
     // In the list of all, an article cut in several parts says it once.
     out.set(`${ids ? c.segment_id : `${c.document_id} ${c.label}`} ${c.of_document} ${c.said}`, m);

@@ -360,7 +360,7 @@ export async function keepLockedSections(
       (
         await sql<
           { target_norm: string; to_topic_id: string | null }[]
-        >`select target_norm, to_topic_id from links where from_article_id = ${prior.article_id}`
+        >`select target_norm, to_topic_id from links where from_article_id = ${prior.article_id} and not named`
       ).map((l) => [l.target_norm, l.to_topic_id]),
     );
     for (const l of wanted) draft.links.push({ target: l.target, topicId: known.get(normName(l.target)) ?? null });

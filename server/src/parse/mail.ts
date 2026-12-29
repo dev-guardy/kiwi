@@ -14,9 +14,11 @@
  */
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
-import { decodeText, looksBinary, splitLines } from './encoding.ts';
+import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
 import { declaredCharset, htmlLines } from './html.ts';
+import { msgToMail } from './msg.ts';
+import { letterLines } from './text.ts';
 import { type Line, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
 
 interface Part {
@@ -80,7 +82,7 @@ export function decodeWords(s: string): string {
 }
 
 /** A header value as text: raw 8-bit bytes (UTF-8, or CP949 from older Korean mailers), then encoded words. */
-function headerText(raw: string): string {
+export function headerText(raw: string): string {
   const text = /[\x80-\xff]/.test(raw) ? decodeText(bytesOf(raw)) : raw;
   return decodeWords(text).replace(/\s+/g, ' ').trim();
 }
@@ -291,12 +293,23 @@ function readMail(data: Uint8Array): Mail {
   return { root, body, resources, attachments, skipped: count.skipped };
 }
 
+/** A mail as a mail program sends it: one saved from Outlook is made into that first (msg.ts). */
+const asSent = (data: Uint8Array): Uint8Array => (data[0] === 0xd0 && data[1] === 0xcf ? msgToMail(data) : data);
+
 /** The files attached to a mail, each to be taken in as an upload of its own. */
 export function mailAttachments(data: Uint8Array): Array<{ name: string; data: Uint8Array }> {
-  return readMail(data).attachments.map(({ name, data }) => ({ name, data }));
+  let sent: Uint8Array;
+  try {
+    sent = asSent(data);
+  } catch {
+    // An Outlook file that cannot be opened is reported where it is read.
+    return [];
+  }
+  return readMail(sent).attachments.map(({ name, data }) => ({ name, data }));
 }
 
-export async function parseMail(data: Uint8Array, format: 'eml' | 'mht'): Promise<ParsedFile> {
+export async function parseMail(file: Uint8Array, format: 'eml' | 'msg' | 'mht'): Promise<ParsedFile> {
+  const data = asSent(file);
   if (looksBinary(data.subarray(0, 4096))) throw new UnsupportedFormat('notText', words.parse.notText);
   const mail = readMail(data);
   const h = mail.root.headers;
@@ -304,7 +317,7 @@ export async function parseMail(data: Uint8Array, format: 'eml' | 'mht'): Promis
   const stats: ParseStats = {};
   const warnings: string[] = [];
   const subject = h.has('subject') ? headerText(h.get('subject')!) : undefined;
-  if (format === 'eml') {
+  if (format !== 'mht') {
     if (subject) lines.push({ text: subject, heading: 1 });
     const label = words.parse.mail;
     const field = (name: string, title: string) => {
@@ -317,7 +330,7 @@ export async function parseMail(data: Uint8Array, format: 'eml' | 'mht'): Promis
     field('date', label.date);
   }
   const sink = new FigureSink();
-  let titleHint = format === 'eml' ? subject : undefined;
+  let titleHint = format === 'mht' ? undefined : subject;
   const body = mail.body;
   if (body?.type === 'text/html') {
     const r = await htmlLines(
@@ -341,13 +354,11 @@ export async function parseMail(data: Uint8Array, format: 'eml' | 'mht'): Promis
       warnings.push(words.parse.mailNotFetched(r.linked));
     }
   } else if (body) {
-    for (const raw of splitLines(decodeCharset(body.body, body.params.charset))) {
-      const t = raw.replace(/\s+$/, '');
-      if (t.trim()) lines.push({ text: t.trim() });
-    }
+    const flowed = /^flowed$/i.test(body.params.format ?? '') && { delsp: /^yes$/i.test(body.params.delsp ?? '') };
+    lines.push(...letterLines(decodeCharset(body.body, body.params.charset), flowed || undefined));
   }
   if (mail.skipped) stats.partsSkipped = mail.skipped;
-  if (format === 'eml' && mail.attachments.length)
+  if (format !== 'mht' && mail.attachments.length)
     lines.push({ text: `${words.parse.mail.attachments}: ${mail.attachments.map((a) => a.name).join(', ')}` });
   warnings.push(...sink.warnings());
   return { format, lines, titleHint, warnings, media: sink.media, stats };

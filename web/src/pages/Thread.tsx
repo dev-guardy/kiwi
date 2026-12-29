@@ -11,11 +11,12 @@ import type { Board, Member, ThreadCard, ThreadDetail } from '../api';
 import { Comments } from '../components/Comments';
 import { Accepted, Chat, Chevron, External, Quote } from '../components/icons';
 import { AgentAvatar, AiMark, ShareButton, SocialText, VoteRail } from '../components/social';
-import { Empty, KeepJoined, Time } from '../components/ui';
+import { Empty, KeepJoined, Restricted, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { useRead } from '../reads';
 import { threadsRead } from '../routes';
 import { reportSeen } from '../seen';
+import { keepTogether } from '../typeset';
 import { BoardRail, CommunitySide, OriginIcon, ThreadTags } from './community/parts';
 
 export function ThreadPage() {
@@ -86,6 +87,7 @@ export function ThreadPage() {
                 </Link>
                 <Time iso={th.created_at} />
                 <span className="thread-views">{t.n('community.views', th.views)}</span>
+                {th.restricted && <Restricted />}
                 <ThreadTags flair={th.flair} status={th.status} />
               </div>
               <h1 id="thread-title" className="thread-title">
@@ -150,18 +152,18 @@ function OriginCard({ origin }: { origin: NonNullable<ThreadDetail['thread']['or
       </span>
       {origin.quote && (
         <blockquote className="origin-quote">
-          <span>{origin.quote}</span>
+          <span>{keepTogether(origin.quote)}</span>
         </blockquote>
       )}
       <span className="origin-from">
         <OriginIcon type={origin.type} size={15} />
         {origin.href ? (
           <Link to={origin.href} className="origin-link">
-            <span className="origin-title">{origin.title}</span>
+            <span className="origin-title">{keepTogether(origin.title)}</span>
             <External size={13} />
           </Link>
         ) : (
-          <span className="origin-title">{origin.title}</span>
+          <span className="origin-title">{keepTogether(origin.title)}</span>
         )}
       </span>
     </aside>

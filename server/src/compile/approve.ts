@@ -163,7 +163,7 @@ async function partOf(p: ProposalRow, base: BaseRevision | null, take: Set<numbe
   const had = base
     ? await sql<
         { target_norm: string; target_text: string; to_topic_id: string | null }[]
-      >`select l.target_norm, l.target_text, l.to_topic_id from links l join articles a on a.id = l.from_article_id where a.topic_id = ${p.topic_id} and a.variant_key = ${p.variant_key}`
+      >`select l.target_norm, l.target_text, l.to_topic_id from links l join articles a on a.id = l.from_article_id where a.topic_id = ${p.topic_id} and a.variant_key = ${p.variant_key} and not l.named`
     : [];
   const known = new Map<string, string | null>([
     ...had.map((l) => [l.target_norm, l.to_topic_id] as const),

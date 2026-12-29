@@ -89,12 +89,12 @@ export function PlaceCard({ place: p }: { place: PlaceAsked }) {
         <Link className="name" to={`/d/${p.document_id}`}>
           {p.source}
         </Link>
-        {page && <span>{t('search.page', { page })}</span>}
+        {page && !p.pages && <span>{t('search.page', { page })}</span>}
         {p.as_of && <span>{t('search.meta.asOf', { date: fmtDate(p.as_of) })}</span>}
       </p>
       <h2 id={id}>
         <Link to={placeAt(p.document_id, first.segment_id, p.quote)} data-result>
-          {name || p.place}
+          {p.pages ? p.place : name || p.place}
         </Link>
       </h2>
       {p.part?.lacks && (
@@ -109,6 +109,11 @@ export function PlaceCard({ place: p }: { place: PlaceAsked }) {
           const [text, rest] = at === undefined ? [x.shown, ''] : [x.shown.slice(0, at), x.shown.slice(at).trim()];
           return (
             <Fragment key={x.segment_id}>
+              {p.pages && nameOf(x.label) !== p.place && (
+                <h3>
+                  <Link to={placeAt(p.document_id!, x.segment_id)}>{nameOf(x.label)}</Link>
+                </h3>
+              )}
               <SegText text={x.cut ? `…\n${text}` : text} label={x.label} id={x.segment_id} mark={mark} />
               {at !== undefined &&
                 x.pictures?.map((f) => <Figure key={f.segment_id} id={f.segment_id} media={f} text={f.text} compact />)}

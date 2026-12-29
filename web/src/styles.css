@@ -702,6 +702,81 @@ main:focus {
     transform var(--dur-3) var(--spring),
     width var(--dur-3) var(--spring);
 }
+/* The space a window is in, beside the logo (components/SpacePlace.tsx): its name, opening the way to the others. */
+.header-start .space-place {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-inline: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
+}
+.space-place::before {
+  flex: none;
+  width: 1px;
+  height: 1.125rem;
+  margin-inline-end: var(--sp-2);
+  background: var(--line-strong);
+  content: "";
+}
+.space-place > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-2);
+  min-width: 0;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.space-place > button:hover,
+.space-place > button[aria-expanded="true"] {
+  background: var(--bg-soft);
+}
+.space-place > button > svg {
+  flex: none;
+  color: var(--text-3);
+  rotate: 90deg;
+}
+.space-place-name {
+  overflow: hidden;
+  max-width: 14rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The search page's bar has the logo's own width before the box: the bird stands for the logo there, and the space keeps
+   its name. */
+@media (min-width: 1100px) {
+  .header[data-search]:has(.space-place) .brand {
+    width: 1.75rem;
+    overflow: hidden;
+  }
+  .header[data-search] .header-start:has(.space-place) {
+    gap: var(--sp-6);
+  }
+  .header[data-search] .space-place::before {
+    display: none;
+  }
+  /* Up to the box: the room between the bar's columns is the name's here. */
+  .header[data-search] .header-start .space-place {
+    margin-inline-end: calc(-1 * var(--sp-10));
+  }
+}
+.space-place .menu {
+  right: auto;
+  left: var(--sp-4);
+}
+.space-place .menu .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 720px) {
+  .space-place-name {
+    max-width: 7rem;
+  }
+}
 /* The reader's controls: squares of a field's height, a surface with a hairline edge. */
 .header-tools > button,
 .header-tools .usermenu > button {
@@ -855,6 +930,7 @@ main:focus {
   width: auto;
   height: auto;
   padding: 0;
+  border: 0;
   color: var(--link);
   font-size: var(--fs-small);
   background: none;
@@ -3382,6 +3458,9 @@ a.agent-name:hover {
   background: var(--bg-soft);
   font-weight: 500;
 }
+.seg-item {
+  display: block;
+}
 /* A head over names may wrap where the table is tight ("12월 31일 기준 (십억원)"); a head over figures does not,
    and heads stand on the line above the first row, as a statement sets them. */
 .seg-table th:not(.num) {
@@ -3439,6 +3518,12 @@ a.agent-name:hover {
 }
 .prose tr:last-child td,
 .seg-table tr:last-child td {
+  border-bottom: 0;
+}
+.seg-table td.inner {
+  border-right: 1px solid var(--line);
+}
+.seg-table td.foot {
   border-bottom: 0;
 }
 .prose th,
@@ -4209,7 +4294,7 @@ del.struck {
   grid-template-areas: "toc info";
   align-items: start;
   gap: var(--sp-8) var(--sp-10);
-  margin: var(--sp-12) 0 0;
+  margin: var(--sp-12) 0;
 }
 .wiki-top > .toc-box {
   grid-area: toc;
@@ -4824,7 +4909,7 @@ del.struck {
     align-items: center;
     min-height: var(--h-1);
   }
-  /* A short category ("국방") is wider to touch than it is drawn; the space between the parts stays. */
+  /* A short category ("교통") is wider to touch than it is drawn; the space between the parts stays. */
   .classify-list a {
     margin-inline: calc(var(--sp-3) * -1);
     padding-inline: var(--sp-3);
@@ -9544,6 +9629,15 @@ dialog[open]:not([data-leaving])::backdrop {
 .place-text > :first-child > p:first-child {
   margin-top: 0;
 }
+/* The passages of a page, each under the heading it stands under in its source. */
+.place-text h3 {
+  margin: var(--sp-8) 0 var(--sp-2);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+.place-text > h3:first-child {
+  margin-top: 0;
+}
 .place-text mark {
   border-radius: var(--r-1);
   background: var(--mark);
@@ -10568,6 +10662,13 @@ dialog[open]:not([data-leaving])::backdrop {
 }
 .drive-tray li[data-status="failed"] .drive-tray-state {
   color: var(--del);
+}
+/* Why it was not taken, under it. */
+.drive-tray-why {
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-ui);
 }
 .drive-meter {
   grid-column: 1 / -1;
@@ -12341,6 +12442,48 @@ dialog[open]:not([data-leaving])::backdrop {
   max-width: 100%;
   height: auto;
   box-shadow: var(--shadow-sm);
+}
+
+/* A recording over its transcript: it stays in reach while the text under it is read. */
+.recording {
+  position: sticky;
+  z-index: 2;
+  top: calc(var(--header-h) + var(--sp-4));
+  max-width: var(--w-read);
+}
+.recording audio,
+.recording video {
+  display: block;
+  width: 100%;
+}
+.recording video {
+  max-height: 40dvh;
+  border-radius: var(--r-3);
+  background: var(--bg-sunken);
+}
+.recording.compact {
+  position: static;
+  max-width: none;
+  padding-top: var(--sp-4);
+}
+.moment {
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.moment:hover,
+.moment[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* A file with no printed form here, laid out as a document: a sheet of paper, the reading measure, its own headings. */

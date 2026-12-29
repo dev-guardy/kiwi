@@ -17,6 +17,7 @@ import '@fontsource/nanum-myeongjo/700.css';
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { coveredRuns } from '../shading';
+import { at } from '../space';
 import { type Loading, PageFrame, type PageMark, type PageProps, type PageSource } from './PageFrame';
 
 /** A run of a page's text: its letters, where it stands, its size, and where each letter starts within it. */
@@ -31,7 +32,7 @@ interface Manifest {
   pages: [number, number][];
 }
 
-const pagesOf = (id: string) => `/api/versions/${encodeURIComponent(id)}/pages`;
+const pagesOf = (id: string) => at(`/api/versions/${encodeURIComponent(id)}/pages`);
 
 // ── pages fetched ──
 

@@ -16,7 +16,7 @@ import { normForHash, shownDots } from '../util/text.ts';
 export interface CoverLine {
   text: string;
   page?: number;
-  /** How many times larger than the body text it is printed (PDF only; absent when about body size). */
+  /** How many times larger than the body text it is printed (absent when about body size, or not said). */
   scale?: number;
   heading?: number;
 }
@@ -70,6 +70,40 @@ const titleRoom = (l: { heading?: number }): number => (l.heading === 1 ? HEADLI
 
 export function titleShaped(text: string, most = TITLE_MOST): boolean {
   return shapedLikeTitle(text, most);
+}
+
+/** A number a title carries: "제2024-31호", "No. 12", "3판". */
+const NUMBERED = /^(?:제?\s*[\d.\-–]+\s*(?:호|회|권|판|차|기|년|편)?|(?:no|vol|issue|rev|ver)\.?|v?\d[\d.]*)$/i;
+/** How many words of a title may say what kind of a document it is and not which. */
+const KIND_WORDS = 2;
+
+/**
+ * Whether a title says only what kind of a document this is, or its number ("사용설명서", "항만본부고시 제2024-31호",
+ * "Minutes No. 3"): many could carry it, and nobody looking for the one about a harbour would know it by that.
+ */
+export function namesOnlyItsKind(title: string): boolean {
+  const said = title
+    .replace(/[()[\]「」『』〈〉《》,:]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !NUMBERED.test(w));
+  // "계선(mooring)" is told apart already by what stands in its brackets.
+  return said.length <= KIND_WORDS && !/[)）]$/.test(title.trim());
+}
+
+/** A title too long to be shown as one, by the printed lines of the cover it begins with ("LUMENOR® tablets, for oral use …"). */
+function withinRoom(title: string, cover: CoverLine[]): string {
+  if (title.length <= TITLE_MOST) return title;
+  const all = normForHash(title);
+  let upTo = '';
+  let best = '';
+  for (const l of cover) {
+    const line = l.text.replace(/\s+/g, ' ').trim();
+    if (!normForHash(line) || !all.startsWith(normForHash(upTo + line))) continue;
+    upTo = upTo ? `${upTo} ${line}` : line;
+    if (upTo.length > TITLE_MOST) break;
+    best = upTo;
+  }
+  return best || title;
 }
 
 function shapedLikeTitle(text: string, most: number): boolean {
@@ -158,7 +192,8 @@ export function writtenIn(value: string, texts: string[], need = 0.8): boolean {
 }
 
 /** 'described': the model's description of a source that gives itself no title (a data file); never printed in it. */
-export type TitleSource = 'header' | 'model' | 'cover' | 'described' | 'hint' | 'filename';
+/** 'case': the one case the source reports, under a heading any of its kind has (records/task.ts). */
+export type TitleSource = 'header' | 'model' | 'cover' | 'described' | 'case' | 'hint' | 'filename';
 
 export interface TitleCandidate {
   title: string;
@@ -318,7 +353,7 @@ function readTitle(
 /** Below this a title is shown, but marked for a person to confirm. */
 export const TITLE_SURE = 0.8;
 /** How sure a title is by where it came from, when nothing better says. */
-const SURENESS: Record<Exclude<TitleSource, 'model'>, number> = {
+const SURENESS: Record<Exclude<TitleSource, 'model' | 'case'>, number> = {
   header: 1,
   cover: 0.5,
   described: 0.4,
@@ -380,6 +415,7 @@ export function chooseTitle(o: {
 }): TitleChoice {
   const covered = [...o.cover.map((l) => l.text), ...o.supportingText];
   const tidyTitle = (t: string) => tidy(t, covered);
+  const modelTitle = o.modelTitle && withinRoom(o.modelTitle, o.cover);
   const fromFile = o.filename.replace(/\.[^.]+$/, '');
   const banners = bannerLines(o.recurrence);
   const prominent = prominentLines(o.cover).filter((t) => !isBanner(t, banners));
@@ -388,16 +424,16 @@ export function chooseTitle(o: {
   const titleShaped = (t: string) => shapedLikeTitle(t, headlines.has(normForHash(t)) ? HEADLINE_MOST : TITLE_MOST);
   // The one subject the cover prints apart from the headline goes in front of it, as printed:
   // "퀼론모빌리티 (900120): Micro-mobility 재편의 중심". Only what the cover prints (profile-check.ts).
-  const partNames = new Set((o.parts ?? []).map(normForHash));
+  const ofParts = new Set((o.parts ?? []).map(normForHash));
   const read =
     !o.statuteTitle &&
-    o.modelTitle &&
-    titleShaped(o.modelTitle) &&
-    !partNames.has(normForHash(o.modelTitle)) &&
-    writtenIn(o.modelTitle, covered)
+    modelTitle &&
+    titleShaped(modelTitle) &&
+    !ofParts.has(normForHash(modelTitle)) &&
+    writtenIn(modelTitle, covered)
       ? readTitle(
           {
-            modelTitle: o.modelTitle,
+            modelTitle,
             coverSubject: o.coverSubject,
             cover: o.cover,
             coverText: o.coverText ?? [],
@@ -406,6 +442,17 @@ export function chooseTitle(o: {
           tidyTitle,
         )
       : undefined;
+  // "사용설명서" is what it is, and what it is of stands after it, in the model's words: "사용설명서(가람 세탁기 GR-100)".
+  if (read && o.describedTitle && namesOnlyItsKind(read.title) && titleShaped(o.describedTitle)) {
+    const of = tidyTitle(o.describedTitle);
+    const [said, its] = [normForHash(read.title), normForHash(of)];
+    // A subject the cover prints is kept unless what the model says holds it.
+    if (!said.includes(its) && (!read.subject || its.includes(normForHash(read.subject)))) {
+      const kind = read.subject ? tidyTitle(modelTitle!) : read.title;
+      read.title = `${kind}(${of})`;
+      delete read.subject;
+    }
+  }
   let choice: Pick<TitleChoice, 'title' | 'from' | 'printed' | 'confidence' | 'subject'>;
   if (o.statuteTitle)
     choice = { title: o.statuteTitle, from: 'header', printed: o.statuteTitle, confidence: SURENESS.header };
@@ -419,9 +466,13 @@ export function chooseTitle(o: {
   else if (prominent[0])
     choice = { title: tidyTitle(prominent[0]), from: 'cover', printed: prominent[0], confidence: SURENESS.cover };
   else if (o.describedTitle && titleShaped(o.describedTitle))
-    choice = { title: tidyTitle(o.describedTitle), from: 'described', confidence: SURENESS.described };
+    choice = {
+      title: withItsTime(tidyTitle(o.describedTitle), fromFile),
+      from: 'described',
+      confidence: SURENESS.described,
+    };
   else {
-    const hint = o.hints.find((t) => titleShaped(t) && !partNames.has(normForHash(t)));
+    const hint = o.hints.find((t) => titleShaped(t) && !ofParts.has(normForHash(t)));
     choice = hint
       ? { title: tidyTitle(hint), from: 'hint', printed: hint, confidence: SURENESS.hint }
       : { title: fromFile, from: 'filename', confidence: SURENESS.filename };
@@ -432,7 +483,7 @@ export function chooseTitle(o: {
   const offered: TitleCandidate[] = [
     ...prominent.slice(0, 5).map((t) => ({ title: tidyTitle(t), from: 'cover' as const })),
     ...o.hints
-      .filter((t) => titleShaped(t) && !partNames.has(normForHash(t)))
+      .filter((t) => titleShaped(t) && !ofParts.has(normForHash(t)))
       .map((t) => ({ title: tidyTitle(t), from: 'hint' as const })),
     { title: fromFile, from: 'filename' },
   ];
@@ -444,6 +495,45 @@ export function chooseTitle(o: {
     return true;
   });
   return { ...choice, uncertain: choice.confidence < TITLE_SURE, candidates: candidates.slice(0, MAX_CANDIDATES) };
+}
+
+/** A word that says of when a file is: a year, a month, a quarter, a half. */
+const TIME = /^(?:(?:19|20)\d{2}(?:년도?)?|\d{1,2}(?:월|분기|차)?|[상하]반기|[qh][1-4]|\d[qh])$/i;
+
+/**
+ * What the model says a file holds, under the file's own name where that says the same and of when: "매장별 월 매출" for
+ * "매장별 월 매출 2025.xlsx" is every year's, and asked for 2025 the answer said that the source names no year. A word
+ * that is no time ("최종", "v2") is no reason to take a file's name.
+ */
+export function withItsTime(described: string, file: string): string {
+  const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const said = words(described);
+  const rest = words(file).filter((w) => !said.includes(w));
+  const all = words(file);
+  return said.every((w) => all.includes(w)) && rest.length > 0 && rest.every((w) => TIME.test(w)) ? file : described;
+}
+
+/**
+ * What names a part of a file and never the file: the tabs of its sheets, and a line that heads one sheet as the others
+ * are headed, but for its numbers ("2025년 1월 구내식당 이용 현황", "2025년 2월 …"). A year's register, a sheet to each month,
+ * was held under the name of January's.
+ */
+export function partNames(lines: ReadonlyArray<Pick<Line, 'text' | 'part' | 'page' | 'table'>>): string[] {
+  const parts = lines.filter((l) => l.part).map((l) => l.text);
+  if (parts.length < 2) return parts;
+  const alike = new Map<string, Map<number | undefined, string>>();
+  const begun = new Set<number | undefined>();
+  for (const l of lines) {
+    if (l.table) begun.add(l.page);
+    // Over the sheet's table, as a title stands.
+    if (l.part || begun.has(l.page) || !/\d/.test(l.text)) continue;
+    const key = l.text.replace(/\d+/g, '#');
+    const on = alike.get(key) ?? new Map<number | undefined, string>();
+    if (!on.has(l.page)) on.set(l.page, l.text);
+    alike.set(key, on);
+  }
+  for (const on of alike.values()) if (new Set(on.values()).size > 1) parts.push(...new Set(on.values()));
+  return parts;
 }
 
 /**
@@ -534,6 +624,9 @@ export function balanced(t: string): boolean {
 export function tidy(title: string, printed: string[] = []): string {
   // A bracket holds its words close: "법률 ( 약칭: 군용기운용법 )", as a statute's page prints it, is "법률 (약칭: 군용기운용법)".
   let t = shownDots(title)
+    .replace(/\s+/g, ' ')
+    // The word over the list of contents, printed beside a title, is none of it ("항만 정보시스템 CONTENTS 사용자 설명서").
+    .replace(/(?<=\S )CONTENTS(?= \S)|^CONTENTS(?= \S)/g, '')
     .replace(/\s+/g, ' ')
     .replace(/([([（［])\s+/g, '$1')
     .replace(/\s+([)\]）］])/g, '$1')

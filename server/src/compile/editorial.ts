@@ -466,9 +466,10 @@ async function checkContext(p: Proposal, c: Candidate, facts: Map<string, Docume
     // and of pages across documents not written yet.
     const norm = normName(p.title);
     const [taken] = await sql<{ x: number }[]>`
-      select 1 as x from article_names n join articles a on a.id = n.article_id where n.norm = ${norm} and a.status <> 'retired'
-      union all select 1 from topics where name_norm = ${norm} and status = 'active' and kind in ('concept', 'synthesis')
-      union all select 1 from topic_names tn join topics t on t.id = tn.topic_id where tn.norm = ${norm} and t.status = 'active'
+      select 1 as x from article_names n join articles a on a.id = n.article_id join topics t on t.id = a.topic_id
+      where n.norm = ${norm} and a.status <> 'retired' and t.space_id is null
+      union all select 1 from topics where name_norm = ${norm} and status = 'active' and space_id is null and kind in ('concept', 'synthesis')
+      union all select 1 from topic_names tn join topics t on t.id = tn.topic_id where tn.norm = ${norm} and t.status = 'active' and t.space_id is null
       limit 1`;
     titleTaken = !!taken;
   }

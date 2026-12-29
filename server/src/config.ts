@@ -80,6 +80,8 @@ export const config = {
   sessionDays: num('SESSION_DAYS', 14),
   // Lets a trusted platform (the chat server) call on behalf of its users. At least 24 characters; unset disables it.
   serviceToken: opt('KIWI_SERVICE_TOKEN'),
+  // Whether a user the platform names whom nobody here knows is refused, or given an account (auth/platform.ts).
+  platformAccounts: (str('PLATFORM_ACCOUNTS', 'refuse') === 'make' ? 'make' : 'refuse') as 'refuse' | 'make',
   // Reading without signing in. When on, the principal "all" means anyone who can reach
   // the server, and "members" means anyone signed in. Off: every request needs a login.
   guestAccess: str('GUEST_ACCESS', 'off') === 'on',
@@ -191,6 +193,20 @@ export const config = {
     concurrency: Math.max(1, num('LAYOUT_CONCURRENCY', 2)),
     timeoutMs: num('LAYOUT_TIMEOUT_MS', 600_000),
   },
+  // Transcription: what is said in a recording, from any service that takes OpenAI's POST /audio/transcriptions
+  // (parse/transcribe.ts). Without it recordings are not taken in: there is nothing in them a wiki could read.
+  transcribe: {
+    baseUrl: opt('TRANSCRIBE_BASE_URL'),
+    apiKey: opt('TRANSCRIBE_API_KEY'),
+    model: opt('TRANSCRIBE_MODEL'),
+    // The language spoken, as a two-letter code ("en"). Empty: the model tells it by listening, stretch by stretch.
+    language: opt('TRANSCRIBE_LANGUAGE'),
+    // The most the service takes in one request (OpenAI and Groq: 25 MB), and how long a stretch of a recording is.
+    maxBytes: Math.max(1, num('TRANSCRIBE_MAX_MB', 24)) * 1024 * 1024,
+    partMinutes: Math.max(1, num('TRANSCRIBE_PART_MINUTES', 9)),
+    concurrency: Math.max(1, num('TRANSCRIBE_CONCURRENCY', 2)),
+    timeoutMs: num('TRANSCRIBE_TIMEOUT_MS', 900_000),
+  },
   // Slides are drawn with LibreOffice when it is there (the binary, or a wrapper taking the same
   // arguments). Without it a deck is read from its text alone.
   office: {
@@ -202,6 +218,8 @@ export const config = {
   // Limits on reading one file, whatever its format. Every limit is a refusal or a cut that the
   // file's extraction status reports; none of them is silent. See docs/FORMATS.md.
   parse: {
+    // libheif's heif-convert, which opens the photographs of phones (HEIC); without it they are refused.
+    heifConvert: opt('HEIF_CONVERT_PATH'),
     // Largest file taken in from the watched folder, as an archive member or as a mail attachment.
     maxFileBytes: num('PARSE_MAX_FILE_MB', 100) * 1024 * 1024,
     // Wall-clock time and memory for reading one file, in a thread of its own that is stopped when either runs out.
@@ -218,8 +236,11 @@ export const config = {
     sheetTailRows: num('SHEET_TAIL_ROWS', 10),
     sheetColumns: num('SHEET_MAX_COLUMNS', 100),
     sheetCells: num('SHEET_MAX_CELLS', 200_000),
-    // A ZIP of documents is unpacked into one upload per document: at most this many, none nested,
-    // and no entry that inflates more than this many times its packed size.
+    // The rows between, up to this many in the whole workbook, are kept to be found: searched and read like any other
+    // passage, and never written about row by row (parse/types.ts, Records).
+    sheetFoundRows: num('SHEET_FOUND_ROWS', 50_000),
+    // An archive of documents is unpacked into one upload per document: at most this many, counting those of the
+    // archives in it, and no entry that inflates more than this many times its packed size.
     archiveFiles: num('ARCHIVE_MAX_FILES', 200),
     archiveRatio: num('ARCHIVE_MAX_RATIO', 200),
     // Attachments of a mail taken in as documents of their own.
@@ -252,6 +273,9 @@ export const config = {
     // eleven came later than 2.5 seconds.
     timeoutMs: num('SEARCH_PLAN_TIMEOUT_MS', 4000),
   },
+  // A question that a spreadsheet answers only as a whole (how many, how much in all, which most) is reckoned from all
+  // its rows, by a query the chat model writes (tables/reckon.ts). Off: it is answered from the rows the search found.
+  tables: { on: str('SEARCH_TABLES', 'on') === 'on' },
   // Reranker: a /rerank endpoint (TEI / Infinity / Cohere-compatible shape).
   rerank: {
     baseUrl: opt('RERANK_BASE_URL'),

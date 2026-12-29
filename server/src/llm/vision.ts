@@ -39,10 +39,29 @@ export function withLineBreaks(text: string): string {
   return /\\(?!n)|\\n(?:abla|u|e|eq)\b/.test(text) ? text : text.replaceAll('\\n', '\n');
 }
 
+/**
+ * The words of a picture a model wrote as a page of HTML ("<html><body><div>출장 번호</div>…"), each on its line. Only a
+ * page with nothing but words in it is one: a photograph of someone's code keeps its tags. Pure.
+ */
+export function withoutTags(text: string): string {
+  if (!/^\s*<html>\s*<body>/i.test(text)) return text;
+  return text
+    .replace(/<\/t[dh]>\s*<t[dh][^<>]*>/gi, ' | ')
+    .replace(/<(?:br\s*\/?|\/(?:div|p|tr|li|h[1-6]))>/gi, '\n')
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/&(amp|lt|gt|quot|nbsp);/g, (_, name: string) => ENTITIES[name]!)
+    .replace(/[ \t]*\n\s*/g, '\n')
+    .trim();
+}
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' };
+
+/** The words in a picture as lines of text, however the model wrote them down. */
+export const wordsInPicture = (text: string): string => withoutTags(withLineBreaks(text));
+
 const Reading = z.object({
   kind: z.enum(FIGURE_KINDS).catch('photo'),
   description: z.string().max(1600).catch(''),
-  text: z.string().max(6000).catch('').transform(withLineBreaks),
+  text: z.string().max(6000).catch('').transform(wordsInPicture),
 });
 /**
  * `v`: the instructions it was read with, as kept (ingest/figures.ts, FIGURE_READING). `checked`: a picture read as a

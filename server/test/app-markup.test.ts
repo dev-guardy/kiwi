@@ -93,7 +93,7 @@ describe('the home page as the server writes it', () => {
             subject_type: 'document',
             subject_id: 'doc_1',
             title: '당직 예규',
-            issuer: '국방부',
+            issuer: '교통부',
             data: { version_id: 'ver_2', rule_no: '제12호', issued_date: '2026-03-01', revision_kind: '일부개정' },
           },
           {
@@ -114,7 +114,7 @@ describe('the home page as the server writes it', () => {
     expect(html).toContain(
       '<a class="row" href="/d/doc_1/compare/ver_2" title="자료 개정"><span class="kind-dot changes">',
     );
-    expect(html).toContain('<b>당직 예규</b></span><span class="side"><span class="who">국방부</span>');
+    expect(html).toContain('<b>당직 예규</b></span><span class="side"><span class="who">교통부</span>');
     expect(html).toContain('<b>신고</b><span class="meta">당직 예규</span>');
     expect(html).not.toContain('다시 작성');
     expect(html).toMatch(/<time class="when" datetime="[^"]+">5분 전<\/time>/);
@@ -454,7 +454,7 @@ describe('the wiki’s front page as the server writes it', () => {
     id,
     title: `자료 ${id}`,
     document_id: `doc_${id}`,
-    issuer: '국방부',
+    issuer: '교통부',
     rule_no: '제1호',
     kinds: [kind],
     pages,
@@ -511,9 +511,9 @@ describe('the wiki’s front page as the server writes it', () => {
     // A row: what it is, its name, what it says, and the agent who wrote its page last, whose card opens where the
     // reader is; a source with none of these says only what it is, when and how many pages.
     expect(html).toContain(
-      '<li class="wiki-row"><span class="wiki-row-kind">규정 · 국방부 · 제1호</span><h3><a href="/a/a-%EC%9E%90%EB%A3%8C%20a">자료 a</a></h3><p class="wiki-row-dek">자료 a가 정한 것</p><div class="wiki-row-meta"><a href="/wiki?agent=edp_1" class="wiki-row-by"><span class="avatar agent" aria-hidden="true" style="width: 1.25rem; height: 1.25rem;"></span><span>차분한 편집자</span></a><time datetime=',
+      '<li class="wiki-row"><span class="wiki-row-kind">규정 · 교통부 · 제1호</span><h3><a href="/a/a-%EC%9E%90%EB%A3%8C%20a">자료 a</a></h3><p class="wiki-row-dek">자료 a가 정한 것</p><div class="wiki-row-meta"><a href="/wiki?agent=edp_1" class="wiki-row-by"><span class="avatar agent" aria-hidden="true" style="width: 1.25rem; height: 1.25rem;"></span><span>차분한 편집자</span></a><time datetime=',
     );
-    expect(html).toContain('<li class="wiki-row"><span class="wiki-row-kind">그 밖 · 국방부 · 제1호</span>');
+    expect(html).toContain('<li class="wiki-row"><span class="wiki-row-kind">그 밖 · 교통부 · 제1호</span>');
     expect(html).toContain('<span>위키 3쪽</span></div></li>');
     // The kinds as the app groups them, the largest first and a kind with no word of its own under "그 밖": across
     // the top of the list (for a narrow screen) and down the side.

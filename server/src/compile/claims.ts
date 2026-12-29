@@ -36,10 +36,11 @@ import { sql } from '../db.ts';
 import { profilesOf } from '../ingest/profile.ts';
 import { extractJson, modelFor } from '../llm/client.ts';
 import { withoutPictures } from '../parse/cell-pictures.ts';
+import { isTallyText } from '../tables/tally.ts';
 import { normName, scriptOf } from '../util/text.ts';
 import { lineKey } from './human.ts';
 import { citedIds, factualNumbers, numberHaystack, units } from './markup.ts';
-import { type CitedPassage, computedProblems, missingFigures, untrustedFigures } from './numbers.ts';
+import { type CitedPassage, computedProblems, missingFigures, occurs, untrustedFigures } from './numbers.ts';
 import { PROMPT_VERSION } from './prompts.ts';
 
 export const CLAIM_KINDS = ['fact', 'opinion', 'forecast', 'synthesis', 'unconfirmed'] as const;
@@ -562,8 +563,133 @@ export function validQuotes(
   return out;
 }
 
+/** What a model puts between the things it takes from a table or a list: a bar, a tab, a line, a stroke, dots. */
+const PARTED = /\s*(?:[|\t\n;…]|\.{3}|\s\/\s)\s*/;
+/** Between the sentences and the paragraphs of a rule quoted one after another: "…둔다. ② 위원은 …". */
+const SENTENCES = /(?<=[가-힣)\]]\.)\s+|\s+(?=[①-⑳㉠-㉻])/;
+/** A paragraph a quote says it is of, which stands in the passage as its own number: "제10조제1항 각급기관은 …". */
+const OF_PLACE = /^제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?\s+/;
+const FIGURE = /\d[\d,]*(?:\.\d+)?/g;
+const WORD = /\p{L}+/gu;
+/** How a sentence ends: its words are looked for as they stand, one after another. */
+const SENTENCE = /(?:다|요|까|함|됨|음|[.!?])["')\]]*$/;
+/** The share of a quote's letters that may stand in no word of the passage: a cell cut in two ("중립" as "중 … 립"). */
+const WORDS_ASTRAY = 0.2;
+/** Places of a passage kept for one quote at the most. */
+const PLACES = 6;
+
+/**
+ * A quote put together from places of a passage, found by what it is made of. A row of twelve years is quoted by the two
+ * the line speaks of ("매출액 | 230,341"), a slide of boxes as "종 전 개별사업 위주 지원 / 변 경 패키지 지원", a rule by its first,
+ * second and fourth paragraphs: no stretch of the passage is the quote, though all of it is there. Of 82 lines held on 55
+ * pages for want of a quote, the quotes of two in three were such, and what they told was missing from the page.
+ *
+ * Sentences stand as written or not at all, since taken apart they could be made to say what the passage does not; one
+ * that is there supports the line as it would alone. What is no sentence stands where each figure of it is in the passage
+ * as a figure of its own, and its words among the passage's. Whether the values were put together rightly is what the
+ * verifier judged, reading the passage, as it is of a row (rowSupport). Pure.
+ */
+export function quoteInParts(quote: string, p: Shown): Quote[] | undefined {
+  const parts = quote
+    .split(PARTED)
+    .flatMap((x) => x.split(SENTENCES))
+    .map((x) => x.trim())
+    .filter((x) => /[\p{L}\d]/u.test(x));
+  const text = `${p.label}\n${p.shown}\n${p.text}`;
+  const hay = bare(text).text.toLowerCase();
+  const stands = (part: string) => hay.includes(bare(part).text.toLowerCase());
+  const places: Quote[] = [];
+  const place = (start: number, end: number) => {
+    if (places.length < PLACES && !places.some((o) => o.start! <= start && end <= o.end!))
+      places.push({ segment_id: p.id, quote: p.text.slice(start, end), start, end });
+  };
+  const sentences = parts.filter((x) => SENTENCE.test(x) && (x.match(WORD) ?? []).length > 2);
+  if (sentences.length) {
+    const found = sentences.map((x) => (stands(x) ? x : x.replace(OF_PLACE, ''))).filter(stands);
+    if (parts.length < 2 && found.every((x) => x === parts[0])) return undefined;
+    for (const x of found) for (const at of locate(x, p.text) ?? []) place(at.start, at.end);
+    return places.length ? places : undefined;
+  }
+  const figures = quote.match(FIGURE) ?? [];
+  if (parts.length < 2 && figures.length === 0) return undefined;
+  const even = (f: string) => f.replace(/,/g, '');
+  const there = new Set((text.match(FIGURE) ?? []).map(even));
+  if (!figures.every((f) => there.has(even(f)))) return undefined;
+  const words = new Set((text.match(WORD) ?? []).map((w) => w.toLowerCase()));
+  let letters = 0;
+  let astray = 0;
+  for (const part of parts) {
+    // Written without its spaces it is there as one piece, or each of its words is.
+    const whole = stands(part);
+    for (const w of part.match(WORD) ?? []) {
+      letters += w.length;
+      if (whole || words.has(w.toLowerCase())) continue;
+      if (NEGATION.test(w)) return undefined;
+      astray += w.length;
+    }
+  }
+  if (letters + figures.length < SPACELESS_MIN / 2 || astray > letters * WORDS_ASTRAY) return undefined;
+  for (const part of parts) {
+    const spans = locate(part, p.text);
+    for (const x of spans ?? []) place(x.start, x.end);
+    // The line of the passage a figure of the part stands on.
+    for (const f of spans ? [] : (part.match(FIGURE) ?? [])) {
+      const at = p.text.search(new RegExp(`(?<![\\d,.])${f.replace(/[.]/g, '\\.')}(?![\\d,]*\\d)`));
+      if (at < 0) continue;
+      const end = p.text.indexOf('\n', at);
+      place(p.text.lastIndexOf('\n', at) + 1, end < 0 ? p.text.length : end);
+    }
+  }
+  return places.length ? places : [{ segment_id: p.id, quote: quote.trim() }];
+}
+
 /** The fewest letters a cell of a table row holds for its words to be looked for (shorter: a unit, a mark). */
 const CELL_WORDS_MIN = 2;
+
+/** How much of a passage's line the cells of a row hold for the row to be that line set in cells. */
+const ROW_IS_LINE = 0.8;
+
+/**
+ * The line of a passage that a table row is, set in cells: "1. 4급 : 1년" as "| 4급 | 1년 |". Its cells stand there in
+ * their order, with the line's figures and no other, and leave next to nothing of it unsaid. Such a row is the source's
+ * own words and stands, whatever a reader of it says: a verifier took the four rows of one table away, and a post was
+ * published with their head over nothing. Undefined when no line is the row. Pure.
+ */
+export function rowAsWritten(row: string, passages: Array<{ id: string; text: string }>): Quote | undefined {
+  const cells = cellsOfRow(row).map((c) => normName(c));
+  if (cells.length < 2 || cells.some((c) => !c)) return undefined;
+  const digits = (t: string) => (t.match(/\d+/g) ?? []).join(' ');
+  const figures = digits(cellsOfRow(row).join(' '));
+  const letters = cells.join('').length;
+  for (const p of passages)
+    for (const line of p.text.split('\n')) {
+      const bare = line.replace(/^\s*(?:\d{1,2}[.)]|[가-하][.)]|[-–•·*○◦●▪■□ㅇ])\s*(?=\S)/, '').trim();
+      const said = normName(bare);
+      if (!said || letters < said.length * ROW_IS_LINE || digits(bare) !== figures) continue;
+      let at = 0;
+      if (
+        cells.every((c) => {
+          const k = said.indexOf(c, at);
+          at = k + c.length;
+          return k >= 0;
+        })
+      )
+        return { segment_id: p.id, quote: bare };
+    }
+  return undefined;
+}
+
+/** The cells of a row that hold anything, without its citations and the pictures code put in them. */
+const cellsOfRow = (row: string): string[] =>
+  // A cell's picture is the passage's, put there by code (compile/table-pictures.ts): no word of the row.
+  withoutPictures(row)
+    .replace(/\[@[a-z0-9_]+\]/g, '')
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim())
+    .filter(Boolean);
 
 /**
  * The support of a table row the verifier passed, found cell by cell in the passages it cites, when no quote of
@@ -578,15 +704,7 @@ const CELL_WORDS_MIN = 2;
  * looked for. Undefined when some cell is not there. Pure.
  */
 export function rowSupport(row: string, passages: Array<{ id: string; text: string }>): Quote[] | undefined {
-  // A cell's picture is the passage's, put there by code (compile/table-pictures.ts): no word of the row.
-  const cells = withoutPictures(row)
-    .replace(/\[@[a-z0-9_]+\]/g, '')
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((c) => c.trim())
-    .filter(Boolean);
+  const cells = cellsOfRow(row);
   if (cells.length < 2 || passages.length === 0) return undefined;
   const haystack = numberHaystack(passages.map((p) => p.text));
   const quotes: Quote[] = [];
@@ -601,7 +719,12 @@ export function rowSupport(row: string, passages: Array<{ id: string; text: stri
       continue;
     }
     const script = scriptOf(cell);
-    const home = passages.find((p) => normName(p.text).includes(words));
+    // With its figures too: "제2작업장" is in no passage as "제작업장".
+    const whole = normName(cell);
+    const home = passages.find((p) => {
+      const text = normName(p.text);
+      return text.includes(words) || text.includes(whole);
+    });
     if (home) {
       const spans = locate(cell, home.text);
       quotes.push(
@@ -620,6 +743,82 @@ export function rowSupport(row: string, passages: Array<{ id: string; text: stri
     return undefined;
   }
   return quotes.length ? quotes : undefined;
+}
+
+/** What a row of a table, or a line of a tally, gives a name to: a column, a kind, the thing it is about. */
+const namesIn = (line: string): string[] =>
+  line
+    .split(/[|:·,()/]/)
+    .filter((c) => /\p{L}/u.test(c))
+    .map(normName)
+    .filter((n) => n.length >= CELL_WORDS_MIN);
+
+/** How many lines of a table stand for a sentence at the most. */
+const TABLE_LINES = 6;
+/** Things of a table a sentence without a figure names at least, for the table to be what it tells of. */
+const NAMED_LEAST = 3;
+
+/** A passage whose table a sentence may tell of, and what code counted of the table (compile/write/evidence.ts). */
+export interface TablePassage {
+  id: string;
+  text: string;
+  counted?: string;
+  /** What is known of its document beside its passages: its title, its date. */
+  about?: string[];
+}
+
+/**
+ * The support of a sentence the verifier passed that tells what a table says as a whole, when no quote of the verifier is
+ * found there. Such a sentence takes a value from each of several rows ("전체 3,200건이고 처리 완료율은 80.0%, 평균은 15.24일이다"),
+ * or names what the rows are of ("가온점, 누리점 등 12개 매장"), and no stretch of the passage is it: on eleven spreadsheets, seven of the
+ * nine lines held were right, the ones that say what the table is among them, and the whole table was shown in their place.
+ * It is supported when every number in it stands in the table or in what was counted of it, each of three figures or more on a line
+ * that has a name the sentence says as well, and when the sentence names two things of the table at least, or three where it
+ * gives no number. Whether it tells them right is what the verifier judged. Pure.
+ */
+export function tableSupport(line: string, passages: TablePassage[]): Quote[] | undefined {
+  const text = line.replace(/\[@[a-z0-9_]+\]/g, ' ');
+  const said = normName(text);
+  const numbers = factualNumbers(text);
+  for (const p of passages) {
+    const tally = isTallyText(p.text);
+    const rows = p.text.split('\n').filter((l) => l.startsWith('|')).length;
+    if (!tally && rows < 3) continue;
+    const lines: Array<{ start: number; end: number; hay: string; names: string[]; bare: boolean }> = [];
+    let start = 0;
+    for (const l of p.text.split('\n')) {
+      // What stands around a table heads all of it: its title, its unit, the first line of a tally.
+      const bare = !l.startsWith('|') && (!tally || start === 0);
+      lines.push({
+        start,
+        end: start + l.length,
+        hay: numberHaystack([l]),
+        names: namesIn(l).filter((n) => said.includes(n)),
+        bare,
+      });
+      start += l.length + 1;
+    }
+    const counted = numberHaystack([p.counted ?? '', ...(p.about ?? [])]);
+    const standing = (n: string) => lines.filter((l) => occurs(n, l.hay) && (l.bare || l.names.length > 0));
+    // A day, a month, a year and a count of a few stand on many lines, and say nothing of which.
+    const small = (n: string) => /^(?:\d{1,2}|(?:19|20)\d{2})$/.test(n);
+    const found = (n: string) =>
+      occurs(n, counted) || (small(n) ? lines.some((l) => occurs(n, l.hay)) : standing(n).length > 0);
+    if (!numbers.every(found)) continue;
+    const named = lines.filter((l) => !l.bare && l.names.length > 0);
+    if (new Set(named.flatMap((l) => l.names)).size < (numbers.length ? NAMED_LEAST - 1 : NAMED_LEAST)) continue;
+    const holding = [...new Set(numbers.filter((n) => !small(n)).flatMap((n) => standing(n).slice(0, 1)))];
+    const told = new Set<string>();
+    const naming = named.filter((l) => {
+      const news = l.names.filter((n) => !told.has(n));
+      for (const n of news) told.add(n);
+      return news.length > 0;
+    });
+    return (holding.length ? holding : naming)
+      .slice(0, TABLE_LINES)
+      .map((l) => ({ segment_id: p.id, quote: p.text.slice(l.start, l.end), start: l.start, end: l.end }));
+  }
+  return undefined;
 }
 
 /**

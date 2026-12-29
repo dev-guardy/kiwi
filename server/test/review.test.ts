@@ -209,6 +209,44 @@ describe('changing one claim of a text', () => {
   });
 });
 
+describe('what is left of a line once a sentence is taken out of it', () => {
+  const left = (body: string, gone: string, by: string | null = null) =>
+    replaceClaim({ summary: '', body }, claimKey(gone), by)!.body;
+
+  it('keeps the citations the sentences before it rested on', () => {
+    const line = '두 지침의 기한이 다르다. 앞의 것은 7일이다. 뒤의 것은 9일이다.[@s1][@s2]';
+    expect(left(line, '뒤의 것은 9일이다.')).toBe('두 지침의 기한이 다르다. 앞의 것은 7일이다.[@s1][@s2]');
+    expect(left(line, '뒤의 것은 9일이다.', '뒤의 것은 10일이다.[@s2]')).toBe(
+      '두 지침의 기한이 다르다. 앞의 것은 7일이다.[@s1][@s2] 뒤의 것은 10일이다.[@s2]',
+    );
+    expect(left(line, '뒤의 것은 9일이다.', '뒤의 것은 10일이다.[@s1][@s2]')).toBe(
+      '두 지침의 기한이 다르다. 앞의 것은 7일이다. 뒤의 것은 10일이다.[@s1][@s2]',
+    );
+  });
+
+  it('is given the subject that only the sentence taken out had', () => {
+    expect(
+      left(
+        '가온로보틱스는 가온그룹의 회사이다.[@s1] 등대를 만들고 고친다.[@s2]',
+        '가온로보틱스는 가온그룹의 회사이다.',
+      ),
+    ).toBe('가온로보틱스는 등대를 만들고 고친다.[@s2]');
+    expect(left('- Helios is part of a group.[@s1] It keeps the lamps.[@s2]', 'Helios is part of a group.')).toBe(
+      '- Helios keeps the lamps.[@s2]',
+    );
+  });
+
+  it('is left as it is where it has one, or where the other was about something else', () => {
+    for (const [gone, next] of [
+      ['가온로보틱스는 회사이다.', '본사는 가람시에 있다.[@s2]'],
+      ['올해에는 등대를 고쳤다.', '내년에 새로 짓는다.[@s2]'],
+      ['가온로보틱스의 목표는 40기이다.', '등대를 만든다.[@s2]'],
+      ['가온로보틱스는 회사이다.', '다만 등대를 만들지 않는다.[@s2]'],
+    ])
+      expect(left(`${gone}[@s1] ${next}`, gone!)).toBe(next);
+  });
+});
+
 describe('a claim as it is put to a reviewer and to the verifier', () => {
   const text = {
     summary: '',
@@ -218,7 +256,7 @@ describe('a claim as it is put to a reviewer and to the verifier', () => {
       '- 보고는 매일 한다. 휴일에도 같다. [@s1]',
       '| 위반 | 경고 | 주의 |',
       '| --- | --- | --- |',
-      '| 탄약 점검 부적정 | ◉ | [@s2] |',
+      '| 전등 점검 부적정 | ◉ | [@s2] |',
       '| 열쇠함 관리 미흡 | | ◉ [@s2] |',
       '자세히: [[당직 근무]] · [[비밀 보관]]',
     ].join('\n'),
@@ -235,7 +273,7 @@ describe('a claim as it is put to a reviewer and to the verifier', () => {
     expect(claims.filter((c) => saysSomething(text, c)).map((c) => c.text.slice(0, 5))).toEqual([
       '보고는 매',
       '휴일에도 ',
-      '탄약 점검',
+      '전등 점검',
       '열쇠함 관',
     ]);
   });

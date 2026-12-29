@@ -509,7 +509,7 @@ async function aiSettings(viewer: Viewer) {
     }[]
   >`
     select c.id, c.name, c.ai_publish, c.audience_id, c.level, (select count(*)::int from documents d where d.collection_id = c.id) as documents
-    from collections c order by c.created_at`;
+    from collections c where c.kind = 'shared' order by c.created_at`;
   return {
     publish: await aiPublish(),
     // Who may let an important change through, and who may approve what is held (settings.ts).

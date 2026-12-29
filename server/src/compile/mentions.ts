@@ -1,4 +1,5 @@
 import { sql } from '../db.ts';
+import { OF_ANY_SPACE, ofSpace } from '../search/acl-filter.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
 import { MORE_REASONS_KEPT } from '../tasks/schedule.ts';
@@ -123,7 +124,7 @@ async function attach(topicId: string, documentId: string, segmentIds: string[])
 }
 
 /** A concept's name as the scan looks for it. */
-type ConceptName = Needle & { topic_id: string };
+type ConceptName = Needle & { topic_id: string; space_id: string | null };
 
 /**
  * The names of every concept, as one worker keeps them between documents.
@@ -159,17 +160,24 @@ const NAMES_OVERLAP_MS = 60_000;
  */
 const NAMES_WHOLE_MS = 10 * 60_000;
 
+interface NameRow {
+  topic_id: string;
+  space_id: string | null;
+  name: string;
+  norm: string;
+}
+
 let names: NameIndex | undefined;
 let loading: Promise<NameIndex> | undefined;
 
-function addNames(index: NameIndex, rows: Array<{ topic_id: string; name: string; norm: string }>): void {
+function addNames(index: NameIndex, rows: NameRow[]): void {
   const grown = new Set<string>();
   for (const r of rows) {
     const key = `${r.topic_id}\n${r.norm}`;
     if (index.seen.has(key)) continue;
     index.seen.add(key);
     const list = index.byNorm.get(r.norm);
-    const entry = { topic_id: r.topic_id, ...needle(r.name, r.norm) };
+    const entry = { topic_id: r.topic_id, space_id: r.space_id, ...needle(r.name, r.norm) };
     if (list) list.push(entry);
     else index.byNorm.set(r.norm, [entry]);
     const head = r.norm.slice(0, 2);
@@ -183,12 +191,10 @@ function addNames(index: NameIndex, rows: Array<{ topic_id: string; name: string
   for (const head of grown) index.lengths.get(head)!.sort((a, b) => b - a);
 }
 
-async function readNames(
-  since: Date | null,
-): Promise<{ rows: Array<{ topic_id: string; name: string; norm: string }>; at: Date }> {
+async function readNames(since: Date | null): Promise<{ rows: NameRow[]; at: Date }> {
   const [clock] = await sql<{ at: Date }[]>`select now() as at`;
-  const rows = await sql<{ topic_id: string; name: string; norm: string }[]>`
-    select distinct tn.topic_id, tn.name, tn.norm from topic_names tn join topics t on t.id = tn.topic_id
+  const rows = await sql<NameRow[]>`
+    select distinct tn.topic_id, t.space_id, tn.name, tn.norm from topic_names tn join topics t on t.id = tn.topic_id
     where t.kind = 'concept' and t.status = 'active'
       and ((tn.norm = t.name_norm and length(tn.norm) >= ${MIN_NAME}) or length(tn.norm) >= ${MIN_ALIAS})
       ${since ? sql`and tn.added_at > ${since}` : sql``}`;
@@ -240,6 +246,9 @@ export async function scanDocumentForConcepts(documentId: string): Promise<strin
   const segs = await sql<{ id: string; text: string }[]>`
     select s.id, s.text from documents d join version_segments vs on vs.version_id = d.current_version_id
     join segments s on s.id = vs.segment_id where d.id = ${documentId} and s.material`;
+  // Concepts of the same wiki, or the same space, as the document.
+  const [home] = await sql<{ space_id: string | null }[]>`select space_id from documents where id = ${documentId}`;
+  const space = home?.space_id ?? null;
   // topic → segment → hits, counted with the longest name that matched.
   const hits = new Map<string, { norm: string; perSegment: Map<string, number> }>();
   for (const s of segs) {
@@ -252,7 +261,7 @@ export async function scanDocumentForConcepts(documentId: string): Promise<strin
         const found = index.byNorm.get(text.norm.slice(i, i + length));
         if (!found) continue;
         for (const n of found) {
-          if (has.has(n.topic_id) || !standsAt(text, i, n)) continue;
+          if (n.space_id !== space || has.has(n.topic_id) || !standsAt(text, i, n)) continue;
           const h = hits.get(n.topic_id) ?? { norm: n.norm, perSegment: new Map<string, number>() };
           if (n.norm.length > h.norm.length) h.norm = n.norm;
           h.perSegment.set(s.id, (h.perSegment.get(s.id) ?? 0) + 1);
@@ -296,6 +305,8 @@ export async function findMentionsOfConcept(topicId: string, maxDocuments = 8): 
   const have = (
     await sql<{ document_id: string }[]>`select distinct document_id from topic_evidence where topic_id = ${topicId}`
   ).map((r) => r.document_id);
+  const [home] = await sql<{ space_id: string | null }[]>`select space_id from topics where id = ${topicId}`;
+  const space = home?.space_id ?? null;
   let res: { hits: { hits: Array<{ _source: { segment_id: string; document_id: string; text: string } }> } };
   try {
     res = await os('POST', `/${INDEX.passages}/_search`, {
@@ -303,8 +314,8 @@ export async function findMentionsOfConcept(topicId: string, maxDocuments = 8): 
       _source: ['segment_id', 'document_id', 'text'],
       query: {
         bool: {
-          filter: [{ term: { type: 'segment' } }],
-          must_not: have.length ? [{ terms: { document_id: have } }] : [],
+          filter: [{ term: { type: 'segment' } }, ...(space ? [ofSpace(space)] : [])],
+          must_not: [...(have.length ? [{ terms: { document_id: have } }] : []), ...(space ? [] : [OF_ANY_SPACE])],
           should: names.slice(0, 8).map((n) => ({ match_phrase: { text: n.name } })),
           minimum_should_match: 1,
         },
@@ -349,7 +360,7 @@ export async function findMentionsOfConcept(topicId: string, maxDocuments = 8): 
     const current = await sql<{ id: string }[]>`
       select s.id from segments s join documents d on d.id = s.document_id
       join version_segments vs on vs.version_id = d.current_version_id and vs.segment_id = s.id
-      where s.id = any(${ids}) and d.id = ${documentId}`;
+      where s.id = any(${ids}) and d.id = ${documentId} and d.space_id is not distinct from ${space}`;
     if (current.length) found.push({ topicId, documentId, segmentIds: [...new Set(current.map((c) => c.id))] });
   }
   // A name found is not a subject shared: a mention becomes evidence only when it is about the concept (compile/mention-gate.ts).

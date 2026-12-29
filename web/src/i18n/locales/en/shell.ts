@@ -13,6 +13,14 @@ export const shell = {
   'nav.documents': 'Sources',
   'nav.recent': 'Recent changes',
   'nav.office': 'Office',
+  'nav.files': 'Files',
+
+  'spaces.title': 'Spaces',
+  'space.switch': 'Switch space',
+  'space.all': 'All spaces',
+  'space.out': 'Back to the wiki',
+  'space.nowhere': 'No space here for you',
+  'space.nowhere.body': 'It was removed, or you are not among its members. Whoever runs it can add you.',
 
   'theme.title': 'Theme',
   'theme.toLight': 'Switch to the light theme',
@@ -60,6 +68,7 @@ export const shell = {
 
   'searchbox.placeholder.short': 'Search',
   'searchbox.placeholder': 'Search the wiki, the blog, files',
+  'searchbox.placeholder.space': 'Search or ask this space',
   'searchbox.label': 'Search',
   'searchbox.clear': 'Clear',
 } as const;

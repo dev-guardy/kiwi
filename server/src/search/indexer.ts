@@ -3,13 +3,16 @@ import { citedIds, stripMarks } from '../compile/markup.ts';
 import { isDetailLine } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
+import { type Defined, definitionsIn, termKeys } from '../segment/defined.ts';
 import { figureForReader } from '../segment/segmenter.ts';
 import { chosungKey, jamoKey, syllableKey } from '../util/hangul.ts';
 import { normName } from '../util/text.ts';
+import { heardIn, ordinaryWords } from './heard.ts';
 import { connectDocument } from './linked.ts';
 import { type BulkOp, bulk, os } from './os.ts';
 import { itemRuns, linesOf, type Part, partLimit, partsOf, runsOf, runText } from './parts.ts';
 import { ensureIndices, INDEX } from './schema.ts';
+import { valuesIn } from './values.ts';
 import { vectorsFor } from './vectors.ts';
 
 /**
@@ -78,6 +81,22 @@ function contextual(
   const where = [source, title, ...path, heading].filter(Boolean).join(' > ');
   return `${where}${about.length ? `\n${about.join(' · ')}` : ''}\n${text}`;
 }
+
+/** The terms a passage says the meaning of (segment/defined.ts), as they are looked for (search/meaning.ts). */
+const definesOf = (defined: Defined[]): { defines?: string[] } =>
+  defined.length ? { defines: [...new Set(defined.flatMap((d) => termKeys(d.term)))] } : {};
+
+/** The values a passage states, as a query's are read (search/values.ts). */
+const valuesOf = (heading: string, text: string): { values?: string[] } => {
+  const values = valuesIn(`${heading}\n${text}`);
+  return values.length ? { values } : {};
+};
+
+/** The names a passage writes, by how they sound (search/heard.ts). */
+const heardOf = (heading: string, text: string, ordinary: Set<string>): { heard?: string[] } => {
+  const heard = heardIn(`${heading}\n${text}`, ordinary);
+  return heard.length ? { heard } : {};
+};
 
 /** Names of sections a passage is given as being about: a passage a whole chapter rests on is about no one of them. */
 export const ABOUT_MOST = 3;
@@ -176,6 +195,7 @@ export async function indexDocument(
           about.get(e.s.id),
         ),
       ),
+      { partly: true },
     );
     const narrowing = facetsOf({
       collection_ids: [doc.collection_id],
@@ -183,6 +203,7 @@ export async function indexDocument(
       issuers: doc.issuer ? [doc.issuer] : [],
       as_of: doc.issued,
     });
+    const ordinary = ordinaryWords(found.map((s) => s.text));
     const ops: BulkOp[] = entries.map(({ s, id, part, piece: { text } }, i) => ({
       index: INDEX.passages,
       id,
@@ -195,8 +216,12 @@ export async function indexDocument(
         title: doc.title,
         heading: s.label,
         path: s.path,
+        ...(s.path.length ? { within: s.path } : {}),
         text,
         ...(about.has(s.id) ? { about: about.get(s.id) } : {}),
+        ...definesOf(s.kind === 'figure' ? [] : definitionsIn(s.label, text)),
+        ...valuesOf(s.label, text),
+        ...heardOf(s.label, text, ordinary),
         ...(part ? { part } : {}),
         kind: s.kind,
         authority: doc.authority,
@@ -575,6 +600,7 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
   } = narrowing as { issuers?: unknown; issuer_keys?: unknown };
   const vectors = await vectorsFor(
     entries.map((e) => contextual(sourceLine(issuersOf(e.piece.cites), asOf), a.title, [], e.s.heading, e.piece.text)),
+    { partly: true },
   );
   entries.forEach(({ s, id, part, piece: { text, cites, marked } }, i) => {
     ops.push({
@@ -588,6 +614,7 @@ export async function indexArticle(articleId: string, { refresh = true }: IndexO
         title: a.title,
         heading: s.heading,
         text,
+        ...valuesOf(s.heading, text),
         ...(part ? { part } : {}),
         ...(cites.length ? { cites } : {}),
         ...(marked ? { marked } : {}),

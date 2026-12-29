@@ -37,20 +37,20 @@ describe('the key words of a query', () => {
   });
 
   it('cuts a question typed onto a word, a prefix and a counter kept with their number', () => {
-    const q = '제7보병사단장누구야';
+    const q = '제7관측센터장누구야';
     expect(
       keyOf(
         q,
         read(q, [
           ['제', 'XPN'],
           ['7', 'SN'],
-          ['보병', 'NNG'],
-          ['사단장', 'NNG'],
+          ['관측', 'NNG'],
+          ['센터장', 'NNG'],
           ['누구', 'NP'],
           ['야', 'VCP'],
         ]),
       ),
-    ).toBe('제7보병사단장');
+    ).toBe('제7관측센터장');
     const c = '가람시 기록관리 규정 제12조';
     expect(
       keyOf(
@@ -63,7 +63,7 @@ describe('the key words of a query', () => {
           ['규정', 'NNG'],
           ['제', 'XPN'],
           ['12', 'SN'],
-          ['조', 'NNB'],
+          ['조', 'NNBC'],
         ]),
       ),
     ).toBe('가람시 기록관리 규정 제12조');
@@ -109,6 +109,126 @@ describe('the key words of a query', () => {
           ['있', 'VV'],
         ]),
       ),
+    ).toBe('수당');
+  });
+
+  const key = (q: string, parts: Array<[string, string]>) => keyOf(q, read(q, parts));
+
+  it('keeps the counter with its number and the suffix with its noun, not the plural nor an adverb made of a noun', () => {
+    // As nori tags them: a counter is NNBC, another part of speech than a bound noun.
+    expect(
+      key('30일을', [
+        ['30', 'SN'],
+        ['일', 'NNBC'],
+        ['을', 'JKO'],
+      ]),
+    ).toBe('30일');
+    // A year is written with its counter or without.
+    expect(
+      key('2031년에', [
+        ['2031', 'SN'],
+        ['년', 'NNBC'],
+        ['에', 'JKB'],
+      ]),
+    ).toBe('2031');
+    expect(
+      key('영업이익률은', [
+        ['영업', 'NNG'],
+        ['이익', 'NNG'],
+        ['률', 'XSN'],
+        ['은', 'JX'],
+      ]),
+    ).toBe('영업이익률');
+    expect(
+      key('유상증자가', [
+        ['유상', 'NNG'],
+        ['증', 'NNG'],
+        ['자', 'XSN'],
+        ['가', 'JKS'],
+      ]),
+    ).toBe('유상증자');
+    expect(
+      key('직원들에게', [
+        ['직원', 'NNG'],
+        ['들', 'XSN'],
+        ['에게', 'JKB'],
+      ]),
+    ).toBe('직원');
+    expect(
+      key('구체적으로', [
+        ['구체', 'NNG'],
+        ['적', 'XSN'],
+        ['으로', 'JKB'],
+      ]),
+    ).toBe('구체');
+  });
+
+  it('keeps the front of a word whatever it is read as', () => {
+    expect(
+      key('순부채비율의', [
+        ['순', 'MM'],
+        ['부채', 'NNG'],
+        ['비율', 'NNG'],
+        ['의', 'JKG'],
+      ]),
+    ).toBe('순부채비율');
+    expect(
+      key('자기자본이익률', [
+        ['자기', 'NP'],
+        ['자본', 'NNG'],
+        ['이익', 'NNG'],
+        ['률', 'XSN'],
+      ]),
+    ).toBe('자기자본이익률');
+    expect(
+      key('상한시간은', [
+        ['상한', 'VV'],
+        ['시간', 'NNG'],
+        ['은', 'JX'],
+      ]),
+    ).toBe('상한시간');
+  });
+
+  it('keeps a word that holds no noun as it is read, and is one', () => {
+    // The analyzer gives an inflected word whole, then its parts at the same place.
+    expect(
+      keyOf('직장 내 괴롭힘은', [
+        { token: '직장', pos: 'NNG', start: 0, end: 2 },
+        { token: '내', pos: 'NNB', start: 3, end: 4 },
+        { token: '괴롭힘', pos: 'VV', start: 5, end: 8 },
+        { token: '괴롭히', pos: 'VV', start: 5, end: 8 },
+        { token: 'ᄆ', pos: 'ETN', start: 5, end: 8 },
+        { token: '은', pos: 'JX', start: 8, end: 9 },
+      ]),
+    ).toBe('직장 괴롭힘');
+    // Read as an exclamation, and as a verb with a prefix after it.
+    expect(
+      key('포인트 머지 장점', [
+        ['포인트', 'NNG'],
+        ['머지', 'IC'],
+        ['장점', 'NNG'],
+      ]),
+    ).toBe('포인트 머지 장점');
+    expect(
+      key('언비 발생', [
+        ['언', 'VV'],
+        ['비', 'XPN'],
+        ['발생', 'NNG'],
+      ]),
+    ).toBe('언비 발생');
+    // What is put as something to do, a helping verb and a one-letter cry still say nothing of the subject.
+    expect(
+      key('수당 받기', [
+        ['수당', 'NNG'],
+        ['받', 'VV'],
+        ['기', 'ETN'],
+      ]),
+    ).toBe('수당');
+    expect(
+      key('뭐 수당', [
+        ['뭐', 'IC'],
+        ['수당', 'NNG'],
+      ]),
     ).toBe('수당');
   });
 

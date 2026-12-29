@@ -13,7 +13,7 @@ type Answer = { lines: Array<Record<string, unknown>> } | 'cut' | 'fail' | { par
 const model = vi.hoisted(() => ({
   /** Answers one verify call, given the numbers of the lines it was shown (0 is the lead). */
   answer: (_shown: number[]): Answer => ({ lines: [] }),
-  asked: [] as Array<{ shown: number[]; maxTokens: number; stopWhenRepeating?: boolean }>,
+  asked: [] as Array<{ shown: number[]; page: string; maxTokens: number; stopWhenRepeating?: boolean }>,
 }));
 
 vi.mock('../src/llm/client.ts', async (original) => {
@@ -23,7 +23,7 @@ vi.mock('../src/llm/client.ts', async (original) => {
     chat: vi.fn(async (o: { user: string; maxTokens: number; stopWhenRepeating?: boolean }) => {
       const page = o.user.slice(o.user.lastIndexOf('[글]\n'));
       const shown = [...page.matchAll(/^L(\d+)/gm)].map((m) => Number(m[1]));
-      model.asked.push({ shown, maxTokens: o.maxTokens, stopWhenRepeating: o.stopWhenRepeating });
+      model.asked.push({ shown, page, maxTokens: o.maxTokens, stopWhenRepeating: o.stopWhenRepeating });
       const a = model.answer(shown);
       if (a === 'fail') throw new Error('502 bad gateway');
       if (a === 'cut') return { text: '{"lines":[{"line":1,"verdict":"o', truncated: true };
@@ -165,6 +165,29 @@ describe('a line the verifier passes', () => {
     expect(v.stats.unquoted).toBe(1);
     const second = [...v.support.values()].find((s) => s.kind === 'opinion')!;
     expect(second.quotes).toEqual([{ segment_id: 'seg_a', quote: '시민안전과장이 임명한다', start: 7, end: 19 }]);
+  });
+
+  it('is cited to the passage its words were quoted from, where it cites another or none', async () => {
+    const other = {
+      ...ev[0]!,
+      id: 'seg_b',
+      label: '제5조(당직 신고)',
+      text: '당직자는 근무 전에 당직반장에게 신고한다.',
+    };
+    const both = [...ev, { ...other, shown: other.text }];
+    model.answer = (shown) => ({
+      lines: shown.map((line) => ({
+        line,
+        verdict: 'ok',
+        kind: 'fact',
+        quotes: [{ s: 2, quote: '근무 전에 당직반장에게 신고한다' }],
+      })),
+    });
+    const said = '당직자는 근무 전에 당직반장에게 신고한다.';
+    const v = await verify([`- ${said}[@seg_a]`], said, both, docs, new Set(), 'task_test');
+    expect(v.lines).toEqual([`- ${said}[@seg_b]`]);
+    expect(v.summary).toBe(`${said}[@seg_b]`);
+    expect(v.stats.unquoted).toBe(0);
   });
 
   it('is held back without its passage shown where an overview has that passage for a page of its own', async () => {
@@ -331,5 +354,33 @@ describe('a citation nothing was quoted from', () => {
     );
     expect(v.lines[0]).toBe('- 도크는 베이 여섯 개로 이루어진다.[@seg_a]');
     expect(v.stats.cites_unquoted).toBe(1);
+  });
+});
+
+describe('what the verifier is shown of a line', () => {
+  it('is where it stands on its page, said again only where that changes', async () => {
+    model.asked = [];
+    model.answer = ok;
+    const page = [
+      '## 당직비',
+      '',
+      '평일에 서는 경우[@seg_a]',
+      '',
+      '| 시간 | 금액 |',
+      '|---|---|',
+      '| 저녁까지 서는 당직 | 만원 [@seg_a] |',
+      '| 밤새 서는 당직 | 이만원 [@seg_a] |',
+    ];
+    await verify(page, '', ev, docs, new Set(), 'tsk_1', false);
+    expect(model.asked[0]!.page.split('\n').slice(1)).toEqual([
+      '[자리: 당직비]',
+      'L1: 평일에 서는 경우[S1]',
+      '[자리: 당직비 > 평일에 서는 경우 / 열: 시간 | 금액]',
+      'L2: | 저녁까지 서는 당직 | 만원 [S1] |',
+      'L3: | 밤새 서는 당직 | 이만원 [S1] |',
+    ]);
+    // Lines that are not the whole of a page are given where they stand.
+    await verify([page[6]!], '', ev, docs, new Set(), 'tsk_1', false, [{ under: ['당직비', '휴일'], columns: [] }]);
+    expect(model.asked[1]!.page.split('\n')[1]).toBe('[자리: 당직비 > 휴일]');
   });
 });

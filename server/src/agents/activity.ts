@@ -9,6 +9,7 @@
  * The name is stored for those who may read it and is never part of a text shown to all.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { ofSpace } from '../auth/acl.ts';
 import { audienceFor } from '../auth/groups.ts';
 import { sql } from '../db.ts';
 
@@ -176,15 +177,20 @@ export type FactName =
 export const counted = (name: FactName, n: unknown): Fact[] =>
   typeof n === 'number' && Number.isFinite(n) && n > 0 ? [[name, n]] : [];
 
-/** Put a line in the public log: something was finished. */
+/**
+ * Put a line in the public log: something was finished. What was done in a space is counted for the seat and not
+ * logged: the log is the wiki's, short, and nobody who reads it may be told of a space.
+ */
 export function logDone(verb: AgentVerb, opts: { subject?: Subject | null; facts?: Fact[] } = {}): void {
   const seat = seats.getStore();
   if (!seat) return;
   const s = opts.subject === undefined ? (seat.subject ?? null) : opts.subject;
-  quiet(
-    sql`
+  const isLogged = !s?.required.some(ofSpace);
+  const line = () => sql`
     insert into agent_events (agent_id, profile_id, verb, subject_type, subject_id, subject_title, facts, required_audiences, level)
-    values (${seat.agentId}, ${seat.profile?.id ?? null}, ${verb}, ${s?.type ?? null}, ${s?.id ?? null}, ${s?.title ?? null}, ${opts.facts?.length ? sql.json(opts.facts as never) : null}, ${s?.required ?? []}, ${s?.level ?? 0})`
+    values (${seat.agentId}, ${seat.profile?.id ?? null}, ${verb}, ${s?.type ?? null}, ${s?.id ?? null}, ${s?.title ?? null}, ${opts.facts?.length ? sql.json(opts.facts as never) : null}, ${s?.required ?? []}, ${s?.level ?? 0})`;
+  quiet(
+    (isLogged ? line() : Promise.resolve())
       .then(() =>
         verb === 'failed'
           ? undefined

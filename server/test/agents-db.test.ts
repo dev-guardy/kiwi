@@ -79,7 +79,7 @@ describe.skipIf(!db)('agents in the database', () => {
 
   it('puts every kind of task in the same lane in the table as in the code', async () => {
     await reset();
-    const kinds = [...KINDS, 'profile', 'relate', 'file', 'research', 'something_new'];
+    const kinds = [...KINDS, 'profile', 'relate', 'records', 'themes', 'file', 'research', 'something_new'];
     for (const k of kinds) await queue.enqueue(k, `lane-${k}`, {});
     const rows = await sql<{ kind: string; lane: string }[]>`select kind, lane from tasks where key like 'lane-%'`;
     expect(Object.fromEntries(rows.map((r) => [r.kind, r.lane]))).toEqual(
@@ -348,5 +348,23 @@ describe.skipIf(!db)('agents in the database', () => {
       prp_meant: counter.id,
       w_plain: null,
     });
+  });
+
+  it('counts what is done in a space for the seat, and leaves it out of the log everyone reads', async () => {
+    const { atSeat, logDone } = await import('../src/agents/activity.ts');
+    await sql`insert into agents (id, seat, name, look, enabled) values ('agt_kiln', 90, 'Seat', ${sql.json({})}, true)`;
+    const about = (title: string, required: string[]) => ({
+      subject: { type: 'document' as const, id: null, title, required, level: 0 },
+    });
+    await atSeat('agt_kiln', 'tsk_kiln', async () => {
+      logDone('read', about('Glaze recipes', ['spa_col_1']));
+      logDone('read', about('Harbour rules', ['aud_all']));
+    });
+    const done = async () =>
+      (await sql<{ done_count: number }[]>`select done_count from agents where id = 'agt_kiln'`)[0]!.done_count;
+    await vi.waitFor(async () => expect(await done()).toBe(2));
+    const logged = await sql<{ subject_title: string }[]>`
+      select subject_title from agent_events where agent_id = 'agt_kiln'`;
+    expect(logged.map((e) => e.subject_title)).toEqual(['Harbour rules']);
   });
 });

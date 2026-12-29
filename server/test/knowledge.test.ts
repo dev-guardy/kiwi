@@ -196,15 +196,15 @@ describe('the state a piece of content is shown in', () => {
 describe('a word in a talk', () => {
   it('says again what was said when most of its words were said before, sources and spacing aside', () => {
     const said = [
-      '새 예규 제2조③은 비밀기록물의 관리와 처리에 관하여 「국방보안업무훈령」을 우선 적용한다고 정한다 [@seg_a1].',
+      '새 예규 제2조③은 비밀기록물의 관리와 처리에 관하여 「교통보안업무훈령」을 우선 적용한다고 정한다 [@seg_a1].',
     ];
     expect(
       repeats(
-        '새 예규 제2조③은 비밀기록물 관리·처리에 관하여 「국방보안업무훈령」을 우선 적용한다고 정해요[@seg_b2]',
+        '새 예규 제2조③은 비밀기록물 관리·처리에 관하여 「교통보안업무훈령」을 우선 적용한다고 정해요[@seg_b2]',
         said,
       ),
     ).toBe(true);
-    expect(repeats('다만 이 예규의 적용 대상은 국방부 본부와 기록관 미설치 부대로 한정돼요 [@seg_a1].', said)).toBe(
+    expect(repeats('다만 이 예규의 적용 대상은 교통부 본부와 기록관 미설치 지부로 한정돼요 [@seg_a1].', said)).toBe(
       false,
     );
     // Too short to tell.

@@ -7,6 +7,7 @@ import { words } from '../../content/index.ts';
 import { PICTURE } from '../../parse/cell-pictures.ts';
 import { isHollow, mendTables } from '../amend.ts';
 import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, spreadDates } from '../markup.ts';
+import { isLabel } from '../shape.ts';
 import type { Built, Prior } from './types.ts';
 
 export const CITE = /\[@[a-z0-9_]+\]/g;
@@ -51,6 +52,7 @@ export const isTableRule = (l: string) => /^\s*\|?\s*:?-{2,}[\s|:-]*$/.test(l);
 export function exempt(text: string, next: string | undefined): boolean {
   const plain = text.replace(CITE, '').trim();
   if (isTableRow(plain) && next !== undefined && isTableRule(next)) return true; // table header
+  if (isLabel(text)) return true; // names the table or list under it: taken out as uncited, it left two tables unnamed
   const bare = plain
     .replace(/[*_`]/g, '')
     .replace(/^(?:[-*+]|\d{1,2}[.)])\s+/, '')
@@ -245,7 +247,7 @@ export function inheritCites(
  * the passage is shown whole; inside a sentence the writer meant either to show it after the
  * sentence or to name it ("{{원문:S1}}에 따른다"). So a token at the end of its line moves
  * under it, one that opens its line and stands apart from the words after it moves over them
- * (the line break left out: "{{원문:S1}} 작전본부장은 …"), and one with words after it
+ * (the line break left out: "{{원문:S1}} 운영본부장은 …"), and one with words after it
  * becomes the name of its passage, which the line then cites. Done to a draft, to what a
  * patch adds, and to a stored page as it is read (api/views.ts), so no token stands as text.
  */
@@ -307,6 +309,34 @@ export const stripMarksKeepLines = (body: string): string[] =>
     .split('\n')
     .filter((l) => !isTombstone(l))
     .map((l) => l.replace(MARK, ''));
+
+/**
+ * The page before, as the writer is shown it: without the lines whose passages are gone (it must not see retired text),
+ * and without what only those lines filled. A table's column names over none of its rows, and a label over nothing, are a
+ * form asking to be filled in: given a table read badly the first time, the writer kept its four wrong column names, put
+ * the right marks under them, and left two more tables as empty as it found them. Nothing where no cited line is left.
+ */
+export function standingOf(body: string, held: (id: string) => boolean): string {
+  const lines = stripMarksKeepLines(body).filter((l) => citedIds(l).every(held));
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    if (!isTableRow(lines[i]!)) {
+      out.push(lines[i++]!);
+      continue;
+    }
+    const from = i;
+    while (i < lines.length && isTableRow(lines[i]!)) i++;
+    const run = lines.slice(from, i);
+    if (run.length > (run[1] !== undefined && isTableRule(run[1]) ? 2 : 1)) out.push(...run);
+  }
+  const written = out.map((l) => !!l.trim());
+  const kept = out.filter((l, i) => {
+    if (!isLabel(l)) return true;
+    const next = written.indexOf(true, i + 1);
+    return next >= 0 && !/^#/.test(out[next]!) && !isLabel(out[next]!);
+  });
+  return kept.some((l) => citedIds(l).length > 0) ? kept.join('\n') : '';
+}
 
 /**
  * Remove what says nothing: headings left without content, tables left without rows, and a

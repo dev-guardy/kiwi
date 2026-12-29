@@ -9,11 +9,12 @@
  * found, and an id they may not open looks like none.
  */
 
-import { canSee, type Viewer } from '../auth/acl.ts';
+import { canSee, isRestricted, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { placeOf } from '../social/ask.ts';
 import { searchPosts, searchThreads } from '../social/search.ts';
 import type { CommentRow, ThreadRow } from '../social/threads.ts';
+import { RESTRICTED } from './page-record.ts';
 import { postPath, threadPath } from './seo.ts';
 import { commentViews } from './social.ts';
 
@@ -43,6 +44,8 @@ export interface BlogHit {
   snippet: string;
   /** What the cross-encoder made of it against the query (0–1); absent when it did not answer. */
   relevance?: number;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   /** The documents it was written from that the reader may read: what to cite for what they say. */
   sources: Array<{ ref: string; title: string }>;
 }
@@ -64,6 +67,7 @@ export async function blogSearch(viewer: Viewer, q: string, limit: number, base:
     date: day(h.created_at),
     snippet: unmark(h.snippet),
     ...(h.relevance !== undefined ? { relevance: h.relevance } : {}),
+    ...(h.restricted ? { restricted: true } : {}),
     sources: sourceRefs(h.sources),
   }));
 }
@@ -75,7 +79,7 @@ export async function blogSearchText(viewer: Viewer, q: string, limit: number, b
     ABOUT_POSTS,
     ...hits.map(
       (h, i) =>
-        `${i + 1}. ${h.title} — a post${h.form ? ` (${h.form})` : ''}${h.author ? ` by ${h.author}` : ''} · ${h.date}${h.relevance !== undefined ? ` · relevance ${h.relevance.toFixed(2)}` : ''} · ref ${h.ref} · ${h.url}\n   ${h.snippet}${sourcesLine(h.sources)}`,
+        `${i + 1}. ${h.title} — a post${h.form ? ` (${h.form})` : ''}${h.author ? ` by ${h.author}` : ''} · ${h.date}${h.relevance !== undefined ? ` · relevance ${h.relevance.toFixed(2)}` : ''}${h.restricted ? ` · ${RESTRICTED}` : ''} · ref ${h.ref} · ${h.url}\n   ${h.snippet}${sourcesLine(h.sources)}`,
     ),
   ].join('\n');
 }
@@ -92,6 +96,8 @@ export interface CommunityHit {
   snippet: string;
   /** What the cross-encoder made of it against the query (0–1); absent when it did not answer. */
   relevance?: number;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   /** The documents its question and accepted answer rest on that the reader may read. */
   sources: Array<{ ref: string; title: string }>;
 }
@@ -109,6 +115,7 @@ export async function communitySearch(viewer: Viewer, q: string, limit: number, 
     date: day(h.created_at),
     snippet: unmark(h.snippet),
     ...(h.relevance !== undefined ? { relevance: h.relevance } : {}),
+    ...(h.restricted ? { restricted: true } : {}),
     sources: sourceRefs(h.sources),
   }));
 }
@@ -125,7 +132,7 @@ export async function communitySearchText(
     ABOUT_THREADS,
     ...hits.map(
       (h, i) =>
-        `${i + 1}. ${h.title} — a thread in ${h.board} · ${h.status} · ${h.answers} ${h.answers === 1 ? 'reply' : 'replies'} · asked ${h.date} by ${h.asked_by}${h.relevance !== undefined ? ` · relevance ${h.relevance.toFixed(2)}` : ''} · ref ${h.ref} · ${h.url}\n   ${h.snippet}${sourcesLine(h.sources)}`,
+        `${i + 1}. ${h.title} — a thread in ${h.board} · ${h.status} · ${h.answers} ${h.answers === 1 ? 'reply' : 'replies'} · asked ${h.date} by ${h.asked_by}${h.relevance !== undefined ? ` · relevance ${h.relevance.toFixed(2)}` : ''}${h.restricted ? ` · ${RESTRICTED}` : ''} · ref ${h.ref} · ${h.url}\n   ${h.snippet}${sourcesLine(h.sources)}`,
     ),
   ].join('\n');
 }
@@ -139,6 +146,8 @@ export interface ThreadRecord {
   status: string;
   asked_by: string;
   asked: string;
+  /** Not everybody may read it, or some reply in it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   body: string;
   /** The page, post, passage or thread it was raised from, where the reader may open it. */
   raised_from: { title: string; quote: string } | null;
@@ -175,6 +184,7 @@ export async function threadRecord(viewer: Viewer, id: string, base: string): Pr
     status: t.status,
     asked_by: t.author,
     asked: day(t.created_at),
+    ...([t, ...rows].some((x) => canSee(viewer, x) && isRestricted(viewer, x)) ? { restricted: true } : {}),
     body: t.body,
     raised_from: t.origin?.title ? { title: placeOf(t.origin.title), quote: t.origin.quote ?? '' } : null,
     answers: views.map((v) => ({
@@ -195,7 +205,7 @@ export async function threadRecord(viewer: Viewer, id: string, base: string): Pr
 
 export function threadRecordText(r: ThreadRecord): string {
   const head = [
-    `${r.title} — a ${r.flair} in ${r.board} (the KiWi community) · ${r.status} · asked ${r.asked} by ${r.asked_by} · ref ${r.ref} · ${r.url}`,
+    `${r.title} — a ${r.flair} in ${r.board} (the KiWi community) · ${r.status} · asked ${r.asked} by ${r.asked_by}${r.restricted ? ` · ${RESTRICTED}` : ''} · ref ${r.ref} · ${r.url}`,
     ...(r.raised_from
       ? [`Raised while reading ${r.raised_from.title}${r.raised_from.quote ? `: "${r.raised_from.quote}"` : ''}`]
       : []),

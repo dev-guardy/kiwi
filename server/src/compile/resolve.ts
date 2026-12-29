@@ -177,8 +177,12 @@ export async function resolveConcepts(
   // would be a second page under one name. Another source so titled is put to the model with the
   // concepts, since the name may stand for that source or for some other thing called the same.
   const titled = new Map<string, Array<{ id: string; title: string }>>();
+  // Only among the sources and concepts of the wiki, or the space, this document is of.
+  const [home] = await sql<{ space_id: string | null }[]>`select space_id from documents where id = ${documentId}`;
+  const space = home?.space_id ?? null;
   for (const r of await sql<{ id: string; title: string; title_norm: string }[]>`
-    select id, title, title_norm from documents where title_norm = any(${[...new Set(proposals.map((p) => normName(p.name)))]}) order by id`) {
+    select id, title, title_norm from documents
+    where title_norm = any(${[...new Set(proposals.map((p) => normName(p.name)))]}) and space_id is not distinct from ${space} order by id`) {
     titled.set(r.title_norm, [...(titled.get(r.title_norm) ?? []), { id: r.id, title: r.title }]);
   }
 
@@ -187,7 +191,8 @@ export async function resolveConcepts(
   const firsts = [...new Set(proposals.flatMap((p) => [p.name, ...p.aliases].map((n) => [...normName(n)][0] ?? '')))];
   const begunAlike = await sql<{ topic_id: string; name: string; norm: string }[]>`
     select tn.topic_id, tn.name, tn.norm from topic_names tn join topics t on t.id = tn.topic_id
-    where t.kind = 'concept' and t.status = 'active' and left(tn.norm, 1) = any(${firsts}) and char_length(tn.norm) >= ${SHORTENED_MIN}`;
+    where t.kind = 'concept' and t.status = 'active' and t.space_id is not distinct from ${space}
+      and left(tn.norm, 1) = any(${firsts}) and char_length(tn.norm) >= ${SHORTENED_MIN}`;
 
   for (const p of proposals) {
     const norms = [...new Set([p.name, ...p.aliases].map(normName).filter((n) => n.length >= 2))];
@@ -200,7 +205,8 @@ export async function resolveConcepts(
     // The proposed name equals the name of a concept: the same thing. An alias in
     // common ("위원회") is only a hint, and goes to adjudication with the near matches.
     const exact = await sql<{ id: string }[]>`
-      select id from topics where kind = 'concept' and status = 'active' and name_norm = ${norms[0]!} limit 1`;
+      select id from topics
+      where kind = 'concept' and status = 'active' and name_norm = ${norms[0]!} and space_id is not distinct from ${space} limit 1`;
     if (exact[0]) {
       const drawn = await sql<
         { document_id: string }[]
@@ -225,7 +231,7 @@ export async function resolveConcepts(
         select te.topic_id, 0, count(*)::int from topic_evidence te
         where te.segment_id = any(${p.segmentIds}) and te.origin <> 'retrieval' group by te.topic_id
       ) x join topics t on t.id = x.topic_id
-      where t.kind = 'concept' and t.status = 'active'
+      where t.kind = 'concept' and t.status = 'active' and t.space_id is not distinct from ${space}
       group by t.id, t.name, t.descriptor`;
     const said = [p.name, ...p.aliases];
     const shortened = new Set(
@@ -326,17 +332,16 @@ export async function resolveConcepts(
     if (!topicId) {
       const id = randomId('top');
       const ins = await sql<{ id: string }[]>`
-        insert into topics (id, kind, name, name_norm, descriptor)
-        values (${id}, 'concept', ${p.name}, ${nameNorm}, ${p.summary})
-        on conflict (name_norm) where kind = 'concept' and status = 'active' do nothing
+        insert into topics (id, kind, name, name_norm, descriptor, space_id)
+        values (${id}, 'concept', ${p.name}, ${nameNorm}, ${p.summary}, ${space})
+        on conflict (name_norm, coalesce(space_id, '')) where kind = 'concept' and status = 'active' do nothing
         returning id`;
       if (ins[0]) {
         topicId = ins[0].id;
         created++;
       } else {
-        const [row] = await sql<
-          { id: string }[]
-        >`select id from topics where kind = 'concept' and status = 'active' and name_norm = ${nameNorm}`;
+        const [row] = await sql<{ id: string }[]>`select id from topics
+          where kind = 'concept' and status = 'active' and name_norm = ${nameNorm} and space_id is not distinct from ${space}`;
         topicId = row?.id;
       }
     }
@@ -455,8 +460,8 @@ export async function mergePages(fromId: string, intoId: string, kind: 'concept'
  * concepts folded. Without an answer, nothing is folded.
  */
 export async function namedAfterSource(documentId: string, taskId?: string): Promise<string[]> {
-  const [doc] = await sql<{ title: string; title_norm: string; overview: string | null }[]>`
-    select d.title, d.title_norm, (select t.id from topics t where t.kind = 'doc' and t.document_id = d.id and t.status = 'active' limit 1) as overview
+  const [doc] = await sql<{ title: string; title_norm: string; space_id: string | null; overview: string | null }[]>`
+    select d.title, d.title_norm, d.space_id, (select t.id from topics t where t.kind = 'doc' and t.document_id = d.id and t.status = 'active' limit 1) as overview
     from documents d where d.id = ${documentId}`;
   if (!doc?.overview || doc.title_norm.length < 2) return [];
   const concepts = await sql<
@@ -465,7 +470,8 @@ export async function namedAfterSource(documentId: string, taskId?: string): Pro
     select t.id, t.name, t.descriptor,
       (select te.segment_id from topic_evidence te where te.topic_id = t.id and te.origin <> 'retrieval' order by te.segment_id limit 1) as first,
       (select te.document_id from topic_evidence te where te.topic_id = t.id and te.origin <> 'retrieval' order by te.document_id limit 1) as drawn
-    from topics t where t.kind = 'concept' and t.status = 'active' and t.name_norm = ${doc.title_norm} order by t.id`;
+    from topics t where t.kind = 'concept' and t.status = 'active' and t.name_norm = ${doc.title_norm}
+      and t.space_id is not distinct from ${doc.space_id} order by t.id`;
   if (concepts.length === 0) return [];
   const opening = new Map(
     (
@@ -580,7 +586,7 @@ export async function findTwins(
     await sql<{ id: string; name: string }[]>`
       select t.id, n.name from topics t
       cross join lateral (select t.name union select tn.name from topic_names tn where tn.topic_id = t.id) n
-      where t.kind = 'concept' and t.status = 'active'`,
+      where t.kind = 'concept' and t.status = 'active' and t.space_id is null`,
   );
   const pairs = await sql<
     {
@@ -605,7 +611,7 @@ export async function findTwins(
   >`
     with own as (
       select te.topic_id, te.segment_id from topic_evidence te join topics t on t.id = te.topic_id
-      where t.kind = 'concept' and t.status = 'active' and te.origin <> 'retrieval'
+      where t.kind = 'concept' and t.status = 'active' and t.space_id is null and te.origin <> 'retrieval'
     ), n as (select topic_id, count(*)::int as n from own group by topic_id),
     common as (
       select x.topic_id as a, y.topic_id as b, count(*)::int as shared, min(x.segment_id) as segment_id
@@ -615,12 +621,12 @@ export async function findTwins(
       select a, b, max(sim)::float as sim from (
         select x.id as a, y.id as b, similarity(x.name_norm, y.name_norm) as sim
         from topics x join topics y on y.id > x.id and y.name_norm % x.name_norm
-        where x.kind = 'concept' and x.status = 'active' and y.kind = 'concept' and y.status = 'active'
+        where x.kind = 'concept' and x.status = 'active' and x.space_id is null and y.kind = 'concept' and y.status = 'active' and y.space_id is null
         union all
         select x.topic_id, y.topic_id, similarity(x.norm, y.norm)
         from topic_names x join topic_names y on y.topic_id > x.topic_id and y.norm % x.norm
-        join topics tx on tx.id = x.topic_id and tx.kind = 'concept' and tx.status = 'active'
-        join topics ty on ty.id = y.topic_id and ty.kind = 'concept' and ty.status = 'active'
+        join topics tx on tx.id = x.topic_id and tx.kind = 'concept' and tx.status = 'active' and tx.space_id is null
+        join topics ty on ty.id = y.topic_id and ty.kind = 'concept' and ty.status = 'active' and ty.space_id is null
       ) s group by a, b
     )
     select ta.id as a, ta.name as a_name, ta.descriptor as a_summary, tb.id as b, tb.name as b_name, tb.descriptor as b_summary,

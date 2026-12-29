@@ -526,7 +526,7 @@ export async function filingWaits(): Promise<'model' | 'paused' | 'budget' | nul
 /**
  * Queue a round for every collection where a source waits to be filed (or for one). Called when a
  * source is linked, and by the patrol for what was missed while the agents were paused or the
- * budget was spent.
+ * budget was spent. A space's files stay where its members put them (spaces/store.ts).
  */
 export async function queueFiling(collectionId?: string): Promise<{ queued: number; why?: string }> {
   if ((await filing()) !== 'agent') return { queued: 0, why: 'off' };
@@ -534,7 +534,7 @@ export async function queueFiling(collectionId?: string): Promise<{ queued: numb
   if (why) return { queued: 0, why };
   const waiting = await sql<{ collection_id: string }[]>`
     select distinct collection_id from documents
-    where filed_by = 'none' and current_version_id is not null and cardinality(security) = 0 ${collectionId ? sql`and collection_id = ${collectionId}` : sql``}`;
+    where filed_by = 'none' and current_version_id is not null and space_id is null and cardinality(security) = 0 ${collectionId ? sql`and collection_id = ${collectionId}` : sql``}`;
   for (const c of waiting)
     await enqueue(
       'file',

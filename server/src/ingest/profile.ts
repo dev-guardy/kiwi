@@ -27,6 +27,7 @@ import type { CoverLine } from './cover.ts';
 import {
   checkProfile,
   type Dropped,
+  datesOfRule,
   profileTerms,
   type Scope,
   type Stance,
@@ -209,7 +210,7 @@ export function contentDate(
  * told about it, and what a reader sees beside it.
  *
  *   "증권사 리포트 · Firm X · 2026-05-11 기준 · Firm X의 의견·전망 · 대상: Company Y"
- *   "regulation · Org Z · effective 2025-03-01 · applies to: Army units only"
+ *   "regulation · Org Z · effective 2025-03-01 · applies to: northern branches only"
  */
 export function profileLine(
   p: Pick<DocumentProfile, 'kinds' | 'issuer' | 'dates' | 'stance' | 'applies_to' | 'excludes'>,
@@ -269,6 +270,8 @@ export interface ProfileInput {
   cover: CoverLine[];
   /** What the parser guessed the title to be: shown as a hint, never taken for the answer. */
   hints: string[];
+  /** What the title block of a rule says of it: its dates are the rule's own, whatever the model made of them. */
+  header?: { rule_no?: string; issued_date?: string; effective_date?: string };
   taskId?: string | number;
 }
 
@@ -280,7 +283,10 @@ export interface ProfileReading {
 }
 
 /** What the model is shown to read an edition's profile: the instructions and the edition as the prompt presents it. */
-export function profileRequest(input: Omit<ProfileInput, 'versionId' | 'taskId'>): { system: string; user: string } {
+export function profileRequest(input: Omit<ProfileInput, 'versionId' | 'taskId' | 'header'>): {
+  system: string;
+  user: string;
+} {
   const reading = readingOf(input.segments, input.cover);
   const user = prompts.profile.user({
     filename: input.filename,
@@ -306,7 +312,12 @@ export async function readProfile(input: ProfileInput, tx: Tx | typeof sql = sql
   const inputHash = sha256(JSON.stringify([PROFILE_PROMPT, model, system, user]));
   const [kept] = await tx<{ profile: StoredProfile; dropped: Dropped[] }[]>`
     select profile, dropped from document_profiles where version_id = ${input.versionId} and input_hash = ${inputHash}`;
-  if (kept) return { profile: kept.profile, asked: false, dropped: kept.dropped };
+  if (kept) {
+    const profile = datesOfRule(kept.profile, input.header ?? {});
+    if (JSON.stringify(profile.dates) !== JSON.stringify(kept.profile.dates))
+      await tx`update document_profiles set profile = ${tx.json(profile as never)} where version_id = ${input.versionId}`;
+    return { profile, asked: false, dropped: kept.dropped };
+  }
   if (!config.llm.baseUrl || !model) return undefined;
 
   await stopIfPaused();
@@ -339,10 +350,12 @@ export async function readProfile(input: ProfileInput, tx: Tx | typeof sql = sql
   }
   if (reply === undefined) return undefined;
 
-  const { profile, dropped } = checkProfile(reply, {
+  const checked = checkProfile(reply, {
     segments: input.segments.map((s) => ({ ordinal: s.ordinal, text: `${s.label}\n${s.text}` })),
     cover: input.cover.map((l) => l.text),
   });
+  const { dropped } = checked;
+  const profile = datesOfRule(checked.profile, input.header ?? {});
   await tx`
     insert into document_profiles (version_id, profile, kinds, terms, input_hash, prompt_version, model, cost_usd, prompt_tokens, completion_tokens, dropped)
     values (${input.versionId}, ${tx.json(profile as never)}, ${profile.kinds.map((k) => k.value)}, ${profileTerms(profile)}, ${inputHash}, ${PROFILE_PROMPT}, ${model},

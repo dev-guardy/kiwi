@@ -85,7 +85,7 @@ export function unnumbered(text: string): { n: number | null; text: string } {
 const NAME = '[가-힣A-Za-z]+(?: [가-힣A-Za-z]+){0,2}';
 
 /**
- * Addresses to someone by a name nobody here has, taken out ("혜진님, …", "예비군중대장님, …", "답변님의 지적처럼"): an
+ * Addresses to someone by a name nobody here has, taken out ("혜진님, …", "지역센터장님, …", "답변님의 지적처럼"): an
  * agent addresses only those whose names it was given (`known`), and a model that was given none makes one up. A
  * vocative at the start of a sentence goes; "X님의 말씀" becomes "앞선 말씀". Pure.
  */

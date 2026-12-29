@@ -1,4 +1,4 @@
-import type { Viewer } from '../auth/acl.ts';
+import { spaceAudience, type Viewer } from '../auth/acl.ts';
 
 /**
  * The permission test as engine filters. A document is visible when every one of
@@ -14,6 +14,13 @@ export function aclFilters(viewer: Viewer): unknown[] {
     { range: { level: { lte: viewer.clearance } } },
   ];
 }
+
+/**
+ * For the agents, who look for sources with no reader in mind: what is in this space alone, and what is in any space
+ * (to be left out where the wiki's own is looked for).
+ */
+export const ofSpace = (spaceId: string) => ({ term: { required_audiences: spaceAudience(spaceId) } });
+export const OF_ANY_SPACE = { prefix: { required_audiences: spaceAudience('') } };
 
 /** Stable key for caches that must never be shared across permission sets. */
 export function viewerScope(viewer: Viewer): string {

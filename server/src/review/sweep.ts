@@ -18,6 +18,7 @@ import { allAgents } from '../agents/store.ts';
 import { sql } from '../db.ts';
 import { queueFiling } from '../drive/librarian.ts';
 import { expireTrash } from '../drive/trash.ts';
+import { endOldSpaces } from '../spaces/remove.ts';
 import { log } from '../util/log.ts';
 import { type Important, reviewNeed } from './importance.ts';
 import { queueOrganise } from './organise.ts';
@@ -96,8 +97,9 @@ export async function agentsRound(): Promise<Record<string, unknown>> {
   };
 }
 
-/** Sources dropped from the trash for good this round, said only when there were any. */
-async function emptied(): Promise<{ trash_emptied?: number }> {
+/** Sources dropped from the trash for good this round, and spaces taken away as long ago, said only when there were any. */
+async function emptied(): Promise<{ trash_emptied?: number; spaces_ended?: number }> {
   const n = await expireTrash();
-  return n ? { trash_emptied: n } : {};
+  const spaces = await endOldSpaces();
+  return { ...(n ? { trash_emptied: n } : {}), ...(spaces ? { spaces_ended: spaces } : {}) };
 }

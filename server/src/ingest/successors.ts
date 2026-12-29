@@ -10,6 +10,7 @@
  */
 import { sql, type Tx } from '../db.ts';
 import { figureWords, isFigureText } from '../segment/segmenter.ts';
+import { headRows, rowCells } from '../util/table.ts';
 import { normForHash } from '../util/text.ts';
 
 /**
@@ -42,6 +43,58 @@ export function heldIn(a: Map<string, number>, b: Map<string, number>): number {
     held += Math.min(k, b.get(g) ?? 0);
   }
   return all ? held / all : 0;
+}
+
+/** Lines that came to be the rows of one table before it says what they did not: one or two may stand in a frame. */
+const ROWS_SET_OUT = 3;
+/** Rows two readings of a table share for the two to be the same table. */
+const ROWS_SHARED = 2;
+
+/** The tables of a passage: the names of their columns, and their rows, each by its letters and figures. */
+function tablesIn(text: string): Array<{ names: Set<string>; rows: string[] }> {
+  const tables: string[][] = [];
+  let open = false;
+  for (const line of text.split('\n')) {
+    const row = /^\s*\|.*\|\s*$/.test(line);
+    if (row && !open) tables.push([]);
+    open = row;
+    if (row && !/^[\s|:–-]*$/.test(line)) tables.at(-1)!.push(line);
+  }
+  return tables.map((lines) => {
+    const head = headRows(lines);
+    return {
+      names: new Set(
+        lines
+          .slice(0, head)
+          .flatMap(rowCells)
+          .filter((c) => /\p{L}/u.test(c))
+          .map(normForHash),
+      ),
+      rows: lines.slice(head).map((l) => normForHash(rowCells(l).join(' '))),
+    };
+  });
+}
+
+/**
+ * Whether a passage read again says of its rows what it did not, in the same words: lines of text that are the rows of
+ * a table now, or rows under names of columns that the reading before did not give them ("처분 | 처분", and now "경고 |
+ * 주의" under it). A page written from that reading told as well as it could which column a mark or a figure stood in, or
+ * left it out; its words are found again whole, so nothing else would have it written again. Pure.
+ */
+export function setOutAnew(before: string, after: string): boolean {
+  if (before === after || !after.includes('|')) return false;
+  const had = tablesIn(before);
+  const lines = normForHash(
+    before
+      .split('\n')
+      .filter((l) => !/^\s*\|/.test(l))
+      .join(' '),
+  );
+  return tablesIn(after).some((t) => {
+    if (t.rows.filter((row) => row.length > 1 && lines.includes(row)).length >= ROWS_SET_OUT) return true;
+    const same = had.find((b) => b.rows.filter((row) => t.rows.includes(row)).length >= ROWS_SHARED);
+    return !!same && [...t.names].some((name) => !same.names.has(name));
+  });
 }
 
 /** The share of an old passage's text a passage of the new reading must hold to be its successor. */

@@ -145,6 +145,7 @@ describe('flags of a passage', () => {
       'order_uncertain',
       'figure_unread',
       'from_picture',
+      'from_recording',
     ]);
   });
 });

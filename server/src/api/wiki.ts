@@ -9,7 +9,7 @@
  * wiki of ten thousand sources is no heavier than that of ten.
  */
 import { Hono } from 'hono';
-import { fullest, type Viewer } from '../auth/acl.ts';
+import { fullest, restrictedIn, type Viewer } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 import { viewerScope } from '../search/acl-filter.ts';
 import { keptByScope } from '../util/scoped.ts';
@@ -34,6 +34,8 @@ export interface WikiSource {
   editor: { id: string; name: string } | null;
   /** When that agent wrote it; when the page has had no agent's revision, when it last changed. */
   edited_at: Date;
+  /** Its page is kept from others (auth/acl.ts, restrictedIn). */
+  restricted?: boolean;
 }
 
 /** A kind of source and how many there are of it: what the list can be narrowed to (`?kind=`). */
@@ -62,6 +64,7 @@ export interface WikiFront extends WikiSources {
     sources: number;
     updated_at: Date;
     summary: string | null;
+    restricted?: boolean;
   }>;
   counts: { sources: number; pages: number; concepts: number };
 }
@@ -148,6 +151,7 @@ async function readContents(viewer: Viewer): Promise<Contents> {
       order by a.inlinks desc, a.title limit ${CONCEPTS}`,
     sql<WikiFront['across']>`
       select a.id, a.title, t.page_kind, cardinality(r.evidence_document_ids) as sources, a.updated_at,
+             ${restrictedIn(viewer, 'a')} as restricted,
              left(nullif(btrim(a.summary), ''), ${SUMMARY_CHARS + 80}) as summary
       from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
       where t.kind = 'synthesis' and t.status = 'active' and ${readable(viewer, 'a')}
@@ -176,7 +180,7 @@ async function sourceRows(viewer: Viewer, ids: string[]): Promise<WikiSource[]> 
             where xt.document_id = t.document_id and xt.status = 'active' and ${readable(viewer, 'x')}) as pages,
            left(nullif(btrim(a.summary), ''), ${SUMMARY_CHARS + 80}) as summary,
            case when ed.id is not null then json_build_object('id', ed.id, 'name', ed.name) end as editor,
-           coalesce(ed.at, a.updated_at) as edited_at
+           coalesce(ed.at, a.updated_at) as edited_at, ${restrictedIn(viewer, 'a')} as restricted
     from articles a join topics t on t.id = a.topic_id join documents d on d.id = t.document_id
     left join document_profiles p on p.version_id = d.current_version_id
     left join lateral (${lastEditor}) ed on true

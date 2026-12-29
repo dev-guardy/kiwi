@@ -12,6 +12,8 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 type State = 'whole' | 'found' | 'part' | 'none' | 'missing';
 let state: State = 'whole';
 let asked = 0;
+/** The ids written to it, when it is filled. */
+const written: string[] = [];
 const nothing = { hits: { total: { value: 0 }, hits: [] } };
 /** The one passage it finds, of the one page there is. */
 const passage = {
@@ -35,6 +37,15 @@ const failed = { error: { type: 'search_phase_execution_exception', reason: 'all
 const index: Server = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
+  if (state === 'whole' && req.url?.startsWith('/_bulk')) {
+    for (const line of body.split('\n')) {
+      const id = /^\{"index":/.test(line) && (JSON.parse(line) as { index: { _id: string } }).index._id;
+      if (id) written.push(id);
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ errors: false, items: [] }));
+    return;
+  }
   if (!req.url?.startsWith('/_msearch')) {
     res.writeHead(state === 'whole' || state === 'found' ? 200 : 503, { 'content-type': 'application/json' });
     res.end(JSON.stringify(state === 'whole' || state === 'found' ? nothing : failed));
@@ -136,6 +147,25 @@ describe.skipIf(!db)('a search while the index does not answer', () => {
     await search('visitor parking');
     expect(asked).toBeGreaterThan(0);
     await sql`delete from tasks where kind = 'reindex'`;
+  });
+
+  it('has the questions of the community in it again when it is filled, but not one that was closed', async () => {
+    await (await import('../src/agents/cast.ts')).ensureCast();
+    const [who] = await sql<{ id: string }[]>`select id from editor_profiles limit 1`;
+    await sql`insert into community_boards (id, slug, name) values ('brd_a', 'a', 'A')`;
+    for (const [id, status] of [
+      ['thr_open', 'open'],
+      ['thr_closed', 'closed'],
+    ])
+      await sql`insert into community_threads (id, board_id, title, body, flair, author_id, required_audiences, level, status)
+                values (${id!}, 'brd_a', 'Why?', 'Because.', 'question', ${who!.id}, ${['aud_all']}, 0, ${status!})`;
+    state = 'whole';
+    written.length = 0;
+    const { reindexAll } = await import('../src/search/rebuild.ts');
+    expect(await reindexAll()).toEqual({ documents: 0, articles: 1, threads: 1, failed: [] });
+    expect(written).toContain('art_kept');
+    expect(written).toContain('thr_open');
+    expect(written).not.toContain('thr_closed');
   });
 
   it('is refused the same way when nothing listens at its address', async () => {

@@ -292,12 +292,15 @@ export function ConfirmDialog({
   title,
   body,
   confirm,
+  danger = false,
   onClose,
   onConfirm,
 }: {
   title: string;
   body: string;
   confirm: string;
+  /** What it does cannot be taken back, or takes something away. */
+  danger?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -314,7 +317,7 @@ export function ConfirmDialog({
           <button type="button" className="btn" onClick={onClose} autoFocus>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn primary" onClick={onConfirm}>
+          <button type="button" className={`btn ${danger ? 'danger-solid' : 'primary'}`} onClick={onConfirm}>
             {confirm}
           </button>
         </>

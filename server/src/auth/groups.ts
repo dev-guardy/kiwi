@@ -26,10 +26,11 @@ export async function audienceFor(
   security: string[],
 ): Promise<{ audience: string; level: number; security: string[] }> {
   const [col] = await tx<
-    { audience_id: string; level: number }[]
-  >`select audience_id, level from collections where id = ${collectionId}`;
+    { audience_id: string; level: number; kind: string }[]
+  >`select audience_id, level, kind from collections where id = ${collectionId}`;
   if (!col) throw new Error('collection not found');
-  const groups = await knownGroups(security, tx);
+  // What is in a space is its members' and nobody else's: a group is asked into the space, not onto one file of it.
+  const groups = col.kind === 'space' ? [] : await knownGroups(security, tx);
   if (groups.length === 0) return { audience: col.audience_id, level: col.level, security: [] };
   const audience = await ensureAudience(
     groups.map((g) => `group:${g.id}`),

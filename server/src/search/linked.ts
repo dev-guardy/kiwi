@@ -12,15 +12,17 @@
  * article that sets the time, and the directive's that says how to apply, and only the first shares the question's words.
  */
 import { canSee, type Viewer } from '../auth/acl.ts';
-import { sql, type Tx } from '../db.ts';
+import { sql, type Tx, withLock } from '../db.ts';
 import { annexKeys, onlyNamed } from '../segment/annex.ts';
 import { namesOfTitle, namingOf, type PassageRead, plainName, refsOf, standsAlone, underOf } from '../segment/refs.ts';
+import { ruleKey, ruleOf, withoutRule } from '../segment/rules.ts';
+import { namesAct, SURE, shortenedBy } from '../segment/shortened.ts';
 import { generalRule, headingOf, specialIn } from '../segment/special.ts';
 import { normName } from '../util/text.ts';
 import { type Misfit, misfits } from './misfits.ts';
 
 /** The grammar references are read by: raised when it changes, so that every source is read again. */
-export const REFS_RULE = 6;
+export const REFS_RULE = 7;
 /** Sources read again for their references in one round of upkeep. */
 const STALE_PER_ROUND = 200;
 /** A passage longer than this, in characters, is more than an appendix's title. */
@@ -42,12 +44,16 @@ async function specialTo(
   });
   if (special.length === 0) return [];
   const { base, under } = underOf(namesOfTitle(title)[0] ?? '');
-  const act = under
-    ? await sql<{ key: string; label: string; text: string }[]>`
-        select vs.key, vs.label, s.text from document_names dn join documents d on d.id = dn.document_id
+  const laidDown = under
+    ? await sql<{ key: string; label: string; text: string; rule: number }[]>`
+        select vs.key, vs.label, s.text, dn.rule from document_names dn join documents d on d.id = dn.document_id
         join version_segments vs on vs.version_id = d.current_version_id join segments s on s.id = vs.segment_id
         where dn.name = ${base} and s.kind = 'article' order by vs.ordinal`
     : [];
+  // Of the act alone where it stands in a file with other rules.
+  const act = laidDown
+    .filter((a) => a.rule === 0 || a.rule === ruleOf(a.key))
+    .map((a) => ({ ...a, key: withoutRule(a.key) }));
   const own = passages.filter((p) => p.kind === 'article');
   return special.flatMap(({ p, words }) => {
     const here = generalRule(
@@ -68,14 +74,51 @@ async function specialTo(
 async function lendNames(tx: Tx, shorts: readonly string[]): Promise<void> {
   if (shorts.length === 0) return;
   await tx`delete from document_names where lent and name = any(${shorts as string[]})`;
-  const lent = await tx<{ document_id: string; name: string }[]>`
-    select distinct named.id as document_id, g.short as name
+  const lent = await tx<{ document_id: string; name: string; rule: number }[]>`
+    select distinct named.id as document_id, g.short as name, dn.rule
     from names_given g join documents giver on giver.id = g.document_id join audiences a on a.id = giver.audience_id
     join document_names dn on dn.name = g.name and not dn.lent join documents named on named.id = dn.document_id
     where g.short = any(${shorts as string[]})
       and (giver.audience_id = named.audience_id or 'all' = any(a.principals)) and giver.level <= named.level
-      and not exists (select 1 from names_given o where o.short = g.short and o.name <> g.name)`;
+      and giver.space_id is not distinct from named.space_id
+      and not exists (select 1 from names_given o join documents x on x.id = o.document_id
+                      where o.short = g.short and o.name <> g.name and x.space_id is not distinct from named.space_id)`;
   const names = lent.filter((n) => standsAlone(n.name)).map((n) => ({ ...n, lent: true }));
+  if (names.length) await tx`insert into document_names ${tx(names)} on conflict do nothing`;
+}
+
+/**
+ * Acts cited by a name made of their title's words, which no source says is theirs ("국가계약법 제7조"): lent to the act held
+ * here, where it is one. Looked for among the names `documentId` cites, and among all that are cited for its own title.
+ */
+async function lendShortened(tx: Tx, documentId: string): Promise<void> {
+  const [doc] = await tx<{ title: string; title_norm: string; space_id: string | null }[]>`
+    select title, title_norm, space_id from documents where id = ${documentId}`;
+  if (!doc) return;
+  const cited = (
+    await tx<{ name: string; own: boolean }[]>`
+      select r.name, bool_or(r.document_id = ${documentId}) as own from passage_refs r join documents d on d.id = r.document_id
+      where r.name is not null and d.space_id is not distinct from ${doc.space_id}::text
+        and not exists (select 1 from document_names dn join documents o on o.id = dn.document_id
+                        where dn.name = r.name and o.space_id is not distinct from ${doc.space_id}::text) group by r.name`
+  ).filter((r) => namesAct(r.name));
+  const asked = cited.filter(
+    (r) => r.own || shortenedBy([r.name], [doc.title], { title: String, least: SURE, most: 1 }).length,
+  );
+  if (asked.length === 0) return;
+  const acts = (
+    await tx<{ id: string; title: string; title_norm: string }[]>`
+      select id, title, title_norm from documents
+      where current_version_id is not null and space_id is not distinct from ${doc.space_id}::text`
+  ).filter((d) => namesAct(d.title_norm));
+  const names = asked.flatMap(({ name }) =>
+    shortenedBy([name], acts, { title: (d) => d.title, least: SURE, most: 1 }).map((d) => ({
+      document_id: d.id,
+      name,
+      rule: 0,
+      lent: true,
+    })),
+  );
   if (names.length) await tx`insert into document_names ${tx(names)} on conflict do nothing`;
 }
 
@@ -88,8 +131,8 @@ export async function connectDocument(documentId: string, alone = false): Promis
     select title, current_version_id as version_id from documents where id = ${documentId}`;
   if (!doc) return { refs: 0 };
   const passages = doc.version_id
-    ? await sql<(PassageRead & { id: string; ordinal: number; label: string })[]>`
-        select s.id, vs.ordinal, vs.key, vs.label, s.kind, s.text from version_segments vs join segments s on s.id = vs.segment_id
+    ? await sql<(PassageRead & { id: string; ordinal: number; label: string; path: string[] })[]>`
+        select s.id, vs.ordinal, vs.key, vs.label, vs.path, s.kind, s.text from version_segments vs join segments s on s.id = vs.segment_id
         where vs.version_id = ${doc.version_id} and s.kind <> 'figure' order by vs.ordinal`
     : [];
   // What names a place is found by its key: an amendment of an appendix, in an edition cut before it was told from one, gives the number up.
@@ -98,33 +141,48 @@ export async function connectDocument(documentId: string, alone = false): Promis
   const held = await sql<
     { name: string }[]
   >`select distinct name from document_names where document_id <> ${documentId}`;
-  const naming = namingOf(
-    doc.title,
-    passages,
-    held.map((h) => h.name),
+  const rules = rulesOf(doc.title, passages);
+  const namings = new Map(
+    rules.map((r) => [
+      r.n,
+      namingOf(r.title, r.passages, [...held.map((h) => h.name), ...rules.flatMap((o) => o.names.map((x) => x.name))]),
+    ]),
   );
-  const rows = passages.flatMap((p) =>
-    refsOf(p, naming).map((r, n) => ({
-      segment_id: p.id,
-      n,
-      document_id: documentId,
-      name: r.name ?? null,
-      printed: r.printed ?? null,
-      place: r.place ?? null,
-      said: r.said.slice(0, 200),
-    })),
+  const rows = rules.flatMap((rule) =>
+    rule.passages.flatMap((p) =>
+      refsOf(p, namings.get(rule.n)!).map((r, n) => ({
+        segment_id: p.id,
+        n,
+        document_id: documentId,
+        name: r.name ?? null,
+        printed: r.printed ?? null,
+        // A place of the rule itself is told from the same one of the other rules in the file.
+        place: r.place ? (r.name ? r.place : ruleKey(r.place, rule.n)) : null,
+        said: r.said.slice(0, 200),
+      })),
+    ),
   );
   const said = new Map<string, number>();
   for (const r of rows) said.set(r.segment_id, r.n + 1);
-  for (const r of await specialTo(doc.title, passages)) {
-    // One that names the article by its number as well says so once.
-    if (rows.some((x) => x.segment_id === r.segment_id && x.name === r.name && x.place === r.place)) continue;
-    rows.push({ ...r, n: said.get(r.segment_id) ?? 0, document_id: documentId, printed: null });
-  }
+  for (const rule of rules)
+    for (const r of await specialTo(rule.title, rule.passages)) {
+      const place = r.name ? r.place : ruleKey(r.place, rule.n);
+      // One that names the article by its number as well says so once.
+      if (rows.some((x) => x.segment_id === r.segment_id && x.name === r.name && x.place === place)) continue;
+      rows.push({ ...r, place, n: said.get(r.segment_id) ?? 0, document_id: documentId, printed: null });
+    }
   // One passage may stand twice in an edition (the same text under two keys): its references are read once.
   const once = [...new Map(rows.map((r) => [`${r.segment_id}|${r.n}`, r])).values()];
-  const names = namesOfTitle(doc.title).map((name) => ({ document_id: documentId, name }));
-  const given = [...naming.short]
+  // A rule of the file that the file is called by is asked for by that name, before the file as a whole.
+  const names = [
+    ...new Map(
+      [
+        ...namesOfTitle(doc.title).map((name) => ({ name, rule: 0, printed: null as string | null })),
+        ...(rules.length > 1 ? rules.flatMap((r) => r.names.map((x) => ({ ...x, rule: r.n }))) : []),
+      ].map((x) => [x.name, { document_id: documentId, ...x }]),
+    ).values(),
+  ];
+  const given = [...new Map([...namings.values()].flatMap((naming) => [...naming.short])).entries()]
     .map(([short, printed]) => ({
       document_id: documentId,
       short,
@@ -132,7 +190,8 @@ export async function connectDocument(documentId: string, alone = false): Promis
       printed: plainName(printed),
     }))
     .filter((g) => g.short.length >= 3 && g.short !== g.name);
-  await sql.begin(async (tx) => {
+  // One source at a time: a source is read for itself and again for one it is under, and the names they lend are shared.
+  await withLock('passage-refs', async (tx) => {
     if (keys.size)
       await tx`update version_segments vs set key = k.key
                from unnest(${[...keys.keys()]}::int[], ${[...keys.values()]}::text[]) as k(ordinal, key)
@@ -152,6 +211,7 @@ export async function connectDocument(documentId: string, alone = false): Promis
       { short: string }[]
     >`select short from names_given where name = any(${names.map((n) => n.name)})`;
     await lendNames(tx, [...new Set([...touched, ...now, ...given].map((g) => g.short))]);
+    await lendShortened(tx, documentId);
     await tx`
       insert into document_refs_read (document_id, version_id, title, rule)
       values (${documentId}, ${doc.version_id ?? ''}, ${doc.title}, ${REFS_RULE})
@@ -165,6 +225,32 @@ export async function connectDocument(documentId: string, alone = false): Promis
     for (const d of under) await connectDocument(d.id, true);
   }
   return { refs: once.length };
+}
+
+/** One rule of a source: its place among them, what it is called and its passages, their keys as they are in the rule itself. */
+interface RuleRead<P> {
+  n: number;
+  title: string;
+  names: Array<{ name: string; printed: string }>;
+  passages: P[];
+}
+
+/** The rules a source holds (segment/rules.ts), each to be read as a source of its own; one of its own title where it is one. */
+function rulesOf<P extends PassageRead & { path: string[] }>(title: string, passages: readonly P[]): RuleRead<P>[] {
+  const by = new Map<number, P[]>();
+  for (const p of passages) by.set(ruleOf(p.key), [...(by.get(ruleOf(p.key)) ?? []), p]);
+  if (by.size < 2) return [{ n: 1, title, names: [], passages: [...passages] }];
+  return [...by].map(([n, all]) => {
+    // Its passages stand under its name; what comes before the first rule of a file stands under none.
+    const tops = all.filter((p) => p.kind === 'article').map((p) => p.path[0]);
+    const name = tops[0] && tops.every((t) => t === tops[0]) ? tops[0] : undefined;
+    return {
+      n,
+      title: name ?? title,
+      names: name ? namesOfTitle(name).map((x) => ({ name: x, printed: name })) : [],
+      passages: all.map((p) => ({ ...p, key: withoutRule(p.key) })),
+    };
+  });
 }
 
 /** Sources whose references were never read, or were read from another edition, title or grammar: read now, some at a time. */
@@ -182,8 +268,13 @@ export async function connectStale(most = STALE_PER_ROUND): Promise<number> {
     if (names.length) await sql`insert into document_names ${sql(names)} on conflict do nothing`;
   }
   for (const r of rows) await connectDocument(r.id);
-  // A name whose giver was removed since is no longer lent.
-  await sql`delete from document_names dn where dn.lent and not exists (select 1 from names_given g where g.short = dn.name)`;
+  // A name whose giver was removed since is no longer lent, unless it is made of the source's title.
+  const lent = await sql<{ document_id: string; name: string; title: string }[]>`
+    select dn.document_id, dn.name, d.title from document_names dn join documents d on d.id = dn.document_id
+    where dn.lent and not exists (select 1 from names_given g where g.short = dn.name)`;
+  for (const l of lent)
+    if (!namesAct(l.name) || !shortenedBy([l.name], [l.title], { title: String, least: SURE, most: 1 }).length)
+      await sql`delete from document_names where lent and document_id = ${l.document_id} and name = ${l.name}`;
   return rows.length;
 }
 
@@ -224,6 +315,12 @@ const seen = (viewer: Viewer) => (r: { audience_id: string; level: number }) =>
 /** SQL fragment: the sources (alias `d`) this reader may read. The names the others print are not told either. */
 export const mayRead = (viewer: Viewer) =>
   sql`d.audience_id = any(${viewer.audiences}::text[]) and d.level <= ${viewer.clearance}`;
+/** SQL fragment: what the key of a place ends in for the rule of its file that a name (alias `dn`) is of (segment/rules.ts). */
+export const tag = sql`(case when dn.rule > 1 then ' [' || dn.rule || ']' else '' end)`;
+type Fragment = ReturnType<typeof sql>;
+/** SQL fragments: which rule of its file a place is of, and the place as the rule itself has it. */
+export const ruleIn = (place: Fragment) => sql`coalesce(substring(${place} from ' [[]([0-9]+)[]]$'), '1')::int`;
+export const bareOf = (place: Fragment) => sql`regexp_replace(${place}, ' [[][0-9]+[]]$', '')`;
 const bare = ({ segment_id, document_id, title, label, said, special }: LinkRow): Linked => ({
   segment_id,
   document_id,
@@ -247,14 +344,14 @@ export async function linksOf(
         select r.segment_id as at, r.n, r.said, r.place, r.document_id as own, r.name
         from passage_refs r where r.segment_id = any(${ids as string[]}) and r.place is not null
       ), meant as (
-        select a.*, a.own as document_id, 1 as sources from asked a where a.name is null
+        select a.*, a.own as document_id, a.place as key, 1 as sources from asked a where a.name is null
         union all
-        select a.*, dn.document_id, count(*) over (partition by a.at, a.n)::int as sources
+        select a.*, dn.document_id, a.place || ${tag} as key, count(*) over (partition by a.at, a.n)::int as sources
         from asked a join document_names dn on dn.name = a.name
       )
       select m.at, m.said, m.sources, d.id as document_id, d.title, d.audience_id, d.level, vs.segment_id, vs.label
       from meant m join documents d on d.id = m.document_id
-      join version_segments vs on vs.version_id = d.current_version_id and vs.key in (m.place, m.place || '#1')
+      join version_segments vs on vs.version_id = d.current_version_id and vs.key in (m.key, m.key || '#1')
       where vs.segment_id <> m.at
       order by m.at, m.n, vs.ordinal`,
     sql<(LinkRow & { own: boolean })[]>`
@@ -267,8 +364,8 @@ export async function linksOf(
           join passage_refs r on r.name is null and r.document_id = a.document_id and r.place = a.place
         union all
         select a.at, r.segment_id, r.said, false as own from asked a
-          join document_names dn on dn.document_id = a.document_id
-          join passage_refs r on r.name = dn.name and r.place = a.place
+          join document_names dn on dn.document_id = a.document_id and greatest(dn.rule, 1) = ${ruleIn(sql`a.place`)}
+          join passage_refs r on r.name = dn.name and r.place = ${bareOf(sql`a.place`)}
       )
       select distinct on (x.own, d.authority, d.id, vs.ordinal, x.at) x.at, x.own, x.said,
              d.id as document_id, d.title, d.audience_id, d.level, vs.segment_id, vs.label
@@ -382,8 +479,9 @@ export async function citationsOf(viewer: Viewer, documentId: string): Promise<C
       ) or exists (
         select 1 from passage_refs r where r.name is null and r.document_id = ${documentId} and r.place = h.place and r.segment_id <> h.id
       ) or exists (
-        select 1 from document_names dn join passage_refs r on r.name = dn.name and r.place = h.place
-          join documents d on d.id = r.document_id where dn.document_id = ${documentId} and ${mayRead(viewer)}
+        select 1 from document_names dn join passage_refs r on r.name = dn.name and r.place = ${bareOf(sql`h.place`)}
+          join documents d on d.id = r.document_id
+        where dn.document_id = ${documentId} and greatest(dn.rule, 1) = ${ruleIn(sql`h.place`)} and ${mayRead(viewer)}
       )`,
   ]);
   const may = seen(viewer);

@@ -13,6 +13,7 @@
  * those who hold all the audiences of its sources (auth/acl.ts), and a correction readable by
  * fewer would narrow it, or show its readers what they may not see.
  */
+import { ofSpace } from '../auth/acl.ts';
 import { sql } from '../db.ts';
 
 /** The most of a correcting document a page is given. A correction notice is short; a long one is read from its start. */
@@ -72,8 +73,13 @@ export async function correctionsOf(documentIds: string[]): Promise<Correction[]
   });
 }
 
-/** Every reader of a page with these required audiences and level may read the correction too. */
+/**
+ * Every reader of a page with these required audiences and level may read the correction too. A page in a space rests
+ * on what is in the space alone: what everybody may read outside is not there for its readers (auth/acl.ts, inSpace).
+ */
 export const readableWith = (
   c: Pick<Correction, 'audience_id' | 'level' | 'open'>,
   page: { required_audiences: string[]; level: number },
-): boolean => (c.open || page.required_audiences.includes(c.audience_id)) && c.level <= page.level;
+): boolean =>
+  ((c.open && !page.required_audiences.some(ofSpace)) || page.required_audiences.includes(c.audience_id)) &&
+  c.level <= page.level;

@@ -31,6 +31,7 @@ import {
 import { formatNumber, general, parseCsv, parseXlsx, sniffDelimiter } from '../src/parse/sheet.ts';
 import { extractionOf, failureOf } from '../src/parse/status.ts';
 import { type Extraction, type Line, type ParsedFile, ParseFailure, UnsupportedFormat } from '../src/parse/types.ts';
+import { segmentFile } from '../src/segment/segmenter.ts';
 import { fixture, makeCompound, makeTextPdf, makeXlsx, makeZip, STUB_SOFFICE } from './helpers/formats.ts';
 
 const texts = (lines: Line[]) => lines.map((l) => l.text);
@@ -102,6 +103,9 @@ describe('detection', () => {
       'htm',
       'mht',
       'eml',
+      'msg',
+      'vtt',
+      'srt',
       'epub',
       'md',
       'txt',
@@ -112,12 +116,13 @@ describe('detection', () => {
       'zip',
     ])
       expect(ext).toContain(e);
-    for (const e of ['exe', 'mp4', 'key', 'xlsb', 'msg', '7z']) expect(ext).not.toContain(e);
+    for (const e of ['exe', 'psd', 'numbers', '7z']) expect(ext).not.toContain(e);
     expect(acceptedName('규정.HWP')).toBe(true);
-    expect(acceptedName('영상.mp4')).toBe(false);
+    expect(acceptedName('영상.mp4')).toBe(true);
+    expect(acceptedName('그림.psd')).toBe(false);
     expect(acceptedName('확장자없음')).toBe(true);
     const listed = formatList();
-    expect(listed.find((f) => f.id === 'doc')).toMatchObject({ converter: 'docx', extensions: ['doc', 'dot'] });
+    expect(listed.find((f) => f.id === 'doc')).toMatchObject({ converter: 'docx', extensions: ['doc', 'dot', 'wps'] });
     expect(listed.find((f) => f.id === 'zip')).toMatchObject({ container: 'archive', available: true });
   });
 
@@ -125,14 +130,12 @@ describe('detection', () => {
     const hwpml = new TextEncoder().encode(
       '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE HWPML [\n\t<!ENTITY nbsp\t"&#160;">\n]>\n<HWPML Version="2.1"><HEAD SecCnt="1"/></HWPML>',
     );
-    expect(detectFormat(hwpml, '군용항공기 운용 등에 관한 법률(법률)(제19573호)(20240126).hwp')).toBe('hwp');
+    expect(detectFormat(hwpml, '도서관법(법률)(제19573호)(20240126).hwp')).toBe('hwp');
     expect(detectFormat(hwpml, '법률.hml')).toBe('hwp');
     expect(detectFormat(hwpml, '이름없음')).toBe('hwp');
     expect(acceptedName('법률.hml')).toBe(true);
-    // Other XML named .hwp is still refused, not opened as a document.
-    expect(() => detectFormat(new TextEncoder().encode('<?xml version="1.0"?><svg/>'), 'x.hwp')).toThrow(
-      expect.objectContaining({ reason: 'format' }),
-    );
+    // Other XML named .hwp is what it is, not a document of 한글.
+    expect(detectFormat(new TextEncoder().encode('<?xml version="1.0"?><rooms><room/></rooms>'), 'x.hwp')).toBe('xml');
   });
 
   it('tells the binary office formats apart by the streams in their container', () => {
@@ -140,12 +143,15 @@ describe('detection', () => {
     expect(detectFormat(makeCompound([['Workbook', new Uint8Array(10)]]), 'x.xls')).toBe('xls');
     expect(detectFormat(makeCompound([['Book', new Uint8Array(10)]]), 'old.xls')).toBe('xls');
     expect(detectFormat(makeCompound([['FileHeader', new Uint8Array(10)]]), 'misnamed.doc')).toBe('hwp');
+    expect(detectFormat(makeCompound([['VisioDocument', new Uint8Array(10)]]), 'quay.vsd')).toBe('vsd');
+    expect(detectFormat(makeCompound([['VisioDocument', new Uint8Array(10)]]), 'misnamed.doc')).toBe('vsd');
+    // A letter of an old home office suite, which the converter reads as a Word file; by its name, for the streams are common.
+    expect(detectFormat(makeCompound([['CONTENTS', new Uint8Array(10)]]), 'letter.wps')).toBe('doc');
+    expect(detectFormat(makeCompound([['MN0', new Uint8Array(10)]]), 'letter.wps')).toBe('doc');
     expect(() => detectFormat(makeCompound([['EncryptedPackage', new Uint8Array(10)]]), 'a.docx')).toThrow(
       expect.objectContaining({ reason: 'encrypted' }),
     );
-    expect(() => detectFormat(makeCompound([['__properties_version1.0', new Uint8Array(10)]]), 'mail.msg')).toThrow(
-      expect.objectContaining({ reason: 'legacyOffice' }),
-    );
+    expect(detectFormat(makeCompound([['__properties_version1.0', new Uint8Array(10)]]), 'mail.msg')).toBe('msg');
   });
 
   it('tells the ZIP-based formats apart by their parts, and takes any other ZIP as an archive', () => {
@@ -161,8 +167,7 @@ describe('detection', () => {
     expect(detectFormat(odf('application/hwp+zip'), 'a')).toBe('hwpx');
     expect(detectFormat(makeXlsx([['a']]), 'report.bin')).toBe('xlsx');
     expect(detectFormat(makeZip([{ name: '규정/a.pdf', data: '%PDF-1.4' }]), '묶음.zip')).toBe('zip');
-    // Read through a converter that was never verified with a real file: refused rather than half-promised.
-    expect(() =>
+    expect(
       detectFormat(
         makeZip([
           { name: 'xl/workbook.bin', data: 'x' },
@@ -170,10 +175,12 @@ describe('detection', () => {
         ]),
         'a.xlsb',
       ),
-    ).toThrow(UnsupportedFormat);
-    expect(() => detectFormat(makeZip([{ name: 'Index/Document.iwa', data: 'x' }]), '발표.key')).toThrow(
-      UnsupportedFormat,
-    );
+    ).toBe('xlsb');
+    const apple = makeZip([{ name: 'Index/Document.iwa', data: 'x' }]);
+    expect(detectFormat(apple, '발표.key')).toBe('key');
+    expect(detectFormat(apple, '보고.pages')).toBe('pages');
+    // Its figures came out wrong through the converter: refused, with what to do instead.
+    expect(() => detectFormat(apple, '예산.numbers')).toThrow(words.parse.saveAs('numbers', 'xlsx'));
   });
 
   it('refuses other archives by name, and binary data under a text name', () => {
@@ -182,7 +189,7 @@ describe('detection', () => {
       [[...Buffer.from('Rar!\x1a\x07\x01\x00', 'latin1')], 'RAR'],
       [[...Buffer.from('ALZ\x01\x0a\x00\x00\x00', 'latin1')], 'ALZ'],
       [[...Buffer.from('EGGA\x00\x01\x00\x00', 'latin1')], 'EGG'],
-      [[0x1f, 0x8b, 8, 0, 0, 0, 0, 0], 'GZIP'],
+      [[...Buffer.from('MSCF\0\0\0\0', 'latin1')], 'CAB'],
     ];
     for (const [bytes, kind] of cases) {
       const data = new Uint8Array([...bytes, ...new Uint8Array(40)]);
@@ -233,17 +240,17 @@ describe('spreadsheets', () => {
     expect(ms).toBeLessThan(2000);
     expect(parsed.titleHint).toBe('2026 예산 집행 현황 (시험용)');
     expect(parsed.lines.filter((l) => l.heading).map((l) => l.text)).toEqual(['예산', '인원']);
-    expect(texts(parsed.lines)).toContain('2026년 부대 예산 집행 현황 (시험용 가상 자료)');
+    expect(texts(parsed.lines)).toContain('2026년 지점 예산 집행 현황 (시험용 가상 자료)');
     expect(rows(parsed.lines)).toEqual([
       '| 구분 | 항목 | 예산 | 집행 | 집행률 |',
-      '| 육군 | 교육훈련 | 120,000,000 | 95,500,000 | 79.58% |',
-      '| 육군 | 시설 | 80,000,000 | 40,000,000 | 50.00% |',
-      '| 해군 | 장비정비 | 50,000,000원 | 12,500,000원 | 25.00% |',
+      '| 동부 | 교육훈련 | 120,000,000 | 95,500,000 | 79.58% |',
+      '| 동부 | 시설 | 80,000,000 | 40,000,000 | 50.00% |',
+      '| 서부 | 장비정비 | 50,000,000원 | 12,500,000원 | 25.00% |',
       '| 합계 |  | 250,000,000 |  |  |',
       '| 기준일 | 2026-12-01 | 2026년 12월 1일 |',
-      '| 부대 | 인원 | 상주 |',
-      '| 제1시험대대 | 1234 | TRUE |',
-      '| 제2시험대대 | 987.5 | FALSE |',
+      '| 지점 | 인원 | 상주 |',
+      '| 제1시험지점 | 1234 | TRUE |',
+      '| 제2시험지점 | 987.5 | FALSE |',
     ]);
     // The note under the table is a line of its own, not a row.
     expect(parsed.lines.find((l) => l.text.startsWith('※'))?.table).toBeUndefined();
@@ -297,18 +304,18 @@ describe('spreadsheets', () => {
 
   it('reads CSV in CP949 and TSV with a byte order mark, quotes and line breaks in fields', async () => {
     const csv = await parseFile(fixture('sample-cp949.csv'), 'csv');
-    // The empty line before the last record ends the table, as an empty row in a sheet does: the record is a table of its own.
+    // The record after the empty line goes on with the table, in its columns: nothing in it names columns of its own.
     expect(rows(csv.lines)).toEqual([
       '| 구분 | 예산(원) | 비고 |',
-      '| 육군 | 1,200,000 | 쉼표, 포함 |',
-      '| 해군 | 800000 | 줄 바꿈 |',
-      '| 공군 | 650000 |',
+      '| 동부 | 1,200,000 | 쉼표, 포함 |',
+      '| 서부 | 800000 | 줄 바꿈 |',
+      '| 남부 | 650000 |  |',
     ]);
     const tsv = await parseFile(fixture('sample.tsv'), 'tsv');
     expect(rows(tsv.lines)).toEqual([
-      '| 부대 | 인원 | 비고 |',
-      '| 제1시험대대 | 120 | 따옴표 "안" 글자 |',
-      '| 제2시험대대 | 95 |  |',
+      '| 지점 | 인원 | 비고 |',
+      '| 제1시험지점 | 120 | 따옴표 "안" 글자 |',
+      '| 제2시험지점 | 95 |  |',
     ]);
   });
 
@@ -334,7 +341,7 @@ describe('spreadsheets', () => {
       '| 50 | 500 |',
     ]);
     expect(parsed.stats).toEqual({ rowsOmitted: 38 });
-    expect(parsed.warnings).toEqual([words.parse.sheetCut('CSV', 51, 10, 3)]);
+    expect(parsed.warnings).toEqual([words.parse.sheetCut('CSV', 51, 13)]);
     const xlsx = parseXlsx(
       makeXlsx([['번호', '값'], ...Array.from({ length: 50 }, (_, i) => [i + 1, (i + 1) * 10])], { name: '목록' }),
       limits,
@@ -364,12 +371,16 @@ describe('spreadsheets', () => {
       ...Array.from({ length: 200_000 }, (_, i) => `${i},항목 ${i},"따옴표, 안",${i * 1.5}`),
     ].join('\r\n');
     const { value: parsed, ms } = await timed(async () => parseCsv(new Uint8Array(Buffer.from(big)), 'csv'));
-    expect(parsed.stats?.rowsOmitted).toBe(200_001 - config.parse.sheetRows - config.parse.sheetTailRows);
+    const { sheetRows, sheetTailRows, sheetFoundRows } = config.parse;
+    expect(parsed.stats?.rowsOmitted).toBe(200_001 - sheetRows - sheetTailRows - sheetFoundRows);
+    expect(parsed.records?.[0]?.rows.length).toBe(sheetFoundRows);
     expect(parsed.lines.length).toBeLessThanOrEqual(config.parse.sheetRows + config.parse.sheetTailRows + 2);
     expect(ms).toBeLessThan(5000);
     const sheet = makeXlsx([['a', 'b'], ...Array.from({ length: 50_000 }, (_, i) => [i, `값 ${i}`])]);
     const read = await timed(async () => parseXlsx(sheet));
-    expect(read.value.stats?.rowsOmitted).toBe(50_001 - config.parse.sheetRows - config.parse.sheetTailRows);
+    // Every row of this one is either in the text or kept to be found.
+    expect(read.value.stats?.rowsOmitted).toBeUndefined();
+    expect(read.value.records?.[0]?.rows.length).toBe(50_001 - sheetRows - sheetTailRows);
     expect(read.ms).toBeLessThan(5000);
   });
 
@@ -405,17 +416,17 @@ describe('HTML', () => {
     expect(texts(parsed.lines)).toEqual([
       '2026년 동계 시험 훈련 안내',
       '이 문서는 시험용 가상 공지입니다.',
-      '실제 부대와 관계가 없습니다.',
+      '실제 지점과 관계가 없습니다.',
       '1. 일정',
       '1) 집결: 12월 7일',
       '2) 훈련: 12월 8일 ~ 10일',
       '- 준비물: 방한복',
       '- 비고: 없음',
       '표 1. 참가 인원',
-      '| 구분 | 부대 | 인원 |',
-      '| 육군 | 시험1대대 | 120 |',
-      '| 육군 | 시험2대대 | 95 |',
-      '| 해군 | 미정 | 미정 |',
+      '| 구분 | 지점 | 인원 |',
+      '| 동부 | 시험1지점 | 120 |',
+      '| 동부 | 시험2지점 | 95 |',
+      '| 서부 | 미정 | 미정 |',
       '훈련 지역 약도',
       '코드 1줄',
       '코드 2줄',
@@ -450,12 +461,27 @@ describe('HTML', () => {
       new Uint8Array(Buffer.from('<meta charset="euc-kr"><p>다시 저장한 쪽</p>', 'utf-8')),
     );
     expect(texts(resaved.lines)).toEqual(['다시 저장한 쪽']);
+    // Declared "unicode" and holding a letter to a byte: whatever can be read of the declaration is not UTF-16.
+    const plain = await parseHtml(
+      new Uint8Array(Buffer.from('<meta charset="unicode"><p>Harbour rules</p>', 'latin1')),
+    );
+    expect(texts(plain.lines)).toEqual(['Harbour rules']);
   });
 
   it('survives what browsers survive: unclosed tags, stray end tags, deep nesting', async () => {
     const r = await htmlLines('<p>하나<p>둘</span><ul><li>셋<li>넷</ul><table><tr><td>a<td>b<tr><td>c<td>d</table>');
     expect(texts(r.lines)).toEqual(['하나', '둘', '- 셋', '- 넷', '| a | b |', '| c | d |']);
+    const script = await htmlLines('<script type="x">var a = "</scripted>";</script language><p>스크립트 다음 글</p>');
+    expect(texts(script.lines)).toEqual(['스크립트 다음 글']);
     const t = performance.now();
+    // End tags that never end, brackets that never close, dots that lead nowhere: each looked for once.
+    await htmlLines(`<p>앞 글</p><script>${'</script '.repeat(20_000)}`);
+    for (const said of ['<', '부칙 <', '···· ', '.'])
+      segmentFile({
+        format: 'html',
+        warnings: [],
+        lines: (await htmlLines(`<p>${said.repeat(30_000)}</p>`)).lines,
+      });
     const deep = await htmlLines(`${'<div>'.repeat(100_000)}깊은 글${'</div>'.repeat(100_000)}`);
     expect(texts(deep.lines)).toEqual(['깊은 글']);
     expect(performance.now() - t).toBeLessThan(5000);
@@ -531,7 +557,10 @@ describe('EPUB', () => {
   it('reads the chapters in spine order with the book’s own pictures', async () => {
     const parsed = await parseFile(fixture('sample.epub'), 'epub');
     expect(parsed.titleHint).toBe('시험 교범 (가상)');
+    // Its name stands over its text, though no chapter prints it.
+    expect(parsed.lines[0]).toMatchObject({ text: '시험 교범 (가상)', heading: 1 });
     expect(texts(parsed.lines)).toEqual([
+      '시험 교범 (가상)',
       '제1장 총칙',
       '이 교범은 시험용이다.',
       '그림 1-1 구성도',
@@ -687,6 +716,63 @@ describe('PDFs without usable text', () => {
     });
   });
 
+  it('tells a sheet set across its whole width from those with two pages on them', async () => {
+    const two = (n: number) =>
+      Array.from({ length: 12 }, (_, i) => [
+        { x: 50, y: 540 - i * 16, text: `Page ${n * 2 - 1} line ${i + 1} of the first page, of which there are many` },
+        { x: 460, y: 540 - i * 16, text: `Page ${n * 2} line ${i + 1} of the second page, of which there are many` },
+      ]).flat();
+    // An appendix as wide as the sheet, each of its lines printed in two runs that meet near the middle.
+    const across = Array.from({ length: 12 }, (_, i) => [
+      { x: 170, y: 540 - i * 16, text: `Form ${i + 1}: the applicant writes here the reason for the` },
+      { x: 402, y: 540 - i * 16, text: `leave that is asked for, and signs under it ${i + 1}` },
+    ]).flat();
+    const parsed = await parseFile(makeTextPdf([two(1), two(2), two(3), two(4), across], { landscape: true }), 'pdf');
+    expect(parsed.warnings).toContain(words.parse.pdfSeveralUp(2));
+    const lines = parsed.lines.map((l) => l.text);
+    const at = (text: string) => lines.findIndex((l) => l.startsWith(text));
+    expect(at('Page 1 line 9 of')).toBeGreaterThan(-1);
+    expect(at('Page 1 line 9 of')).toBeLessThan(at('Page 2 line 3 of'));
+    expect(lines).toContain(
+      'Form 7: the applicant writes here the reason for the leave that is asked for, and signs under it 7',
+    );
+  });
+
+  it('does not take a list and its figures, set apart without rules, for two pages side by side', async () => {
+    const list = (landscape: boolean) => {
+      const [x, top] = landscape ? [440, 540] : [310, 760];
+      const rows = Array.from({ length: 14 }, (_, i) => [
+        { x: 50, y: top - i * 18, text: `Harbour lamp no. ${i + 1}` },
+        { x, y: top - i * 18, text: `${i + 3},500 won` },
+      ]).flat();
+      return parseFile(makeTextPdf([rows], { landscape }), 'pdf');
+    };
+    for (const parsed of [await list(false), await list(true)]) {
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.lines.map((l) => l.text.replace(/\s+/g, ' '))).toContain('Harbour lamp no. 5 7,500 won');
+    }
+  });
+
+  it('does not take slides with two boxes side by side for sheets with two pages on them', async () => {
+    const boxes = (n: number) => [
+      { x: 50, y: 800, text: `Slide ${n}` },
+      ...Array.from({ length: 8 }, (_, i) => [
+        { x: 50, y: 500 - i * 16, text: `Left ${n}.${i + 1} says` },
+        { x: 320, y: 500 - i * 16, text: `Right ${n}.${i + 1} says` },
+      ]).flat(),
+    ];
+    const text = (n: number) =>
+      Array.from({ length: 13 }, (_, i) => [
+        { x: 50, y: 760 - i * 16, text: `Point ${n}.${i + 1}: orders came in faster than the plants` },
+        { x: 268, y: 760 - i * 16, text: `could build, and prices rose with them` },
+      ]).flat();
+    const slides = [boxes(1), boxes(2), boxes(3), text(4), boxes(5), boxes(6), boxes(7), text(8), boxes(9), text(10)];
+    const parsed = await parseFile(makeTextPdf([...slides, boxes(11), boxes(12)]), 'pdf');
+    expect(parsed.lines.map((l) => l.text)).toContain(
+      'Point 8.7: orders came in faster than the plants could build, and prices rose with them',
+    );
+  });
+
   it('keeps a running header with a gap in it out of the columns', async () => {
     const page = (n: number) => [
       { x: 50, y: 815, text: 'SECTOR UPDATE' },
@@ -795,6 +881,12 @@ describe('PDFs without usable text', () => {
     expect(garbledText('')).toBe(true);
     expect(garbledText('Les élèves étudièrent à l’école pendant l’été, déjà fatigués.')).toBe(false);
     expect(garbledText('ÇÑ±Û')).toBe(false);
+    // Letters that all stand the same distance from the ones printed: a font that gives the numbers of its glyphs.
+    const said =
+      'The keeper lights the lamp an hour before the sun sets and writes the hour in the book of the harbour.';
+    expect(garbledText(said.replace(/[A-Za-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 31)))).toBe(true);
+    expect(garbledText(said)).toBe(false);
+    expect(garbledText(`${'OO/XX OO/XX '.repeat(12)}${'등대 점검 결과를 이와 같이 적는다. '.repeat(12)}`)).toBe(false);
   });
 
   it('judges garbled a map that scattered glyphs over unused scripts and symbols, and not text with bullets or in several scripts', () => {
@@ -883,7 +975,7 @@ describe('formats read through a converter', () => {
     [
       'sample.xls',
       'xls',
-      (p) => expect(rows(p.lines)).toEqual(['| 부대 | 인원 |', '| 시험1대대 | 120 |', '| 시험2대대 | 95 |']),
+      (p) => expect(rows(p.lines)).toEqual(['| 지점 | 인원 |', '| 시험1지점 | 120 |', '| 시험2지점 | 95 |']),
     ],
     ['sample.ods', 'ods', (p) => expect(texts(p.lines)[0]).toBe('인원현황')],
     ['sample.odp', 'odp', (p) => expect(texts(p.lines)).toContain('집결은 12월 7일, 장소는 시험장입니다.')],

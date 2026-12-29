@@ -29,7 +29,7 @@ import {
   saysSomething,
   type Transform,
 } from './pptx.ts';
-import { expandCells, rowLine, type TableCell } from './table.ts';
+import { rowLine, rowLines, type TableCell, tableRows } from './table.ts';
 import type { Line, ParsedFile } from './types.ts';
 
 /** Record types, as named in the format's specification. */
@@ -450,8 +450,7 @@ function tableLines(cells: Shape[], page: number): Line[] | undefined {
       colSpan: covered(xs, f.x, f.x + f.w),
     });
   }
-  const grid = expandCells(rows.map((row) => row.sort((a, b) => a.col - b.col)));
-  return grid.filter((row) => row.some(Boolean)).map((row) => ({ text: rowLine(row), table: true, page }));
+  return rowLines(tableRows(rows.map((row) => row.sort((a, b) => a.col - b.col))).map(rowLine), page);
 }
 
 // ---------------------------------------------------------------------------

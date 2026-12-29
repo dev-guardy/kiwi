@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlePath } from '../address';
-import { useAgentLink } from '../agentLink';
+import { AgentLink } from '../agentLink';
 import { type EventRow, get } from '../api';
 import { Book, Chevron, Clock, Doc } from '../components/icons';
 import { Badge, Empty, Steady, Time } from '../components/ui';
@@ -120,7 +120,6 @@ function authorOf(t: Translate, e: EventRow): Author {
  */
 function Authors({ events }: { events: EventRow[] }) {
   const t = useT();
-  const agentLink = useAgentLink();
   const all = [
     ...new Map(
       events
@@ -156,9 +155,9 @@ function Authors({ events }: { events: EventRow[] }) {
           parts={{
             who: () =>
               first.id ? (
-                <Link className="agent-name" to={agentLink(first.id)}>
+                <AgentLink className="agent-name" id={first.id}>
                   {first.name}
-                </Link>
+                </AgentLink>
               ) : (
                 first.name
               ),

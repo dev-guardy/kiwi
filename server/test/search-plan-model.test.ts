@@ -38,6 +38,29 @@ beforeEach(() => {
 });
 
 describe('a question as the model reads it', () => {
+  it('is searched by what the model says to look for where more is told than the question', async () => {
+    reply.next = { searches: ['단체 회원 대출 권수'], whole: false };
+    for (const told of [
+      `${'대출 창구에서 있었던 일을 먼저 적습니다. '.repeat(15)}단체 회원은 몇 권까지 빌릴 수 있나요?`,
+      '독서 모임에서 책을 함께 읽으려고 합니다. 단체 회원은 몇 권까지 빌릴 수 있나요?',
+      '상황: 독서 모임에서 책을 함께 읽으려고 함\n질문: 단체 회원 대출 권수',
+    ])
+      expect((await planQuestion(told)).searches).toEqual(['단체 회원 대출 권수']);
+    // One sentence keeps its own words.
+    expect((await planQuestion('단체 회원은 한 번에 몇 권까지 빌릴 수 있나요?')).searches).toEqual([
+      '단체 회원은 한 번에 몇 권까지 빌릴 수 있나요?',
+    ]);
+  });
+
+  it('keeps the names the question says in the search the model made of it, and none it does not say', async () => {
+    const told = '한빛증권 보고서를 보고 있습니다. 거기서 북부상사의 내년 현금흐름은 얼마로 나와 있나요?';
+    reply.next = { searches: ['북부상사 내년 현금흐름'], named: [{ issuer: '한빛증권', title: '한빛증권 보고서' }] };
+    expect((await planQuestion(told)).searches).toEqual(['한빛증권 보고서 북부상사 내년 현금흐름']);
+    forgetPlans();
+    reply.next = { searches: ['내년 현금흐름'], named: [{ issuer: '북부상사', title: '사내 재무 자료' }] };
+    expect((await planQuestion(told)).searches).toEqual(['북부상사 내년 현금흐름']);
+  });
+
   const two = '북부 창고의 상자 수와 남부 창고의 보고 기한은 각각 무엇인가?';
 
   it('is one search per thing asked, four at most, each once', async () => {

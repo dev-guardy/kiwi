@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
+import { setOutAnew } from '../ingest/successors.ts';
 import { chatJson, TruncatedError } from '../llm/client.ts';
 import { indexArticle } from '../search/indexer.ts';
 import { onlyNamed } from '../segment/annex.ts';
@@ -198,7 +199,11 @@ function render(
     // A table of contents or an index is marked so: the planner skips it rather than make a page of question titles.
     const marks = [
       untrusted.has(s.id) ? prompts.outline.untrusted : '',
-      s.kind !== 'figure' && listingLike(s.text) ? prompts.outline.listing : '',
+      s.kind === 'tally'
+        ? prompts.outline.tally
+        : s.kind !== 'figure' && listingLike(s.text)
+          ? prompts.outline.listing
+          : '',
     ].filter(Boolean);
     out.push(`${prompts.outline.piece(numberOf(s), s.label, s.tokens)}${marks.map((m) => ` ${m}`).join('')}\n${text}`);
   }
@@ -690,7 +695,7 @@ export async function planAgain(
   const segs = await sql<Seg[]>`
     select s.id, vs.ordinal, s.kind, vs.label, vs.path, s.text, s.tokens, s.material
     from version_segments vs join segments s on s.id = vs.segment_id
-    where vs.version_id = ${doc.current_version_id} order by vs.ordinal`;
+    where vs.version_id = ${doc.current_version_id} and s.kind <> 'rows' order by vs.ordinal`;
   if (!segs.some((s) => s.material)) return { versionId: doc.current_version_id, decisions: [], pages: [], held: [] };
   const memo = await ensureMemo(documentId, doc.current_version_id, taskId);
   const plan = await fullOutline(doc.title, segs, taskId ?? '', memo, await untrustedNumbers(segs.map((s) => s.id)));
@@ -734,11 +739,13 @@ export async function planTask(
   if (!doc?.current_version_id) return { skipped: 'no current version' };
   const versionId = doc.current_version_id;
 
-  const segs = await sql<Seg[]>`
+  const all = await sql<Seg[]>`
     select s.id, vs.ordinal, s.kind, vs.label, vs.path, s.text, s.tokens, s.material
     from version_segments vs join segments s on s.id = vs.segment_id
     where vs.version_id = ${versionId} order by vs.ordinal`;
-  const current = new Set(segs.map((s) => s.id));
+  // The entries of a long sheet are in the edition, and a page may cite one, but no page is planned from them.
+  const current = new Set(all.map((s) => s.id));
+  const segs = all.filter((s) => s.kind !== 'rows');
   const byId = new Map(segs.map((s) => [s.id, s]));
   const byOrdinal = new Map(segs.map((s) => [s.ordinal, s]));
   const stats = {
@@ -814,13 +821,23 @@ export async function planTask(
   const reread = new Map(
     (gone.length
       ? await sql<
-          { segment_id: string; successor_id: string; share: number }[]
-        >`select segment_id, successor_id, share from passage_successors where segment_id = any(${gone})`
+          { segment_id: string; successor_id: string; share: number; text: string }[]
+        >`select p.segment_id, p.successor_id, p.share, s.text from passage_successors p join segments s on s.id = p.segment_id
+          where p.segment_id = any(${gone})`
       : []
     )
       .filter((r) => current.has(r.successor_id))
       .map((r) => [r.segment_id, r]),
   );
+  // What its page is told of it: other words, the same words in a table that was none or under other columns, or nothing.
+  const newsOf = (from: string): Record<string, unknown> | undefined => {
+    const went = reread.get(from);
+    if (!went) return undefined;
+    const to = { to: went.successor_id, version_id: versionId };
+    if (went.share < SAME_WORDS) return { type: 'modified', from, ...to };
+    const now = all.find((s) => s.id === went.successor_id);
+    return now && setOutAnew(went.text, now.text) ? { type: 'table_read', ...to } : undefined;
+  };
   if (stale.length) {
     for (const e of stale) {
       const to = successor(e.segment_id);
@@ -828,13 +845,8 @@ export async function planTask(
       await sql`delete from topic_evidence where topic_id = ${e.topic_id} and segment_id = ${e.segment_id}`;
       if (went) {
         await sql`insert into topic_evidence (topic_id, segment_id, document_id, origin) values (${e.topic_id}, ${went.successor_id}, ${documentId}, ${e.origin}) on conflict do nothing`;
-        if (went.share < SAME_WORDS)
-          await markDirty(e.topic_id, {
-            type: 'modified',
-            from: e.segment_id,
-            to: went.successor_id,
-            version_id: versionId,
-          });
+        const news = newsOf(e.segment_id);
+        if (news) await markDirty(e.topic_id, news);
         else stats.reread++;
         stats.carried++;
         continue;
@@ -854,14 +866,15 @@ export async function planTask(
   for (const c of citing) {
     const to = successor(c.segment_id);
     const went = to ? undefined : reread.get(c.segment_id);
+    const news = went && newsOf(c.segment_id);
     // The same words read again: the citation is shown where the passage went (passage_now), and the line stands.
-    if (went && went.share >= SAME_WORDS) continue;
-    const at = to ?? went?.successor_id;
+    if (went && !news) continue;
     await markDirty(
       c.topic_id,
-      at
-        ? { type: 'modified', from: c.segment_id, to: at, version_id: versionId }
-        : { type: 'removed', from: c.segment_id, version_id: versionId },
+      news ??
+        (to
+          ? { type: 'modified', from: c.segment_id, to, version_id: versionId }
+          : { type: 'removed', from: c.segment_id, version_id: versionId }),
     );
   }
   stats.cited = new Set(citing.map((c) => c.topic_id)).size;

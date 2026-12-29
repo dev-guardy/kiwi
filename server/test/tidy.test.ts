@@ -24,6 +24,7 @@ Object.assign(process.env, {
 
 const { tidied, tidyRound, TIDY_VERSION } = await import('../src/compile/tidy.ts');
 const { lineKey } = await import('../src/compile/human.ts');
+const { words } = await import('../src/content/index.ts');
 
 afterAll(async () => {
   await model.close();
@@ -102,7 +103,9 @@ describe.skipIf(!db)('the pass over published pages', () => {
       await sql`insert into segments (id, document_id, norm_hash, kind, label, text, tokens, created_version_id)
                 values (${id}, 'd1', ${id}, 'article', ${`${n + 1}`}, ${`거치대 안내 ${n + 1}`}, 20, 'v1')`;
     await sql`update segments set text = '제3조(거치 요금) 거치대를 하루 넘게 쓰면 요금을 낸다. <개정 2024. 5. 7.>' where id = 'seg_c'`;
-    for (const t of ['t_agent', 't_person', 't_clean', 't_twice'])
+    await sql`insert into segments (id, document_id, norm_hash, kind, label, text, tokens, created_version_id)
+              values ('seg_d', 'd1', 'seg_d', 'article', '4', ${'제4조(연장) 다음 각 호와 같이 늘린다.\n1. 정회원 : 14일\n2. 단체 : 1개월'}, 20, 'v1')`;
+    for (const t of ['t_agent', 't_person', 't_clean', 't_twice', 't_table', 't_stored'])
       await sql`insert into topics (id, kind, name, name_norm) values (${t}, 'concept', ${t}, ${t})`;
   });
 
@@ -119,7 +122,11 @@ describe.skipIf(!db)('the pass over published pages', () => {
     const said = '거치대를 하루 넘게 쓴 사람은 정해진 요금을 거치대 관리실에 낸다[@seg_c].';
     await page('t_twice', `## 요금\n\n${said}\n\n- ${said}\n\n## 원문 그대로 보기\n\n{{원문:seg_c}}`, 'agent');
 
-    expect(await tidyRound()).toBe(2);
+    // As it stood before anything of the kind was put right.
+    const table = await page('t_table', '회원마다 다르다[@seg_d].', 'agent');
+    await sql`update revisions set body = ${'회원마다 다르다[@seg_d].\n\n| 회원 | 기간 |\n|---|---|'} where id = ${table!.revisionId}`;
+
+    expect(await tidyRound()).toBe(3);
     const rows = await sql<
       {
         id: string;
@@ -127,11 +134,12 @@ describe.skipIf(!db)('the pass over published pages', () => {
         seq: number;
         body: string;
         change_kind: string;
+        note: string;
         author_type: string;
         input_hash: string;
       }[]
     >`
-      select a.id, a.title, r.seq, r.body, r.change_kind, r.author_type, r.input_hash
+      select a.id, a.title, r.seq, r.body, r.change_kind, r.note, r.author_type, r.input_hash
       from articles a join revisions r on r.id = a.current_revision_id order by a.title`;
     const by = Object.fromEntries(rows.map((r) => [r.title, r]));
     expect(by.t_agent).toMatchObject({
@@ -168,6 +176,18 @@ describe.skipIf(!db)('the pass over published pages', () => {
       [2, 'system', null],
       [1, 'agent', '일반 편집'],
     ]);
+
+    // A table that lost its rows has them again, in the words of the passage its line cites (compile/whole.ts); so has
+    // any text an agent stores, and one a person saves is stored as they left it.
+    expect(by.t_table).toMatchObject({ seq: 2, change_kind: 'repair', note: words.note.madeWhole });
+    expect(by.t_table!.body).toContain('| 정회원 | 14일 [@seg_d] |\n| 단체 | 1개월 [@seg_d] |');
+    const emptied = '요금표를 본다[@seg_d].\n\n| 회원 | 기간 |\n|---|---|';
+    const again = await page('t_stored', emptied, 'agent');
+    const bodyOf = async (id: string) =>
+      (await sql<{ body: string }[]>`select body from revisions where id = ${id}`)[0]!.body;
+    expect(await bodyOf(again!.revisionId)).toContain('| 단체 | 1개월 [@seg_d] |');
+    const person = await page('t_stored', emptied, 'user', again!.revisionId);
+    expect(await bodyOf(person!.revisionId)).toBe(emptied);
 
     // The same version of the rule does not go over every page twice: only over those published since.
     expect(await tidyRound()).toBe(0);

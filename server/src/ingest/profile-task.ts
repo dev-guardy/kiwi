@@ -18,6 +18,8 @@ import { isSlidePlace } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { parseIsolated } from '../parse/isolate.ts';
 import type { FileFormat } from '../parse/registry.ts';
+import { tellOtherCases } from '../records/apart.ts';
+import { settleEffect } from '../segment/effect.ts';
 import type { DocumentHeader } from '../segment/segmenter.ts';
 import { getFile } from '../storage.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -31,7 +33,9 @@ import {
   coverOf,
   coverPassages,
   isBanner,
+  partNames,
   type TitleRecord,
+  tidy,
   titleRecord,
   titleShaped,
   titleWorthReplacing,
@@ -59,17 +63,17 @@ interface Current {
 }
 
 /** The cover of a stored original, read again; empty when it cannot be read (the profile is read without one). */
-async function coverAgain(c: Current): Promise<{ cover: CoverLine[]; hint?: string; parts?: string[] }> {
+async function coverAgain(c: Current): Promise<{ cover: CoverLine[]; said: string[]; parts?: string[] }> {
   try {
     const read = await parseIsolated(new Uint8Array(await getFile(c.storage_key)), c.format);
     return {
       cover: coverOf(read.lines),
-      ...(read.titleHint ? { hint: read.titleHint } : {}),
-      parts: read.lines.filter((l) => l.part).map((l) => l.text),
+      said: [read.printedTitle, read.titleHint].filter((t): t is string => !!t),
+      parts: partNames(read.lines),
     };
   } catch (e) {
     log.warn('cover not read again', { version: c.version_id, error: errorMessage(e).slice(0, 200) });
-    return { cover: [] };
+    return { cover: [], said: [] };
   }
 }
 
@@ -99,6 +103,8 @@ export function retitleWanted(
     (!!chosen.subject || !balanced(current))
   )
     return true;
+  // What a title was once held with and is none of it ("… CONTENTS …").
+  if (current !== chosen.title && tidy(current) === chosen.title) return true;
   // The subject the cover prints put in front ("퀼론모빌리티: 4Q25 Review: 숨 고르기"), or one put there
   // before that the cover does not print as its subject taken off again.
   if (chosen.subject && chosen.title === `${chosen.subject}: ${current}`) return true;
@@ -118,10 +124,11 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
 
   const segments = await sql<ProfileSegment[]>`
     select vs.ordinal, s.kind, vs.label, vs.path, s.text, s.tokens, vs.page_start, vs.page_end
-    from version_segments vs join segments s on s.id = vs.segment_id where vs.version_id = ${c.version_id} order by vs.ordinal`;
-  const { cover, hint, parts } = await coverAgain(c);
-  const header: DocumentHeader = { ...(c.meta?.header ?? {}) };
-  const hints = [...new Set([hint, header.title].filter((t): t is string => !!t && !isSlidePlace(t)))];
+    from version_segments vs join segments s on s.id = vs.segment_id where vs.version_id = ${c.version_id} and s.kind <> 'rows' order by vs.ordinal`;
+  const { cover, said, parts } = await coverAgain(c);
+  const kept: DocumentHeader = c.meta?.header ?? {};
+  const header: DocumentHeader = { ...settleEffect(kept, segments) };
+  const hints = [...new Set([...said, header.title].filter((t): t is string => !!t && !isSlidePlace(t)))];
   const reading = await readProfile({
     versionId: c.version_id,
     filename: c.filename,
@@ -130,6 +137,7 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     segments,
     cover,
     hints,
+    header,
     taskId: task.id,
   });
   if (!reading) return { skipped: 'no model' };
@@ -161,18 +169,22 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
   const current = c.title ?? c.filename;
   const retitle =
     !c.title_set &&
+    // Named by the one case it reports (records/task.ts): its own heading is what was given up.
+    c.meta?.titles?.from !== 'case' &&
     retitleWanted(current, chosen, { readSubject: profile.cover_subject?.value, banners: bannerLines(recurring) });
   const issued = profile.dates.issued?.value;
   const effective = profile.dates.effective?.value;
+  // A date of effect that was an earlier edition's (segment/effect.ts): the one place a date once stored is moved.
+  const unsettled = !!kept.effective_date && kept.effective_date !== header.effective_date;
 
   const renamed = await sql.begin(async (tx) => {
     await tx`
       update document_versions set
         title = ${retitle ? chosen.title : current},
-        meta = meta || ${tx.json({ header, doc_type: displayKind(profile), titles: titleRecord(chosen), ...(cover.length ? { cover_keys: coverKeys(cover) } : {}) } as never)},
+        meta = meta || ${tx.json({ header, doc_type: displayKind(profile), ...(c.meta?.titles?.from === 'case' ? {} : { titles: titleRecord(chosen) }), ...(cover.length ? { cover_keys: coverKeys(cover) } : {}) } as never)},
         -- Dates are filled where the edition had none; one it had is not moved by reading again.
         issued_date = coalesce(issued_date, ${issued && FULL_DATE.test(issued) ? issued : null}::date),
-        effective_date = coalesce(effective_date, ${effective && FULL_DATE.test(effective) ? effective : null}::date)
+        effective_date = coalesce(${unsettled ? null : sql`effective_date`}, ${effective && FULL_DATE.test(effective) ? effective : null}::date)
       where id = ${c.version_id}`;
     return applyDisplay(documentId, tx);
   });
@@ -202,7 +214,13 @@ export async function relateDocument(
   if (!d?.version_id) return { candidates: 0, recorded: 0 };
   const edition = await loadEdition(d.version_id);
   if (!edition) return { candidates: 0, recorded: 0 };
-  const candidates = await candidatesFor(edition);
+  const found = await candidatesFor(edition);
+  // Two papers on one form, each telling a case of its own, are no editions of one another however alike they read.
+  const apart = await tellOtherCases(
+    documentId,
+    found.map((c) => c.documentId),
+  );
+  const candidates = found.filter((c) => !apart.has(c.documentId));
   // A model's relation recorded before is read again too, found or not, so one no longer borne out is withdrawn.
   const known = new Set(candidates.map((c) => c.documentId));
   const before = await sql<{ document_id: string; version_id: string | null; collection_id: string }[]>`
@@ -210,7 +228,7 @@ export async function relateDocument(
     from document_relations r join documents d on d.id = case when r.from_document_id = ${documentId} then r.to_document_id else r.from_document_id end
     where (r.from_document_id = ${documentId} or r.to_document_id = ${documentId}) and r.decided_by = 'model' and r.status <> 'rejected'`;
   for (const r of before)
-    if (r.version_id && !known.has(r.document_id))
+    if (r.version_id && !known.has(r.document_id) && !apart.has(r.document_id))
       candidates.push({
         documentId: r.document_id,
         versionId: r.version_id,
@@ -220,6 +238,7 @@ export async function relateDocument(
   const judged = await relateEdition(edition, candidates, { ask: true, taskId });
   let recorded = 0;
   await sql.begin(async (tx) => {
+    for (const other of apart) await withdrawRelation(tx, documentId, other, 'each tells a case of its own');
     for (const j of judged) {
       if (j.candidate.documentId === documentId) continue;
       // Read again and found to be nothing: a model's earlier relation between the two is withdrawn.

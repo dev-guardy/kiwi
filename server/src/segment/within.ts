@@ -10,6 +10,7 @@
  * That an article lacks a part is only said where its text shows it: paragraphs are marked ①, ②, ③ in their order, and
  * items by their numbers at the start of lines. Where the marks cannot be seen nothing is said. Pure.
  */
+import { ITEM_LETTERS } from './grammar.ts';
 
 /** A part of a place, as asked for or cited. */
 export interface PartSaid {
@@ -23,8 +24,9 @@ export interface PartSaid {
 }
 
 /** Words that begin so and are no paragraph, item or clause: "항목", "호봉", "호실", "목적". */
-const PART =
-  /^\s*(?:제?\s*(\d{1,2})\s*항(?![목공해구])|([①-⑳➀-➉]))?\s*(?:제?\s*(\d{1,3})\s*호(?:\s*의\s*(\d{1,2}))?(?![봉실차선텔기]|\s*서식))?\s*(?:([가-하])\s*목(?![적록차표]))?/;
+const PART = new RegExp(
+  `^\\s*(?:제?\\s*(\\d{1,2})\\s*항(?![목공해구])|([①-⑳➀-➉]))?\\s*(?:제?\\s*(\\d{1,3})\\s*호(?:\\s*의\\s*(\\d{1,2}))?(?![봉실차선텔기]|\\s*서식))?\\s*(?:([${ITEM_LETTERS}])\\s*목(?![적록차표]))?`,
+);
 
 /** The number a circled one stands for, in either of the two sets that are written. */
 const circled = (c: string): number => {
@@ -63,9 +65,12 @@ export function partName(p: PartSaid): string {
 /** Where a paragraph may begin: at a line's start, or after the end of a sentence or a heading. */
 const BEGINS = /(?:^|\n|[.)）>〉\]］])\s*$/;
 
-/** Where each paragraph of an article begins, in order; none in one that is not divided. */
+/**
+ * Where each paragraph of an article begins, in order; none in one that is not divided. Where a line begins with ② and
+ * no ① stands anywhere, the mark of the first was left out, and what comes before is the first.
+ */
 function paragraphs(text: string): number[] {
-  const out: number[] = [];
+  const out: number[] = !marked(text, 1) && /\n\s*[②➁]/.test(text) ? [0] : [];
   for (let i = 0; i < text.length; i++) {
     const c = text[i]!;
     if (!/[①-⑳➀-➉]/.test(c) || circled(c) !== out.length + 1) continue;
@@ -79,7 +84,7 @@ const marked = (text: string, n: number): boolean =>
   [0x2460, 0x2780].some((first) => text.includes(String.fromCodePoint(first + n - 1)));
 
 /** A number, or a letter by its place in 가, 나, 다: what heads stand in the order of. */
-const inOrder = (name: string): number => Number(/\d+/.exec(name)?.[0] ?? '가나다라마바사아자차카타파하'.indexOf(name));
+const inOrder = (name: string): number => Number(/\d+/.exec(name)?.[0] ?? ITEM_LETTERS.indexOf(name));
 
 /**
  * The stretch of lines that `opens` finds the head of, up to the next line that opens another. One that is not there is
@@ -97,7 +102,7 @@ function lined(text: string, opens: RegExp, wanted: string): { text?: string; pa
 
 const ARTICLES = /(?:^|\n)\s*(제\s*\d+\s*조(?:\s*의\s*\d+)?)(?=\s*[(（]|\s+)/g;
 const ITEMS = /(?:^|\n)\s*(\d{1,3}(?:\s*의\s*\d{1,2})?)\s*\.(?!\d)/g;
-const CLAUSES = /(?:^|\n)\s*([가-하])\s*\./g;
+const CLAUSES = new RegExp(`(?:^|\\n)\\s*([${ITEM_LETTERS}])\\s*\\.`, 'g');
 
 export type PartRead =
   /** What the part says. */

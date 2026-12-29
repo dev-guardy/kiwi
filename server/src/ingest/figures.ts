@@ -11,7 +11,15 @@ import { report } from '../agents/activity.ts';
 import { config } from '../config.ts';
 import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { type FigureReading, looksDecorative, readFigure, readPage, readSlide, visionEnabled } from '../llm/vision.ts';
+import {
+  type FigureReading,
+  looksDecorative,
+  readFigure,
+  readPage,
+  readSlide,
+  visionEnabled,
+  wordsInPicture,
+} from '../llm/vision.ts';
 import { PICTURE_DIGITS, picturesIn } from '../parse/cell-pictures.ts';
 import type { Figure, Line, ParsedFile } from '../parse/types.ts';
 import { mediaKeyFor, putFile } from '../storage.ts';
@@ -160,7 +168,10 @@ export async function readFigures(
       await sql<
         { id: string; reading: FigureReading | PageReading | null }[]
       >`select id, reading from media where id = any(${used})`
-    ).map((r) => [r.id, r.reading]),
+    ).map((r) => [
+      r.id,
+      r.reading && 'text' in r.reading ? { ...r.reading, text: wordsInPicture(r.reading.text) } : r.reading,
+    ]),
   );
 
   // What still has to be looked at, most useful first: scanned pages carry the text of the document.

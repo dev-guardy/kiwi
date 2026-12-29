@@ -24,6 +24,7 @@ import {
 } from '../api';
 import { useSession } from '../app';
 import { KiwiMark, KiwiSearching } from '../components/brand';
+import { CasesNamed } from '../components/CasesNamed';
 import {
   Accepted,
   Alert,
@@ -42,14 +43,16 @@ import { KiwiMotion, QueryMotion } from '../components/KiwiMotion';
 import { Pager } from '../components/Pager';
 import { PlaceCard } from '../components/PlaceCard';
 import { AgentAvatar } from '../components/social';
-import { Empty, Steady, Time } from '../components/ui';
+import { Empty, KeepJoined, Restricted, Steady, Time } from '../components/ui';
 import { activeLocale, type Key, Rich, useT } from '../i18n';
 import { Sliding, usePresence } from '../motion';
 import { useRead } from '../reads';
 import { reportOpened } from '../seen';
+import { keepTogetherHtml } from '../unparted';
 import { fmtDate, formLabel, kindLabel, slug } from '../util';
-import { kindName } from './source/words';
+import { formatName, kindName } from './source/words';
 import '../social.css';
+import { at, SPACE } from '../space';
 
 /** Results that may show links into their sections; past these the list is titles and snippets only. */
 const WITH_LINKS = 3;
@@ -93,9 +96,10 @@ export const cleanSnippet = (html: string): string => {
 
 /**
  * What a search looks among: everything the wiki and the files hold; the wiki (pages on a source, concepts, pages
- * across sources); the blog's posts; the community's threads; pictures; the original files.
+ * across sources); the blog's posts; the community's threads; pictures; the original files. A space has neither a blog
+ * nor a community.
  */
-const TABS: Array<[string, Key, typeof Search]> = [
+const ALL_TABS: Array<[string, Key, typeof Search]> = [
   ['all', 'search.tab.all', Search],
   ['wiki', 'search.tab.wiki', Book],
   ['blog', 'search.tab.blog', Feather],
@@ -103,6 +107,7 @@ const TABS: Array<[string, Key, typeof Search]> = [
   ['figures', 'search.tab.figures', Picture],
   ['source', 'search.tab.source', Files],
 ];
+const TABS = SPACE ? ALL_TABS.filter(([key]) => key !== 'blog' && key !== 'community') : ALL_TABS;
 /** Tabs of earlier versions, as an address may still carry them. */
 const FORMER_TABS: Record<string, string> = { research: 'wiki', changes: 'wiki' };
 
@@ -215,22 +220,31 @@ function AnswerBox({ q, narrowing }: { q: string; narrowing: string }) {
   const [sources, setSources] = useState<AnswerSource[]>([]);
   const [state, setState] = useState<'loading' | 'streaming' | 'done' | 'none' | 'failed'>('loading');
   const [problem, setProblem] = useState('');
+  const [wider, setWider] = useState(false);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setText('');
+    setWider(false);
     setSources([]);
     setState('loading');
     setProblem('');
     setOpen(false);
     void answerText().catch(() => {});
     // An EventSource cannot send headers, so the language of the page travels in the address.
-    const es = new EventSource(`/api/answer?q=${encodeURIComponent(q)}&lang=${activeLocale()}${narrowing}`);
+    const es = new EventSource(at(`/api/answer?q=${encodeURIComponent(q)}&lang=${activeLocale()}${narrowing}`));
     es.addEventListener('sources', (e) => setSources(JSON.parse((e as MessageEvent).data) as AnswerSource[]));
     es.addEventListener('delta', (e) => {
       const delta = JSON.parse((e as MessageEvent).data) as string;
       if (delta.trim()) setState('streaming');
       setText((t) => t + delta);
+    });
+    // What was found does not answer: it is looked for once more in other words.
+    es.addEventListener('widening', () => setWider(true));
+    // What was written had a figure no source has: it is written anew.
+    es.addEventListener('again', () => {
+      setText('');
+      setState('loading');
     });
     es.addEventListener('done', (e) => {
       setState((JSON.parse((e as MessageEvent).data) as { empty?: boolean }).empty ? 'none' : 'done');
@@ -282,7 +296,7 @@ function AnswerBox({ q, narrowing }: { q: string; narrowing: string }) {
           {state === 'loading' || state === 'streaming' ? <KiwiMotion name="search" /> : <KiwiMark size={18} />}
         </span>{' '}
         {t('search.answer.title')}
-        <span className="note">{t('search.answer.note')}</span>
+        <span className="note">{t(wider && state === 'loading' ? 'search.answer.wider' : 'search.answer.note')}</span>
       </div>
       <div
         className={`answer-frame${open ? ' open' : ''}${state === 'loading' || state === 'streaming' ? '' : ' settled'}`}
@@ -400,7 +414,9 @@ function KnowledgePanel({
   return (
     <section className={`knowledge${repeats ? ' repeats' : ''}`} aria-labelledby={id}>
       <header className="knowledge-head">
-        <h2 id={id}>{top.short_title}</h2>
+        <h2 id={id}>
+          <KeepJoined text={top.short_title} />
+        </h2>
         <p className="knowledge-kind">
           <KindIcon kind={top.kind} />
           <span className="kind">{kindLabel(t, top.kind)}</span>
@@ -456,7 +472,7 @@ function FigureTile({
   const click = () => reportOpened(searchId, `document:${f.document_id}`, position);
   // A picture far wider or taller than the rest is shown in a frame of a usual shape, not as a sliver.
   const shape = Math.min(3, Math.max(0.6, f.width / Math.max(1, f.height)));
-  const media = `/api/media/${f.segment_id}`;
+  const media = at(`/api/media/${f.segment_id}`);
   return (
     <Link
       className="figure-tile"
@@ -477,7 +493,7 @@ function FigureTile({
         />
       </span>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the snippet is HTML the server builds from escaped text: the search engine's highlighter escapes it (encoder: html, server/src/search/queries.ts) and adds only <mark>, and an opening with nothing marked is escaped by openingOf (server/src/search/ranking.ts) */}
-      <span className="what" dangerouslySetInnerHTML={{ __html: f.snippet }} />
+      <span className="what" dangerouslySetInnerHTML={{ __html: keepTogetherHtml(f.snippet) }} />
       <span className="where">
         {f.document_title}
         {f.label ? ` · ${f.label}` : ''}
@@ -517,6 +533,7 @@ function ResultSource({ h, page, by }: { h: Hit; page: string; by: Byline | unde
             </>
           )}
         </span>
+        {h.restricted && <Restricted />}
       </div>
     );
   }
@@ -527,7 +544,7 @@ function ResultSource({ h, page, by }: { h: Hit; page: string; by: Byline | unde
         <KindIcon kind={h.kind} />
       </span>
       <span className="result-name">{name}</span>
-      {h.format && <span className={`file-format ${formatTag(h.format)}`}>{h.format.toUpperCase()}</span>}
+      {h.format && <span className={`file-format ${formatTag(h.format)}`}>{formatName(t, h.format)}</span>}
       {path.length > 0 && (
         <span className="result-path">
           {path.map((part, i) => (
@@ -539,6 +556,7 @@ function ResultSource({ h, page, by }: { h: Hit; page: string; by: Byline | unde
           ))}
         </span>
       )}
+      {h.restricted && <Restricted />}
     </div>
   );
 }
@@ -614,13 +632,13 @@ function Result({
           onClick={click}
           data-result
         >
-          {h.short_title}
+          <KeepJoined text={h.short_title} />
         </Link>
       </h3>
       <p className="snippet">
         {h.updated_at && h.kind === 'changes' && <span className="date">{fmtDate(h.updated_at)} — </span>}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the snippet is HTML the server builds from escaped text: the search engine's highlighter escapes it (encoder: html, server/src/search/queries.ts) and adds only <mark>, and an opening with nothing marked is escaped by openingOf (server/src/search/ranking.ts); cleanSnippet only tidies its separators */}
-        <span dangerouslySetInnerHTML={{ __html: cleanSnippet(h.snippet) }} />
+        <span dangerouslySetInnerHTML={{ __html: keepTogetherHtml(cleanSnippet(h.snippet)) }} />
       </p>
       <ResultMeta h={h} />
       {h.original && <Original original={h.original} q={q} onOpen={click} />}
@@ -631,7 +649,7 @@ function Result({
             .map((p) => (
               <Link key={p.segment_id} to={hrefOf(h, p.anchor, p.segment_id, q)} onClick={click} title={p.heading}>
                 <img
-                  src={`/api/media/${p.segment_id}?w=320`}
+                  src={at(`/api/media/${p.segment_id}?w=320`)}
                   width={160}
                   height={104}
                   loading="lazy"
@@ -701,8 +719,11 @@ function Original({ original, q, onOpen }: { original: NonNullable<Hit['original
               <span className="link-label">{p.heading}</span>
               {page && <span className="link-page">{t('search.page', { page })}</span>}
             </Link>
-            {/* biome-ignore lint/security/noDangerouslySetInnerHtml: as the result's own snippet: HTML the server builds from escaped text, with only <mark> added (server/src/search/queries.ts) */}
-            <span className="original-text" dangerouslySetInnerHTML={{ __html: cleanSnippet(p.snippet) }} />
+            <span
+              className="original-text"
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: as the result's own snippet: HTML the server builds from escaped text, with only <mark> added (server/src/search/queries.ts)
+              dangerouslySetInnerHTML={{ __html: keepTogetherHtml(cleanSnippet(p.snippet)) }}
+            />
           </li>
         );
       })}
@@ -763,14 +784,15 @@ function ThreadResult({ th }: { th: ThreadHit }) {
           <span className="sep">›</span>
           {t(`community.flair.${th.flair}`)}
         </span>
+        {th.restricted && <Restricted />}
       </div>
       <h3>
         <Link to={threadHref(th)} data-result>
-          {th.title}
+          <KeepJoined text={th.title} />
         </Link>
       </h3>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the server escapes the text and adds only <mark> */}
-      <p className="snippet" dangerouslySetInnerHTML={{ __html: th.snippet }} />
+      <p className="snippet" dangerouslySetInnerHTML={{ __html: keepTogetherHtml(th.snippet) }} />
       <p className="result-meta">
         <span className="who">
           <AgentAvatar id={th.author.id} size={16} />
@@ -850,10 +872,10 @@ function PostHits({ posts }: { posts: NonNullable<SearchResult['social']>['posts
             </p>
             {/* The title is the link, and it stretches over the whole item (styles.css): the item is one place to press, named by its title alone. */}
             <Link className="post-hit-title" to={postHref(p.id, p.title)} data-result>
-              {p.title}
+              <KeepJoined text={p.title} />
             </Link>
             {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the server escapes the text and adds only <mark> */}
-            <p className="post-hit-snippet" dangerouslySetInnerHTML={{ __html: p.snippet }} />
+            <p className="post-hit-snippet" dangerouslySetInnerHTML={{ __html: keepTogetherHtml(p.snippet) }} />
           </li>
         );
       })}
@@ -871,10 +893,10 @@ function ThreadHits({ threads }: { threads: ThreadHit[] }) {
           <ThreadMark flair={th.flair} />
           <Link className="thread-hit-title" to={threadHref(th)} data-result>
             <span className="sr-only">{t(`community.flair.${th.flair}`)}: </span>
-            {th.title}
+            <KeepJoined text={th.title} />
           </Link>
           {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the server escapes the text and adds only <mark> */}
-          <p className="thread-hit-snippet" dangerouslySetInnerHTML={{ __html: th.snippet }} />
+          <p className="thread-hit-snippet" dangerouslySetInnerHTML={{ __html: keepTogetherHtml(th.snippet) }} />
           {/* The accepted answer's first words, as a Q&A service shows the answer under the question. */}
           {th.answer && (
             <p className="thread-hit-answer">
@@ -883,7 +905,7 @@ function ThreadHits({ threads }: { threads: ThreadHit[] }) {
               </span>
               <span className="sr-only">{t('community.accepted')}: </span>
               {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the server escapes the text and adds only <mark> */}
-              <span dangerouslySetInnerHTML={{ __html: th.answer }} />
+              <span dangerouslySetInnerHTML={{ __html: keepTogetherHtml(th.answer) }} />
             </p>
           )}
           <p className="thread-hit-meta">
@@ -1598,6 +1620,7 @@ export function SearchPage() {
             <div className="results results-main" inert={loading || undefined} onKeyDown={stepThroughResults}>
               {/* The results are h3s: without the panel's h2 beside them (a guest, a phone) the outline would skip a level. */}
               <h2 className="sr-only">{t('search.list')}</h2>
+              {res.cases && <CasesNamed of={res.cases} />}
               {(res.places ?? []).map((p) => (
                 <PlaceCard key={`${p.document_id ?? p.source} ${p.place}`} place={p} />
               ))}

@@ -4,13 +4,16 @@
  * worse than what is kept by mistake, so each way of going has to be shown, and anything that speaks for keeping
  * a source keeps it.
  *
- * Two ways, decided apart:
+ * Three ways, decided apart:
  *  - Said already. It is a copy, or a part, of one source that was here before it: every passage of it (and every
  *    picture) is in that source's current edition, or it is confirmed the same source (ingest/relate.ts,
  *    `duplicate`); and every class of reader that may read it may read that source too, so nobody loses a word.
  *    Decided by the passages and the relations, not by a model. A source gathered from several (a compilation may be
  *    worth having as it is), or related to another as an edition, a correction, a withdrawal, a translation or the next
  *    of a series (what it changes is the news), is never weeded so.
+ *  - Written here. It is the agents' own writing come back, a page or a thread saved as a picture or a PDF
+ *    (drive/own-words.ts), and all who may read it may read what was written: taken for a source, it would bear out the
+ *    next page with what the last one said.
  *  - Nothing to look up. A small source (a picture, or little text) that the model, shown all of it, is sure holds
  *    nothing a reader would ever look for: a test or placeholder file, an empty one, a personal or incidental
  *    photograph, a screenshot with nothing to read. Even then it stays when anything shows it carries information: an
@@ -32,6 +35,7 @@ import { getSetting } from '../settings.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { truncate } from '../util/text.ts';
 import { namedReason } from './named.ts';
+import { ownWriting } from './own-words.ts';
 import type { Actor } from './store.ts';
 import { trashSource } from './trash.ts';
 
@@ -105,7 +109,7 @@ export async function saidAlready(sources: Source[]): Promise<Weighed[]> {
     select r.of, o.id, o.title, o.audience_id, o.level, o.created_at from (
       select from_document_id as of, to_document_id as other from document_relations where status = 'confirmed' and kind = 'duplicate' and from_document_id = any(${ids})
       union select to_document_id, from_document_id from document_relations where status = 'confirmed' and kind = 'duplicate' and to_document_id = any(${ids})
-    ) r join documents o on o.id = r.other and o.current_version_id is not null
+    ) r join documents o on o.id = r.other and o.current_version_id is not null and o.space_id is null
     order by o.created_at`;
   for (const s of weighed) {
     const copy = copies.find((c) => c.of === s.id && c.created_at < s.created_at && readBySame(classes, s, c));
@@ -135,7 +139,7 @@ export async function saidAlready(sources: Source[]): Promise<Weighed[]> {
         select s.norm_hash, s.media_id, o.id, o.title, o.audience_id, o.level, o.created_at
         from segments s join documents o on o.id = s.document_id
         join version_segments vs on vs.segment_id = s.id and vs.version_id = o.current_version_id
-        where s.norm_hash = any(${hashes})`
+        where s.norm_hash = any(${hashes}) and o.space_id is null`
     : [];
   for (const s of rest) {
     const mine = passages.filter((p) => p.document_id === s.id);
@@ -160,6 +164,29 @@ export async function saidAlready(sources: Source[]): Promise<Weighed[]> {
     const [one] = [...(holders[0] ?? [])].filter((id) => holders.every((h) => h.has(id)));
     const title = one ? elsewhere.find((o) => o.id === one)?.title : undefined;
     if (title) out.push({ id: s.id, title: s.title, reason: prompts.drive.weed.said(title) });
+  }
+  return out;
+}
+
+/** Of these waiting sources, those that are the agents' own writing come back, which all their readers may read here. */
+export async function writtenHere(sources: Source[]): Promise<Weighed[]> {
+  if (sources.length === 0) return [];
+  const classes = await loadViewerClasses();
+  const texts = await sql<{ id: string; picture: boolean; text: string }[]>`
+    select d.id, v.format = 'image' as picture, string_agg(s.text, E'\n' order by vs.ordinal) as text
+    from documents d join document_versions v on v.id = d.current_version_id
+    join version_segments vs on vs.version_id = v.id join segments s on s.id = vs.segment_id
+    where d.id = any(${sources.map((s) => s.id)}) group by d.id, v.format`;
+  const out: Weighed[] = [];
+  for (const s of sources) {
+    const read = texts.find((t) => t.id === s.id);
+    if (!read) continue;
+    const readers = classes.filter((c) => reads(c, s));
+    const [first] =
+      (await ownWriting({ ...read, before: s.created_at }, (w) =>
+        readers.every((c) => c.clearance >= w.level && w.required_audiences.every((a) => c.audiences.includes(a))),
+      )) ?? [];
+    if (first) out.push({ id: s.id, title: s.title, reason: prompts.drive.weed.written(first.title) });
   }
   return out;
 }
@@ -265,10 +292,12 @@ export async function weed(
   const sources = await sql<Source[]>`
     select d.id, d.title, d.audience_id, d.level, d.created_at from documents d
     where d.id = any(${waiting}) and d.collection_id = ${collectionId} and d.filed_by = 'none' and d.current_version_id is not null
+      and d.space_id is null
       and not exists (select 1 from document_versions v where v.document_id = d.id and (v.placed_by is not null or v.intake ? 'restored_from'))
     order by d.created_at, d.id`;
   if (sources.length === 0) return [];
-  const said = await saidAlready(sources);
+  const copies = await saidAlready(sources);
+  const said = [...copies, ...(await writtenHere(sources.filter((s) => !copies.some((x) => x.id === s.id))))];
   let nothing: Weighed[] = [];
   try {
     nothing = await nothingToLookUp(

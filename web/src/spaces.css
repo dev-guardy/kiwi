@@ -1,0 +1,421 @@
+/* Spaces (pages/Spaces.tsx, pages/SpaceHome.tsx): laid out as the wiki's front is (social.css, .wiki-home), its list
+   of files in one tile and what was written from them down the side. Only what is a space's own is here. */
+
+/* ── a person's spaces ── */
+.spaces-body {
+  margin-top: var(--sp-12);
+}
+.space-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4) var(--sp-16);
+  padding: var(--sp-8);
+}
+.space-row:not(.removed):hover {
+  background: var(--bg-soft);
+}
+.space-row-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.space-row :is(h2, b) {
+  margin: 0;
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+}
+.space-row h2 a {
+  color: var(--text);
+}
+/* The name's link covers the row. */
+.space-row h2 a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.space-row h2 a:hover {
+  text-decoration: none;
+}
+.space-row-about {
+  overflow: hidden;
+  margin: var(--sp-2) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-row-fresh {
+  color: var(--accent);
+  font-weight: 500;
+}
+.space-row-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-8);
+  margin: 0;
+  padding: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+.space-row-facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.space-row-acts {
+  display: flex;
+  gap: var(--sp-3);
+}
+.space-error {
+  margin: var(--sp-6) var(--sp-8);
+}
+/* Who else reads a space: said where files are put in one, in the grey of a note. */
+.spaces-note {
+  margin: var(--sp-8) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.space-as-admin {
+  margin-top: var(--sp-4);
+}
+
+/* ── a space's first page ── */
+.space-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+.space-ask {
+  max-width: 40rem;
+  margin-top: var(--sp-12);
+}
+.space-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  min-height: var(--h-2);
+  margin-top: var(--sp-8);
+  font-size: var(--fs-small);
+}
+.space-standing-words {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.space-standing .meta {
+  color: var(--text-2);
+}
+.space-standing-words.ready {
+  color: var(--ok);
+}
+.space-standing .drive-meter {
+  width: 10rem;
+}
+.space-home .wiki-body {
+  margin-top: var(--sp-6);
+}
+.space-first {
+  margin-top: var(--sp-12);
+}
+.space-first-about {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.space-first-formats {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.space-written-none {
+  margin: 0;
+  padding: 0 var(--sp-5);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* ── its files ── */
+.space-files-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.space-find {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-3);
+}
+.space-find:focus-within {
+  border-color: var(--accent);
+}
+.space-find input {
+  width: 11rem;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.space-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
+}
+.space-file:hover {
+  background: var(--bg-soft);
+}
+.space-file > .glyph-file {
+  flex: none;
+}
+.space-file-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.space-file h3 {
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-file h3 a {
+  color: var(--text);
+}
+.space-file:is([data-state="waiting"], [data-state="reading"]) h3 {
+  color: var(--text-2);
+}
+.space-file-facts {
+  display: flex;
+  gap: 0 var(--sp-6);
+  margin: var(--sp-1) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.space-file-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.space-file-why {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.space-file-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-small);
+}
+.space-file-page {
+  color: var(--text-2);
+}
+.space-file-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-3);
+}
+.space-file[data-state="ready"] .space-file-state svg {
+  color: var(--ok);
+}
+.space-file[data-state="partly"] .space-file-state {
+  color: var(--warn);
+}
+.space-file[data-state="failed"] .space-file-state {
+  color: var(--del);
+}
+.space-files-more {
+  padding: var(--sp-6) var(--sp-8);
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.space-trash-open {
+  margin-top: var(--sp-6);
+}
+
+/* ── who it is shared with ── */
+.space-members .sheet-body {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+}
+.space-members select {
+  flex: none;
+  height: var(--h-2);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.member-rows select {
+  border-color: transparent;
+  background: none;
+  text-align: right;
+}
+.member-rows select:is(:hover, :focus-visible) {
+  border-color: var(--line-strong);
+}
+.member-ask {
+  display: grid;
+  gap: var(--sp-3);
+}
+.member-ask > label {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.member-ask-line {
+  display: flex;
+  gap: var(--sp-4);
+}
+.member-find {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+  height: var(--h-2);
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text-3);
+}
+.member-find:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-soft);
+}
+.member-find input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+.member-found,
+.member-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.member-found {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.member-found > li.meta {
+  padding: var(--sp-6);
+}
+.member-found button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  width: 100%;
+  padding: var(--sp-4) var(--sp-6);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.member-found button:hover,
+.member-found button:focus-visible {
+  background: var(--bg-soft);
+}
+.member-rows > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4) 0;
+}
+.member-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+.member-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.member-name {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: var(--lh-snug);
+}
+.member-name b {
+  overflow: hidden;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-name .meta {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+.member-role {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 720px) {
+  .space-file {
+    flex-wrap: wrap;
+    gap: var(--sp-3) var(--sp-6);
+  }
+  .space-file-main {
+    flex-basis: calc(100% - 3rem);
+  }
+  .space-file-side {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    padding-left: var(--sp-16);
+  }
+  .space-file-side > .btn.icon-only {
+    margin-left: auto;
+  }
+}

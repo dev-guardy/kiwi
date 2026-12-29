@@ -9,6 +9,7 @@ import { type Claim, claimKey, plain } from '../compile/change.ts';
 import { locate as wordsIn } from '../compile/claims.ts';
 import { citedIds, MARK, sentencesOf, setMark } from '../compile/markup.ts';
 import { exempt, isTableRow, isTableRule } from '../compile/write/lines.ts';
+import { type Place, placeOf } from '../compile/write/place.ts';
 import { isDetailLine } from '../content/index.ts';
 
 export interface Located {
@@ -91,13 +92,42 @@ const LIST_MARKER = /^(?:[-*+]|\d{1,2}[.)])\s+/;
  */
 const MARKED_TAIL = new RegExp(`^\\s*(${MARK.source})((?:\\s*\\[@[a-z0-9_]+\\])*)\\s*$`);
 
+/** What a Korean sentence is about, where it opens with that: "항만본부는", "등대 관리 지침은", not "올해에는" nor "본부의 등대는". */
+const OPENS_WITH = /^((?:[^\s,]+ ){0,4}[^\s,]*[\p{L}\p{N})\]」])(은|는) /u;
+const NO_SUBJECT = /(?:에|에서|에게|으로|로|까지|부터|면|때|서|고|지만|다)$/;
+const JOINED_WORD = /(?:의|을|를|에|과|와|은|는|이|가|한|된|할|며|고)$/;
+/** A word that is, or may be, what a sentence is about ("등대가", "본부는"); also "있는", so that a sentence is left as it is where it is not plain. */
+const HAS_SUBJECT = /(?:^|\s)\S*[\p{L}\p{N})\]」](?:은|는|이|가|께서|도)(?=[\s,]|$)/u;
+/** A sentence that turns on the one before it is not made to open with that one's subject. */
+const TURNS = /^(?:다만|그러나|하지만|반면|이에|이때|이 경우|따라서|그러므로|이는|이를)/;
+const NAME_IS = /^((?:The )?\p{Lu}[\p{L}\p{N}.&'’-]*(?: \p{Lu}[\p{L}\p{N}.&'’-]*){0,5}) \p{Ll}/u;
+
+/**
+ * A sentence as it stands once the one before it, which opened the line, is taken out. What the two are about was often
+ * said in the first alone: "… 반도체 기업이다. DRAM을 만든다." was left with "DRAM을 만든다.", and "It keeps the lamps."
+ * with nobody it could mean. It is given that subject where it plainly has none of its own. Pure.
+ */
+export function withSubject(sentence: string, gone: string): string {
+  const said = plain(gone);
+  const topic = OPENS_WITH.exec(said);
+  if (topic) {
+    const words = topic[1]!.split(' ');
+    if (NO_SUBJECT.test(topic[1]!) || words.slice(0, -1).some((w) => JOINED_WORD.test(w))) return sentence;
+    if (HAS_SUBJECT.test(plain(sentence)) || TURNS.test(sentence)) return sentence;
+    return `${topic[1]}${topic[2]} ${sentence}`;
+  }
+  const name = NAME_IS.exec(said)?.[1];
+  return name ? sentence.replace(/^(?:It|They|He|She)(?= )/, name).replace(/^Its(?= )/, `${name}'s`) : sentence;
+}
+
 /**
  * The text with one claim's sentence replaced, or taken out (`by` null). A line left with nothing
  * but its list marker goes too. Null when the claim is not in the text.
  *
  * The line keeps its shape: its indentation and list marker, and its amendment mark while the line
  * stands. The citations of the sentence go with it, also those written after the mark; the new
- * sentence brings its own. A table row goes whole, and only another row takes its place.
+ * sentence brings its own. A sentence before it that cites nothing rested on those citations too
+ * (compile/change.ts, sentencesOf), and keeps them. A table row goes whole, and only another row takes its place.
  */
 export function replaceClaim(
   text: Text,
@@ -113,7 +143,17 @@ export function replaceClaim(
     const after = line.slice(k + at.raw.length);
     const tail = MARKED_TAIL.exec(after);
     const indent = /^\s*/.exec(line)![0];
-    const words = `${line.slice(0, k)}${marker}${by ?? ''}${tail ? '' : after}`
+    const before = line.slice(0, k);
+    const leaning = sentences(before.replace(LIST_MARKER, '')).at(-1);
+    const its = citedIds(at.raw).length ? citedIds(at.raw) : citedIds(tail?.[2] ?? '');
+    const brought = citedIds(by ?? '');
+    const kept =
+      leaning && citedIds(leaning).length === 0 && !its.every((id) => brought.includes(id))
+        ? before.replace(/\s*$/, (space) => `${its.map((id) => `[@${id}]`).join('')}${space}`)
+        : before;
+    const rest = tail ? '' : after;
+    const alone = by === null && !leaning && rest.trim() ? withSubject(rest.trimStart(), at.raw) : rest;
+    const words = `${kept}${marker}${by ?? ''}${alone}`
       .slice(indent.length)
       .replace(/[ \t]{2,}/g, ' ')
       .replace(/\s+$/, '');
@@ -139,4 +179,10 @@ export function wordForWord(line: string, passages: ReadonlyMap<string, string>)
   const said = plain(line);
   if (isTableRow(line) || /…|\.{3}/.test(said)) return false;
   return citedIds(line).some((id) => passages.has(id) && wordsIn(said, passages.get(id)!)?.length === 1);
+}
+
+/** Where on the page a claim of its body stands (compile/write/place.ts); null for one of the lead. */
+export function placeIn(text: Text, claim: Pick<Claim, 'key'>): Place | null {
+  const at = locate(text, claim.key);
+  return at?.where === 'body' ? placeOf(text.body.split('\n'), at.line) : null;
 }

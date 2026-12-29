@@ -158,9 +158,7 @@ export function Tray({
                 <span className="drive-tray-name" title={i.path}>
                   {i.path}
                 </span>
-                <span className="drive-tray-state">
-                  {i.status === 'failed' && i.error ? <span title={i.error}>{label(i)}</span> : label(i)}
-                </span>
+                <span className="drive-tray-state">{label(i)}</span>
                 {i.status === 'sending' && (
                   <span
                     className="drive-meter"
@@ -182,6 +180,9 @@ export function Tray({
                       {t('drive.tray.retry')}
                     </button>
                   )
+                )}
+                {i.status === 'failed' && (i.error || i.errorKey) && (
+                  <span className="drive-tray-why">{i.error ?? t(i.errorKey!, i.errorVars)}</span>
                 )}
               </li>
             ))}

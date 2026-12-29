@@ -62,6 +62,8 @@ export interface Gap {
   lines: string[];
   /** Share of the segment's text that the article reflects. */
   covered: number;
+  /** It stands for a page of its own (PAGE_GROUP): owed a sentence or two of what it sets out, not all of it. */
+  brief?: true;
 }
 
 /** What a passage read again costs beside one read for the first time, at the most, where the server keeps it. */

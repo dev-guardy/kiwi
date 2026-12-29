@@ -47,7 +47,7 @@ export async function principalsOf(readers: string[]): Promise<string[]> {
 export async function collectionNamed(name: string, readers?: string[]): Promise<{ id: string; created: boolean }> {
   const wanted = readers ? await principalsOf(readers) : undefined;
   const [have] = await sql<{ id: string; principals: string[] }[]>`
-    select c.id, a.principals from collections c join audiences a on a.id = c.audience_id where lower(c.name) = lower(${name})`;
+    select c.id, a.principals from collections c join audiences a on a.id = c.audience_id where c.kind = 'shared' and lower(c.name) = lower(${name})`;
   if (have) {
     if (wanted && wanted.join('\n') !== [...new Set(have.principals)].sort().join('\n'))
       throw new Error(`the collection "${name}" exists with other readers; change them in Admin → Collections`);

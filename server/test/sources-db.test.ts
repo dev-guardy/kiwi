@@ -120,28 +120,28 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 // ───────────────────────── the documents ─────────────────────────
 
-const RULE = '시험부대 보안점검 내규';
+const RULE = '시험지부 보안점검 내규';
 const articles = (changed = '') => [
-  '제1조(목적) 이 내규는 시험부대의 정기 보안점검 절차와 보안점검관의 임무를 정함을 목적으로 한다.',
-  '제2조(보안점검관의 지정) 부대장은 매년 1월 15일까지 보안점검관 2명을 지정하여야 한다.',
+  '제1조(목적) 이 내규는 시험지부의 정기 보안점검 절차와 보안점검관의 임무를 정함을 목적으로 한다.',
+  '제2조(보안점검관의 지정) 지부장은 매년 1월 15일까지 보안점검관 2명을 지정하여야 한다.',
   `제3조(점검 주기) 보안점검관은 분기마다 1회 사무실 보안점검을 실시한다.${changed}`,
-  '제4조(결과 보고) 보안점검관은 점검이 끝난 날부터 7일 이내에 결과를 부대장에게 보고한다.',
+  '제4조(결과 보고) 보안점검관은 점검이 끝난 날부터 7일 이내에 결과를 지부장에게 보고한다.',
   '제5조(기록의 보존) 점검 결과 기록은 3년간 보존한다.',
 ];
-const EDITION_1 = [RULE, '', '제정 2026. 3. 2. 시험부대 내규 제1호', '', ...articles()].join('\n');
+const EDITION_1 = [RULE, '', '제정 2026. 3. 2. 시험지부 내규 제1호', '', ...articles()].join('\n');
 const EDITION_2 = [
   RULE,
   '',
-  '제정 2026. 3. 2. 시험부대 내규 제1호',
-  '개정 2026. 9. 1. 시험부대 내규 제2호',
+  '제정 2026. 3. 2. 시험지부 내규 제1호',
+  '개정 2026. 9. 1. 시험지부 내규 제2호',
   '',
-  ...articles(' 다만, 부대장은 필요하면 수시로 점검하게 할 수 있다.'),
+  ...articles(' 다만, 지부장은 필요하면 수시로 점검하게 할 수 있다.'),
 ].join('\n');
 // Amended again, without a title block naming its predecessor: the same title and most of the text.
 const EDITION_3 = [
   RULE,
   '',
-  ...articles(' 다만, 부대장은 필요하면 수시로 점검하게 할 수 있다.').slice(0, 4),
+  ...articles(' 다만, 지부장은 필요하면 수시로 점검하게 할 수 있다.').slice(0, 4),
   '제5조(기록의 보존) 점검 결과 기록은 5년간 보존한다.',
 ].join('\n');
 
@@ -298,7 +298,7 @@ describe.skipIf(!db)('files becoming sources', () => {
       return ((await link.linkTask({ versionId: r.versionId })) as { documentId: string }).documentId;
     };
     // Another unit's regulation: articles the sources above share would be text many sources carry, told nothing by.
-    const anotherUnit = (text: string) => text.replaceAll('시험부대', '훈련부대').replaceAll('보안점검', '장비점검');
+    const anotherUnit = (text: string) => text.replaceAll('시험지부', '훈련지부').replaceAll('보안점검', '장비점검');
     const theirs = await takeAs('rule-1.txt', anotherUnit(EDITION_1), 'usr_editor');
     const [before] = await sql`select current_version_id, title from documents where id = ${theirs}`;
     // The amended edition, handed in by a member: a source of its own, the editor's saying what it said.
@@ -310,6 +310,88 @@ describe.skipIf(!db)('files becoming sources', () => {
     expect(await takeAs('rule-3.txt', anotherUnit(EDITION_3), 'usr_member', true)).toBe(handed);
     expect((await editions(handed)).length).toBe(2);
     expect((await editions(theirs)).length).toBe(1);
+  });
+
+  it('takes one edition out by itself, and the source says what the one before it says', async () => {
+    const { restoreSource, trashFile } = await import('../src/drive/trash.ts');
+    const col = 'col_editions';
+    await sql`insert into collections (id, name, audience_id, level) values (${col}, '판 모음', 'aud_all', 0)`;
+    const unit = (text: string) => text.replaceAll('시험지부', '연수지부').replaceAll('보안점검', '설비점검');
+    const first = await take(col, 'rule-1.txt', unit(EDITION_1));
+    const second = await take(col, 'rule-2.txt', unit(EDITION_2));
+    const latest = await take(col, 'rule-3.txt', unit(EDITION_3));
+    expect(new Set([first.documentId, second.documentId, latest.documentId]).size).toBe(1);
+    const source = first.documentId;
+    const current = async () => (await sql`select current_version_id as id from documents where id = ${source}`)[0]?.id;
+    const files = () => sql`select filename from document_versions where collection_id = ${col} order by filename`;
+    expect(await current()).toBe(latest.versionId);
+
+    // The latest goes; the source stays, its other editions with it, and is written up again from the one now latest.
+    await sql`delete from tasks`;
+    const gone = await trashFile(latest.versionId, 'usr_editor');
+    expect(await current()).toBe(second.versionId);
+    expect((await editions(source)).map((e) => e.version_seq)).toEqual([1, 2]);
+    expect(await sql`select filename from trashed_files where trash_id = ${gone!.id}`).toEqual([
+      { filename: 'rule-3.txt' },
+    ]);
+    expect(await sql`select distinct key from tasks where kind = 'plan' and status = 'queued'`).toEqual([
+      { key: source },
+    ]);
+    expect(await sql`select id from events where title like '연수지부%' and data->>'moved_from' = ${source}`).toEqual(
+      [],
+    );
+
+    // Out of the trash it is handed in again, and is the latest edition of its source as before.
+    await restoreSource(gone!.id, 'usr_editor');
+    const [back] = await sql<
+      { id: string }[]
+    >`select id from document_versions where collection_id = ${col} and filename = 'rule-3.txt'`;
+    expect((await again(back!.id)).documentId).toBe(source);
+    expect(await current()).toBe(back!.id);
+
+    // An earlier one goes without changing what the source says; the only one left takes the source with it.
+    await trashFile(first.versionId, 'usr_editor');
+    expect(await current()).toBe(back!.id);
+    await trashFile(back!.id, 'usr_editor');
+    expect(await files()).toEqual([{ filename: 'rule-2.txt' }]);
+    await trashFile(second.versionId, 'usr_editor');
+    expect(await sql`select 1 from documents where id = ${source}`).toEqual([]);
+  });
+
+  it('takes out one of two formats of the same text, and the other goes on', async () => {
+    const { trashFile } = await import('../src/drive/trash.ts');
+    const col = 'col_formats';
+    await sql`insert into collections (id, name, audience_id, level) values (${col}, '형식 모음', 'aud_all', 0)`;
+    const text = EDITION_1.replaceAll('시험지부', '정비지부').replaceAll('보안점검', '차량점검');
+    const page = `<html><body>${text
+      .split('\n')
+      .map((l) => `<p>${l}</p>`)
+      .join('')}</body></html>`;
+    const plain = await take(col, 'rule.txt', text);
+    const web = await take(col, 'rule.html', page);
+    expect(web.documentId).toBe(plain.documentId);
+    expect(await sql`select status from document_versions where id = ${web.versionId}`).toEqual([
+      { status: 'alternate' },
+    ]);
+    // The edition itself goes: the other format of it is read again, and is the edition.
+    await sql`delete from tasks`;
+    await trashFile(plain.versionId, 'usr_editor');
+    expect(await sql`select key from tasks where kind = 'parse'`).toEqual([{ key: web.versionId }]);
+    expect((await again(web.versionId)).documentId).toBe(plain.documentId);
+    expect(await sql`select current_version_id from documents where id = ${plain.documentId}`).toEqual([
+      { current_version_id: web.versionId },
+    ]);
+    // And the other way round: a format of it goes, and nothing else changes.
+    const again2 = await take(col, 'rule-again.txt', `${text}\n`);
+    expect(again2.documentId).toBe(plain.documentId);
+    expect(await sql`select status from document_versions where id = ${again2.versionId}`).toEqual([
+      { status: 'alternate' },
+    ]);
+    const kept = await trashFile(again2.versionId, 'usr_editor');
+    expect(await sql`select filename from trashed_files where trash_id = ${kept!.id}`).toEqual([
+      { filename: 'rule-again.txt' },
+    ]);
+    expect((await editions(plain.documentId)).map((e) => e.id)).toEqual([web.versionId]);
   });
 
   let reportA: string;
@@ -462,7 +544,7 @@ describe.skipIf(!db)('files becoming sources', () => {
   });
 
   it('takes an edition out of its source for good when a person says it is not one', async () => {
-    const split = await placement.splitEdition(third, 'usr_editor', { note: '다른 부대의 내규' });
+    const split = await placement.splitEdition(third, 'usr_editor', { note: '다른 지부의 내규' });
     expect(split.from).toBe(rule);
     expect((await editions(rule)).map((e) => e.version_seq)).toEqual([1, 2]);
     expect(await relations.relationBetween(split.documentId, rule)).toMatchObject({

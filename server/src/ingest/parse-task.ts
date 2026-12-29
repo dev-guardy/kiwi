@@ -10,7 +10,7 @@ import { getFile } from '../storage.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { errorMessage } from '../util/log.ts';
-import { chooseIssuer, chooseTitle, coverOf, coverPassages, titleRecord } from './cover.ts';
+import { chooseIssuer, chooseTitle, coverOf, coverPassages, partNames, titleRecord } from './cover.ts';
 import { readFigures } from './figures.ts';
 import { spellingInUse } from './identity.ts';
 import { storePageLabels, storeQuality } from './passage-quality.ts';
@@ -33,7 +33,7 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
     const read = await parseIsolated(new Uint8Array(data), v.format);
     // Pictures are stored and looked at before the text is cut up: a scanned page becomes its text here.
     const seen = await readFigures(read, {
-      title: read.titleHint ?? v.filename.replace(/\.[^.]+$/, ''),
+      title: read.titleHint ?? read.printedTitle ?? v.filename.replace(/\.[^.]+$/, ''),
       taskId: task.id,
     });
     const parsed = { ...read, lines: seen.lines, warnings: [...read.warnings, ...seen.warnings] };
@@ -53,15 +53,20 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
     // What the edition is, read by the model from its cover, its outline and passages across it (profile.ts).
     // The parser's title guesses go to the model as hints. A slide's place ("슬라이드 1") is no guess at all.
     const cover = coverOf(parsed.lines);
-    const hints = [...new Set([read.titleHint, header.title].filter((t): t is string => !!t && !isSlidePlace(t)))];
+    const hints = [
+      ...new Set([read.printedTitle, read.titleHint, header.title].filter((t): t is string => !!t && !isSlidePlace(t))),
+    ];
+    // A register's entries say nothing of what the file is: the profile is read from the rest.
+    const told = seg.segments.filter((s) => s.kind !== 'rows');
     const reading = await readProfile({
       versionId,
       filename: v.filename,
       format: read.format,
       pages: parsed.pageCount ?? null,
-      segments: seg.segments,
+      segments: told,
       cover,
       hints,
+      header,
       taskId: task.id,
     });
     const profile = reading?.profile;
@@ -85,7 +90,7 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       // The issuer's series banners, by how often each line is printed on its other covers (series-banners.ts).
       recurrence: await recurrence({ versionId, issuer: header.issuer, cover }),
       hints,
-      parts: parsed.lines.filter((l) => l.part).map((l) => l.text),
+      parts: partNames(parsed.lines),
       filename: v.filename,
     });
     header.title = titled.title;

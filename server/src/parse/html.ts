@@ -15,10 +15,11 @@
 
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { raised } from '../util/raised.ts';
 import { CellStandIns } from './cell-pictures.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
-import { expandCells, oneThingEach, rowLine, type TableCell } from './table.ts';
+import { oneThingEach, rowLine, rowLines, type TableCell, tableRows } from './table.ts';
 import { type Line, type ParsedFile, type ParseStats, UnsupportedFormat } from './types.ts';
 
 export interface HtmlNode {
@@ -378,7 +379,13 @@ export function parseHtmlTree(html: string): { root: HtmlNode; skipped: number }
       else if (name)
         closeOpen(
           [name],
-          name === 'p' || name === 'li' || name === 'td' || name === 'th' || name === 'tr' ? ['table'] : [],
+          // The end of an item ends none of the list this one stands in: written once too often after a list within an
+          // item, it closed the list around it, and the paragraphs after the third had no numbers.
+          name === 'li'
+            ? ['ul', 'ol', 'menu', 'table']
+            : name === 'p' || name === 'td' || name === 'th' || name === 'tr'
+              ? ['table']
+              : [],
         );
       continue;
     }
@@ -422,13 +429,15 @@ export function parseHtmlTree(html: string): { root: HtmlNode; skipped: number }
     top().children.push(el);
     const self = body.endsWith('/');
     if (RAW.has(name) && !self) {
-      const close = new RegExp(`</${name}\\s*>`, 'gi');
+      // As browsers end it: whatever else stands in the end tag ("</script language>") is passed over.
+      const close = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
       close.lastIndex = i;
       const c = close.exec(html);
-      const end = c ? c.index : n;
+      const past = c ? html.indexOf('>', c.index) + 1 : 0;
+      const end = c && past ? c.index : n;
       // Only the title's text is wanted of these; the others are dropped when the tree is read.
       if (name === 'title' || name === 'textarea') el.children.push(decodeHtmlEntities(html.slice(i, end)));
-      i = c ? c.index + c[0].length : n;
+      i = past || n;
       continue;
     }
     if (!VOID.has(name) && !self && stack.length < MAX_DEPTH) stack.push(el);
@@ -436,24 +445,71 @@ export function parseHtmlTree(html: string): { root: HtmlNode; skipped: number }
   return { root, skipped };
 }
 
-const textOfNode = (node: HtmlNode | string): string =>
-  typeof node === 'string'
-    ? node
-    : SKIP.has(node.name)
-      ? ' '
-      : node.children
-          .map(textOfNode)
-          .join(
-            node.name === 'br' || BLOCK.has(node.name) || /^h[1-6]$/.test(node.name) || node.name === 'li' ? ' ' : '',
-          ) + (BLOCK.has(node.name) || node.name === 'br' ? ' ' : '');
+/** A list being read: whether it is numbered, the number of its next item, and what it is numbered with. */
+interface Counted {
+  ordered: boolean;
+  n: number;
+  /** As the page says: "a", "A", "i", "I", or figures. */
+  type?: string;
+}
+const ROMAN: Array<[number, string]> = [
+  [100, 'c'],
+  [90, 'xc'],
+  [50, 'l'],
+  [40, 'xl'],
+  [10, 'x'],
+  [9, 'ix'],
+  [5, 'v'],
+  [4, 'iv'],
+  [1, 'i'],
+];
+/** The number of an item as its list writes it: "point (h)" of a rule is found by its letter, not as the eighth. */
+export function countedAs(n: number, type = '1'): string {
+  let said = '';
+  if (/^a$/i.test(type))
+    for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) said = String.fromCharCode(97 + ((k - 1) % 26)) + said;
+  else if (/^i$/i.test(type) && n < 400) {
+    let left = n;
+    for (const [value, letters] of ROMAN) for (; left >= value; left -= value) said += letters;
+  }
+  if (!said) return String(n);
+  return type === type.toUpperCase() ? said.toUpperCase() : said;
+}
+
+/** What is set high, in a line of text: figures as they are printed, and a lone letter, which marks a note, apart from the word it follows ("doses e"). */
+const setHigh = (text: string): string => (/^\s*[a-z]\s*$/i.test(text) ? ` ${text.trim()}` : raised(text));
+/** Whether a page sets this high: by its element, or by the class or style it gives any other. */
+const isHigh = (node: HtmlNode): boolean =>
+  node.name === 'sup' ||
+  (node.name === 'span' &&
+    (/(?:^|\s)sup(?:erscript)?(?:\s|$)/i.test(node.attrs.class ?? '') ||
+      /vertical-align\s*:\s*super/i.test(node.attrs.style ?? '')));
+/** The words under a node; `line` stands where the page begins a new one. */
+const textOfNode = (node: HtmlNode | string, line = ' '): string => {
+  if (typeof node === 'string') return line === ' ' ? node : node.replace(/\n/g, ' ');
+  if (SKIP.has(node.name)) return ' ';
+  const inside = node.children.map((c) => textOfNode(c, line));
+  if (isHigh(node)) return setHigh(inside.join(''));
+  const breaks = BLOCK.has(node.name) || node.name === 'br' || /^h[1-6]$/.test(node.name) || node.name === 'li';
+  return `${breaks ? line : ''}${inside.join('')}${breaks ? line : ''}`;
+};
+/** The lines of a cell, its own pictures at the head of the first. */
+const parasOf = ([...pictures]: string[], lines: string[]): string[] =>
+  pictures.length ? [[...pictures, ...lines.slice(0, 1)].join(' '), ...lines.slice(1)] : lines;
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-function* elementsOf(node: HtmlNode): Generator<HtmlNode> {
-  for (const c of node.children) {
-    if (typeof c === 'string') continue;
-    yield c;
-    yield* elementsOf(c);
+/** The elements under one, in the order they are written. Pages are nested thousands deep, and no call waits on another. */
+function elementsOf(node: HtmlNode): HtmlNode[] {
+  const out: HtmlNode[] = [];
+  const next = [node];
+  for (let n = next.pop(); n; n = next.pop()) {
+    if (n !== node) out.push(n);
+    for (let i = n.children.length - 1; i >= 0; i--) {
+      const c = n.children[i]!;
+      if (typeof c !== 'string') next.push(c);
+    }
   }
+  return out;
 }
 
 const hidden = (el: HtmlNode) =>
@@ -470,6 +526,8 @@ const chrome = (el: HtmlNode) =>
 export interface HtmlOptions {
   /** The bytes of a picture that is part of the same file (a mail's inline image, a book's image), by its address. */
   resolve?: (src: string) => Uint8Array | undefined;
+  /** What follows the number of an item of an ordered list. */
+  ordinal?: '.' | ')';
 }
 
 export interface HtmlResult {
@@ -487,7 +545,7 @@ const GENERIC_ALT = /^(?:그림|사진|이미지|picture|image|img|photo|logo|ic
 /** The lines of an HTML document. */
 export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new FigureSink()): Promise<HtmlResult> {
   const { root, skipped } = parseHtmlTree(html);
-  const all = [...elementsOf(root)];
+  const all = elementsOf(root);
   const title = collapse(all.find((e) => e.name === 'title')?.children.join('') ?? '');
   const body = all.find((e) => e.name === 'body') ?? root;
   const main = all.find((e) => e.name === 'main' || e.attrs.role === 'main');
@@ -499,10 +557,18 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
   const pictures: Array<{ data: Uint8Array; caption?: string }> = [];
   let linked = 0;
   let buf = '';
+  /** How many lists the item now opening lies in, until its first line is out; and those open. */
+  let item = 0;
+  let lists = 0;
+  /** Its number or its dash, until it has words to stand before: they may be in a paragraph of their own ("<li><p>"). */
+  let mark = '';
   const flush = () => {
     const t = collapse(buf);
     buf = '';
-    if (t && !/^(?:-|\d+\))$/.test(t)) lines.push({ text: t });
+    if (!t || /^(?:-|\d+[.)])$/.test(t)) return;
+    lines.push({ text: mark + t, ...(item ? { nested: item - 1 } : {}) });
+    item = 0;
+    mark = '';
   };
   /** A picture's bytes, when they are in the file; one that lives elsewhere is counted and not fetched. */
   const bytesOf = (el: HtmlNode): Uint8Array | undefined => {
@@ -527,7 +593,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
     lines.push({ text: `\u0000figure:${pictures.length - 1}` });
   };
 
-  const table = (el: HtmlNode, walk: (n: HtmlNode, pre: boolean, list?: { ordered: boolean; n: number }) => void) => {
+  const table = (el: HtmlNode, walk: (n: HtmlNode, pre: boolean, list?: Counted) => void) => {
     const rows: HtmlNode[] = [];
     let caption: string | undefined;
     const collect = (n: HtmlNode) => {
@@ -545,11 +611,11 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
       );
     const width = Math.max(0, ...rows.map((tr) => cellsOf(tr).length));
     const nested = rows.some((tr) =>
-      cellsOf(tr).some((td) => [...elementsOf(td)].some((x) => x.name === 'table' || /^h[1-6]$/.test(x.name))),
+      cellsOf(tr).some((td) => elementsOf(td).some((x) => x.name === 'table' || /^h[1-6]$/.test(x.name))),
     );
     // What a cell holds, for telling a box drawn round text from a table: its words, else a picture of its own.
     const holds = (td: HtmlNode, i: number) =>
-      collapse(textOfNode(td)) || ([...elementsOf(td)].some((x) => x.name === 'img' && !hidden(x)) ? `\u0000${i}` : '');
+      collapse(textOfNode(td)) || (elementsOf(td).some((x) => x.name === 'img' && !hidden(x)) ? `\u0000${i}` : '');
     // A table used to lay out a page, with one column, or with nothing side by side in it, is read as the blocks in its cells.
     if (
       nested ||
@@ -571,7 +637,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
       return cellsOf(tr).map((td) => {
         // In a row with words, a cell's pictures stand in it, before its words.
         const own = worded
-          ? [...elementsOf(td)].flatMap((x) => {
+          ? elementsOf(td).flatMap((x) => {
               if (x.name !== 'img' || hidden(x)) return [];
               const data = bytesOf(x);
               inCells.add(x);
@@ -579,20 +645,20 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
             })
           : [];
         return {
-          paras: [[...own, collapse(textOfNode(td))].filter(Boolean).join(' ')],
+          paras: parasOf(own, textOfNode(td, '\n').split('\n').map(collapse).filter(Boolean)),
           rowSpan: Math.max(1, Math.min(Number(td.attrs.rowspan) || 1, rows.length - r)),
           colSpan: Math.max(1, Math.min(Number(td.attrs.colspan) || 1, 50)),
         };
       });
     });
-    for (const row of expandCells(grid)) if (row.some(Boolean)) lines.push({ text: rowLine(row), table: true });
+    lines.push(...rowLines(tableRows(grid).map(rowLine)));
     // Pictures in rows of nothing else follow the table, as figures.
     for (const tr of rows)
       for (const td of cellsOf(tr))
         for (const x of elementsOf(td)) if (x.name === 'img' && !hidden(x) && !inCells.has(x)) picture(x);
   };
 
-  const walk = (node: HtmlNode, pre: boolean, list?: { ordered: boolean; n: number }): void => {
+  const walk = (node: HtmlNode, pre: boolean, list?: Counted): void => {
     for (const c of node.children) {
       if (typeof c === 'string') {
         if (pre) {
@@ -614,7 +680,12 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
         flush();
         const t = collapse(textOfNode(c));
         if (t) lines.push({ text: t, heading: Number(h[1]) });
+        mark = '';
         for (const x of elementsOf(c)) if (x.name === 'img') picture(x);
+        continue;
+      }
+      if (isHigh(c) && !elementsOf(c).some((x) => x.name === 'img')) {
+        buf += setHigh(textOfNode(c));
         continue;
       }
       switch (c.name) {
@@ -632,6 +703,7 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
           break;
         case 'pre':
           flush();
+          mark = '';
           walk(c, true);
           flush();
           break;
@@ -639,14 +711,23 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
         case 'ol':
         case 'menu':
           flush();
-          walk(c, pre, { ordered: c.name === 'ol', n: Math.max(1, Number(c.attrs.start) || 1) });
+          lists++;
+          walk(c, pre, {
+            ordered: c.name === 'ol',
+            n: Math.max(1, Number(c.attrs.start) || 1),
+            ...(c.attrs.type ? { type: c.attrs.type.trim() } : {}),
+          });
           flush();
+          lists--;
           break;
         case 'li':
           flush();
-          buf = list ? (list.ordered ? `${list.n++}) ` : '- ') : '';
+          if (list?.ordered && /^\d+$/.test(c.attrs.value ?? '')) list.n = Number(c.attrs.value);
+          mark = list ? (list.ordered ? `${countedAs(list.n++, list.type)}${opts.ordinal ?? ')'} ` : '- ') : '';
+          item = lists;
           walk(c, pre);
           flush();
+          mark = '';
           break;
         default:
           if (BLOCK.has(c.name)) {
@@ -699,15 +780,21 @@ export function declaredCharset(data: Uint8Array): string | undefined {
   const start = Buffer.from(data.subarray(0, 65536)).toString('latin1');
   const end = start.search(/<\/head\s*>|<body[\s>]/i);
   const head = end >= 0 ? start.slice(0, end) : start;
-  return (
+  const label =
     /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head)?.[1] ??
-    /^<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/.exec(head)?.[1]
-  );
+    /^<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/.exec(head)?.[1];
+  // A declaration read a byte to a letter is not in UTF-16, whatever it says: a page Word wrote as "unicode", saved again.
+  return label && /^(?:utf-?16|unicode|ucs-?2|iso-10646-ucs-2|csunicode)/i.test(label) ? undefined : label;
 }
 
 export async function parseHtml(data: Uint8Array): Promise<ParsedFile> {
   if (looksBinary(data)) throw new UnsupportedFormat('notText', words.parse.notText);
   const r = await htmlLines(decodeText(data, declaredCharset(data)));
+  return { format: 'html', lines: r.lines, titleHint: r.titleHint, ...warningsOf(r) };
+}
+
+/** What is told of a page besides its lines: its pictures, and what of it was not read. */
+export function warningsOf(r: HtmlResult): Pick<ParsedFile, 'warnings' | 'media' | 'stats'> {
   const stats: ParseStats = {};
   const warnings: string[] = [];
   if (r.linked) {
@@ -716,5 +803,5 @@ export async function parseHtml(data: Uint8Array): Promise<ParsedFile> {
   }
   if (r.skipped) stats.bytesSkipped = r.skipped;
   warnings.push(...r.sink.warnings());
-  return { format: 'html', lines: r.lines, titleHint: r.titleHint, warnings, media: r.sink.media, stats };
+  return { warnings, media: r.sink.media, stats };
 }

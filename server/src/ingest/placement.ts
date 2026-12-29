@@ -18,9 +18,10 @@ import { sql, type Tx, withLock } from '../db.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { applyDisplay, followRename } from './identity.ts';
-import { followLink, type Linked, linkInside, linkTask } from './link-task.ts';
+import { followBehind, followLink, type Linked, linkInside, linkTask } from './link-task.ts';
 import type { RelationKind } from './relation-decide.ts';
 import { recordPersonRelation } from './relations.ts';
+import { retryExtraction } from './retry.ts';
 
 export class Refused extends Error {
   constructor(
@@ -68,6 +69,29 @@ export async function splitEdition(
     }),
   );
   return { documentId: r.documentId, from };
+}
+
+/**
+ * An edition out of its source, to go to the trash by itself (drive/trash.ts `trashFile`). Its source goes on with the
+ * others, the one before it in force again where it was the latest; nothing is read or written from the one taken out.
+ * Files kept as renditions of it (the same text in another format) stay behind and are read again: with it gone, one of
+ * them is the edition.
+ */
+export async function takeOutEdition(versionId: string, userId: string): Promise<string | undefined> {
+  const [v] = await sql<{ collection_id: string; document_id: string | null; status: string }[]>`
+    select collection_id, document_id, status from document_versions where id = ${versionId}`;
+  if (!v?.document_id || v.status !== 'linked') return undefined;
+  const from = v.document_id;
+  const taken = await withLock(`link:${v.collection_id}`, (tx) =>
+    linkInside(tx, versionId, { apart: true, by: userId }),
+  );
+  if (!taken) return undefined;
+  await followRename(taken.renamedBehind);
+  const renditions = await sql<{ id: string }[]>`
+    select id from document_versions where document_id = ${from} and meta->>'alternate_of' = ${versionId}`;
+  await retryExtraction(renditions.map((r) => r.id));
+  await followBehind(from, v.collection_id);
+  return taken.documentId;
 }
 
 export interface Merged {

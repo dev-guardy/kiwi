@@ -7,11 +7,16 @@
  * citation of the wrong passage is put right. What code can see without a model is held first: a line with no
  * citation that still carries a figure, a date or an article number is taken out, a link to a page the writer was not
  * given becomes plain words, a picture only stands where a picture passage was given, and a line of general knowledge
- * ("[일반]") may carry no figure of this organisation.
+ * ("[일반]") may carry no figure of this organisation. The rows of a table are such lines, each on its own; one that
+ * cites nothing is given the passage the table is brought in with, where that holds its cells. What the checks leave of
+ * a table or a list is no head without rows, and no "다음과 같다" with nothing next (compile/whole.ts).
  */
 
+import { mendTables } from '../compile/amend.ts';
+import { rowSupport } from '../compile/claims.ts';
 import { citedIds, resolveCitations } from '../compile/markup.ts';
-import { hardNumbers } from '../compile/write/lines.ts';
+import { withWhole } from '../compile/whole.ts';
+import { exempt, hardNumbers, inheritCites, isTableRow, isTableRule } from '../compile/write/lines.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
 import { verify } from '../compile/write/verify.ts';
 import { LOCAL_EMBED } from '../content/index.ts';
@@ -22,6 +27,17 @@ import { keepVoice } from './voice.ts';
 
 /** A picture placed by its passage number, as a writer here writes it: {{그림:S3}}, {{figure: 3}}. */
 const LOCAL_FIGURE = /\{\{\s*(?:그림|figure|picture)\s*[:：]\s*S?(\d+)\s*\}\}/gi;
+/** Whether the passages a row is cited to hold what stands in its cells. */
+const heldBy = (row: string, ev: readonly Ev[]): boolean => {
+  const cited = new Set(citedIds(row));
+  return (
+    cited.size > 0 &&
+    !!rowSupport(
+      row,
+      ev.filter((e) => cited.has(e.id)),
+    )
+  );
+};
 /** Passages shown whole in place of sentences that could not be checked, at the most. */
 const HELD_SHOWN = 2;
 /** A line of general knowledge, as an answer marks it. */
@@ -117,12 +133,13 @@ export function rejoin(
 /**
  * The checks, and the verifier's call. `pages` are the titles the writer was allowed to link to. `taskId` names the
  * calls for their cost. `voice`, where the words are an agent's own (a post, an answer, a reply; not a sentence for a
- * page or another's answer), is the register they keep (social/voice.ts).
+ * page or another's answer), is the register they keep (social/voice.ts). `post` is a text of its own page, which shows
+ * a passage whole where a table of it was lost; a comment or an answer in a thread does not.
  */
 export async function ground(
   written: string,
   shown: { ev: Ev[]; docs: Map<string, DocInfo> },
-  o: { pages: readonly string[]; taskId: string; voice?: string },
+  o: { pages: readonly string[]; taskId: string; voice?: string; post?: boolean },
 ): Promise<Grounded> {
   const { ev, docs } = shown;
   const figures = new Set(ev.filter((e) => e.kind === 'figure').map((e) => e.id));
@@ -148,13 +165,23 @@ export async function ground(
     return shownAs ? `[[${title}|${shownAs}]]` : `[[${title}]]`;
   });
 
-  const { units: lines, groups } = bySentence(text.split('\n'));
+  const { units: lines, groups } = bySentence(mendTables(text.split('\n')));
+  const row = (i: number) => isTableRow(lines[i] ?? '') && !isTableRule(lines[i]!);
+  inheritCites(lines, ev).forEach((l, i) => {
+    if (row(i) && citedIds(lines[i]!).length === 0 && heldBy(l, ev)) lines[i] = l;
+  });
   const skip = new Set<number>();
+  const baseless = new Set<number>();
   let dropped = 0;
   let general = 0;
   lines.forEach((line, i) => {
     const bare = line.trim();
     if (!bare || /^#{1,6}\s/.test(bare) || /^\|?\s*:?-{2,}/.test(bare) || /^\{\{원문:[a-z0-9_]+\}\}$/.test(bare)) {
+      skip.add(i);
+      return;
+    }
+    // The head of a table names its columns, a year among them, and states nothing.
+    if (row(i) && isTableRule(lines[i + 1] ?? '')) {
       skip.add(i);
       return;
     }
@@ -172,7 +199,13 @@ export async function ground(
     if (cites.length) return;
     // A line that carries a figure or an article but cites nothing goes to the verifier like a cited one: it gives the
     // line the passage that bears it out, or takes it out. A hook that says "thirty years on" keeps its place only so.
-    if (hardNumbers(bare).length > 0 || REFERENCE.test(bare)) return;
+    // So does a row of a table, whatever is in its cells; one too short for the verifier to be shown rests on nothing.
+    if (row(i) && exempt(line, lines[i + 1])) {
+      baseless.add(i);
+      skip.add(i);
+      return;
+    }
+    if (row(i) || hardNumbers(bare).length > 0 || REFERENCE.test(bare)) return;
     // A feeling, a turn of the story, a question to the reader, a list's lead-in: the writer's own.
     skip.add(i);
   });
@@ -186,6 +219,8 @@ export async function ground(
   } else if (targets > 0) {
     out = lines.map((l, i) => (skip.has(i) ? l : null));
   }
+  // Not blanked: an empty line in a table would part it in two.
+  if (baseless.size) out = out.map((l, i) => (baseless.has(i) ? null : l));
   const standing = out.filter((l): l is string => l !== null);
   // A sentence that could not be checked shows its passage in its place (compile/write/verify.ts): two such at most,
   // so that what an agent says is not buried under what it quotes.
@@ -198,6 +233,8 @@ export async function ground(
   let body = tidy(kept);
   // The agent's own words: in its voice, and addressing no one by a name it was not given.
   if (o.voice) body = unaddressed((await keepVoice(body, o.voice, o.taskId)).text, await agentNames());
+  const texts = new Map(ev.map((e) => [e.id, e.text]));
+  body = withWhole(mendTables(body.split('\n')).join('\n'), { textOf: (id) => texts.get(id), embeds: !!o.post }).body;
   const cited = citedIds(body);
   return {
     text: body,

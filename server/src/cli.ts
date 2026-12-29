@@ -89,7 +89,11 @@ async function main() {
       const n = await reindexAll((what, done, total) => {
         if (done % 1000 === 0) console.log(`${what} ${done}/${total}`);
       });
-      console.log(`reindexed ${n.documents} documents, ${n.articles} articles`);
+      console.log(`reindexed ${n.documents} documents, ${n.articles} articles, ${n.threads} threads`);
+      if (n.failed.length) {
+        console.log(`${n.failed.length} of them not indexed: ${n.failed.map((f) => f.id).join(' ')}`);
+        process.exitCode = 1;
+      }
       break;
     }
     case 'reparse': {

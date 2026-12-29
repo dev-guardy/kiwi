@@ -9,6 +9,7 @@ import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { writerModel } from '../../llm/client.ts';
 import { isFigureText } from '../../segment/segmenter.ts';
+import { isTallyText } from '../../tables/tally.ts';
 import { errorMessage, log } from '../../util/log.ts';
 import { estimateTokens, listingLike, normName, sourceAndPassage } from '../../util/text.ts';
 import { definedBeside, rowLabels, type SourcedName, tiedNames } from '../aliases.ts';
@@ -36,6 +37,7 @@ import {
   withoutContactEmbeds,
 } from '../claims.ts';
 import { type HumanMeta, lineKey, type StaleLine, standing, standingStale } from '../human.ts';
+import { leadOnce } from '../lead-once.ts';
 import {
   citedIds,
   extractLinks,
@@ -61,11 +63,20 @@ import {
   shapeOf,
   withoutEmptyHeadings,
   withoutRepeatedLines,
-  withWhatFollows,
 } from '../shape.ts';
+import { withWhole } from '../whole.ts';
 import { type AmendContext, amendDraft } from './amend.ts';
 import { callWriter, forLaterCheck, type Gap } from './calls.ts';
-import { COVER_ROUNDS, carriedBy, findGaps, linesCarried, lostIn, patchCoverage, SHOWN_BELOW } from './carried.ts';
+import {
+  COVER_ROUNDS,
+  carriedBy,
+  findGaps,
+  linesCarried,
+  lostIn,
+  patchCoverage,
+  SHOWN_BELOW,
+  withoutBareNames,
+} from './carried.ts';
 import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut } from './evidence.ts';
 import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
 import {
@@ -78,7 +89,7 @@ import {
   linesOfHeadings,
   placeEmbeds,
   showOnce,
-  stripMarksKeepLines,
+  standingOf,
   tidy,
 } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
@@ -224,6 +235,9 @@ export async function build(
     // Said only when there are pictures among the sources, so that pages without any are written exactly as before.
     const figures = ev.flatMap((e, i) => (e.role !== 'old' && isFigureText(e.text) ? [`S${i + 1}`] : []));
     if (figures.length) parts.push(prompts.evidence.figures(figures.join(', ')));
+    // Likewise what a register comes to, whose rows are not written out.
+    const tallies = ev.flatMap((e, i) => (e.role !== 'old' && isTallyText(e.text) ? [`S${i + 1}`] : []));
+    if (tallies.length) parts.push(prompts.evidence.tallies(tallies.join(', ')));
     // Likewise passages from elsewhere in the same document.
     const elsewhere = ev.flatMap((e, i) => (e.context ? [`S${i + 1}`] : []));
     if (elsewhere.length) parts.push(prompts.evidence.context(elsewhere.join(', ')));
@@ -250,14 +264,13 @@ export async function build(
           ].filter(Boolean),
         ),
       );
-    if (prior?.body && topic.kind !== 'changes') {
-      // Lines that cite a segment which is gone are withheld: the writer must not see retired text.
-      const kept = stripMarksKeepLines(prior.body).filter((l) => citedIds(l).every((id) => numberOf.has(id)));
+    const asItStood = prior?.body && topic.kind !== 'changes' ? standingOf(prior.body, (id) => numberOf.has(id)) : '';
+    if (asItStood) {
       const changed = ev.filter((e) => changedIds.has(e.id)).map((e) => `S${numberOf.get(e.id)}`);
       parts.push(
         prompts.writer.prior(
           changed,
-          localizeCitations(kept.join('\n'), (id) => numberOf.get(id)),
+          localizeCitations(asItStood, (id) => numberOf.get(id)),
         ),
       );
     }
@@ -365,7 +378,13 @@ export async function build(
   // A section owes every line of its passages, and an overview every line of those it holds (they are on no other
   // page); to each page of its document an overview owes a mention, as the other kinds owe their sources.
   const ownLines = (e: Ev) => !!e.group && !e.group.startsWith(PAGE_GROUP);
-  const mentions = (text: string): Gap[] => uncovered(text).map((g) => ({ ev: g[0]!, lines: [], covered: 0 }));
+  const mentions = (text: string): Gap[] =>
+    uncovered(text).map((g) => ({
+      ev: g[0]!,
+      lines: [],
+      covered: 0,
+      ...(ownLines(g[0]!) ? {} : { brief: true as const }),
+    }));
   const gapsOf = (text: string): Gap[] =>
     topic.kind === 'section'
       ? findGaps(
@@ -392,6 +411,12 @@ export async function build(
     const kept = theirs(text);
     return found.filter((g) => now.has(g.ev.id) && !kept.has(g.ev.id));
   };
+  // A section of an overview that names its page and says nothing of it is a mention not made (withoutBareNames).
+  const named =
+    topic.kind === 'doc' && !amended && !human
+      ? withoutBareNames(body, new Map(ev.filter((e) => standsFor.has(e.id)).map((e) => [e.id, e])), title)
+      : undefined;
+  if (named) body = named.body;
   let gaps = stillOwed(body);
   const patched = gaps.length;
   // What is left out is asked for, and asked for again while asking brings more of it in (COVER_ROUNDS at most):
@@ -463,6 +488,7 @@ export async function build(
     gaps = left;
     if (!better) break;
   }
+  if (named) body = named.put(body);
 
   // What code decides of the lines the verifier passed (compile/claims.ts): a computed value worked
   // out again, every number found in the passages its line cites and not resting on one read in
@@ -666,6 +692,7 @@ export async function build(
     body = s.body;
     leadSettled = { fromBody: s.fromBody, fromLead: s.fromLead, left: s.left };
   }
+  if (!human && checkedSummary) checkedSummary = leadOnce(checkedSummary);
   // The opening right under the lead saying what the lead says, in other words and from the
   // same passages, is left to the lead: the reader would meet it twice in a row.
   let leftToLead = 0;
@@ -682,8 +709,14 @@ export async function build(
     repeatedLines = once.removed;
   }
 
-  // A line that leads to a list the checks took away (compile/shape.ts).
-  if (!human) body = withWhatFollows(body);
+  // A table or a list the checks took away, and the line that leads to it left (compile/whole.ts). What is put in its
+  // place is the passage's own words, and stands on them.
+  const whole = withWhole(body, { textOf: (id) => textOf.get(id), theirs: isHuman });
+  body = whole.body;
+  for (const { line, id, quote } of whole.added) {
+    const key = lineKey(line);
+    if (key) claimed.set(key, { key, kind: 'fact', verdict: 'ok', quotes: [{ segment_id: id, quote }] });
+  }
 
   // One shown in place of a line that could not be proved goes when the page has come to say all of it since.
   const saidWhole = (id: string) => {

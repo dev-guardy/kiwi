@@ -68,11 +68,24 @@ export const FLAGS: PassageFlag[] = [
   'order_uncertain',
   'figure_unread',
   'from_picture',
+  'from_recording',
 ];
 /** A flag that says the passage may be wrong, rather than only how it was read. */
-export const isProblem = (f: PassageFlag) => f !== 'from_picture';
+export const isProblem = (f: PassageFlag) => f !== 'from_picture' && f !== 'from_recording';
 export const flagName = (t: Translate, f: PassageFlag) => t(`flag.${f}` as Key);
 export const flagWhy = (t: Translate, f: PassageFlag) => t(`flag.${f}.why` as Key);
+
+/** What a format is called where the name of the file is not at hand: a recording by what it is, any other by its letters. */
+export const formatName = (t: Translate, format: string | null | undefined): string =>
+  format === 'audio' || format === 'video' || format === 'image'
+    ? t(`doc.format.${format}`)
+    : (format ?? '').toUpperCase();
+
+/** What the kind of a file is called: its format, or for a kind that holds several (a recording, a picture) its name's ending. */
+export function fileKind(v: { format: string; filename: string }): string {
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(v.filename)?.[1];
+  return (['audio', 'video', 'image'].includes(v.format) && ext ? ext : v.format).toUpperCase();
+}
 
 const LOSS_KEYS = new Set([
   'pages_scanned',
@@ -83,6 +96,9 @@ const LOSS_KEYS = new Set([
   'pages_order_uncertain',
   'little_text',
   'text_only',
+  'seconds_unheard',
+  'transcription_missing',
+  'recording_too_large',
   'tables_lost',
   'figures_unread',
   'figures_lost',
@@ -111,6 +127,7 @@ const LOSS_KEYS = new Set([
   'memory',
   'too_large',
   'no_text',
+  'damaged',
   'error',
 ]);
 /** A loss or a reason in words. A count of passages flagged one way is named by its flag; an unknown word is shown as it is. */

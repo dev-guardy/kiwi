@@ -3,7 +3,8 @@
  * its own work (markup.ts, dropProcessTalk): a passage's caution copied out, passages named by their labels, "(위키
  * 정리: …의 내용을 종합함)". And what a page says twice: a list made of the paragraph above it (shape.ts,
  * withoutRepeatedLines), and a passage shown whole under lines that say all of it (write/carried.ts,
- * withoutSaidQuotes). This pass reads the current pages and, where the same rules change the text, stores the page
+ * withoutSaidQuotes). And what a page speaks of and does not have: the head of a table over none of its rows, a line that
+ * announces a list with none after it, put right from the passage the line cites (whole.ts). This pass reads the current pages and, where the same rules change the text, stores the page
  * again in the system's name: a revision in its history like any other ('repair'), with the same sources and
  * standing. No model is called.
  *
@@ -23,15 +24,16 @@ import { readState, writeState } from '../tasks/state.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { lineKey, standing } from './human.ts';
+import { leadOnce } from './lead-once.ts';
 import { recountInlinks } from './links.ts';
 import { dropProcessTalk, extractLinks } from './markup.ts';
 import { keepLocked } from './section-locks.ts';
 import { withoutEmptyHeadings, withoutLoneItems, withoutRepeatedLines } from './shape.ts';
 import { withoutSaidQuotes } from './write/carried.ts';
-import { storeRevision } from './write/publish.ts';
+import { madeWhole, storeRevision } from './write/publish.ts';
 import type { Topic } from './write/types.ts';
 
-export const TIDY_VERSION = 3;
+export const TIDY_VERSION = 10;
 const TIDY_STATE = 'tidy';
 /** Pages read at a time. */
 const BATCH = 100;
@@ -83,11 +85,18 @@ async function saidOnce(body: string, summary: string): Promise<string> {
 /** Store one page again without the notes. False when nothing changed or the page moved on meanwhile. */
 async function tidyPage(r: Row): Promise<boolean> {
   const human = standing(r.meta as never, r.body);
-  const summary = human?.summary ? r.summary : tidied(r.summary);
+  const lead = human?.summary ? r.summary : tidied(r.summary);
   const noted = tidied(r.body, new Set((human?.lines ?? []).map((l) => l.h)));
   // What is said twice is left on a page people wrote in: which copy to keep is theirs to say.
+  const summary = human ? lead : leadOnce(lead);
   const cleaned = human || r.kind === 'changes' ? noted : await saidOnce(noted, summary);
-  const body = cleaned === r.body ? r.body : await keepLocked(r.id, r.body, cleaned);
+  const whole = await madeWhole({
+    body: cleaned,
+    meta: r.meta ?? {},
+    topic: { id: r.topic_id },
+    variant: { variant_key: r.variant_key },
+  });
+  const body = whole === r.body ? r.body : await keepLocked(r.id, r.body, whole);
   if (body === r.body && summary === r.summary) return false;
 
   // Only words went: the links are those the page had, less any that only the notes made.
@@ -95,7 +104,7 @@ async function tidyPage(r: Row): Promise<boolean> {
   const after = names(`${summary}\n${body}`);
   const gone = [...names(`${r.summary}\n${r.body}`)].filter((n) => !after.has(n));
   const had = await sql<{ target_text: string; target_norm: string; to_topic_id: string | null }[]>`
-    select target_text, target_norm, to_topic_id from links where from_article_id = ${r.id}`;
+    select target_text, target_norm, to_topic_id from links where from_article_id = ${r.id} and not named`;
   const aliases = (
     await sql<{ name: string }[]>`select name from article_names where article_id = ${r.id} and kind = 'alias'`
   ).map((n) => n.name);
@@ -111,7 +120,12 @@ async function tidyPage(r: Row): Promise<boolean> {
     documentIds: r.evidence_document_ids,
     inputHash: r.input_hash,
     changeKind: 'repair',
-    note: noted === r.body && summary === r.summary ? words.note.saidOnce : words.note.tidied,
+    note:
+      whole !== cleaned
+        ? words.note.madeWhole
+        : noted === r.body && lead === r.summary
+          ? words.note.saidOnce
+          : words.note.tidied,
     author: { type: 'system', id: null, name: null },
     model: r.model,
     stats: r.stats ?? {},

@@ -22,6 +22,8 @@ import { claimsTask } from '../knowledge/claims.ts';
 import { challengeTask } from '../knowledge/debate.ts';
 import { reconsiderTask } from '../knowledge/reconsider.ts';
 import { revisitTask } from '../knowledge/revisit.ts';
+import { recordsTask } from '../records/task.ts';
+import { themesTask } from '../records/themes.ts';
 import { organiseTask } from '../review/organise.ts';
 import { reviewTask } from '../review/task.ts';
 import { indexDocument } from '../search/indexer.ts';
@@ -132,6 +134,9 @@ export function buildWorker(
     // A source's profile read again (a backfill, a better prompt), and its relations with other sources (ingest/profile-task.ts).
     profile: profileTask,
     relate: relateTask,
+    // The cases a source reports, and the names they are counted by (records/).
+    records: recordsTask,
+    themes: themesTask,
     index_document: (p) => indexDocument(String(p.documentId)),
     // Everything indexed again, for vectors it did not have (search/rebuild.ts).
     reindex: reindexTask,

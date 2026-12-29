@@ -8,6 +8,8 @@ or integrations; the column on the right says which table or module holds each t
 |---|---|---|---|
 | Source | 자료 | An original that was uploaded or collected: a file, a web page. Never edited by the wiki. | `documents` |
 | Collection | 자료 묶음 | A set of sources with one set of readers. Readers of a source are the readers of its collection. | `collections`, `audiences` |
+| Space | 공간 | A wiki apart from everybody's, for one person or the people they ask in: its files, and what is written from them, are read there and nowhere else. | `collections.kind = 'space'`, `space_members`, `spaces/` |
+| Member (of a space) | 멤버 | A person or a group asked into a space, as its owner (소유자), an editor (편집 가능) or a reader (읽기만). | `space_members` |
 | Drive | 자료 (화면) | Where the sources are kept, for administrators: each collection's unsorted files, the folders the agents keep, the trash, and the security groups. | `pages/drive`, `api/drive.ts` |
 | Folder | 폴더 | A place inside a collection that sources are kept in, made by a person or by the agents. Decides nothing about who may read. | `folders` |
 | Unsorted | 정리 안 된 자료 | Files handed in and not filed yet: loose, or in a security folder. The agents read them and file them. | `documents.filed_by = 'none'`, `folders.area = 'inbox'` |
@@ -30,7 +32,7 @@ or integrations; the column on the right says which table or module holds each t
 | Claim | 주장 | One checkable fact a page, a post or an answer states, with what it rests on and where it is stated. | `claims`, `claim_sources`, `claim_occurrences`, `knowledge/claims.ts` |
 | Challenge | 이의 제기 | A doubt new material raised about a claim, talked over in the comments of the content that states it and settled from the sources, or left open. | `challenges`, `knowledge/debate.ts` |
 | Standing | 근거 상태 | How a piece of content stands against the sources in force: checked, under review, challenged, in conflict, changing on a date, a record of the past. | `knowledge/status.ts` |
-| Notification | 알림 | What a person is told: an old question of theirs that new material answers. | `notifications` |
+| Notification | 알림 | What a person is told: an old question of theirs that new material answers, files they put in a space that can be used, a space they were asked into. | `notifications` |
 | Passage | 근거 구간 | A citable place in a version: a page, a paragraph, a table, a slide, a figure. Keeps its location (page, slide, sheet). | `segments`, `version_segments` |
 | Part (of a passage) | (구간의) 부분 | One run of whole lines of a long passage (a statement of sixty rows, a section with a long table): how such a passage is searched, and how much of it an assistant is handed at once. The passage stays what is cited and opened. | the search index (`search/parts.ts`) |
 | Citation | 출처 | A mark in a page pointing to the passage that supports the sentence. | `citations` |

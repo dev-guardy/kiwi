@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 import { normForHash } from '../util/text.ts';
-import { writtenIn } from './cover.ts';
+import { namesOnlyItsKind, writtenIn } from './cover.ts';
 
 /** Below this the model says it is guessing, and a guess is not kept. */
 export const MIN_CONFIDENCE = 0.6;
@@ -141,6 +141,26 @@ const shapes = {
   typed: field(z.union([z.string().trim().min(1).max(200), num, z.boolean(), z.array(shortText(120)).min(1).max(12)])),
 };
 
+/**
+ * A rule's dates as its own title block and addenda give them (segment/effect.ts). The top of an issuing office's file
+ * lists every amendment, and a model given it takes the first, the day the rule was made, for the day the present
+ * text was issued or took effect: what the file says in so many words is put in its place, and a day of effect
+ * from before this edition was issued, which only an earlier one can have had, is no date of it.
+ */
+export function datesOfRule(
+  profile: StoredProfile,
+  header: { rule_no?: string; issued_date?: string; effective_date?: string },
+): StoredProfile {
+  if (!header.rule_no || !header.issued_date) return profile;
+  const { issued, effective } = profile.dates;
+  const said = (value: string, was: StoredField<string> | undefined): StoredField<string> =>
+    was?.value === value ? was : { value, segments: was?.segments ?? [], confidence: 1 };
+  const dates = { ...profile.dates, issued: said(header.issued_date, issued) };
+  if (header.effective_date) dates.effective = said(header.effective_date, effective);
+  else if (effective && effective.value < header.issued_date.slice(0, effective.value.length)) delete dates.effective;
+  return { ...profile, dates };
+}
+
 /** A real calendar date from 1900 to 2100, whole or as a year or a month. */
 export function realDate(d: string): boolean {
   const m = DAY.exec(d);
@@ -245,7 +265,9 @@ export function checkProfile(reply: unknown, input: CheckInput): { profile: Stor
       keep('cover_subject', r.cover_subject, shapes.text(80), (v) => onCover(v.v, input.cover)),
     );
   // A description is the model's own words, so it is not looked for in the source; it stands only where no title does.
-  if (!profile.title) profile.described_title = asField(keep('described_title', r.described_title, shapes.text(80)));
+  // A title that says only what kind of a document it is stands with what the model says it is of (cover.ts, chooseTitle).
+  if (!profile.title || namesOnlyItsKind(profile.title.value))
+    profile.described_title = asField(keep('described_title', r.described_title, shapes.text(80)));
   const languages = keep('languages', r.languages, shapes.list(8, 6), (v) =>
     v.v.every((l) => /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(l)),
   );

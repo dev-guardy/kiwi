@@ -85,8 +85,8 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
       { name: '__MACOSX/._회의록.md', data: 'x' },
       { name: '안쪽.zip', data: makeZip([{ name: 'a.txt', data: 'a' }]) },
       {
-        name: '영상.mp4',
-        data: new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0]),
+        name: '설치.exe',
+        data: new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xff, 0xff, 0, 0]),
       },
     ]);
     const r = await registerUpload({ collectionId: 'col1', filename: '묶음.zip', data: zip });
@@ -94,15 +94,15 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
     expect(r.members?.map((m) => [m.filename, m.ok, m.reason])).toEqual([
       ['규정.txt', true, undefined],
       ['회의록.md', true, undefined],
-      ['안쪽.zip', false, 'nested'],
-      ['영상.mp4', false, 'format'],
+      ['a.txt', true, undefined],
+      ['설치.exe', false, 'format'],
     ]);
-    expect(r.members?.find((m) => m.reason === 'nested')?.error).toBe(words.parse.archiveNested);
     const taken = r.members!.filter((m) => m.ok);
     expect(r.versionId).toBe(taken[0]!.versionId);
     expect(await Promise.all(taken.map(async (m) => (await version(m.versionId!)).filename))).toEqual([
       '규정.txt',
       '회의록.md',
+      'a.txt',
     ]);
     const tasks = await sql<Array<{ key: string }>>`select key from tasks where kind = 'parse' order by key`;
     expect(tasks.map((t) => t.key).sort()).toEqual(taken.map((m) => m.versionId!).sort());
@@ -128,6 +128,40 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
     expect(r.members).toHaveLength(1);
     expect(r.members![0]).toMatchObject({ filename: '계획서.txt', ok: true, duplicate: false });
     expect((await version(r.members![0]!.versionId!)).format).toBe('txt');
+  });
+
+  it('takes in what is attached to a mail in an archive, and what is in an archive attached to a mail', async () => {
+    const attached = makeZip([{ name: '도면 설명.txt', data: '제3부두 도면을 설명한 글입니다.' }]);
+    const mail = [
+      'From: vale@example.org',
+      'To: harbour@example.org',
+      'Subject: Pier drawings',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain',
+      '',
+      'The drawings are attached.',
+      '--b',
+      'Content-Type: application/zip; name="drawings.zip"',
+      'Content-Disposition: attachment; filename="drawings.zip"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(attached).toString('base64'),
+      '--b--',
+    ].join('\r\n');
+    const r = await registerUpload({
+      collectionId: 'col1',
+      filename: 'mails.zip',
+      data: makeZip([{ name: 'pier.eml', data: mail }]),
+    });
+    expect(r.members?.map((m) => [m.filename, m.ok])).toEqual([
+      ['pier.eml', true],
+      ['도면 설명.txt', true],
+    ]);
+    const [, inner] = r.members!;
+    expect((await version(inner!.versionId!)).filename).toBe('도면 설명.txt');
   });
 
   it('records a scanned PDF nobody has read as needing reading, not as empty', async () => {
@@ -526,7 +560,7 @@ describe.skipIf(!db)('taking in and reading files of every kind', () => {
     expect(by['스캔.pdf']).toMatchObject({ supported: true, vision: 'pages' });
     expect(by['묶음.zip']!.members!.map((m) => [m.path ?? m.name, m.supported, m.reason])).toEqual([
       ['보고/요약.md', true, undefined],
-      ['보고/안.zip', false, 'nested'],
+      ['보고/안.zip/a.txt', true, undefined],
     ]);
     expect(by['실행.exe']).toMatchObject({ supported: false, reason: 'format' });
     expect(by['큰 보고서.pdf']).toMatchObject({ supported: true, size: 3_000_000, vision: 'unknown' });

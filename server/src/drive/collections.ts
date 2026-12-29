@@ -37,7 +37,8 @@ export async function moveToCollection(
 ): Promise<Moved> {
   const done = await withLock('access-change', async (tx) => {
     const [col] = await tx<{ id: string; audience_id: string; level: number }[]>`
-      select id, audience_id, level from collections where id = ${to} for update`;
+      select id, audience_id, level from collections where id = ${to} and kind = 'shared' for update`;
+    // Nothing is moved into a space, or out of one: what is in it was put there for its members (spaces/store.ts).
     if (!col) throw new DriveRefusal('missing');
     if (folder && !(await tx`select 1 from folders where id = ${folder} and collection_id = ${to}`).length)
       throw new DriveRefusal('missing');
@@ -50,7 +51,7 @@ export async function moveToCollection(
         audience_id: string;
         level: number;
       }[]
-    >`select id, title, collection_id, folder_id, audience_id, level from documents where id = any(${documentIds}) order by title, id for update`;
+    >`select id, title, collection_id, folder_id, audience_id, level from documents where id = any(${documentIds}) and space_id is null order by title, id for update`;
     const moved: string[] = [];
     const skipped: Moved['skipped'] = [];
     const batch = newBatch();

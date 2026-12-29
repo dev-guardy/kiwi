@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, languageHeader } from '../../api';
 import { tNow } from '../../i18n';
+import { at } from '../../space';
 import type { Picked } from './pick';
 import { alreadySending } from './sending';
 import { hashOf } from './sha256';
@@ -35,6 +36,7 @@ export interface Verdict {
   previously_removed?: boolean;
   vision: Vision;
   converter?: { to: string; available: boolean };
+  transcribed?: true;
   members?: Verdict[];
 }
 
@@ -118,7 +120,7 @@ export const sendable = (c: Candidate, local: Local | undefined, collectionId: s
   !local && !!c.verdict && c.askedFor === collectionId && takes(c.verdict) && !emptyBox(c.verdict);
 
 async function ask(collectionId: string, body: BodyInit, json: boolean): Promise<Preflight> {
-  const res = await fetch(`/api/collections/${encodeURIComponent(collectionId)}/preflight`, {
+  const res = await fetch(at(`/api/collections/${encodeURIComponent(collectionId)}/preflight`), {
     method: 'POST',
     credentials: 'same-origin',
     headers: { ...languageHeader(), ...(json ? { 'content-type': 'application/json' } : {}) },

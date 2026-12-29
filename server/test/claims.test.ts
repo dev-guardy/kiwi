@@ -17,6 +17,7 @@ import {
   heldReason,
   type LineSupport,
   locate,
+  quoteInParts,
   readVerdicts,
   rowSupport,
   titleOnly,
@@ -598,6 +599,57 @@ describe('a table row the verifier passed, where no quote of it is found', () =>
   it('is no support for what is not a row of a table', () => {
     expect(rowSupport('준정부기관은 105,247명이다.[@seg_t]', [runTogether])).toBeUndefined();
     expect(rowSupport('| 2018 |[@seg_t]', [runTogether])).toBeUndefined();
+  });
+});
+
+describe('a quote the verifier put together from places of a passage', () => {
+  const passage = (text: string, label = '가온로보틱스 실적 (3쪽)') => ({ id: 'seg_p', label, text, shown: text });
+  const table = passage(
+    '| (십억원) | 2024 | 2025 | 2026E |\n| 매출액 | 1,204 | 1,377 | 1,512 |\n| 영업이익 | 88 | -12 | 95 |',
+  );
+  const rule = passage(
+    '② 위원회는 위원장 1명과 부위원장 1명을 둔다. ③ 위원은 본부장이 위촉한다. ④ 위원의 임기는 2년으로 한다. 다만, 한 번은 연임할 수 있다.',
+    '제7조(심의위원회의 구성)',
+  );
+  const texts = (quote: string, p: ReturnType<typeof passage>) => quoteInParts(quote, p)?.map((q) => q.quote);
+
+  it('stands where a name of a row and one of its figures do, and marks both', () => {
+    expect(texts('매출액 | 1,512', table)).toEqual(['매출액', '1,512']);
+    // Every place it marks is where it says it is.
+    for (const q of quoteInParts('매출액 | 1,512', table)!) expect(table.text.slice(q.start, q.end)).toBe(q.quote);
+  });
+
+  it('does not stand on a figure the passage has only inside another, or on a name it does not have', () => {
+    expect(texts('매출액 | 512', table)).toBeUndefined();
+    expect(texts('매출액 | 1,513', table)).toBeUndefined();
+    expect(texts('당기순이익 | 1,512', table)).toBeUndefined();
+  });
+
+  it('stands where the paragraphs of a rule do, the one between them left out', () => {
+    expect(texts('② 위원회는 위원장 1명과 부위원장 1명을 둔다. ④ 위원의 임기는 2년으로 한다.', rule)).toEqual([
+      '② 위원회는 위원장 1명과 부위원장 1명을 둔다.',
+      '④ 위원의 임기는 2년으로 한다.',
+    ]);
+  });
+
+  it('reads past the number of the paragraph a sentence is said to be of', () => {
+    expect(texts('제7조제3항 위원은 본부장이 위촉한다.', rule)).toEqual(['위원은 본부장이 위촉한다.']);
+  });
+
+  it('takes a sentence as it stands or not at all', () => {
+    expect(texts('위원은 위원장이 위촉한다.', rule)).toBeUndefined();
+    expect(texts('위원의 임기는 2년으로 하며 연임할 수 있다.', rule)).toBeUndefined();
+    expect(texts('위원장의 임기는 2년으로 한다. / 위원은 위원장이 위촉한다.', rule)).toBeUndefined();
+  });
+
+  it('stands on the boxes of a slide, one of their words cut by its layout', () => {
+    const slide = passage('종 전\n개별사업 위주 지원\n변 경\n패키지 지원\n지원 대상 확대');
+    expect(texts('종전 개별사업 위주 지원 / 변경 패키지 지원', slide)?.length).toBeGreaterThan(0);
+  });
+
+  it('does not stand on a word that denies and is not there', () => {
+    const slide = passage('지원 대상\n가람시 소상공인\n융자 한도 3억원');
+    expect(texts('지원 대상 / 가람시 소상공인 / 융자 없음 3억원', slide)).toBeUndefined();
   });
 });
 

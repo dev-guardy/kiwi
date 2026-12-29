@@ -20,7 +20,7 @@
  */
 
 import { asOfArticle, asOfDocuments } from '../as-of.ts';
-import { canSee, fullest, nameShown, type Viewer } from '../auth/acl.ts';
+import { canSee, fullest, isRestricted, nameShown, type Viewer } from '../auth/acl.ts';
 import type { Amendment } from '../compile/amend.ts';
 import { isTombstone, MARK, showComputed } from '../compile/markup.ts';
 import { config } from '../config.ts';
@@ -53,9 +53,14 @@ export interface PassageRef {
   page_label?: string;
   /** Who issued the document and as of when, in one line ("TechCrunch, 2023-10-01"): what tells one source's statement from another's. */
   source?: string;
+  /** Not everybody may read its document (auth/acl.ts, isRestricted): whoever passes its words on has to know. */
+  restricted?: true;
   /** The address that opens the document at this passage. */
   url: string;
 }
+
+/** Said to a model of what is kept from others, so that what it passes on can say so too. */
+export const RESTRICTED = 'restricted: not everybody may read it';
 
 /** A document a page was written from. */
 export interface SourceRef {
@@ -98,6 +103,8 @@ export interface PageRecord {
   as_of: string | null;
   modified: string;
   created: string;
+  /** Not everybody may read it (auth/acl.ts, isRestricted). */
+  restricted?: true;
   revision: { seq: number; change_kind: string; at: string };
   summary: string;
   body: string;
@@ -155,10 +162,12 @@ export async function passageRefs(
       text: string;
       issuer: string | null;
       issued: string | null;
+      audience_id: string;
+      level: number;
     }[]
   >`
     select c.id, s.id as at, s.document_id, d.title as document_title, d.current_version_id, lv.version_id, coalesce(lv.label, s.label) as label, lv.page_start as page, lv.page_label, s.text,
-           d.issuer, (select coalesce(cv.issued_date, cv.effective_date)::text from document_versions cv where cv.id = d.current_version_id) as issued
+           d.audience_id, d.level, d.issuer, (select coalesce(cv.issued_date, cv.effective_date)::text from document_versions cv where cv.id = d.current_version_id) as issued
     from segments c join segments s on s.id = passage_now(c.id) join documents d on d.id = s.document_id
     left join lateral (
       select vs.version_id, vs.label, vs.page_start, vs.page_label from version_segments vs join document_versions v on v.id = vs.version_id
@@ -178,6 +187,7 @@ export async function passageRefs(
       ...(r.page_label && r.page !== null && r.page_label !== String(r.page) ? { page_label: r.page_label } : {}),
       // As a passage of the document is named in a search (search/indexer.ts, sourceLine).
       ...(r.issuer?.trim() || r.issued ? { source: [r.issuer?.trim(), r.issued].filter(Boolean).join(', ') } : {}),
+      ...(isRestricted(viewer, { required_audiences: [r.audience_id], level: r.level }) ? { restricted: true } : {}),
       url: passageUrl(base, { ...r, id: r.at }),
       text: r.text,
     });
@@ -340,6 +350,7 @@ export async function pageRecord(viewer: Viewer, id: string, base = ''): Promise
     as_of: await asOfArticle(r.id),
     modified: r.updated_at.toISOString(),
     created: r.created_at.toISOString(),
+    ...(isRestricted(viewer, r) ? { restricted: true } : {}),
     revision: { seq: r.seq, change_kind: r.change_kind, at: r.revised_at.toISOString() },
     summary,
     body,
@@ -440,6 +451,8 @@ export function pageMarkdown(p: PageRecord): string {
     `language: ${yaml(p.language)}`,
     `as_of: ${yaml(p.as_of)}`,
     `modified: ${yaml(p.modified)}`,
+    // A file goes further than the page it was taken from: it says that not everybody may read it.
+    ...(p.restricted ? ['restricted: true'] : []),
     `revision: ${p.revision.seq}`,
     ...(p.sources.length
       ? [
