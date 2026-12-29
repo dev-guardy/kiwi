@@ -208,7 +208,10 @@ describe.skipIf(!db)('a database outage', () => {
 
     // Still 'running' in the database, under a lease nobody renews.
     await until('the pool connects again', async () => (await sql`select 1 as one`).length === 1);
-    expect(await sql`select status from tasks where kind = 'link' and key = 'outage'`).toEqual([{ status: 'running' }]);
+    // Or back in the queue, where the database was there again for that.
+    const [left] = await sql<{ status: string }[]>`select status from tasks where kind = 'link' and key = 'outage'`;
+    expect(['running', 'queued']).toContain(left!.status);
+    await sql`update tasks set run_after = now() where status = 'queued'`;
     await new Promise((r) => setTimeout(r, 2500));
     // Another worker, or this one after its next housekeeping, returns the lease and runs the task.
     await new Worker(1)
@@ -219,6 +222,38 @@ describe.skipIf(!db)('a database outage', () => {
       .drain(300);
     expect(await sql`select status from tasks where kind = 'link' and key = 'outage'`).toEqual([{ status: 'done' }]);
     expect(runs).toBe(2);
+    expect(escaped).toEqual([]);
+  });
+
+  it('ends no task for good because it could not be put back while the database was away', async () => {
+    const { Defer, Worker, enqueue } = await import('../src/tasks/queue.ts');
+    await sql`delete from tasks`;
+    // The database is gone for the one statement that puts a task back, and there again for the next.
+    await sql`create function away() returns trigger language plpgsql as
+      $$ begin raise exception 'terminating connection' using errcode = '57P01'; end $$`;
+    await sql`create trigger away before update on tasks for each row
+      when (old.status = 'running' and new.status = 'queued') execute function away()`;
+    const worker = new Worker(1)
+      .on('link', async () => {
+        throw new Error('no answer');
+      })
+      .on('read', async () => {
+        throw new Defer(1000);
+      });
+    const running = worker.run();
+    await enqueue('link', 'failing', {});
+    await enqueue('read', 'waiting', {});
+    await until('both have been tried', async () => {
+      const [n] = await sql<{ n: number }[]>`select count(*)::int as n from tasks where attempts > 0`;
+      return n!.n === 2;
+    });
+    worker.stop();
+    await running;
+    expect(await sql`select key, status from tasks order by key`).toEqual([
+      { key: 'failing', status: 'running' },
+      { key: 'waiting', status: 'running' },
+    ]);
+    await sql`drop trigger away on tasks`;
     expect(escaped).toEqual([]);
   });
 });

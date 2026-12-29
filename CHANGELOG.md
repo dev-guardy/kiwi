@@ -917,6 +917,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A task whose end or next try could not be written down, because the database was away for that moment, is run again. If
+  the database was back an instant later the task had been closed as failed, or as cancelled where it was only waiting.
 - A source once named by the case it was taken to report has its own heading back when it is found to report none, and is
   read under that heading: minutes of a meeting named after a remark in them were taken for that remark each time.
 - A label over a table or a list ("Where care was not taken:") is no longer checked as a claim, which had taken it out

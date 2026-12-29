@@ -104,6 +104,12 @@ export async function enqueue(
                   ordered_at = coalesce(excluded.ordered_at, tasks.ordered_at)`;
 }
 
+/**
+ * Whether a task cannot be put back because the same work is queued already. Any other error says nothing of the task: with
+ * the database gone for that moment it stays as it is, and is run again when its lease runs out.
+ */
+const hasTwin = (e: unknown): boolean => (e as { code?: string }).code === '23505';
+
 export type Handler = (payload: Record<string, unknown>, task: TaskRow) => Promise<unknown>;
 
 /** Thrown by a handler to ask for a later retry without counting it as a failure. */
@@ -515,8 +521,9 @@ export class Worker {
         await sql`update tasks set status = 'queued', locked_by = null, locked_at = null,
                     attempts = greatest(attempts - 1, 0),
                     run_after = now() + make_interval(secs => ${delayMs / 1000})
-                  where id = ${task.id}`.catch(async () => {
-          // A queued twin already exists; this run is redundant.
+                  where id = ${task.id}`.catch(async (e) => {
+          if (!hasTwin(e)) throw e;
+          // This run is redundant.
           await sql`update tasks set status = 'cancelled', finished_at = now() where id = ${task.id}`;
         });
         return;
@@ -531,7 +538,8 @@ export class Worker {
       } else {
         const backoff = Math.min(300, 5 * 2 ** task.attempts);
         await sql`update tasks set status = 'queued', locked_by = null, locked_at = null, last_error = ${message},
-                    run_after = now() + make_interval(secs => ${backoff}) where id = ${task.id}`.catch(async () => {
+                    run_after = now() + make_interval(secs => ${backoff}) where id = ${task.id}`.catch(async (e) => {
+          if (!hasTwin(e)) throw e;
           await sql`update tasks set status = 'failed', finished_at = now(), last_error = ${message} where id = ${task.id}`;
         });
       }
