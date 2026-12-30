@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/db.ts', () => ({ sql: () => Promise.resolve([]), withLock: vi.fn() }));
-const { askedIn, languageName } = await import('../src/search/languages.ts');
+const { askedIn, languageName, turnedToOwn } = await import('../src/search/languages.ts');
 
 describe('the language of a question', () => {
   it('is told where it is not the wiki’s own', () => {
@@ -21,6 +21,20 @@ describe('the language of a question', () => {
     for (const own of ['en', 'ko'] as const)
       for (const q of ['SQLite WAL', 'KS X ISO 9001', '2031', 'Garam Lighthouse'])
         expect(askedIn(q, own)).toBeUndefined();
+  });
+
+  it('is missed by an answer that has turned to the wiki’s own', () => {
+    const ko = '등대는 해가 지기 30분 전에 켜고 해가 뜬 뒤에 끈다. 안개가 끼면 낮에도 켠다.';
+    const ja = '灯台は日没の30分前に点灯し、日の出の後に消灯する（점등 시각）。霧の日は昼も点灯する。';
+    const en = 'The lighthouse is lit half an hour before sunset and put out after sunrise.';
+    expect(turnedToOwn(ko, '灯台はいつ点灯しますか', 'ko')).toBe(true);
+    expect(turnedToOwn(ja, '灯台はいつ点灯しますか', 'ko')).toBe(false);
+    expect(turnedToOwn(ko, 'when is the lighthouse lit', 'ko')).toBe(true);
+    expect(turnedToOwn(en, '灯台はいつ点灯しますか', 'en')).toBe(true);
+    // In the same letters nothing tells the two apart, and a question in the wiki's own is answered in it.
+    expect(turnedToOwn(en, '¿A qué hora se enciende el faro?', 'en')).toBe(false);
+    expect(turnedToOwn(ko, '등대는 언제 켜나', 'ko')).toBe(false);
+    expect(turnedToOwn('[1] 30', '灯台はいつ点灯しますか', 'ko')).toBe(false);
   });
 
   it('has a name in the wiki’s language, where its letters say which it is', () => {

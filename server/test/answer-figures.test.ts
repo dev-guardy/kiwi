@@ -161,6 +161,53 @@ describe('writing the answer', () => {
     expect(a.asked).toHaveLength(1);
   });
 
+  it('is written again where it has turned to another language than the question, and the first is never shown', async () => {
+    replies = [
+      '매출액은 702.8조 원으로 두 해 전보다 크게 늘었고 영업이익도 함께 늘었다[1].',
+      '売上高は大きく伸び、営業利益も増えた[1]。',
+    ].map((text) => ({ text }));
+    server.asked.length = 0;
+    const shown: string[] = [];
+    await writeAnswer(
+      {
+        passages: [`[1] 가람시 결산\n${ACCOUNTS}`],
+        notes: [],
+        question: '売上高はどうなりましたか',
+        today: '2026-12-27',
+        brief: true,
+        language: 'ja',
+      },
+      (t) => shown.push(t),
+      () => shown.push('again'),
+    );
+    expect(shown.join('')).toBe('売上高は大きく伸び、営業利益も増えた[1]。');
+    expect(JSON.stringify(server.asked[1]!.body)).toContain('日本語で');
+  });
+
+  it('is put into the language of the question where it has turned twice', async () => {
+    const own = '매출액은 702.8조 원으로 두 해 전보다 크게 늘었고 영업이익도 함께 늘었다[1].';
+    replies = [own, own, '売上高は702.8兆ウォンに伸びた[1]。'].map((text) => ({ text }));
+    server.asked.length = 0;
+    const shown: string[] = [];
+    const said = await writeAnswer(
+      {
+        passages: [`[1] 가람시 결산\n${ACCOUNTS}`],
+        notes: [],
+        question: '売上高はどうなりましたか',
+        today: '2026-12-27',
+        language: 'ja',
+      },
+      (t) => shown.push(t),
+      () => shown.push('again'),
+    );
+    expect(shown.join('')).toBe('売上高は702.8兆ウォンに伸びた[1]。');
+    expect(said).toEqual({ empty: false, again: false });
+    expect(server.asked).toHaveLength(3);
+    const last = JSON.stringify(server.asked[2]!.body);
+    expect(last).toContain('크게 늘었고');
+    expect(last).not.toContain('가람시 결산');
+  });
+
   it('keeps the mark of a list it begins with', async () => {
     expect((await write('- 매출액: 702.8조 원[1]\n- 결산: 가람시[1]')).shown).toBe(
       '- 매출액: 702.8조 원[1]\n- 결산: 가람시[1]',

@@ -11,7 +11,7 @@
 import { figureCheck } from '../compile/stated.ts';
 import { prompts } from '../content/index.ts';
 import { chatStream } from '../llm/client.ts';
-import { languageName } from '../search/languages.ts';
+import { answerInIt, languageName, sayInIt, TELLING_LETTERS, turnedToOwn } from '../search/languages.ts';
 import type { Group } from '../tables/crossed.ts';
 import { withoutGuessedCurrency } from '../util/currency.ts';
 import { leftOut } from './left-out.ts';
@@ -272,9 +272,24 @@ export async function writeAnswer(
   };
   const attempt = async (
     from: Widened,
-    o: { more?: string[]; whole?: boolean; noting?: boolean; last?: boolean },
+    o: { more?: string[]; whole?: boolean; noting?: boolean; last?: boolean; told?: boolean },
   ): Promise<{ empty: boolean; near: string; bad: string[]; shown: boolean; unanswered: boolean }> => {
     const out = shower(from, o.whole === true);
+    // An answer to a question in another language is held back until its letters tell what it is written in: one that
+    // has turned to the wiki's own is asked for again, and nobody sees the first. Where the second turns too, it is
+    // put into the language of the question instead.
+    let opening: string | null = asked.language ? '' : null;
+    let inOwn = '';
+    let turned = false;
+    const begun = (text: string, ended = false) => {
+      if (opening === null) return out.push(text);
+      opening += text;
+      if (!ended && (opening.match(/\p{L}/gu)?.length ?? 0) < TELLING_LETTERS) return;
+      turned = turnedToOwn(opening, asked.question);
+      if (!turned) out.push(opening);
+      if (turned) inOwn = opening;
+      opening = null;
+    };
     // The prompt names one sentence for "the sources do not answer this". The reply is held back for as long as it could
     // still be that sentence, so that it is never shown and then taken away. One that goes on from it to what comes near
     // is held back too while there is another reading to come.
@@ -290,7 +305,8 @@ export async function writeAnswer(
         text = forAsker(held);
         held = null;
       }
-      out.push(text);
+      if (turned) inOwn += text;
+      else begun(text);
     };
     const noted = o.noting ? new Noted(prompts.answer.noted, said) : undefined;
     await chatStream(
@@ -302,7 +318,12 @@ export async function writeAnswer(
           today: asked.today,
           passages: from.passages.join('\n\n'),
           notes: [...from.notes, ...(o.more ?? [])],
-          language: asked.language && prompts.answer.language({ name: languageName(asked.language), noting: o.noting }),
+          language:
+            asked.language &&
+            [
+              prompts.answer.language({ name: languageName(asked.language), noting: o.noting }),
+              ...(o.told ? [answerInIt(asked.language)] : []),
+            ].join('\n'),
         }),
         maxTokens: REPLY_TOKENS,
         temperature: 0.1,
@@ -312,8 +333,19 @@ export async function writeAnswer(
     );
     const empty = held !== null && saysNone(held);
     const near = empty && CITES.test(held!) ? forAsker(held!) : '';
-    if (held && !empty) out.push(held);
-    return { empty, near, ...out.end(), unanswered: noted?.end() === true };
+    const unanswered = noted?.end() === true;
+    if (held && !empty && !turned) begun(held);
+    if (opening !== null && !turned) begun('', true);
+    if (turned && !o.told) return attempt(from, { ...o, noting: false, told: true });
+    if (turned) {
+      const { system, user } = sayInIt({ language: asked.language!, question: asked.question, answer: inOwn });
+      await chatStream(
+        { purpose: 'answer', system, user, maxTokens: REPLY_TOKENS, temperature: 0 },
+        (delta) => out.push(delta),
+        signal,
+      );
+    }
+    return { empty, near, ...out.end(), unanswered };
   };
   let from: Widened = asked;
   let first = await attempt(from, { noting: asked.brief === true });
@@ -326,9 +358,12 @@ export async function writeAnswer(
     first = await attempt(from, { more: [prompts.answer.look], noting: true, last: true });
     // Nothing the second time either: what the first had to say of what comes near is still worth having.
     if (near && !first.shown && first.bad.length === 0) {
-      const out = shower(from, false);
-      out.push(near);
-      first = { ...first, ...out.end(), empty: false };
+      if (asked.language && turnedToOwn(near, asked.question)) first = await attempt(from, { last: true, told: true });
+      else {
+        const out = shower(from, false);
+        out.push(near);
+        first = { ...first, ...out.end(), empty: false };
+      }
     }
   }
   if (first.bad.length === 0) return { empty: first.empty || !first.shown, again: false };

@@ -60,3 +60,37 @@ export function askedIn(question: string, own: 'en' | 'ko' = config.contentLang)
   if (has(WORDS) < A_SENTENCE || (own === 'en' && ENGLISH.test(question))) return undefined;
   return 'other';
 }
+
+/** Letters of an answer that tell what it is written in; before them it may begin with a name or a citation. */
+export const TELLING_LETTERS = 30;
+
+/**
+ * Whether an answer has turned to the wiki's own language though the question is in another: read off its letters, and
+ * said only where the two are written in different ones. Beside passages of Korean a question in Japanese was answered
+ * in Korean every other time, whatever the instructions said.
+ */
+export function turnedToOwn(answer: string, question: string, own: 'en' | 'ko' = config.contentLang): boolean {
+  if (!askedIn(question, own)) return false;
+  const letters = answer.match(/\p{L}/gu)?.length ?? 0;
+  if (letters < TELLING_LETTERS / 2) return false;
+  const share = (script: RegExp, text: string, all: number) => (text.match(script)?.length ?? 0) / all;
+  if (own === 'ko') return share(/\p{Script=Hangul}/gu, answer, letters) > 0.5;
+  const asked = question.match(/\p{L}/gu)?.length ?? 0;
+  const latin = /\p{Script=Latin}/gu;
+  return !!asked && share(latin, question, asked) < 0.5 && share(latin, answer, letters) > 0.8;
+}
+
+/** "Answer in this language", said in it: what a model that has just read another heeds. */
+const SAID_IN: Record<string, string> = {
+  ja: '回答は必ず日本語で書いてください。',
+  zh: '请务必用中文回答。',
+  ko: '답은 반드시 한국어로 쓴다.',
+};
+export const answerInIt = (language: string): string =>
+  SAID_IN[language] ?? 'Write the whole answer in the language of the question itself, and in no other.';
+
+/** What puts an answer that turned to the wiki's language twice into the question's: with no passages beside it, the model holds to it. */
+export const sayInIt = (o: { language: string; question: string; answer: string }) => ({
+  system: `You translate an answer into the language its question was asked in${languageName(o.language) ? ` (${languageName(o.language)})` : ''}. Say all of it and nothing else: every sentence, list and table in its place. Leave marks such as [3] exactly where they stand, and figures, dates, codes and links as they are. Give the name of a person, a body, a law or a title in the question's language with the name as written in parentheses after it the first time. Reply with the translation alone.`,
+  user: `Question:\n${o.question}\n\nAnswer:\n${o.answer}\n\n${answerInIt(o.language)}`,
+});

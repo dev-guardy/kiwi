@@ -149,6 +149,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - The rows of a table written in the page's language keep their source. A sheet in another language, translated without
   a citation on each row, lost its rows one after another at the last check; each is given the passage that has its
   figures. A year given by a reign ("令和7年", "平成10年") is the same year as the page's 2025 or 1998.
+- An answer comes in the language of the question. Beside passages in the wiki's own a question in Japanese or Chinese was
+  answered in that instead, where the first search had to be widened. An answer that begins so is held back and asked for
+  again before anybody sees it.
 - No currency is guessed. Amounts of a sheet that names none were given in baht because it was in Thai, and in pounds
   because a meeting was held in English; the amount stays, and the guess goes.
 - Deleting a source also deletes the names that only it gave: concepts nobody else mentions, other names of concepts,
