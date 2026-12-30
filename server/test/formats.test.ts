@@ -990,6 +990,37 @@ describe('formats read through a converter', () => {
     expect(parsed.stats?.convertedTo).toBe(formatSpec(format)!.converter ?? 'docx');
   });
 
+  it('has a workbook calculated that was written without the results of its formulas', async () => {
+    office.soffice = undefined;
+    const asWritten = await parseFile(fixture('uncalculated.xlsx'), 'xlsx');
+    expect(rows(asWritten.lines)).toEqual([
+      '| Item | Qty | Price | Amount | Due |',
+      '| Desk lamp | 4 | 32.5 |  |  |',
+      '| Chair | 12 | 89.9 |  |  |',
+      '| Shelf | 3 | 140 |  |  |',
+    ]);
+    expect(asWritten.stats?.formulasUncomputed).toBe(13);
+    office.soffice = STUB_SOFFICE;
+    const parsed = await parseFile(fixture('uncalculated.xlsx'), 'xlsx');
+    // The results stand in the look their cells have.
+    expect(rows(parsed.lines)).toEqual([
+      '| Item | Qty | Price | Amount | Due |',
+      '| Desk lamp | 4 | 32.5 | 130.00 | 2026-03-02 |',
+      '| Chair | 12 | 89.9 | 1,078.80 | 2026-03-03 |',
+      '| Shelf | 3 | 140 | 420.00 | 2026-03-04 |',
+      '| Total | 19 |  | 1,628.80 |  |',
+      '| Share of chairs | 66.2% |',
+      '| Name | Order of Desk lamp |',
+      '| Broken | #DIV/0! |',
+      '| Even | TRUE |',
+    ]);
+    // What the converter could not calculate stays empty, and is counted.
+    expect(parsed.stats?.formulasUncomputed).toBe(1);
+    // A workbook is read as it is written when the converter fails.
+    process.env.STUB_MODE = 'fail';
+    expect(rows((await parseFile(fixture('uncalculated.xlsx'), 'xlsx')).lines)).toEqual(rows(asWritten.lines));
+  });
+
   it('reads a converted deck as slides', async () => {
     office.soffice = STUB_SOFFICE;
     const parsed = await parseFile(fixture('sample.odp'), 'odp');

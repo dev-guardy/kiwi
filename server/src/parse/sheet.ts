@@ -7,7 +7,9 @@
  * header, and the rows of a block that hold one value only (a title above the table,
  * a note below it) as ordinary lines. Values are shown as the spreadsheet shows them:
  * dates as dates, percentages as percentages, thousands separated, formulas by their
- * stored results. Merged cells are filled in the way table.ts fills them.
+ * stored results. A program that writes a workbook without calculating it stores none:
+ * such a workbook is calculated by LibreOffice when it is there. Merged cells are filled
+ * in the way table.ts fills them.
  *
  * A sheet is read from the top up to a row limit, and its last rows are kept too (a
  * total is usually there); one line stands for the rows between, and the header row is
@@ -21,10 +23,12 @@
  */
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
+import { errorMessage, log } from '../util/log.ts';
 import { raised } from '../util/raised.ts';
 import { HEAD_WITHIN, headRows } from '../util/table.ts';
 import { decodeText, looksBinary } from './encoding.ts';
 import { FigureSink } from './figures.ts';
+import { officeConvert } from './office.ts';
 import { relationships } from './package.ts';
 import { type SheetExtras, sheetExtras } from './sheet-extras.ts';
 import { rowLine } from './table.ts';
@@ -63,6 +67,8 @@ const LATE_ROWS = 30;
 const KEY_COLUMNS = 3;
 /** A merged range repeats its value in this many cells at most. */
 const MERGES = 10_000;
+/** Results taken from a workbook calculated here, at most. */
+const RESULTS = 1_000_000;
 
 interface Row {
   /** Row number in the sheet, 1-based. */
@@ -952,18 +958,39 @@ function readStrings(zip: Zip, path: string | undefined): string[] {
   return out;
 }
 
-function cellValue(attrs: string, inner: string, p: string, wb: Workbook, counts: { uncomputed: number }): string {
+/** What a cell holds, as the file writes it: the type and the value of a <c>. */
+interface Stored {
+  t: string;
+  v: string;
+}
+/** The results of a workbook's formulas, by the sheet's name and the cell. */
+type Results = Map<string, Map<string, Stored>>;
+
+function cellValue(
+  attrs: string,
+  inner: string,
+  p: string,
+  wb: Workbook,
+  counts: { uncomputed: number },
+  results?: Map<string, Stored>,
+): string {
   const t = attr(attrs, 't') ?? 'n';
   if (t === 'inlineStr') {
     const is = elements(inner, p, 'is').next().value;
     return is ? stringText(is.inner, p) : '';
   }
   const vEl = elements(inner, p, 'v').next().value;
-  if (!vEl) {
-    if (inner.includes('<') && elements(inner, p, 'f').next().value) counts.uncomputed++;
-    return '';
-  }
-  const v = unescapeOoxml(decodeEntities(vEl.inner));
+  // An empty value beside a formula is none, unless it says that the result is a text: that one is empty.
+  if (vEl && (vEl.inner || t === 'str')) return shown({ t, v: unescapeOoxml(decodeEntities(vEl.inner)) }, attrs, wb);
+  if (!inner.includes('<') || !elements(inner, p, 'f').next().value) return '';
+  const result = results?.get(attr(attrs, 'r') ?? '');
+  if (result) return shown(result, attrs, wb);
+  counts.uncomputed++;
+  return '';
+}
+
+/** A stored value as the spreadsheet shows it, in the look its cell has. */
+function shown({ t, v }: Stored, attrs: string, wb: Workbook): string {
   switch (t) {
     case 's':
       return wb.strings[Number(v)] ?? '';
@@ -989,6 +1016,7 @@ function readSheet(
   limits: SheetLimits,
   stats: ParseStats,
   counts: { uncomputed: number; cells: number; found: number },
+  results?: Map<string, Stored>,
 ): { rows: Entry[]; total: number; omitted: number } {
   const p = prefixOf(xml, 'worksheet');
   const keeper = new RowKeeper(limits, Math.max(0, (limits.found ?? 0) - counts.found));
@@ -998,6 +1026,7 @@ function readSheet(
   const from = Math.max(dataAt, 0);
   const to = dataEnd < 0 ? xml.length : dataEnd;
   let next = 1;
+  const holds = results?.size ? /<(?:\w+:)?(?:v|is|f)\b/ : /<(?:\w+:)?(?:v|is)\b/;
   const readRow = (r: number, inner: string): Row => {
     const cells: string[] = [];
     const before = counts.uncomputed;
@@ -1011,7 +1040,7 @@ function readSheet(
         stats.columnsOmitted = (stats.columnsOmitted ?? 0) + 1;
         continue;
       }
-      const value = tidy(cellValue(c.attrs, c.inner, p, wb, counts));
+      const value = tidy(cellValue(c.attrs, c.inner, p, wb, counts, results));
       if (value) {
         while (cells.length < k) cells.push('');
         cells[k] = value;
@@ -1028,7 +1057,7 @@ function readSheet(
     if (keeper.keeps) {
       const read = readRow(r, row.inner);
       if (filled(read) > 0) keeper.add(read);
-    } else if (/<(?:\w+:)?(?:v|is)\b/.test(row.inner)) {
+    } else if (holds.test(row.inner)) {
       // Past what is kept only the last rows are read; the others are counted.
       keeper.add({ r, cells: [] });
       late.push({ r, inner: row.inner });
@@ -1078,7 +1107,7 @@ export const parseXlsx = (data: Uint8Array, limits: SheetLimits = sheetLimits())
 
 /** A workbook as an upload is read: its sheets, what is drawn over them and the notes on their cells, and its pictures. */
 export async function parseWorkbook(data: Uint8Array, limits: SheetLimits = sheetLimits()): Promise<ParsedFile> {
-  const { parsed, pictures } = readWorkbook(data, limits);
+  const { parsed, pictures } = await readCalculated(data, limits);
   if (!pictures.length) return parsed;
   const sink = new FigureSink();
   const lines = [...parsed.lines];
@@ -1090,17 +1119,80 @@ export async function parseWorkbook(data: Uint8Array, limits: SheetLimits = shee
   return { ...parsed, lines, media: sink.media, warnings: [...parsed.warnings, ...sink.warnings()] };
 }
 
+/**
+ * A workbook with the results of its formulas. A program that writes one without being a
+ * spreadsheet leaves the formulas for the spreadsheet to calculate, and until somebody
+ * has saved it again every total in it is empty. Without a converter, or when it fails,
+ * they stay empty and are counted.
+ */
+async function readCalculated(data: Uint8Array, limits: SheetLimits): Promise<ReturnType<typeof readWorkbook>> {
+  const asStored = readWorkbook(data, limits);
+  if (!asStored.parsed.stats?.formulasUncomputed || !config.office.soffice) return asStored;
+  try {
+    const calculated = await officeConvert(data, 'xlsx', 'xlsx');
+    return readWorkbook(data, limits, formulaResults(calculated));
+  } catch (err) {
+    log.warn('formulas not calculated', { error: errorMessage(err) });
+    return asStored;
+  }
+}
+
+/** The results of the formulas of a calculated workbook. What the converter could not calculate is not among them. */
+export function formulaResults(data: Uint8Array): Results {
+  const zip = openZip(data, { maxTotal: config.parse.maxUnpackedBytes });
+  const { doc, rels } = workbookOf(zip);
+  const out: Results = new Map();
+  let room = RESULTS;
+  for (const s of kids(kid(doc, 'sheets'), 'sheet')) {
+    const rel = sheetPart(s, rels);
+    const bytes = rel?.type.endsWith('/worksheet') ? zip.read(rel.target) : undefined;
+    if (!bytes) continue;
+    const xml = decodeBytes(bytes);
+    const p = prefixOf(xml, 'worksheet');
+    const cells = new Map<string, Stored>();
+    for (const c of elements(xml, p, 'c', Math.max(xml.indexOf(`<${p}sheetData`), 0))) {
+      if (room <= 0) break;
+      const formula = elements(c.inner, p, 'f').next().value;
+      const value = elements(c.inner, p, 'v').next().value;
+      const ref = attr(c.attrs, 'r');
+      const t = attr(c.attrs, 't') ?? 'n';
+      if (!formula || !value || !ref || (!value.inner && t !== 'str')) continue;
+      const v = unescapeOoxml(decodeEntities(value.inner));
+      // What the converter cannot work out (a function it does not know, another workbook) comes back as an error.
+      if (t === 'e' && v !== OWN_ERROR) continue;
+      cells.set(ref, { t, v });
+      room--;
+    }
+    if (cells.size) out.set(s.attrs.name ?? '', cells);
+  }
+  return out;
+}
+
+/** The one error that is surely the workbook's own, and not of the program that calculated it. */
+const OWN_ERROR = '#DIV/0!';
+
+/** A workbook's own part and what it points to. */
+function workbookOf(zip: Zip) {
+  const top = relationships(zip, '');
+  const path = [...top.values()].find((r) => r.type.endsWith('/officeDocument'))?.target ?? 'xl/workbook.xml';
+  const bytes = zip.read(path);
+  if (!bytes) throw new Error(words.parse.noBody);
+  return { doc: rootOf(parseXml(bytes), 'workbook'), rels: relationships(zip, path) };
+}
+
+/** Where a sheet's own part is. */
+function sheetPart(sheet: XmlElement, rels: ReturnType<typeof relationships>) {
+  const idKey = Object.keys(sheet.attrs).find((k) => /(?:^|:)id$/.test(k));
+  return idKey ? rels.get(sheet.attrs[idKey]!) : undefined;
+}
+
 function readWorkbook(
   data: Uint8Array,
   limits: SheetLimits,
+  results?: Results,
 ): { parsed: ParsedFile; pictures: Array<{ at: number; page: number; data: Uint8Array }> } {
   const zip = openZip(data, { maxTotal: config.parse.maxUnpackedBytes });
-  const top = relationships(zip, '');
-  const wbPath = [...top.values()].find((r) => r.type.endsWith('/officeDocument'))?.target ?? 'xl/workbook.xml';
-  const wbBytes = zip.read(wbPath);
-  if (!wbBytes) throw new Error(words.parse.noBody);
-  const wbDoc = rootOf(parseXml(wbBytes), 'workbook');
-  const rels = relationships(zip, wbPath);
+  const { doc: wbDoc, rels } = workbookOf(zip);
   const relOf = (suffix: string) => [...rels.values()].find((r) => r.type.endsWith(suffix))?.target;
   const pr = kid(wbDoc, 'workbookPr');
   const wb: Workbook = {
@@ -1141,8 +1233,7 @@ function readWorkbook(
       continue;
     }
     position++;
-    const idKey = Object.keys(s.attrs).find((k) => /(?:^|:)id$/.test(k));
-    const rel = idKey ? rels.get(s.attrs[idKey]!) : undefined;
+    const rel = sheetPart(s, rels);
     // A chart set on a sheet of its own has no cells, and is drawn over it as over any other. Dialogs and macros are not read.
     if (rel?.type.endsWith('/chartsheet')) {
       const extras = drawnOver(rel.target);
@@ -1161,7 +1252,7 @@ function readWorkbook(
     if (!bytes) continue;
     const uncomputed = counts.uncomputed;
     const room = late ? { ...limits, rows: Math.min(limits.rows, LATE_ROWS) } : limits;
-    const sheet = readSheet(decodeBytes(bytes), wb, room, stats, counts);
+    const sheet = readSheet(decodeBytes(bytes), wb, room, stats, counts, results?.get(s.attrs.name ?? ''));
     const extras = drawnOver(rel.target);
     if (sheet.rows.some((e) => isRow(e) && filled(e) > 0) || extras.lines.length || extras.pictures.length)
       sheets.push({ name, ...sheet, position, extras });
