@@ -134,7 +134,8 @@ function* join(world: Evidence, said: Learned, decided: Decided): Steps<{ people
     if (once && a.listed && b.listed)
       odds *= a.unit === b.unit || (a.grade && b.grade && a.grade !== b.grade) ? 0 : TWICE;
     // A text that goes on about somebody names them again; of two who share a name it says which it means.
-    else if (again) odds *= a.past !== b.past && a.unit === b.unit && a.title === b.title ? TOLD_APART : AGAIN;
+    else if (again)
+      odds *= a.past !== b.past && a.unit && a.unit === b.unit && a.title === b.title ? TOLD_APART : AGAIN;
     return odds;
   };
 

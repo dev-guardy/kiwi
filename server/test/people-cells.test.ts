@@ -238,6 +238,24 @@ describe('a name given for a unit', () => {
     answer = (shown, turn) => judged(turn === 1 ? { 총무팀: 'other' } : {})(shown);
     expect(await withBodies('가온상사 직제', said)).toBe(said);
   });
+
+  it('is none where people only write to each other there, and is not asked of where somebody has a post', async () => {
+    const seat = (unit: string, more: object = {}) => ({
+      ...blankSeat('s1'),
+      person: '김하늘',
+      units: [unit],
+      ...more,
+    });
+    const chat = { ...said, seats: [seat('#신제품'), seat('총무팀', { post: '팀장' }), seat('영업팀')], units: [] };
+    // The first two times it is asked which are bodies at all.
+    answer = (shown, turn) => judged(turn > 2 ? { '#신제품': 'talk', 총무팀: 'talk' } : {})(shown);
+    const out = await withBodies('신제품 대화방', chat);
+    expect(asked[2]).toEqual(['#신제품', '영업팀']);
+    expect(out.seats.map((s) => s.units)).toEqual([[], ['총무팀'], ['영업팀']]);
+    asked = [];
+    answer = (shown, turn) => judged(turn === 3 ? { '#신제품': 'talk' } : {})(shown);
+    expect(await withBodies('신제품 대화방', chat)).toBe(chat);
+  });
 });
 
 describe('the places a list names', () => {

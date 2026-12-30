@@ -269,6 +269,16 @@ from 말고는 [칸에 든 것]에 있는 것만 적고, 그 칸에 없으면 nu
       user: (x: { title: string; body: string; names: readonly string[] }) =>
         `[자료]\n${x.title}\n\n[조직]\n${x.body}\n\n[일하는 곳]\n${x.names.map((n) => `- ${n}`).join('\n')}`,
     },
+    talk: {
+      system: `한 자료에서 사람들이 일하거나 속한 곳으로 뽑은 말들이다. 대부분은 그런 곳이 맞다. 그러나 대화를 옮긴 자료에서는 사람들이 글을 주고받은 곳이 잘못 뽑히기도 한다. 말마다 어느 쪽인지 적는다.
+
+- body: 회사, 부서, 팀, 사업단, 모임, 위원회, 협의회처럼 사람이 속하는 곳. 어느 쪽인지 모르면 body이다.
+- talk: 글이 오가는 통로일 뿐인 것. 대화방, 단체방, 채널, 메일링 리스트("#공지", "점심 단톡방", "announce@").
+
+모든 말을 하나도 빠뜨리지 않고 적힌 그대로 적는다. JSON 하나만 출력한다: {"names":[{"name":"총무팀","is":"body"},{"name":"#공지","is":"talk"}]}`,
+      user: (x: { title: string; names: readonly string[] }) =>
+        `[자료]\n${x.title}\n\n[뽑은 말]\n${x.names.map((n) => `- ${n}`).join('\n')}`,
+    },
   },
   /** What people with a given name go by, asked once for each name (people/forms.ts). */
   forms: {

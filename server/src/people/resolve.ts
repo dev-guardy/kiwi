@@ -110,6 +110,7 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
     units: pathOf(r.said),
     person: r.said.person && names.group(r.said.person),
     post: r.said.post,
+    title: r.said.units.length === 0,
     listed: r.said.listed && r.said.units.length > 0,
   }));
   const told = rows.flatMap((r) =>
@@ -180,7 +181,8 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
     }),
   );
   const { people: groups, open } = yield* peopleOf(mentions, names, decided);
-  const people = groups.map((g): Person => {
+  const known = groups.filter((g) => !g.every((m) => inPassing(places.get(m.id)!)));
+  const people = known.map((g): Person => {
     const names = new Map<string, number>();
     // What a picture was read as is no name where a text has it otherwise.
     const read = g.filter((m) => !m.pictured);
@@ -269,6 +271,17 @@ export function* resolving(...[rows, sources, parts, { decided, forms } = {}]: G
     meant,
     open,
   };
+}
+
+/**
+ * Somebody a text only mentions: it says neither where they are nor how to reach them, and no more than what they once
+ * were, as an article on a tower does of its architect, or nothing at all. A grade is given by an organisation, and says
+ * that they are of one.
+ */
+function inPassing({ row: { said }, unit, post }: Place): boolean {
+  if (said.listed || unit || said.units.length || said.rank) return false;
+  if (said.contact.phones.length || said.contact.email) return false;
+  return said.state === 'past' || !(post || said.about);
 }
 
 /** Where each seat is: its unit, and its post as that unit has it written. */

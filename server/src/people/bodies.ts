@@ -7,6 +7,8 @@
  * times is no name of a body is left out. So is what a source calls the organisation it is written in, "the Company": who
 wrote it is known from elsewhere, and two companies are not one for calling themselves alike.
  *
+ * Nor is a place where people only write to each other one they work in (`talkedIn`).
+ *
  * And which of the places a list names belong to the organisation it is of (`withoutOutsiders`).
  */
 import { z } from 'zod';
@@ -26,6 +28,7 @@ const Reply = z.object({
 });
 const UNNAMED = 'unnamed';
 const NO_BODY = ['several', 'any', UNNAMED, 'other'];
+const TALK = 'talk';
 const Owned = z.object({
   names: z.array(z.object({ name: z.string(), own: z.string().nullish() }).nullable().catch(null)).catch([]),
 });
@@ -37,11 +40,13 @@ export async function withBodies(title: string, said: Said, taskId?: string): Pr
   for (const u of said.units) [u.under, u.name].forEach(see);
   const all = [...names.values()];
   if (!all.length) return said;
-  const [one, two] = await Promise.all([noBody(title, all, taskId), noBody(title, [...all].reverse(), taskId)]);
+  const ask = (some: readonly string[]) => told(prompts.people.bodies, { title, names: some }, NO_BODY, taskId);
+  const [one, two] = await Promise.all([ask(all), ask([...all].reverse())]);
   const both = [...one].filter(([n]) => two.has(n));
   const unnamed = both.filter(([n, is]) => is === UNNAMED || two.get(n) === UNNAMED).map(([n]) => names.get(n)!);
   const called = unnamed.length ? await named(unnamed, taskId) : new Set<string>();
   const not = new Set(both.map(([n]) => n).filter((n) => !called.has(n)));
+  for (const n of await talkedIn(title, said, taskId)) not.add(n);
   if (!not.size) return said;
   const is = (name: string) => !not.has(plain(name));
   return {
@@ -52,6 +57,26 @@ export async function withBodies(title: string, said: Said, taskId?: string): Pr
       return is(u.name) && (under || u.short.length || u.was.length) ? [{ ...u, under }] : [];
     }),
   };
+}
+
+/**
+ * Units that are a chat channel or a mailing list. An exported conversation says of nobody where they work, and a reader
+ * that is to say it puts them all in the channel. Asked apart, and only of names that nobody of the source has a post, a
+ * grade or a telephone in: as one more answer to the question above it drew names of bodies to itself.
+ */
+async function talkedIn(title: string, said: Said, taskId?: string): Promise<Set<string>> {
+  const names = new Map<string, string>();
+  const worked = new Set<string>();
+  for (const s of said.seats) {
+    const only = !s.listed && !s.post && !s.rank && !s.contact.phones.length && !s.contact.email;
+    for (const u of s.units) only ? names.set(plain(u), u) : worked.add(plain(u));
+  }
+  for (const n of worked) names.delete(n);
+  const all = [...names.values()];
+  if (!all.length) return new Set();
+  const ask = (some: readonly string[]) => told(prompts.people.bodies.talk, { title, names: some }, [TALK], taskId);
+  const [one, two] = await Promise.all([ask(all), ask([...all].reverse())]);
+  return new Set([...one.keys()].filter((n) => two.has(n) && names.has(n)));
 }
 
 /** A list whose lines lie in one body names so many places before any of them is asked about. */
@@ -77,11 +102,10 @@ export async function withoutOutsiders(title: string, said: Said, taskId?: strin
   for (const [key, { body, places }] of bodies) {
     if (places.size < PLACES_LEAST) continue;
     const names = [...places.values()];
-    const [one, two] = await Promise.all([
-      outsiders(title, body, names, taskId),
-      outsiders(title, body, [...names].reverse(), taskId),
-    ]);
-    for (const n of one) if (two.has(n) && places.has(n)) outside.add(`${key}>${n}`);
+    const ask = (some: readonly string[]) =>
+      told(prompts.people.bodies.outside, { title, body, names: some }, ELSEWHERE, taskId);
+    const [one, two] = await Promise.all([ask(names), ask([...names].reverse())]);
+    for (const n of one.keys()) if (two.has(n) && places.has(n)) outside.add(`${key}>${n}`);
   }
   if (!outside.size) return said;
   const apart = (body: string | null | undefined, place: string | undefined) =>
@@ -95,46 +119,32 @@ export async function withoutOutsiders(title: string, said: Said, taskId?: strin
   };
 }
 
-async function outsiders(title: string, body: string, names: readonly string[], taskId?: string): Promise<Set<string>> {
+/** What each name is said to be, of the answers that are asked about here. */
+async function told<X extends { names: readonly string[] }>(
+  prompt: { system: string; user: (x: X) => string },
+  x: X,
+  answers: readonly string[],
+  taskId?: string,
+): Promise<Map<string, string>> {
   const batches: string[][] = [];
-  for (let i = 0; i < names.length; i += BATCH) batches.push(names.slice(i, i + BATCH));
-  const u = prompts.people.bodies.outside;
-  const told = await mapLimit(batches, AT_ONCE, async (batch) => {
-    const { names: told } = await chatJson(
+  for (let i = 0; i < x.names.length; i += BATCH) batches.push(x.names.slice(i, i + BATCH));
+  const said = await mapLimit(batches, AT_ONCE, async (names) => {
+    const reply = await chatJson(
       {
         purpose: PURPOSE,
-        system: u.system,
-        user: u.user({ title, body, names: batch }),
+        system: prompt.system,
+        user: prompt.user({ ...x, names }),
         maxTokens: REPLY_TOKENS,
         temperature: 0,
         taskId,
       },
       Reply,
     );
-    return told.flatMap((x) => (x && ELSEWHERE.includes(x.is) ? [plain(x.name)] : []));
-  });
-  return new Set(told.flat());
-}
-
-async function noBody(title: string, names: readonly string[], taskId?: string): Promise<Map<string, string>> {
-  const batches: string[][] = [];
-  for (let i = 0; i < names.length; i += BATCH) batches.push(names.slice(i, i + BATCH));
-  const u = prompts.people.bodies;
-  const told = await mapLimit(batches, AT_ONCE, async (batch) => {
-    const { names: told } = await chatJson(
-      {
-        purpose: PURPOSE,
-        system: u.system,
-        user: u.user({ title, names: batch }),
-        maxTokens: REPLY_TOKENS,
-        temperature: 0,
-        taskId,
-      },
-      Reply,
+    return reply.names.flatMap(
+      (n): Array<[string, string]> => (n && answers.includes(n.is) ? [[plain(n.name), n.is]] : []),
     );
-    return told.flatMap((x): Array<[string, string]> => (x && NO_BODY.includes(x.is) ? [[plain(x.name), x.is]] : []));
   });
-  return new Map(told.flat());
+  return new Map(said.flat());
 }
 
 /**
@@ -142,7 +152,7 @@ async function noBody(title: string, names: readonly string[], taskId?: string):
  * of is what its rows lie in, and is not lost for being whose list it is.
  */
 async function named(names: readonly string[], taskId?: string): Promise<Set<string>> {
-  const { names: told } = await chatJson(
+  const { names: replied } = await chatJson(
     {
       purpose: PURPOSE,
       system: prompts.people.bodies.ownName,
@@ -153,8 +163,8 @@ async function named(names: readonly string[], taskId?: string): Promise<Set<str
     },
     Owned,
   );
-  const own = told.filter((x) => x?.own && plain(x.name).includes(plain(x.own)));
+  const own = replied.filter((x) => x?.own && plain(x.name).includes(plain(x.own)));
   // One left out of the answer is kept as well.
-  const seen = new Set(told.map((x) => plain(x?.name ?? '')));
+  const seen = new Set(replied.map((x) => plain(x?.name ?? '')));
   return new Set([...own.map((x) => plain(x!.name)), ...names.map(plain).filter((n) => !seen.has(n))]);
 }

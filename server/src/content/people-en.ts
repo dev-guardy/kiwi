@@ -245,6 +245,15 @@ Give every place, as it is written. Answer with JSON only: {"names":[{"name":"Fi
       user: (x) =>
         `[Source]\n${x.title}\n\n[Organisation]\n${x.body}\n\n[Places]\n${x.names.map((n) => `- ${n}`).join('\n')}`,
     },
+    talk: {
+      system: `These were taken from one source as the places people work at or belong to. Mostly they are. But in a source that is a conversation, what was taken may be only where the people write to each other. Say of each place which it is.
+
+- body: a company, a department, a team, a project, a group, a committee, a council or a meeting that people are members of. Where you cannot tell, it is body.
+- talk: only the channel through which messages go: a chat channel, a chat room, a mailing list ("#general", "Lunch group chat", "announce@").
+
+Give every place, as it is written. Answer with JSON only: {"names":[{"name":"Finance","is":"body"},{"name":"#general","is":"talk"}]}`,
+      user: (x) => `[Source]\n${x.title}\n\n[Places]\n${x.names.map((n) => `- ${n}`).join('\n')}`,
+    },
   },
   /** What people with a given name go by, asked once for each name (people/forms.ts). */
   forms: {

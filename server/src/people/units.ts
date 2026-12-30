@@ -26,6 +26,8 @@ export interface Placed {
   units: readonly string[];
   person: string | null;
   post?: string | null;
+  /** Its one name is somebody's title, and of a unit only where a unit is named in it: "가온상사 총무팀장". */
+  title?: boolean;
   /** A row of a list: its units are written as units, not in the run of a sentence. */
   listed: boolean;
 }
@@ -212,17 +214,19 @@ export function* unitsFound(
     listed: boolean,
     person: string | null,
     sure = listed,
-    held?: string | null,
+    { post: held, title }: { post?: string | null; title?: boolean } = {},
   ) => {
     const read = words.read(units);
     const { path } = read;
+    // "Premier ministre" is no unit for being two words.
+    if (title && !read.post && path.length === 1 && !words.known.has(plain(path[0]!))) return;
     const post = read.post ?? held;
     const heads = !!post && !!path.length && shared(path.at(-1)!, post) > 0;
     if (path.length)
       raw.push({ chain: path.map(plain), written: path, document_id, uses: 1, listed, person, heads, sure });
   };
   for (const p of placed) {
-    take(p.units, p.document_id, p.listed, p.person, p.listed, p.post);
+    take(p.units, p.document_id, p.listed, p.person, p.listed, p);
     yield;
   }
   for (const n of named)

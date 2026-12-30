@@ -214,6 +214,9 @@ describe('one person in a running text', () => {
     ).toHaveLength(2);
     // Who held the post before had the same name.
     expect(text([said('Okoro', { post: 'Judge' }), said('Okoro', { post: 'Judge', state: 'past' })])).toHaveLength(2);
+    // A word for what somebody is, of no unit, is not held by one after the other.
+    const engineer = { units: [], post: 'Engineer' };
+    expect(text([said('Okoro', engineer), said('Okoro', { ...engineer, state: 'past' })])).toHaveLength(1);
   });
 
   it('is of the unit their title tells of, not of the one the text comes from', () => {
@@ -235,6 +238,52 @@ describe('one person in a running text', () => {
     expect(text(order, '2027-01-12').map((p) => p.places)).toEqual([
       ['Operations: Head of Operations now', 'Sales: Trader past'],
     ]);
+  });
+});
+
+describe('somebody a text only mentions', () => {
+  type Told = Partial<Seat> & { about?: string; state?: 'now' | 'past' };
+  const known = (person: string, ...told: Told[]) =>
+    knownOf({
+      article: { seats: told.map((s) => ({ person, units: [], listed: false, row: null, ...s })) },
+      staff: { seats: crowd('Larkfield', 'Sales', 12) },
+    }).resolved.people.some((p) => p.name === person);
+
+  it('is nobody to look up, where it says what they were and not where', () => {
+    expect(known('Omar Okoro', { post: 'Architect', state: 'past' }, { state: 'past' })).toBe(false);
+    expect(known('Omar Okoro', {})).toBe(false);
+  });
+
+  it('is somebody by a unit, a grade, a number, or what they do today', () => {
+    expect(known('Omar Okoro', { post: 'Architect', units: ['Larkfield', 'Design'], state: 'past' })).toBe(true);
+    expect(known('Omar Okoro', { rank: 'Manager', state: 'past' })).toBe(true);
+    expect(known('Omar Okoro', { phones: ['555-0101'] })).toBe(true);
+    expect(known('Omar Okoro', { post: 'Tenant' })).toBe(true);
+    expect(known('Omar Okoro', { about: 'keeps the boats' })).toBe(true);
+    expect(known('Omar Okoro', { post: 'Architect', state: 'past' }, { post: 'Tenant' })).toBe(true);
+  });
+
+  it('is who another source has, with all that is said of them', () => {
+    const { people } = knownOf({
+      article: {
+        seats: [{ person: 'Omar Okoro', units: [], post: 'Architect', state: 'past', listed: false, row: null }],
+      },
+      staff: { seats: [...crowd('Larkfield', 'Sales', 12), at('Omar Okoro', ['Larkfield', 'Design'])] },
+    }).resolved;
+    expect(people.filter((p) => p.name === 'Omar Okoro').some((p) => p.places.some((x) => x.unit))).toBe(true);
+  });
+});
+
+describe('a title without a unit', () => {
+  const units = (post: string) =>
+    knownOf({
+      article: { seats: [{ person: 'Kate Weir', units: [], post, listed: false, row: null }] },
+      staff: { seats: [...crowd('Larkfield', 'Sales', 12), at('Omar Okoro', ['Larkfield', 'Payroll'])] },
+    }).resolved.units.map((u) => u.name);
+
+  it('is none for being of two words, and tells of one that is known', () => {
+    expect(units('Premier ministre').sort()).toEqual(['Larkfield', 'Payroll', 'Sales']);
+    expect(units('Payroll Manager').sort()).toEqual(['Larkfield', 'Payroll', 'Sales']);
   });
 });
 
