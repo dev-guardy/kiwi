@@ -1,4 +1,12 @@
 /* The small marks of the office used across pages: an agent's face, and the dot that says something is live. */
+/* The pixel kiwis stand on a tile of their own, so their dark outline reads on a dark page too. */
+:root {
+  --kiwi-tile: var(--bg-soft);
+}
+:root[data-theme="dark"] {
+  --kiwi-tile: color-mix(in srgb, var(--text) 18%, var(--bg-raised));
+}
+
 .agent-face {
   image-rendering: pixelated;
   flex: none;

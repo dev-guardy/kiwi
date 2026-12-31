@@ -13,6 +13,7 @@ import {
   plain,
   readsFor,
   SITEMAP_URLS,
+  saidTo,
   sitemapIndexXml,
   sitemapXml,
   slugOf,
@@ -153,9 +154,9 @@ describe('a page as words', () => {
     expect(esc(`"><img src=x onerror='1'>`)).toBe('&quot;&gt;&lt;img src=x onerror=&#39;1&#39;&gt;');
   });
 
-  it('sets a quotation as one, and the line that says a post was brought up to date as a note', () => {
-    expect(bodyHtml('> 업데이트(2026-12-16): 기한을 바로잡았다.\n\n본문이다.\n\n> 인용 한 줄\n> 둘째 줄')).toBe(
-      '<aside class="update-note"><p>업데이트(2026-12-16): 기한을 바로잡았다.</p></aside>\n<p>본문이다.</p>\n<blockquote><p>인용 한 줄 둘째 줄</p></blockquote>',
+  it('sets a quotation as one', () => {
+    expect(bodyHtml('본문이다.\n\n> 인용 한 줄\n> 둘째 줄')).toBe(
+      '<p>본문이다.</p>\n<blockquote><p>인용 한 줄 둘째 줄</p></blockquote>',
     );
   });
 
@@ -265,6 +266,17 @@ describe('the shell', () => {
     const member = fillShell(shell, { status: 200, title: 't', index: false, signedIn: true }, 'https://wiki.example');
     expect(member).not.toContain('data-guest');
     expect(guest.includes(' data-guest')).toBe(config.guestAccess);
+  });
+
+  it('says nothing to who is signed in of a page a guest does not have: it may be there for them', () => {
+    const nothing = { status: 404 as const, title: 'Page not found', index: false, body: '<h1>Page not found</h1>' };
+    expect(saidTo(nothing, false)).toBe(nothing);
+    const member = saidTo(nothing, true);
+    expect(member.status).toBe(404);
+    expect(member.body).toBeUndefined();
+    expect(member.title).not.toContain('not found');
+    const there = { status: 200 as const, title: 'Minutes', index: true, body: '<h1>Minutes</h1>' };
+    expect(saidTo(there, true)).toBe(there);
   });
 
   it('cannot be broken out of through structured data', () => {

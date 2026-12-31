@@ -1,10 +1,11 @@
 /**
  * The sign-in routes that are open to someone who has not signed in yet: which ways in
- * exist, and the two ends of single sign-on. Mounted at /api/auth before the session
- * check, like the password login.
+ * exist, the two ends of single sign-on, and the end of a way here from a platform.
+ * Mounted at /api/auth before the session check, like the password login.
  */
 import { type Context, Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { takeOver } from '../auth/handover.ts';
 import { beginLogin, finishLogin, OidcError, oidcEnabled, safeNext } from '../auth/oidc.ts';
 import { SESSION_COOKIE } from '../auth/session.ts';
 import { config } from '../config.ts';
@@ -38,6 +39,24 @@ function sendBack(c: Context, e: unknown): Response {
   log.warn('oidc sign-in refused', { code, error: errorMessage(e) });
   return c.redirect(`/?sso_error=${code}`, 302);
 }
+
+/**
+ * The end of a way here from a platform that knows the person already (auth/handover.ts), and on to their page. The
+ * cookie goes when the browser is closed.
+ */
+signIn.get('/from/:code', async (c) => {
+  c.header('cache-control', 'no-store');
+  c.header('referrer-policy', 'no-referrer');
+  const came = await takeOver(c.req.param('code'), { token: getCookie(c, SESSION_COOKIE) });
+  if (came?.token)
+    setCookie(c, SESSION_COOKIE, came.token, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: secure(c),
+    });
+  return c.redirect(safeNext(came?.path), 303);
+});
 
 signIn.get('/oidc/start', async (c) => {
   if (!oidcEnabled()) return refuse(c, 404, 'error.notFound');

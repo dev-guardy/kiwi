@@ -13,6 +13,7 @@
  * The same counts are what `cli audit` reports for the whole wiki.
  */
 import { isQuoteHeading, words } from '../content/index.ts';
+import { aside, BLOCK_LINE } from '../util/code.ts';
 import { normName } from '../util/text.ts';
 import { support } from './amend.ts';
 import { citedIds, MARK, REPEAT_MIN_CHARS, sentencesOf, units } from './markup.ts';
@@ -160,7 +161,7 @@ const isSentence = (text: string): boolean => /[.!?。！？]["'”’」』)\]]
 /** What a heading has under it: 'thin' is a single sentence and nothing else, 'empty' nothing at all. */
 function weigh(lines: string[], h: Head): 'full' | 'thin' | 'empty' {
   const text = lines.slice(h.line + 1, h.end).join('\n');
-  if (EMBED.test(text)) return 'full';
+  if (EMBED.test(text) || text.split('\n').some((l) => BLOCK_LINE.test(l))) return 'full';
   const said = units(text);
   if (said.length === 0) return 'empty';
   // A table is the content of its section however few its rows: its cells are not sentences.
@@ -200,7 +201,9 @@ export const isLabel = (line: string): boolean => {
  * which stays. So does a label in bold that stands where a heading would.
  */
 export function withoutEmptyHeadings(body: string, theirs: (line: string) => boolean = () => false): string {
-  let text = body;
+  // A remark in a program opens as a heading does ("# once a night"), and stands over what it stands over.
+  const code = aside(body, 'blocks');
+  let text = code.text;
   for (;;) {
     const lines = text.split('\n');
     // Nothing at all under it: no line of any kind before the next heading of its level or above, or the end. The
@@ -221,7 +224,7 @@ export function withoutEmptyHeadings(body: string, theirs: (line: string) => boo
         !theirs(lines[h.line]!) && nothing(h.line + 1, h.end) ? [h.line] : [],
       ),
     );
-    if (empty.size === 0) return text;
+    if (empty.size === 0) return code.back(text);
     text = lines
       .filter((_, i) => !empty.has(i))
       .join('\n')
@@ -437,31 +440,77 @@ function sentencesOnce(lines: readonly string[]): { lines: string[]; removed: nu
   };
 }
 
+/** A line whose last word ends a sentence, its citations aside. */
+const ENDS_SENTENCE = /[\p{L}\p{N})\]”"'’`][.!?。？！]["”’)]*$/u;
+
 /**
- * A list of one item that is a paragraph (several sentences under a heading, with no other item beside it) is written
- * as the paragraph it is. A single item under a line that opens it ("다음과 같다:") stays, and so does a short one.
+ * A list of one item that is a sentence, or several, with no other item beside it, is written as the paragraph it is: a
+ * line put in for a fact the page left out came as "- …" and stood alone under paragraphs. A single item under a line
+ * that opens it ("다음과 같다:") stays, and so does one that is no sentence. `theirs` are lines a person wrote. Pure.
  */
-export function withoutLoneItems(body: string): string {
-  const lines = body.split('\n');
+export function withoutLoneItems(body: string, theirs: (line: string) => boolean = () => false): string {
+  const code = aside(body, 'blocks');
+  const lines = code.text.split('\n');
   const written = (i: number, by: 1 | -1) => {
     for (let k = i + by; k >= 0 && k < lines.length; k += by) if (lines[k]!.trim()) return lines[k]!;
     return '';
   };
-  return lines
-    .map((line, i) => {
-      const marker = /^[-*+]\s+/.exec(line)?.[0];
-      if (!marker || sentencesOf(line).length < 2) return line;
-      const [above, below] = [written(i, -1), written(i, 1)];
-      const item = (l: string) => LIST_MARKER.test(l);
-      if (
-        item(above) ||
-        item(below) ||
-        (above && !HEADING.test(above) && /[:：]\s*(?:\[@[a-z0-9_]+\])*\s*$/.test(above))
-      )
-        return line;
-      return line.slice(marker.length);
-    })
-    .join('\n');
+  const bare = (line: string) =>
+    line
+      .replace(MARK, '')
+      .replace(/\s*\[@[a-z0-9_]+\]/g, '')
+      .trim();
+  const opens = (line: string) =>
+    !HEADING.test(line) && (/[:：]$/.test(bare(line)) || words.announces.test(bare(line)));
+  const item = (line: string) => LIST_MARKER.test(line) || /^\s/.test(code.back(line));
+  // A number is alone where no other stands under its heading: what is between two steps may be a table or a paragraph.
+  const numbers = lines.map((line) => /^\d{1,2}[.)]\s+/.test(line));
+  const counted = (i: number, by: 1 | -1) => {
+    for (let k = i + by; k >= 0 && k < lines.length && !HEADING.test(lines[k]!); k += by) if (numbers[k]) return true;
+    return false;
+  };
+  const out = lines.flatMap((line, i) => {
+    const marker = /^(?:[-*+]|\d{1,2}[.)])\s+/.exec(line)?.[0];
+    if (!marker || theirs(line) || !ENDS_SENTENCE.test(bare(line))) return [line];
+    if (numbers[i] && (counted(i, -1) || counted(i, 1))) return [line];
+    const [above, below] = [written(i, -1), written(i, 1)];
+    if (item(above) || item(below) || (above && opens(above))) return [line];
+    return [
+      ...(lines[i - 1]?.trim() && !HEADING.test(lines[i - 1]!) ? [''] : []),
+      line.slice(marker.length),
+      ...(lines[i + 1]?.trim() ? [''] : []),
+    ];
+  });
+  return code.back(out.join('\n'));
+}
+
+/** Words a line may end on before a colon that lead into a verb: what follows goes on in the same sentence. */
+const GOES_ON = /\b(?:by|to)\s*:\s*$/i;
+
+/**
+ * A list of one item under a line that opens it, set in that line: "you can keep them tidy by:" over a single point is
+ * what the checks left of three. For what agents write in their own voice; a page keeps such a list as its source has
+ * it. Pure.
+ */
+export function withoutLedItem(body: string): string {
+  const code = aside(body, 'blocks');
+  const lines = code.text.split('\n');
+  const isItem = (line: string | undefined) => !!line && LIST_MARKER.test(line);
+  const next = (i: number) => lines.findIndex((l, k) => k > i && l.trim());
+  const gone = new Set<number>();
+  const out = lines.map((line, i) => {
+    const at = next(i);
+    if (!line.trim() || isItem(line) || HEADING.test(line) || !/[:：]\s*$/.test(line) || !isItem(lines[at]))
+      return line;
+    const after = next(at);
+    if (after >= 0 && (isItem(lines[after]) || /^\s/.test(lines[after]!))) return line;
+    const item = lines[at]!.replace(/^\s*(?:[-*+]|\d{1,2}[.)])\s+/, '').trim();
+    for (let k = i + 1; k <= at; k++) gone.add(k);
+    return GOES_ON.test(line)
+      ? `${line.replace(/\s*:\s*$/, '')} ${item.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())}`
+      : `${line.trimEnd()} ${item}`;
+  });
+  return code.back(out.filter((_, i) => !gone.has(i)).join('\n'));
 }
 
 /**

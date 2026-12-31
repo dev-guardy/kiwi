@@ -10,10 +10,11 @@
 
 import type { Translate } from '../i18n/index.ts';
 import { PICTURE } from '../parse/cell-pictures.ts';
+import { fencesOf } from '../util/code.ts';
 import { esc } from '../util/html.ts';
 import { rowCells } from '../util/table.ts';
 import { listingLike, shownDots } from '../util/text.ts';
-import { keepTogether } from './typeset.ts';
+import { codeHtml, keepTogether } from './typeset.ts';
 
 export interface Quoted {
   id: string;
@@ -61,8 +62,15 @@ const classOf = (line: string): string =>
 
 function textHtml(lines: string[]): string {
   const out: string[] = [];
+  const code = fencesOf(lines);
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i]!.trim()) continue;
+    const block = code[i];
+    if (block) {
+      out.push(codeHtml(lines.slice(block.from, block.to + 1).join('\n')));
+      i = block.to;
+      continue;
+    }
     if (!ROW.test(lines[i]!)) {
       const cls = classOf(lines[i]!);
       out.push(`<p${cls ? ` class="${cls}"` : ''}>${keepTogether(esc(lines[i]!.trim()))}</p>`);

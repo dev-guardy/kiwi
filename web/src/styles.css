@@ -11,7 +11,7 @@
   --font:
     "Geist Variable", "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Malgun Gothic", sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Pretendard Variable", Pretendard, monospace;
 
   /* Colour. A cool grey canvas, white surfaces on it, ink close to black and greys of the same
      blue-grey. Green is the one colour to act with: a link, the chosen tab or row, keyboard focus,
@@ -20,8 +20,8 @@
      passage found or quoted. Red is for an error or a deletion, amber for a warning, each with a
      word or a mark beside it. Every text colour reads at 4.5:1 or more on the canvas and on a surface. */
   --bg: #f5f7fa; /* the canvas */
-  --bg-soft: #ebeff6; /* under the pointer; the track of a segmented control; a quiet button */
-  --bg-sunken: #f0f3f8; /* wells: code, a quoted block, a disabled field, a table's head */
+  --bg-soft: #ebeff6; /* under the pointer; the track of a segmented control; a quiet button; code */
+  --bg-sunken: #f0f3f8; /* wells: a quoted block, a disabled field, a table's head */
   --bg-raised: #fefeff; /* a surface: a panel, a field, a menu */
   --line: #e4e9f1; /* hairlines between rows, the edge of a panel */
   --line-strong: #d5ddea; /* the edge of a field or a button */
@@ -171,8 +171,6 @@
   /* Folders, drawn with a back and a front a step apart: a person's in the canvas's blue-grey, the agents' in green. */
   --folder-back: #c5cfdf;
   --folder-front: #dde4ef;
-  --folder-agent-back: #8fd0b8;
-  --folder-agent-front: #c4e8da;
   /* Layout. The widths a page may take, all in rem so they grow with the root size:
      --w-measure  a line of prose;
      --w-read     one column of reading or a form;
@@ -301,8 +299,6 @@
   --on-tag: #030507;
   --folder-back: #242b36;
   --folder-front: #343d4c;
-  --folder-agent-back: #1b4a39;
-  --folder-agent-front: #276b52;
   --shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.6);
   --shadow-lg: 0 1.5rem 3.75rem rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -417,7 +413,7 @@ button:disabled,
 [aria-disabled="true"] {
   cursor: not-allowed;
 }
-:where(button, .btn, .nav a, .tabs a, .docs-facet, .usermenu) svg {
+:where(button, .btn, .nav a, .tabs a, .usermenu) svg {
   pointer-events: none;
 }
 :where(button, .btn, .nav a, .tabs a) {
@@ -1005,7 +1001,7 @@ main:focus {
     width: auto;
   }
 }
-/* The search page: its tabs name the sections, so the bar holds them under one button (app.tsx, SectionsMenu). */
+/* The sections under one button, on a phone and on the search page (app.tsx, SectionsMenu). */
 .sections-menu > button {
   position: relative;
 }
@@ -1032,9 +1028,11 @@ main:focus {
   font-size: var(--fs-caption);
   color: var(--text-3);
 }
-/* On a phone every place stays in the bar beside the logo, whoever is signed in: the marks of work going on sit on
-   their icon's corner instead of beside it. */
+/* On a phone the places are under one button (SectionsMenu): ten of them do not fit beside the logo. */
 @media (max-width: 480px) {
+  .header .nav {
+    display: none;
+  }
   /* The light and dark switch is in the menu beside it (app.tsx, ThemeItem). */
   .header-tools > .theme-switch {
     display: none;
@@ -1340,20 +1338,22 @@ button.chip:hover {
   color: var(--text);
   text-decoration: none;
 }
-.chip.accent {
-  background: var(--accent-soft);
-  color: var(--accent);
+/* A state is a word and not a pill: in grey where all is well, in ink where it is somebody's turn, and in a colour only
+   where something is wrong, so that what is wrong is what is seen down a long list. */
+.chip:is(.ok, .accent, .warn, .del) {
+  padding-inline: 0;
+  background: none;
 }
 .chip.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  color: var(--text-2);
+}
+.chip.accent {
+  color: var(--text);
 }
 .chip.warn {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 .chip.del {
-  background: var(--del-soft);
   color: var(--del);
 }
 .kbd {
@@ -1648,12 +1648,12 @@ button.chip:hover {
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-sunken);
+  color: var(--text-2);
   display: grid;
   place-items: center;
   font-size: var(--fs-caption);
-  font-weight: 700;
+  font-weight: 600;
 }
 .usermenu .menu {
   position: absolute;
@@ -1824,7 +1824,7 @@ button.chip:hover {
   font-weight: 600;
 }
 .home-list .row:hover :is(.kind-dot, .rank) {
-  background: var(--accent-soft);
+  background: var(--bg-sunken);
 }
 .home-list .row .main b {
   display: -webkit-box;
@@ -2212,16 +2212,7 @@ p.home-scope {
   color: var(--text-2);
   font-size: var(--fs-ui);
 }
-.search-tabs button svg {
-  color: var(--text-3);
-  stroke-width: 1.8;
-  transition: color var(--dur-1) var(--ease-out);
-}
-.search-tabs button:hover svg {
-  color: var(--text-2);
-}
-.search-tabs .active,
-.search-tabs .active svg {
+.search-tabs .active {
   color: var(--text);
 }
 .search-tabs .active::after,
@@ -2238,9 +2229,6 @@ p.home-scope {
 @media (max-width: 640px) {
   .search-tabs {
     gap: var(--sp-8);
-  }
-  .search-tabs button svg {
-    display: none;
   }
 }
 .header[data-search] .header-search {
@@ -2275,9 +2263,9 @@ p.home-scope {
   font-size: var(--fs-small);
 }
 .results-top .filter-button:is(:hover, [aria-expanded="true"], .on) {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
+  background: var(--bg-soft);
+  border-color: var(--line-strong);
+  color: var(--text);
 }
 .results-top .didyoumean {
   flex-basis: 100%;
@@ -2765,7 +2753,7 @@ p.home-scope {
   font-weight: 600;
 }
 .search-module-more:hover {
-  background: var(--accent-soft);
+  background: var(--bg-soft);
   text-decoration: none;
 }
 /* Above results that are passages of sources only: no page covers the query yet. */
@@ -2957,16 +2945,6 @@ p.home-scope {
 .results-layout .empty-state > svg {
   margin-bottom: var(--sp-6);
   color: var(--text-3);
-}
-.search-failed-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 3rem;
-  height: 3rem;
-  margin-bottom: var(--sp-8);
-  border-radius: 50%;
-  background: var(--del-soft);
-  color: var(--del);
 }
 .search-tips {
   margin-top: var(--sp-10);
@@ -3261,8 +3239,6 @@ p.home-scope {
   min-width: 0;
 }
 .reader article > .lead:not(:empty) {
-  padding-inline-start: var(--sp-10);
-  border-inline-start: 3px solid var(--accent-line);
   color: var(--ink-soft);
   margin-block: var(--sp-12);
 }
@@ -3333,15 +3309,12 @@ p.home-scope {
   padding: var(--sp-6) var(--sp-8);
   border-radius: var(--r-2);
   font-size: var(--fs-ui);
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.banner.info {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--line);
 }
 .banner a {
-  color: inherit;
+  color: var(--link);
   text-decoration: underline;
   text-underline-offset: 0.1875rem;
 }
@@ -3388,6 +3361,16 @@ p.home-scope {
 .prose li::marker {
   color: var(--text-3);
 }
+/* Something to be ticked off: its box stands where the bullet would. */
+.prose .task-list-item {
+  list-style: none;
+}
+.prose .task-list-item input {
+  width: 0.9em;
+  height: 0.9em;
+  margin: 0 0.2em 0 -1.35em;
+  vertical-align: -0.05em;
+}
 .prose strong {
   font-weight: 600;
 }
@@ -3398,6 +3381,64 @@ p.home-scope {
 .prose a.wikilink:hover {
   text-decoration: none;
   border-bottom-color: var(--link);
+}
+/* Code, in a page, a post, the community's words and an answer: among the words of a line on a light ground; on lines of
+   its own in a well, its lines as they were written, which moves sideways where they are long. */
+:is(.prose, .social-text, .answer-body, .seg-text) code {
+  padding: var(--sp-1);
+  border-radius: var(--r-1);
+  background: var(--bg-soft);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  font-family: var(--mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+.code-block {
+  position: relative;
+  margin: var(--sp-6) 0;
+}
+.code-copy {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  height: var(--h-1);
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+.code-copy:hover {
+  color: var(--text);
+}
+/* With a pointer it comes with the pointer or the focus; a finger has nothing to hover with. */
+@media (hover: hover) {
+  .code-copy {
+    opacity: 0;
+    transition: opacity var(--dur-1);
+  }
+  .code-block:hover .code-copy,
+  .code-copy:focus-visible {
+    opacity: 1;
+  }
+}
+:is(.prose, .social-text, .answer-body, .seg-text) pre {
+  margin: 0;
+  padding: var(--sp-6) var(--sp-8);
+  overflow-x: auto;
+  border-radius: var(--r-2);
+  background: var(--bg-soft);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+:is(.prose, .social-text, .answer-body, .seg-text) pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
 }
 /* A run of words joined by a middle dot, kept on one line (KeepJoined, components/ui.tsx). */
 .nb {
@@ -3446,7 +3487,6 @@ a.agent-name:hover {
     .filter-chips,
     .tabs,
     .doc-tabs,
-    .facet ul,
     .post-hits,
     .figure-pack .strip
   ) {
@@ -3661,21 +3701,13 @@ a.agent-name:hover {
 }
 .amend-badge:hover,
 .amend-badge[aria-expanded="true"] {
-  background: var(--accent-soft);
+  background: var(--bg-sunken);
 }
 .amend.added .amend-badge {
   color: var(--ok);
 }
-.amend.added .amend-badge:hover,
-.amend.added .amend-badge[aria-expanded="true"] {
-  background: var(--ok-soft);
-}
 .amend.removed .amend-badge {
   color: var(--del);
-}
-.amend.removed .amend-badge:hover,
-.amend.removed .amend-badge[aria-expanded="true"] {
-  background: var(--del-soft);
 }
 del.struck {
   color: var(--text-3);
@@ -3736,9 +3768,10 @@ del.struck {
   margin: var(--sp-8) 0 0;
   padding: var(--sp-4) var(--sp-6);
   border-radius: var(--r-2);
-  background: var(--bg-soft);
+  background: var(--bg-raised);
   font-size: var(--fs-ui);
   color: var(--text-2);
+  border: 1px solid var(--line);
 }
 .amend-line b {
   font-weight: 600;
@@ -3823,9 +3856,8 @@ del.struck {
 .verbatim {
   margin: 0 0 var(--sp-10);
   border: 1px solid var(--line);
-  border-left: 0.1875rem solid var(--accent-line);
-  border-radius: 0 var(--r-2) var(--r-2) 0;
-  background: var(--bg-soft);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
 }
 /* The citation, then the button that shows or hides the passage: one line, as a heading would be. */
 .verbatim-head {
@@ -3978,9 +4010,8 @@ del.struck {
 .seg-notes {
   margin: var(--sp-6) 0 var(--sp-3);
   padding: var(--sp-4) var(--sp-6);
-  border-left: 2px solid var(--line-strong);
   background: var(--bg-soft);
-  border-radius: 0 var(--r-1) var(--r-1) 0;
+  border-radius: var(--r-1);
   color: var(--text-2);
 }
 .seg-notes-label {
@@ -4125,9 +4156,11 @@ del.struck {
   color: var(--text-3);
   text-align: center;
 }
-/* The line between the head and the text: what the page is filed under, and at its end what can be done with it. */
+/* The line between the head and the text: what the page is filed under, and at its end what can be done with it. Where
+   the two do not fit side by side each has a line of its own: the names stay a line, not a stack of them. */
 .wiki-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-2) var(--sp-12);
@@ -4138,8 +4171,8 @@ del.struck {
 .wiki-tools {
   display: flex;
   flex: none;
-  /* The last word ends where the text does; what is under the pointer reaches past it. */
-  margin-right: calc(-1 * var(--sp-4));
+  /* The words begin and end where the text does; what is under the pointer reaches past it. */
+  margin-inline: calc(-1 * var(--sp-4));
 }
 .wiki-tool {
   display: inline-flex;
@@ -4173,27 +4206,8 @@ del.struck {
   min-width: 1ch;
 }
 /* A page's standing against the sources in force (components/knowledge.tsx, KnowledgeState; the server draws the same,
-   api/app-markup.ts): one item of its facts line, a dot in the state's colour and its words, opening its claims. The
-   colour repeats the words for those who see it; the words say it all. */
-.knowledge-state,
-.claims-state {
-  --state: var(--text-3);
-}
-:is(.knowledge-state, .claims-state)[data-state="verified"] {
-  --state: var(--ok);
-}
-:is(.knowledge-state, .claims-state)[data-state="reviewing"] {
-  --state: var(--tag-amber);
-}
-:is(.knowledge-state, .claims-state)[data-state="challenged"] {
-  --state: var(--warn);
-}
-:is(.knowledge-state, .claims-state)[data-state="conflict"] {
-  --state: var(--del);
-}
-:is(.knowledge-state, .claims-state)[data-state="scheduled"] {
-  --state: var(--tag-blue);
-}
+   api/app-markup.ts): one item of its facts line, in words, opening its claims. In grey like the facts beside it while
+   nothing is wrong; in a colour when a source says otherwise. */
 .knowledge-state {
   padding: 0;
   border: 0;
@@ -4204,38 +4218,29 @@ del.struck {
   text-align: left;
   cursor: pointer;
 }
-/* The words are what is followed: a dotted line under them, not under the dot or the facts line's separator. */
-.knowledge-state > span:last-child {
+.knowledge-state[data-state="challenged"],
+.claims-state[data-state="challenged"] b {
+  color: var(--warn);
+}
+.knowledge-state[data-state="conflict"],
+.claims-state[data-state="conflict"] b {
+  color: var(--del);
+}
+/* The words are what is followed: a dotted line under them, not under the facts line's separator. */
+.knowledge-state > span {
   text-decoration: underline dotted var(--line-strong);
   text-underline-offset: 0.3em;
 }
-.knowledge-state:hover {
+.knowledge-state:not([data-state="challenged"], [data-state="conflict"]):hover {
   color: var(--text);
 }
-.knowledge-state:hover > span:last-child {
-  text-decoration-color: var(--state);
+.knowledge-state:hover > span {
+  text-decoration-color: currentColor;
 }
 .knowledge-state:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--r-1);
-}
-.knowledge-dot {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--state);
-}
-/* A record of a time that is past: a ring, not a mark. */
-[data-state="historical"] > .knowledge-dot {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--state);
-}
-/* Being read against new material now: the dot breathes while it lasts. */
-[data-state="reviewing"] > .knowledge-dot {
-  animation: office-pulse 1.8s ease-in-out infinite;
-  animation-play-state: var(--loop);
 }
 /* What the page is filed under: its kind, the source it is part of, its categories, a bar between two of them. */
 .classify {
@@ -4301,25 +4306,14 @@ del.struck {
    page), like the box of where the sources disagree. */
 .reader[data-style="wiki"] .article-head :is(.banner, .amend-line) {
   margin-top: var(--sp-6);
-  border: 1px solid var(--line);
-  border-left: 0.1875rem solid var(--warn);
-  border-radius: var(--r-2);
-  background: var(--bg-raised);
-  color: var(--text);
 }
-.reader[data-style="wiki"] .article-head :is(.banner.info, .amend-line) {
-  border-left-color: var(--accent);
-}
-.reader[data-style="wiki"] .article-head .banner > svg {
+.banner > svg {
   flex: none;
   margin-top: var(--sp-1);
   color: var(--warn);
 }
-.reader[data-style="wiki"] .article-head .banner.info > svg {
-  color: var(--accent);
-}
-.reader[data-style="wiki"] .article-head .banner a {
-  color: var(--link);
+.banner.info > svg {
+  color: var(--text-3);
 }
 .reader[data-style="wiki"] .article-head .disagree {
   margin-top: var(--sp-6);
@@ -5021,10 +5015,7 @@ del.struck {
 /* A phone: the tools on a line of their own under what the page is filed under, each as tall as a finger needs. */
 @media (max-width: 640px) {
   .wiki-strip {
-    flex-direction: column;
-  }
-  .wiki-tools {
-    margin-left: calc(-1 * var(--sp-4));
+    flex-flow: column nowrap;
   }
   .wiki-tool {
     height: var(--h-2);
@@ -5074,9 +5065,6 @@ del.struck {
   border-radius: var(--r-3);
   background: var(--bg-raised);
   overflow: hidden;
-}
-.panel-head > svg {
-  color: var(--accent);
 }
 .panel-head {
   background: var(--surface);
@@ -5230,6 +5218,7 @@ del.struck {
 /* Where the part is in its file: said, and quieter than what it is. */
 .src-place {
   color: var(--text-3);
+  white-space: nowrap;
 }
 .src-facts {
   font-size: var(--fs-caption);
@@ -5808,8 +5797,7 @@ html:has(dialog.sheet:modal:not([data-leaving])) {
   --row-hover: calc(var(--sp-4) * -1) 0 0 var(--bg-soft), var(--sp-4) 0 0 var(--bg-soft);
 }
 .list,
-.hist,
-.docs-table-wrap {
+.hist {
   border-top: 1px solid var(--line-strong);
 }
 .row {
@@ -5826,7 +5814,7 @@ a.row {
   color: inherit;
 }
 a.row:hover,
-.hist > li:not(.none, .rc-group):hover,
+.hist > li:not(.none):hover,
 .rc-row:hover {
   background: var(--bg-soft);
   box-shadow: var(--row-hover);
@@ -5895,10 +5883,10 @@ a.row:hover,
   }
 }
 .doc-head .crumb a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  font-weight: 500;
+  color: inherit;
+}
+.doc-head .crumb a:hover {
+  color: var(--text);
 }
 .doc-where {
   display: inline-flex;
@@ -5914,15 +5902,9 @@ a.row:hover,
 .doc-where [aria-hidden] {
   color: var(--text-3);
 }
-.doc-head .crumb a .kind-dot {
-  color: var(--accent);
-}
 .doc-head .doc-facts {
-  gap: var(--sp-4) var(--sp-12);
-  margin-top: var(--sp-10);
-  padding: var(--sp-8) var(--sp-10);
-  background: var(--bg-soft);
-  border-radius: var(--r-3);
+  gap: var(--sp-3) var(--sp-12);
+  margin-top: var(--sp-6);
   font-size: var(--fs-small);
 }
 .doc-head .doc-facts .wide {
@@ -6012,9 +5994,6 @@ a.row:hover,
   font-variant-numeric: tabular-nums;
 }
 .doc-tab-n.warn {
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-pill);
-  background: var(--warn-soft);
   color: var(--warn);
 }
 .doc-tab-dot {
@@ -6071,11 +6050,10 @@ a.row:hover,
 .seg-used {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3);
-  align-items: center;
+  gap: var(--sp-1) var(--sp-6);
   margin-top: var(--sp-4);
-  font-size: var(--fs-small);
   color: var(--text-3);
+  font-size: var(--fs-small);
 }
 
 /* ───────── two versions compared ───────── */
@@ -6156,15 +6134,12 @@ a.row:hover,
   scroll-margin-top: calc(var(--header-h) + var(--sp-48));
 }
 .td-sub .chip.modified {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 .td-sub .chip.removed {
-  background: var(--del-soft);
   color: var(--del);
 }
 .td-sub .chip.added {
-  background: var(--ok-soft);
   color: var(--ok);
 }
 .td-head,
@@ -6429,99 +6404,6 @@ ins.d {
   min-height: 1em;
 }
 
-/* ───────── files ───────── */
-.drop {
-  border: 1.5px dashed var(--line-strong);
-  border-radius: var(--r-3);
-  padding: var(--sp-16) var(--sp-10);
-  text-align: center;
-  color: var(--text-2);
-  background: var(--bg-soft);
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    background var(--dur-1) var(--ease-out);
-}
-.drop.over {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.drop b {
-  display: block;
-  font-size: var(--fs-body);
-  color: var(--text);
-  margin-bottom: var(--sp-2);
-}
-.drop .hint {
-  font-size: var(--fs-small);
-  color: var(--text-3);
-  margin-top: var(--sp-3);
-}
-.stages {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  flex: none;
-}
-.stage {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-}
-.stage::after {
-  content: "";
-  width: 0.875rem;
-  height: 1.5px;
-  background: var(--line-strong);
-  margin: 0 var(--sp-3);
-}
-.stage:last-child::after {
-  display: none;
-}
-.stage i {
-  width: 0.5625rem;
-  height: 0.5625rem;
-  border-radius: 50%;
-  border: 1.5px solid var(--line-strong);
-  background: var(--bg);
-}
-.stage.done {
-  color: var(--text-2);
-}
-.stage.done i {
-  background: var(--ok);
-  border-color: var(--ok);
-}
-.stage.done::after {
-  background: var(--ok);
-}
-.stage.now {
-  color: var(--accent);
-  font-weight: 600;
-}
-.stage.now i {
-  border-color: var(--accent);
-  border-top-color: transparent;
-  animation: spin 0.8s linear infinite;
-}
-/* A finished file: a word and how many pages it gave, where the steps were. */
-.file-state {
-  flex: none;
-  font-size: var(--fs-small);
-  color: var(--text-3);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.row.file .meta time {
-  white-space: nowrap;
-}
-.tab-n {
-  color: var(--text-3);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ───────── login ───────── */
 .login {
   min-height: 100vh;
@@ -6730,29 +6612,6 @@ ins.d {
   .tabs {
     overflow: auto hidden;
     scrollbar-width: none;
-  }
-  /* The steps of a file on its way do not fit beside a title: they take their own line. A
-     finished file's word and count stay at the line's end. */
-  .row.file:has(.stages) {
-    flex-wrap: wrap;
-    row-gap: var(--sp-4);
-  }
-  .row.file:has(.stages) .main {
-    flex-basis: 100%;
-  }
-  .row.file {
-    align-items: flex-start;
-  }
-  .row.file .main .meta {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .row.file .side {
-    order: 2;
-    margin-left: auto;
-  }
-  .drop {
-    padding: var(--sp-12) var(--sp-8);
   }
 }
 @media print {
@@ -7080,9 +6939,9 @@ dialog.confirm .actions {
 .disagree {
   margin: var(--sp-8) 0 0;
   border: 1px solid var(--line);
-  border-left: 0.1875rem solid var(--warn);
   border-radius: var(--r-2);
   font-size: var(--fs-ui);
+  background: var(--bg-raised);
 }
 .disagree summary {
   display: flex;
@@ -7126,7 +6985,7 @@ dialog.confirm .actions {
   cursor: pointer;
 }
 .disagree .side:hover {
-  background: var(--accent-soft);
+  background: var(--bg-sunken);
 }
 .disagree .side .src {
   font-size: var(--fs-small);
@@ -7210,9 +7069,7 @@ dialog.confirm .actions {
   gap: var(--sp-2) var(--sp-4);
   align-items: baseline;
   font-size: var(--fs-small);
-  padding: var(--sp-2) var(--sp-5);
-  border-radius: var(--r-2);
-  background: var(--accent-soft);
+  padding: 0;
   color: var(--text);
   justify-self: start;
 }
@@ -7305,9 +7162,25 @@ dialog.confirm .actions {
   margin: 0 var(--sp-8);
 }
 .hist-rev a {
+  color: var(--text);
   font-family: var(--mono);
   font-size: var(--fs-small);
-  font-weight: 600;
+}
+.hist-now {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.hist-kind {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.hist-kind.warn {
+  color: var(--warn);
+}
+.hist-kind.del {
+  color: var(--del);
 }
 .hist-time {
   color: var(--text-2);
@@ -7358,7 +7231,7 @@ dialog.confirm .actions {
   .hist-note {
     flex-wrap: nowrap;
   }
-  .hist-note .chip {
+  .hist-note .hist-kind {
     flex: none;
   }
   .hist-note .text {
@@ -7381,22 +7254,14 @@ dialog.confirm .actions {
   padding: 0 var(--sp-4);
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--text-3);
   font-size: inherit;
-  font-weight: 500;
   border-radius: var(--r-1);
 }
 .hist-actions :is(button, a):hover {
-  background: var(--accent-soft);
-  text-decoration: none;
-}
-.hist-rev a {
-  display: inline-flex;
-  min-width: 2.5rem;
-  justify-content: center;
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-1);
   background: var(--bg-soft);
+  color: var(--text);
+  text-decoration: none;
 }
 @media (max-width: 900px) {
   .hist li {
@@ -7424,7 +7289,7 @@ dialog.confirm .actions {
     line-clamp: 2;
     overflow: hidden;
   }
-  .hist-note > .chip {
+  .hist-note > .hist-kind {
     margin-right: var(--sp-3);
     vertical-align: 1px;
   }
@@ -7506,16 +7371,6 @@ dialog.confirm .actions {
   font-size: var(--fs-ui);
   color: var(--text-2);
 }
-.rc-day > h2::before {
-  content: "";
-  border-radius: 50%;
-  width: 0.5rem;
-  height: 0.5rem;
-  background: var(--accent);
-}
-.rc-group.open > .rc-row {
-  background: var(--bg-soft);
-}
 .rc-sub {
   background: var(--surface);
 }
@@ -7579,13 +7434,15 @@ dialog.confirm .actions {
 .rc-change {
   color: var(--text-2);
 }
-/* How many changes a page had in a row, leading to its history: told from the words by its line too. */
+/* How many changes a page had in a row, leading to its history: told from the words by its line. */
 .rc-count {
+  color: var(--text-2);
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 0.1875rem;
 }
 .rc-count:hover {
+  color: var(--accent);
   text-decoration-color: currentColor;
 }
 .rc-who {
@@ -7599,7 +7456,14 @@ dialog.confirm .actions {
 }
 .rc-act {
   justify-self: end;
+  font-size: var(--fs-small);
   white-space: nowrap;
+}
+.rc-act a {
+  color: var(--text-3);
+}
+.rc-act a:hover {
+  color: var(--accent);
 }
 /* A line of many changes: its title opens it. */
 .rc-toggle {
@@ -8143,9 +8007,9 @@ dialog.source-view .source-head h2 {
 .editor-conflict {
   margin-top: var(--sp-6);
   padding: var(--sp-6) var(--sp-8);
-  border: 1px solid var(--warn);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-2);
-  background: var(--warn-soft);
+  background: var(--bg-raised);
 }
 .editor-conflict h2 {
   display: flex;
@@ -8476,43 +8340,16 @@ h4:hover > .h-link,
   font-variant-numeric: tabular-nums;
 }
 /* ───────── the list of sources (Document.tsx, DocumentsPage; written first by the server: app-markup.ts, docsHtml) ───────── */
-/* The head: the title with how many there are, and at its right the box that finds among them. On a
-   phone the box takes a line of its own, with the order buttons under it. */
-.docs-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-6) var(--sp-12);
-  margin-bottom: var(--sp-12);
-}
-.docs-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-.docs-title h1 {
-  margin: 0;
-}
+/* How many there are, beside a title; and the box that finds among them. */
 .docs-n,
 .hist-head .hist-count {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--sp-1) var(--sp-5);
-  border-radius: var(--r-pill);
-  background: var(--bg-sunken);
-  font-size: var(--fs-ui);
-  font-weight: 500;
   color: var(--text-3);
+  font-size: var(--fs-h4);
   font-variant-numeric: tabular-nums;
 }
-.docs-tools {
-  display: flex;
-  flex: 0 1 20rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-6);
+.drive-by {
+  color: var(--text-3);
+  font-size: var(--fs-small);
 }
 .docs-find {
   position: relative;
@@ -8530,222 +8367,12 @@ h4:hover > .h-link,
 .docs-find input {
   padding-left: calc(var(--sp-6) + var(--sp-8) + var(--sp-4));
 }
-/* The order is chosen from the headings where there are headings, from these buttons on a phone. */
-@media (min-width: 641px) {
-  .docs-order {
-    display: none;
-  }
-}
 @media (max-width: 640px) {
-  .docs-tools {
-    flex-basis: 100%;
-  }
   .docs-find input {
     height: var(--h-3);
   }
-  .docs-order {
-    min-height: var(--h-3);
-  }
-  /* Inside the track's edge, and answering to it: the full height a finger needs. */
-  .docs-order button {
-    position: relative;
-    height: calc(var(--h-3) - var(--sp-1) * 2);
-  }
-  .docs-order button::after {
-    content: "";
-    position: absolute;
-    inset: calc(var(--sp-1) * -1) 0;
-  }
 }
 
-/* The table. A column only where it tells the rows apart: the title, with who issued it under it, takes
-   the room there is; the date, the collection (when the rows on screen come from more than one) and how
-   many pages cite it keep to their words, the figure on the right. The order is changed from the
-   headings the server can order by. */
-/* Borders apart, without space between them: a cell's shadow (the hover's bleed) is not drawn where
-   borders collapse. */
-.docs-table-wrap {
-  border: 1px solid var(--line);
-  background: var(--bg-raised);
-  border-radius: var(--r-3);
-  overflow: clip;
-}
-.docs-table tr > :first-child {
-  padding-inline-start: var(--sp-10);
-}
-.docs-table tr > :last-child {
-  padding-inline-end: var(--sp-10);
-}
-.docs-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: var(--fs-ui);
-}
-.docs-table th,
-.docs-table td {
-  padding: var(--sp-6) 0;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  font-weight: 400;
-  vertical-align: baseline;
-}
-.docs-table tbody tr:last-child > * {
-  border-bottom: 0;
-}
-.docs-table thead th {
-  background: var(--bg-soft);
-  padding-block: var(--sp-4);
-  font-size: var(--fs-caption);
-  font-weight: 500;
-  color: var(--text-3);
-  white-space: nowrap;
-  vertical-align: middle;
-}
-.docs-table .num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.docs-table td.zero {
-  color: var(--text-3);
-}
-.docs-table thead .docs-c-cited {
-  text-align: right;
-}
-/* Over a column of figures the arrow goes before the word, so the word ends where the figures do. */
-.docs-table thead .docs-c-cited .docs-sort {
-  flex-direction: row-reverse;
-}
-.docs-table tbody tr {
-  cursor: pointer;
-  position: relative;
-}
-.docs-table tbody tr:hover {
-  background: var(--bg-soft);
-}
-.docs-table tbody tr:hover > :first-child {
-  box-shadow: calc(var(--sp-4) * -1) 0 0 var(--bg-soft);
-}
-.docs-table tbody tr:hover > :last-child {
-  box-shadow: var(--sp-4) 0 0 var(--bg-soft);
-}
-/* The title takes every bit of width the other columns do not need, and no more than there is: a long
-   line under it is cut short rather than widening the table. */
-.docs-c-name {
-  width: 100%;
-  max-width: 0;
-}
-@media (min-width: 641px) {
-  .docs-table :is(th, td) + :is(th, td) {
-    padding-left: var(--sp-12);
-  }
-}
-.docs-name {
-  display: block;
-  font-size: var(--fs-row);
-  line-height: var(--lh-snug);
-}
-.docs-name a {
-  font-weight: 500;
-  color: var(--text);
-}
-/* The title is a normal, selectable link. Blank space in its column is clickable too. */
-.docs-name > a {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: var(--sp-5);
-  max-width: 100%;
-}
-.docs-name > a > svg {
-  color: var(--accent);
-  flex: none;
-  margin-top: 2px;
-}
-.docs-name > a:hover {
-  color: var(--accent);
-  text-decoration: none;
-}
-.docs-c-name .docs-name ~ .meta {
-  padding-inline-start: calc(var(--sp-10) + var(--sp-3));
-}
-.docs-table:focus-within tr:focus-within {
-  background: var(--bg-soft);
-}
-.docs-table:focus-within a:focus-visible {
-  outline-offset: 1px;
-}
-.docs-name .chip,
-.docs-lock {
-  margin-left: var(--sp-4);
-  vertical-align: 0.0625rem;
-}
-.docs-lock {
-  color: var(--text-3);
-}
-.docs-c-name .meta {
-  display: block;
-  margin-top: var(--sp-1);
-  overflow: hidden;
-  font-size: var(--fs-small);
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.docs-c-date,
-.docs-c-collection {
-  color: var(--text-2);
-  white-space: nowrap;
-}
-/* Which date it is, beside it, only when the dates on screen are not all one kind: the heading says it when they are. */
-.docs-basis {
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-/* A collection's long name is cut short, never the title. */
-.docs-c-collection > span {
-  display: block;
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* How many pages cite it: a link of its own, over the row's, to those pages on the source's page. */
-.docs-cited {
-  position: relative;
-  z-index: 1;
-  margin: calc(var(--sp-2) * -1) calc(var(--sp-3) * -1);
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-1);
-  color: var(--text-2);
-}
-.docs-cited:hover {
-  color: var(--link);
-  text-decoration: underline;
-}
-.docs-sort {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin: calc(var(--sp-2) * -1) calc(var(--sp-3) * -1);
-  padding: var(--sp-2) var(--sp-3);
-  border: 0;
-  border-radius: var(--r-1);
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.docs-sort:hover {
-  color: var(--text);
-  background: var(--line);
-}
-.docs-sort svg {
-  transform: rotate(90deg);
-  opacity: 0;
-  transition:
-    transform var(--dur-2) var(--ease-in-out),
-    opacity var(--dur-1) var(--ease-out);
-}
 .segmented button[data-dir] {
   display: inline-flex;
   align-items: center;
@@ -8758,266 +8385,8 @@ h4:hover > .h-link,
   transition: transform var(--dur-2) var(--ease-in-out);
 }
 /* The arrow says which way the list runs: down from the most (or the latest), up from A. */
-.docs-sort[data-dir="asc"] svg,
 .segmented button[data-dir="asc"] svg {
   transform: rotate(-90deg);
-}
-.docs-sort:hover svg {
-  opacity: 0.5;
-}
-.docs-sort[aria-pressed="true"] {
-  color: var(--text);
-}
-.docs-sort[aria-pressed="true"] svg {
-  opacity: 1;
-}
-
-/* Narrowing the list. Where the window is wider than 1024px, a column of choices about 190px wide beside
-   the table; narrower, above it, each way of narrowing a strip of chips that scrolls sideways (never the
-   page) and holds every choice (Document.tsx, Facet). The same links either way. */
-.docs-main {
-  min-width: 0;
-}
-.docs-rail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-10);
-}
-.facet {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  min-width: 0;
-}
-.facet h2 {
-  flex: none;
-  min-width: 4.5rem;
-  margin: 0;
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-/* The strip runs on to the window's edge: a chip cut off there says there are more. */
-.facet ul {
-  display: flex;
-  flex: 1;
-  gap: var(--sp-3);
-  min-width: 0;
-  margin: 0 calc(var(--gutter) * -1) 0 0;
-  padding: var(--sp-2) var(--gutter) var(--sp-2) 0;
-  list-style: none;
-  overflow: auto hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-.facet ul::-webkit-scrollbar {
-  display: none;
-}
-.facet li {
-  flex: none;
-}
-.facet a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: var(--h-1);
-  padding: 0 var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-  color: var(--text-2);
-  font-size: var(--fs-ui);
-  white-space: nowrap;
-  text-decoration: none;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
-}
-.facet a:hover {
-  border-color: var(--line-strong);
-  color: var(--text);
-  text-decoration: none;
-}
-.facet a[aria-current] {
-  border-color: var(--text);
-  background: var(--bg-soft);
-  color: var(--text);
-  font-weight: 500;
-}
-.facet-name {
-  min-width: 0;
-}
-.facet-n {
-  font-size: var(--fs-small);
-  font-weight: 400;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.facet-more {
-  padding: var(--sp-2) var(--sp-3);
-  border: 0;
-  border-radius: var(--r-1);
-  background: none;
-  color: var(--link);
-  font-size: var(--fs-small);
-}
-.facet-more:hover {
-  text-decoration: underline;
-}
-/* A finger needs more than the eye does: on a phone, or a touch screen showing the strips, a chip is
-   taller and answers a little beyond its edge (inside the strip's padding, which does not clip it). */
-@media (max-width: 640px), (max-width: 1024px) and (pointer: coarse) {
-  .facet a {
-    position: relative;
-    min-height: var(--h-2);
-  }
-  .facet a::after {
-    content: "";
-    position: absolute;
-    inset: calc(var(--sp-2) * -1) 0;
-  }
-}
-@media (min-width: 1025px) {
-  /* The column the choices stand in, and the table beside it. */
-  .docs-body[data-rail] {
-    display: grid;
-    grid-template-columns: var(--index-width) minmax(0, 1fr);
-    gap: var(--page-gap);
-    align-items: start;
-  }
-  /* It scrolls on its own when long, so it reaches past its column by the highlight's bleed:
-     a scrolling box clips what sticks out of it. Its first heading stands on the line of the
-     table's headings. */
-  .docs-rail {
-    position: sticky;
-    top: calc(var(--header-h) + var(--sp-8));
-    gap: var(--sp-12);
-    max-height: calc(100dvh - var(--header-h) - 2rem);
-    margin: 0;
-    padding: var(--sp-4) var(--sp-4) var(--sp-8);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .facet {
-    display: block;
-  }
-  /* The words start on the frame's edge, under the page's heading; the highlight reaches past it. */
-  .facet h2 {
-    margin: 0 0 var(--sp-3);
-  }
-  .facet ul {
-    display: block;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-  }
-  .facet a {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--sp-6);
-    min-height: var(--h-2);
-    margin-inline: calc(var(--sp-4) * -1);
-    padding: var(--sp-3) var(--sp-4);
-    border-color: transparent;
-    white-space: normal;
-  }
-  .facet a:hover {
-    border-color: transparent;
-    background: var(--bg-soft);
-  }
-  .facet + .facet {
-    border-top: 1px solid var(--line);
-    padding-top: var(--sp-8);
-  }
-  .facet a[aria-current] {
-    color: var(--accent);
-    border-color: transparent;
-  }
-  .facet-name {
-    overflow-wrap: anywhere;
-  }
-  .facet-more {
-    margin: var(--sp-1) 0 0 calc(var(--sp-3) * -1);
-  }
-}
-@media print {
-  .docs-rail,
-  .docs-order {
-    display: none;
-  }
-}
-
-/* A phone: each row is its title, and under it who issued it and its date. How many pages cite it and
-   the collection are on the source's own page. */
-@media (max-width: 640px) {
-  .docs-table,
-  .docs-table tbody {
-    display: block;
-  }
-  .docs-table thead {
-    display: none;
-  }
-  .docs-table tbody tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    padding: var(--sp-6) 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .docs-table tbody tr:last-child {
-    border-bottom: 0;
-  }
-  .docs-table tbody tr:hover {
-    box-shadow: var(--row-hover);
-  }
-  /* The title's cell gives its two lines to the row, so the date can stand on the second. */
-  .docs-table tbody th {
-    display: contents;
-  }
-  .docs-table tbody td {
-    padding: 0;
-    border: 0;
-  }
-  .docs-name,
-  .docs-wait {
-    flex-basis: 100%;
-  }
-  .docs-c-name .meta {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .docs-c-date {
-    flex: none;
-    font-size: var(--fs-small);
-    color: var(--text-3);
-  }
-  .docs-table tbody tr:has(.meta) .docs-c-date:not(:empty)::before {
-    content: "·";
-    margin-inline: var(--sp-2);
-  }
-  .docs-c-date:empty,
-  .docs-table .docs-c-collection,
-  .docs-table .docs-c-cited {
-    display: none;
-  }
-}
-/* The page before, while the one asked for is on its way. */
-.docs-stale {
-  opacity: 0.55;
-  transition: opacity var(--dur-1) var(--ease-out);
-}
-.docs-wait {
-  display: block;
-  height: 0.9375rem;
-  margin: var(--sp-2) 0;
-}
-.docs-wait.small {
-  max-width: 30%;
-  height: 0.6875rem;
-  margin-top: var(--sp-4);
 }
 @media (max-width: 640px) {
   .pages ol {
@@ -9042,7 +8411,7 @@ h4:hover > .h-link,
    something changed state (appeared, left, opened, moved to another tab) and nothing more:
    short, without overshoot, and never on a thing that did not change. */
 
-:where(button, a.btn, .nav a, .facet a, .filter-chip, .adm-nav a, .doc-contents a, .rc-row, .hist li, .home-list .row) {
+:where(button, a.btn, .nav a, .filter-chip, .adm-nav a, .doc-contents a, .rc-row, .hist li, .home-list .row) {
   transition:
     background-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out),
@@ -9101,7 +8470,6 @@ h4:hover > .h-link,
   .tabs,
   .office-scroll,
   .figure-pack .strip,
-  .facet ul,
   .across-cards ul,
   .wiki-kinds.across ul,
   .blogger-cards ul,
@@ -9138,10 +8506,10 @@ h4:hover > .h-link,
     opacity: 0.5;
   }
 }
-:is(.home-list, .src-open, .office-card-wrap, .login-card, .gate, .not-found, .editor-preview, .up-drop-shade) {
+:is(.home-list, .src-open, .login-card, .gate, .not-found, .editor-preview, .up-drop-shade) {
   animation: surface-in var(--dur-2) var(--ease-out);
 }
-:is(.results-body, .doc-body, .adm-panel, .review-grid, .td-doc, .office-stage, .up-intake) {
+:is(.results-body, .doc-body, .adm-panel, .review-grid, .td-doc, .office-stage, .up-drop) {
   animation: content-in var(--dur-2) var(--ease-out);
 }
 
@@ -9158,7 +8526,6 @@ h4:hover > .h-link,
 .suggest [role="option"],
 .usermenu .menu > button,
 .usermenu .menu > a,
-.docs-table tbody tr,
 .list .row,
 .src-item,
 .figure-tile,
@@ -9970,7 +9337,7 @@ dialog[open]:not([data-leaving])::backdrop {
   font-weight: 600;
 }
 .knowledge-open:hover {
-  background: var(--accent-soft);
+  background: var(--bg-soft);
   text-decoration: none;
 }
 .knowledge-open:focus-visible {
@@ -10042,6 +9409,10 @@ dialog[open]:not([data-leaving])::backdrop {
 @media (min-width: 1280px) {
   .drive {
     grid-template-columns: var(--drive-rail) minmax(0, 1fr) var(--drive-side);
+  }
+  /* A place with nothing to tell beside it: the collections, people's spaces, the trash. */
+  .drive.is-alone {
+    grid-template-columns: var(--drive-rail) minmax(0, 1fr);
   }
 }
 .drive-rail,
@@ -10423,47 +9794,34 @@ dialog[open]:not([data-leaving])::backdrop {
   z-index: 5;
   display: grid;
   place-items: center;
-  border: 2px dashed var(--accent);
+  border: 1px dashed var(--text-3);
   border-radius: var(--r-3);
-  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
   pointer-events: none;
 }
 .drive-shade span {
-  padding: var(--sp-5) var(--sp-10);
-  border-radius: var(--r-pill);
-  background: var(--bg-raised);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-weight: 500;
 }
 
 /* The collections side by side. */
-.drive-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  gap: var(--sp-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.drive-cols li {
-  border-radius: var(--r-3);
-}
 .drive-cols a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-  padding: var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
+  gap: var(--sp-2) var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
   color: var(--text);
   text-decoration: none;
-  transition: border-color var(--dur-1) var(--ease-out);
 }
 .drive-cols a:hover {
-  border-color: var(--accent-line);
+  background: var(--bg-soft);
+}
+.drive-cols b {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
 }
 .drive-cols .meta {
   color: var(--text-3);
@@ -10545,81 +9903,96 @@ dialog[open]:not([data-leaving])::backdrop {
 }
 .drive-batches {
   display: grid;
-  gap: var(--sp-10);
+  gap: var(--sp-8);
   margin: 0 0 var(--sp-8);
   padding: 0;
   list-style: none;
 }
 .drive-batch {
   display: grid;
-  gap: var(--sp-3);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-5);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+.drive-batch > * {
+  grid-column: 2;
 }
 .drive-batch[data-undone] {
-  opacity: 0.62;
-}
-.drive-batch-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--sp-5);
+  color: var(--text-3);
 }
 .drive-who {
+  grid-area: 1 / 1 / 3 / 2;
   display: inline-grid;
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
   border-radius: 50%;
-  background: var(--bg-soft);
+  background: var(--bg-sunken);
   color: var(--text-2);
   font-size: var(--fs-caption);
   font-weight: 600;
 }
-.drive-who.agent,
-.drive-who.system {
-  background: var(--accent-soft);
-  color: var(--accent);
+.drive-batch-head,
+.drive-batch-did {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  min-width: 0;
 }
-.drive-batch-what {
-  display: grid;
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-}
-.drive-batch-what b {
+.drive-batch-head b {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
-.drive-batch-what span {
+.drive-batch-what,
+.drive-batch-undo {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text-2);
+  font: inherit;
+  text-align: left;
 }
-.drive-batch[data-here] .drive-batch-what span {
+button.drive-batch-what,
+.drive-batch-undo {
+  cursor: pointer;
+}
+button.drive-batch-what:hover,
+.drive-batch-undo:hover,
+.drive-batch[data-here] .drive-batch-what {
   color: var(--text);
 }
+.drive-batch-what svg {
+  margin-left: var(--sp-1);
+  color: var(--text-3);
+  vertical-align: -0.1em;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.drive-batch-what[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.drive-batch-undo {
+  flex: none;
+  color: var(--text-3);
+}
 .drive-batch-when {
+  flex: none;
   color: var(--text-3);
   font-size: var(--fs-caption);
   white-space: nowrap;
 }
-.drive-batch-why,
-.drive-batch-tools,
-.drive-batch-items {
-  padding-left: calc(var(--sp-12) + var(--sp-5));
-}
 .drive-batch-why {
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-small);
   line-height: var(--lh-text);
-}
-.drive-batch-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
 }
 .drive-batch-items {
   display: grid;
   gap: var(--sp-4);
   margin: 0;
-  font-size: var(--fs-small);
+  padding: var(--sp-2) 0 0;
   line-height: var(--lh-ui);
   list-style: none;
 }
@@ -11150,7 +10523,7 @@ dialog[open]:not([data-leaving])::backdrop {
   margin: 0 0 var(--sp-8);
   padding: var(--sp-5) var(--sp-6);
   border-radius: var(--r-2);
-  background: var(--warn-soft);
+  background: var(--bg-soft);
   color: var(--text);
   font-size: var(--fs-small);
   line-height: var(--lh-text);
@@ -11198,19 +10571,10 @@ dialog[open]:not([data-leaving])::backdrop {
 .glyph-folder-front > path:first-child {
   fill: var(--folder-front);
 }
-.glyph-folder.is-agent .glyph-folder-back {
-  fill: var(--folder-agent-back);
-}
-.glyph-folder.is-agent .glyph-folder-front > path:first-child {
-  fill: var(--folder-agent-front);
-}
 .glyph-folder-lip {
   fill: none;
   stroke: color-mix(in srgb, var(--bg-raised) 55%, transparent);
   stroke-width: 1.2;
-}
-.glyph-folder-spark {
-  fill: var(--accent);
 }
 .glyph-folder-lock {
   fill: none;
@@ -11570,15 +10934,9 @@ dialog[open]:not([data-leaving])::backdrop {
 }
 
 /* A place with nothing in it: what it is for, and what can be done. */
-.drive-empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--sp-8);
-}
 .drive-empty-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: var(--sp-4);
 }
 
@@ -11615,19 +10973,11 @@ dialog[open]:not([data-leaving])::backdrop {
 .drive-node a > .group-dots {
   flex: none;
 }
-.drive-node a > .kiwi-mark,
-.drive-node-agent {
+.drive-node a > .kiwi-mark {
   flex: none;
-  color: var(--accent);
-}
-.drive-node-agent {
-  display: inline-flex;
 }
 .drive-node-note {
   flex: none;
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-2);
-  background: var(--bg-sunken);
   color: var(--text-3);
   font-size: var(--fs-caption);
   font-weight: 400;
@@ -11913,11 +11263,8 @@ dialog[open]:not([data-leaving])::backdrop {
   white-space: nowrap;
 }
 .group-mine {
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+  color: var(--text-2);
+  font-weight: 500;
 }
 .group-row-paint {
   grid-column: 1 / -1;
@@ -11947,15 +11294,6 @@ dialog[open]:not([data-leaving])::backdrop {
   gap: var(--sp-4);
   margin-left: auto;
 }
-.drive-col-text {
-  display: grid;
-  flex: 1;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-.drive-col-text b {
-  font-size: var(--fs-h4);
-}
 .drive-empty {
   padding: var(--sp-16) 0;
 }
@@ -11973,7 +11311,6 @@ dialog[open]:not([data-leaving])::backdrop {
   }
 }
 .drive-dialog-note[data-tone="quiet"] {
-  background: var(--bg-soft);
   color: var(--text-2);
 }
 
@@ -12605,8 +11942,8 @@ dialog[open]:not([data-leaving])::backdrop {
 }
 .moment:hover,
 .moment[aria-current] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--line-strong);
+  color: var(--text);
 }
 
 /* A file with no printed form here, laid out as a document: a sheet of paper, the reading measure, its own headings. */
@@ -12707,21 +12044,10 @@ dialog[open]:not([data-leaving])::backdrop {
 .writer-mark {
   display: inline-grid;
   place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .reader[data-style="wiki"] .writer {
   color: inherit;
   font-weight: 400;
-}
-.reader[data-style="wiki"] .writer-mark {
-  width: auto;
-  height: auto;
-  background: none;
-  color: inherit;
 }
 .post-cover {
   margin: var(--sp-12) 0 var(--sp-16);
@@ -12755,82 +12081,13 @@ dialog[open]:not([data-leaving])::backdrop {
 .reader[data-style="blog"] .prose blockquote {
   margin-inline: 0;
   padding: var(--sp-4) 0 var(--sp-4) var(--sp-10);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--text);
   color: var(--ink-soft);
   font-size: var(--fs-h4);
   line-height: var(--lh-text);
 }
-/* The line that says a post was brought up to date: a small note above the text, not a quotation in it. */
-.prose .update-note {
-  margin: 0 0 var(--sp-10);
-  padding: var(--sp-4) var(--sp-6);
-  border-radius: var(--r-2);
-  background: var(--bg-soft);
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-}
-.prose .update-note p {
-  margin: 0;
-}
-.prose .update-note p:first-child::before {
-  content: "";
-  display: inline-block;
-  width: var(--sp-3);
-  height: var(--sp-3);
-  margin-right: var(--sp-3);
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: middle;
-}
-.more-to-read {
-  margin-top: var(--sp-24);
-}
-.more-to-read h2,
-.report-figures h2,
-.report-references h2 {
-  margin: 0 0 var(--sp-8);
-  font-size: var(--fs-h3);
-  line-height: var(--lh-tight);
-}
-.more-to-read ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  gap: var(--sp-6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.more-to-read a {
-  display: grid;
-  gap: var(--sp-3);
-  height: 100%;
-  padding: var(--sp-8);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
-  color: var(--text);
-  text-decoration: none;
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    box-shadow var(--dur-1) var(--ease-out),
-    translate var(--dur-2) var(--ease-out);
-}
-.more-to-read a:hover {
-  border-color: var(--accent-line);
-  box-shadow: var(--shadow-sm);
-  translate: 0 calc(var(--move-1) * -1);
-}
-.more-to-read b {
-  font-size: var(--fs-row);
-  line-height: var(--lh-snug);
-}
-.more-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+.reader[data-style="blog"] .prose blockquote > p:last-child {
+  margin-bottom: 0;
 }
 @media (min-width: 1101px) {
   .reader[data-style="blog"] {
@@ -12846,46 +12103,6 @@ dialog[open]:not([data-leaving])::backdrop {
 .reader[data-style="research"] .article-head .crumb {
   color: var(--accent);
   font-weight: 600;
-}
-.report-meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: var(--sp-6) var(--sp-10);
-  margin: var(--sp-10) 0 0;
-  padding: var(--sp-8) 0;
-  border-block: 1px solid var(--line-strong);
-}
-.report-meta div {
-  display: grid;
-  gap: var(--sp-1);
-}
-.report-meta dt {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-}
-.report-meta dd {
-  margin: 0;
-  font-size: var(--fs-ui);
-}
-.report-abstract {
-  margin: var(--sp-12) 0 var(--sp-8);
-  padding: var(--sp-10) var(--sp-12);
-  border-radius: var(--r-3);
-  background: var(--bg-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.report-abstract h2 {
-  margin: 0 0 var(--sp-4);
-  color: var(--accent);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  letter-spacing: var(--ls-0);
-}
-.report-abstract p {
-  margin: 0;
-  font-size: var(--fs-prose);
-  line-height: var(--lh-prose);
 }
 .reader[data-style="research"] article {
   counter-reset: h2;
@@ -12913,74 +12130,6 @@ dialog[open]:not([data-leaving])::backdrop {
   content: counter(toc) ". ";
   color: var(--text-3);
 }
-.report-figures {
-  margin-top: var(--sp-24);
-}
-.report-figures ol {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: var(--sp-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.report-figures a {
-  display: grid;
-  gap: var(--sp-3);
-  color: var(--text);
-  text-decoration: none;
-}
-.report-figure-frame {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 4 / 3;
-  padding: var(--sp-4);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--paper);
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    box-shadow var(--dur-1) var(--ease-out);
-}
-.report-figure-frame img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
-.report-figures a:hover .report-figure-frame {
-  border-color: var(--accent-line);
-  box-shadow: var(--shadow-sm);
-}
-.report-figure-caption {
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-}
-.report-figures .meta {
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.report-references {
-  margin-top: var(--sp-24);
-}
-.report-references ol {
-  margin: 0;
-  padding-left: var(--sp-12);
-  font-size: var(--fs-ui);
-  line-height: var(--lh-text);
-}
-.report-references li {
-  padding-left: var(--sp-3);
-}
-.report-references li::marker {
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
 
 /* The search page with nothing typed: what can be found, a card a kind, each a way into its tab. */
 .search-start {
@@ -13002,79 +12151,48 @@ dialog[open]:not([data-leaving])::backdrop {
   font-size: var(--fs-ui);
 }
 .search-kinds {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
-  gap: var(--sp-5);
-  width: 100%;
-  margin: var(--sp-12) 0 0;
+  width: min(100%, 34rem);
+  margin: var(--sp-10) 0 0;
   padding: 0;
   list-style: none;
 }
-.search-kinds li {
-  animation: surface-in var(--dur-2) var(--ease-out) backwards;
-  animation-delay: calc(var(--dur-1) * 0.4 * var(--i, 0));
+.search-kinds li + li {
+  border-top: 1px solid var(--line);
 }
 .search-kinds button {
   display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--sp-3);
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-6);
   width: 100%;
-  height: 100%;
-  padding: var(--sp-8);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
+  padding: var(--sp-6) var(--sp-8);
+  border: 0;
+  background: none;
   color: var(--text);
   font: inherit;
+  font-size: var(--fs-ui);
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    box-shadow var(--dur-1) var(--ease-out),
-    translate var(--dur-2) var(--ease-out);
 }
 .search-kinds button:hover {
-  border-color: var(--accent-line);
-  box-shadow: var(--shadow-sm);
-  translate: 0 calc(var(--move-1) * -1);
-}
-.search-kinds button:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.search-kinds button[aria-pressed="true"] {
-  border-color: var(--text);
   background: var(--bg-soft);
 }
-.search-kind-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: var(--r-2);
-  background: var(--accent-soft);
-  color: var(--accent);
+.search-kinds button:focus-visible {
+  outline-offset: calc(-1 * var(--sp-1));
 }
 .search-kinds b {
-  font-size: var(--fs-row);
+  font-weight: 500;
 }
-.search-kinds span:last-child {
+.search-kinds span {
   color: var(--text-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
 }
 
 /* A page only administrators open: a lock on a well, what it is, and where else to go. */
 .gate-mark {
   display: inline-grid;
   place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
   margin-bottom: var(--sp-8);
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-3);
 }
 .gate-search {
   margin: 0 auto var(--sp-10);

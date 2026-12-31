@@ -84,3 +84,15 @@ describe('the excerpt', () => {
     expect(e.text.startsWith('…') && e.text.endsWith('…')).toBe(true);
   });
 });
+
+describe('code that is cut', () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `  lamp-${i + 1}: { port: ${8000 + i}, oil: olive }`);
+  const text = ['등대마다 이렇게 적는다.', '```yaml', 'lamps:', ...lines, '```', '끝.'].join('\n');
+
+  it('is given between its fences, whatever is left out of it', () => {
+    const cut = excerptAround(text, text.indexOf('lamp-40:'), 400).text.split('\n');
+    expect(cut.slice(0, 2)).toEqual(['```yaml', '…']);
+    expect(cut.slice(-2)).toEqual(['…', '```']);
+    expect(cut).toContain(lines[39]);
+  });
+});

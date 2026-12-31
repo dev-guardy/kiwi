@@ -10,6 +10,7 @@
  */
 import { sql, type Tx } from '../db.ts';
 import { figureWords, isFigureText } from '../segment/segmenter.ts';
+import { fencesOf } from '../util/code.ts';
 import { headRows, rowCells } from '../util/table.ts';
 import { normForHash } from '../util/text.ts';
 
@@ -75,14 +76,19 @@ function tablesIn(text: string): Array<{ names: Set<string>; rows: string[] }> {
   });
 }
 
+/** How many lines of code a passage shows. */
+const codeLines = (text: string): number => fencesOf(text.split('\n')).filter(Boolean).length;
+
 /**
- * Whether a passage read again says of its rows what it did not, in the same words: lines of text that are the rows of
+ * Whether a passage read again shows as code what stood in it as lines of text, or says of its rows what it did not, in the same words: lines of text that are the rows of
  * a table now, or rows under names of columns that the reading before did not give them ("처분 | 처분", and now "경고 |
  * 주의" under it). A page written from that reading told as well as it could which column a mark or a figure stood in, or
  * left it out; its words are found again whole, so nothing else would have it written again. Pure.
  */
-export function setOutAnew(before: string, after: string): boolean {
-  if (before === after || !after.includes('|')) return false;
+export function setOutAnew(before: string, after: string): 'table_read' | 'code_read' | undefined {
+  if (before === after) return undefined;
+  if (!codeLines(before) && codeLines(after) >= ROWS_SET_OUT) return 'code_read';
+  if (!after.includes('|')) return undefined;
   const had = tablesIn(before);
   const lines = normForHash(
     before
@@ -90,11 +96,12 @@ export function setOutAnew(before: string, after: string): boolean {
       .filter((l) => !/^\s*\|/.test(l))
       .join(' '),
   );
-  return tablesIn(after).some((t) => {
+  const anew = tablesIn(after).some((t) => {
     if (t.rows.filter((row) => row.length > 1 && lines.includes(row)).length >= ROWS_SET_OUT) return true;
     const same = had.find((b) => b.rows.filter((row) => t.rows.includes(row)).length >= ROWS_SHARED);
     return !!same && [...t.names].some((name) => !same.names.has(name));
   });
+  return anew ? 'table_read' : undefined;
 }
 
 /** The share of an old passage's text a passage of the new reading must hold to be its successor. */

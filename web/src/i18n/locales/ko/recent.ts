@@ -19,7 +19,6 @@ export const recent: Record<keyof typeof en, string> = {
   'recent.what.document.merged': '다른 자료 합침',
   'recent.what.document.other': '변경',
   'recent.what.article.created': '새 글',
-  'recent.open': '열기',
   'recent.size': '{delta}자',
   'recent.group.changes_other': '{n}회 변경',
   'recent.group.authors': '{name} 외 {n}',

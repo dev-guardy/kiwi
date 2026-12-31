@@ -1,20 +1,20 @@
 /**
- * The agents as characters: who each is (its temperament, said in words), what it is doing now,
- * the work it reaches for (no agent owns a kind of work: any does any), how much it did lately, and
- * the last things it made, each leading to the page. Its name opens its card, with everything else.
+ * The agents, a row each: the kiwi doing what the agent does, who it is, what it has in hand or made last, and how much
+ * it did in a day. Rows and not cards: ten agents are read down one column and compared. A row opens the agent's card,
+ * with its temperament, the work it reaches for and the record of what it did.
  */
 import { Link } from 'react-router-dom';
 import { Lock } from '../components/icons';
+import { Time } from '../components/ui';
 import { type Key, type Translate, useT } from '../i18n';
-import { AgentFace, AgentFigure, forHowLong } from './bits';
+import { fmtNum } from '../util';
+import { AgentFigure, forHowLong } from './bits';
 import { type Character, habitOf } from './cast';
-import { DidLine, RESULT_VERBS } from './Lists';
+import { Did, RESULT_VERBS } from './Lists';
 import { atWork } from './Now';
 import { DUTIES, type Duty, type FeedItem } from './types';
-import { dutyLabel, moodLabel, motionOf, traitsOf } from './words';
+import { dutyLabel, moodLabel, motionOf } from './words';
 
-/** The last things an agent made that a card lists. */
-const MADE_SHOWN = 2;
 const LATELY_KINDS: ReadonlyArray<Duty | 'reply'> = [...DUTIES, 'reply'];
 
 export function Roster({
@@ -31,9 +31,9 @@ export function Roster({
   onChoose: (id: string) => void;
 }) {
   return (
-    <ul className="roster">
+    <ul className="roster tile-rows">
       {characters.map((c) => (
-        <AgentCard key={c.id} c={c} now={now} admin={admin} on={c.id === selected} onChoose={onChoose} />
+        <AgentRow key={c.id} c={c} now={now} admin={admin} on={c.id === selected} onChoose={onChoose} />
       ))}
     </ul>
   );
@@ -50,7 +50,29 @@ export function standing(c: Character, t: Translate, admin: boolean): string {
   return moodLabel(c, t);
 }
 
-function AgentCard({
+/**
+ * What an agent made last: from the feed, which has the latest with their revisions; then what the server keeps of its
+ * last work (agents/view.ts, recent), for an agent whose latest work the feed's lines have already scrolled past.
+ */
+function lastMade(c: Character): FeedItem | null {
+  const e = c.editor;
+  const fromFeed = c.steps.filter((f) => RESULT_VERBS.has(f.verb) && !f.restricted);
+  const kept: FeedItem[] = (e.recent ?? []).map((r, i) => ({
+    id: `${e.id}:made:${i}`,
+    at: r.at,
+    agent_id: '',
+    agent_name: '',
+    editor_id: e.id,
+    editor_name: e.name,
+    verb: r.verb,
+    text: '',
+    subject: r.subject,
+    restricted: false,
+  }));
+  return [...fromFeed, ...kept].sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
+}
+
+function AgentRow({
   c,
   now,
   admin,
@@ -65,115 +87,55 @@ function AgentCard({
 }) {
   const t = useT();
   const e = c.editor;
-  const traits = traitsOf(e, t);
-  const lately = e.lately ? LATELY_KINDS.filter((k) => (e.lately?.[k] ?? 0) > 0) : null;
-  // What it made: from the feed, which has the latest with their revisions; then what the server keeps of its last
-  // work (agents/view.ts, recent), for an agent whose latest work the feed's lines have already scrolled past.
-  const fromFeed = c.steps.filter((f) => RESULT_VERBS.has(f.verb) && !f.restricted);
-  const seen = new Set(fromFeed.map((f) => f.subject?.id));
-  const kept: FeedItem[] = (e.recent ?? [])
-    .filter((r) => !seen.has(r.subject.id))
-    .map((r, i) => ({
-      id: `${e.id}:made:${i}`,
-      at: r.at,
-      agent_id: '',
-      agent_name: '',
-      editor_id: e.id,
-      editor_name: e.name,
-      verb: r.verb,
-      text: '',
-      subject: r.subject,
-      restricted: false,
-    }));
-  const made = [...fromFeed, ...kept].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MADE_SHOWN);
   const working = atWork(c);
+  const made = working ? null : lastMade(c);
   const subject = working ? (c.lead?.subject ?? null) : null;
-  const away = c.mood === 'paused' || (c.mood === 'noRunner' && admin);
+  const did = LATELY_KINDS.filter((k) => (e.lately?.[k] ?? 0) > 0);
+  const total = did.reduce((n, k) => n + (e.lately?.[k] ?? 0), 0);
   return (
-    <li className={`agent-card m-${c.mood}${on ? ' on' : ''}${working ? ' busy' : ''}`}>
-      <div className="agent-card-head">
-        <AgentFace look={c.look} scale={2} away={away} />
+    <li className={`agent-row m-${c.mood}${on ? ' on' : ''}${working ? ' busy' : ''}`}>
+      <span className="agent-row-kiwi">
+        <AgentFigure look={c.look} motion={motionOf(c)} />
+      </span>
+      <div className="agent-row-who">
         <h3>
-          <button type="button" className="agent-card-name" onClick={() => onChoose(c.id)} aria-haspopup="dialog">
+          <button type="button" className="agent-row-name" onClick={() => onChoose(c.id)} aria-haspopup="dialog">
             {c.name}
             <span className="sr-only">, {t('office.card.label', { name: c.name })}</span>
           </button>
         </h3>
+        {e.intro && <p title={e.intro}>{e.intro}</p>}
       </div>
-      {e.intro && <p className="agent-card-intro">{e.intro}</p>}
-      <ul className="traits" aria-label={t('office.card.traits')}>
-        {traits.length ? (
-          traits.map((x) => (
-            <li key={x.d} className="chip">
-              {x.word}
-            </li>
-          ))
-        ) : (
-          <li className="chip">{t('office.trait.none')}</li>
-        )}
-      </ul>
-      {/* What it is doing now, with the kiwi the room shows for it. */}
-      <div className="agent-card-now">
-        <span className="agent-card-kiwi">
-          <AgentFigure look={c.look} motion={motionOf(c)} />
-        </span>
-        <p>
+      <div className="agent-row-now">
+        <p className="state">
           <span className="sr-only">{t('office.card.now')}: </span>
-          <span className="state">{standing(c, t, admin)}</span>
+          {standing(c, t, admin)}
           {working && c.since && <span className="since">{forHowLong(c.since, now)}</span>}
+        </p>
+        <p className="on">
           {subject?.href ? (
-            <Link className="on" to={subject.href}>
-              {t('common.titleQuoted', { title: subject.title })}
-            </Link>
+            <Link to={subject.href}>{t('common.titleQuoted', { title: subject.title })}</Link>
           ) : working && c.lead?.restricted ? (
-            <span className="on muted">
+            <span title={t('office.restricted.hint')}>
               <Lock size={12} /> {t('office.restricted')}
             </span>
           ) : working && !c.lead ? (
-            <span className="on muted">{t('office.card.wholeWiki')}</span>
+            t('office.card.wholeWiki')
+          ) : made ? (
+            <>
+              <Time iso={made.at} /> · <Did f={made} />
+            </>
           ) : null}
         </p>
       </div>
-      <dl className="agent-card-facts">
-        <div>
-          {/* Not a job: any agent does any work. What its temperament reaches for first when several wait. */}
-          <dt>{t('office.card.leansTo')}</dt>
-          <dd>
-            {e.leans_to?.length ? (
-              <span className="duty-chips">
-                {e.leans_to.map((d) => (
-                  <span key={d} className="chip">
-                    {dutyLabel(d, t)}
-                  </span>
-                ))}
-              </span>
-            ) : (
-              e.roles.map((r) => t(`agents.role.${r}` as Key)).join(' · ')
-            )}
-          </dd>
-        </div>
-        {lately && (
-          <div>
-            <dt>{t('office.card.lately')}</dt>
-            <dd>
-              {lately.length ? (
-                lately.map((k) => t('office.count', { what: dutyLabel(k, t), n: e.lately?.[k] ?? 0 })).join(' · ')
-              ) : (
-                <span className="muted">{t('office.card.lately.none')}</span>
-              )}
-            </dd>
-          </div>
-        )}
-      </dl>
-      {made.length > 0 && (
-        <div className="agent-card-made">
-          <h4>{t('office.card.latest')}</h4>
-          <ul className="office-steps">
-            {made.map((f) => (
-              <DidLine key={f.id} f={f} />
-            ))}
-          </ul>
-        </div>
+      {e.lately && (
+        <p
+          className="agent-row-day"
+          title={did.map((k) => t('office.count', { what: dutyLabel(k, t), n: e.lately?.[k] ?? 0 })).join(' · ')}
+        >
+          <span className="sr-only">{t('office.card.lately')}: </span>
+          {fmtNum(total)}
+        </p>
       )}
     </li>
   );

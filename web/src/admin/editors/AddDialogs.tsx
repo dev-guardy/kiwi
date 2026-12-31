@@ -8,7 +8,7 @@ import { Badge } from '../../components/ui';
 import { type Key, useT } from '../../i18n';
 import { errorText } from '../api';
 import { Dialog, FormError, TextField, useNotify } from '../ui';
-import { AgentMark, ROLE_LABEL } from './bits';
+import { ROLE_LABEL } from './bits';
 import { choiceLabel } from './Effects';
 import type { Agent, Preset, Roster } from './types';
 
@@ -123,7 +123,6 @@ export function AddAgentDialog({
                 }}
                 {...(preset === p.key ? { 'data-autofocus': true } : {})}
               />
-              <AgentMark icon={p.icon} />
               <span>
                 <b>{p.name}</b>
                 <small>{p.intro}</small>

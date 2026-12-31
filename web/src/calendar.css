@@ -49,9 +49,16 @@
   line-height: var(--lh-ui);
   clip-path: inset(calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)) var(--dot));
 }
+/* What runs over a line goes on under its own first letter, clear of the edge that hides the dots. */
+.entry-more > * {
+  min-width: 0;
+  padding-left: var(--dot);
+  text-indent: calc(-1 * var(--dot));
+}
 .entry-more > ::before {
   display: inline-block;
   width: var(--dot);
+  text-indent: 0;
   color: var(--text-4);
   text-align: center;
   content: "·";

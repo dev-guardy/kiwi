@@ -30,6 +30,13 @@ describe('translator', () => {
     expect(translator('ko').n('office.fact.pictures', 1)).toBe('그림 1장');
     expect(translator('en').n('office.fact.revision', 1)).toBe('revision 1');
   });
+
+  it('puts the particle a Korean name takes after the mark that closes it', () => {
+    const t = translator('ko');
+    expect(t('admin.agent.taken', { name: '가람' })).toMatch(/^‘가람’은 이미/);
+    expect(t('admin.agent.taken', { name: '누리' })).toMatch(/^‘누리’는 이미/);
+    expect(t('admin.agent.off', { name: '누리' })).toMatch(/^누리는 지금/);
+  });
 });
 
 describe('the office in a viewer’s language', () => {

@@ -45,6 +45,8 @@ export function reasonHead(t: Translate, r: ReasonView): string {
     case 'removed':
     case 'replanned':
     case 'figure_read':
+    case 'table_read':
+    case 'code_read':
     case 'context':
     case 'memo':
     case 'source_removed':

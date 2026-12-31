@@ -5,7 +5,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { articlePath } from '../../address';
-import { Alert, Check, More, Search } from '../../components/icons';
+import { More, Search } from '../../components/icons';
 import { Time } from '../../components/ui';
 import { type Key, useT } from '../../i18n';
 import { at } from '../../space';
@@ -98,7 +98,7 @@ export function FileRows({
       {fitting.length === 0 ? (
         <p className="tile-empty">{t('space.files.fits')}</p>
       ) : (
-        <ul className="tile-rows space-files" aria-labelledby="space-files">
+        <ul className="tile-rows" aria-labelledby="space-files">
           {fitting.slice(0, count).map((f) => (
             <FileRow
               key={f.version_id}
@@ -136,13 +136,13 @@ function FileRow({
   const t = useT();
   const why = whyWords(t, f);
   return (
-    <li className="space-file" data-state={f.state}>
+    <li className="file-row" data-state={f.state}>
       <FileGlyph format={f.format} size={30} />
-      <div className="space-file-main">
+      <div className="file-row-main">
         <h3>{f.document_id && usable(f) ? <Link to={`/d/${f.document_id}`}>{f.title}</Link> : f.title}</h3>
-        <p className="space-file-facts">
+        <p className="file-row-facts">
           {/* The file's own name, where the title read out of it says something else. */}
-          {f.title !== f.filename && <span className="space-file-name">{f.filename}</span>}
+          {f.title !== f.filename && <span className="file-row-name">{f.filename}</span>}
           <span>{fmtBytes(f.bytes)}</span>
           {f.added_by && <span>{f.added_by}</span>}
           <Time iso={f.added_at} />
@@ -153,23 +153,15 @@ function FileRow({
             </Link>
           )}
         </p>
-        {why && <p className="space-file-why">{why}</p>}
+        {why && <p className="file-row-why">{why}</p>}
       </div>
-      <div className="space-file-side">
+      <div className="file-row-side">
         {f.article_id && (
-          <Link className="space-file-page" to={articlePath(f.article_id, f.title)}>
+          <Link className="file-row-then" to={articlePath(f.article_id, f.title)}>
             {t.n('space.file.pages', f.pages)}
           </Link>
         )}
-        <span className="space-file-state">
-          {f.state === 'ready' ? (
-            <Check size={14} />
-          ) : f.state === 'failed' || f.state === 'partly' ? (
-            <Alert size={14} />
-          ) : null}
-          {f.state === 'reading' && <span className="nav-live" aria-hidden />}
-          {stateWords(t, f)}
-        </span>
+        <span className="file-row-state">{stateWords(t, f)}</span>
         {f.state === 'failed' && canChange && (
           <button type="button" className="btn small" onClick={onReread}>
             {t('space.file.reread')}

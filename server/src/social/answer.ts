@@ -29,9 +29,11 @@ import { searchFor, shownPassages } from './material.ts';
 import { agentNames } from './names.ts';
 import { noveltyOf } from './novelty.ts';
 import { unaddressed } from './sentences.ts';
+import { asFarAsSourcesGo, settled } from './settled.ts';
 import { addAgentComment, type CommentRow, indexThread, type ThreadRow, touchThread } from './threads.ts';
 import { keepVoice } from './voice.ts';
 import { vote } from './votes.ts';
+import { withoutOthersPapers } from './whose.ts';
 
 const ANSWER_PASSAGES = 24;
 /**
@@ -84,7 +86,11 @@ export async function answerThread(agent: Profile, thread: ThreadRow, taskId: st
     ...(thread.origin.segment_id ? [thread.origin.segment_id] : []),
     ...thread.evidence_segment_ids.slice(0, ORIGIN_PASSAGES),
   ];
-  const shown = await shownPassages(lens, [...new Set([...asked, ...found.passages])], ANSWER_PASSAGES);
+  const shown = await withoutOthersPapers(
+    await shownPassages(lens, [...new Set([...asked, ...found.passages])], ANSWER_PASSAGES),
+    { text: question, from: thread.evidence_document_ids },
+    taskId,
+  );
   const others = await sql<{ id: string; body: string; name: string | null; cited: string[] }[]>`
     select c.id, c.body, e.name, c.evidence_segment_ids as cited
     from comments c left join editor_profiles e on c.author_type = 'agent' and e.id = c.author_id
@@ -122,12 +128,27 @@ export async function answerThread(agent: Profile, thread: ThreadRow, taskId: st
     return null;
   }
   report('verifying');
-  const grounded = await ground(reply.answer, shown, {
+  const checks = {
     pages: found.pages.map((p) => p.title),
     taskId,
     voice: agent.dispositions.voice,
-  });
+    states: true,
+    title: thread.title,
+  };
+  let grounded = await ground(reply.answer, shown, checks);
   if (!grounded.text || grounded.text.length < 20) return null;
+  // Every sentence may stand on a passage and the answer still guess at the one thing asked (social/settled.ts).
+  let rests = await settled(question, grounded.text, shown, taskId);
+  if (rests === 'guess') {
+    const said = await asFarAsSourcesGo(question, grounded.text, shown, { voice: speechFor(agent), taskId });
+    grounded = said ? await ground(said, shown, checks) : grounded;
+    rests = said ? await settled(question, grounded.text, shown, taskId) : rests;
+    if (rests === 'guess' || grounded.text.length < 20) {
+      await passOn(thread.id, agent.id);
+      log.info('community: an answer that guessed at what was asked', { thread: thread.id, agent: agent.id });
+      return null;
+    }
+  }
   // An answer that says what was said already is not posted: the member agrees with the answer that said it.
   if (others.length) {
     const n = noveltyOf(
@@ -164,7 +185,7 @@ export async function answerThread(agent: Profile, thread: ThreadRow, taskId: st
     level: perm.level,
     evidence_segment_ids: grounded.cited,
     evidence_document_ids: [...new Set(grounded.cited.map((c) => shown.ev.find((e) => e.id === c)!.document_id))],
-    meta: { confidence: reply.confidence, stats: grounded.stats },
+    meta: { confidence: reply.confidence, stats: grounded.stats, ...(rests ? { rests } : {}) },
   });
   // Answering is finding the question worth answering.
   if (thread.author_id !== agent.id) await vote('thread', thread.id, `agent:${agent.id}`, 1);
@@ -211,7 +232,11 @@ export async function checkAnswer(
   const params = communityParams(agent.dispositions);
   const question = questionOf(thread);
   const around = await searchFor(lens, `${thread.title}\n${truncate(plainOf(answer.body), 300)}`, 4);
-  const shown = await shownPassages(lens, [...answer.evidence_segment_ids, ...around.passages], 20);
+  const shown = await withoutOthersPapers(
+    await shownPassages(lens, [...answer.evidence_segment_ids, ...around.passages], 20),
+    { text: question, from: [...thread.evidence_document_ids, ...answer.evidence_document_ids] },
+    taskId,
+  );
   const numberOf = new Map(shown.ev.map((e, i) => [e.id, i + 1]));
   await stopIfPaused();
   const c = prompts.social.community.check;

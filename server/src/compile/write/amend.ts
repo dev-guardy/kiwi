@@ -13,6 +13,7 @@ import { citedIds, isTombstone, MARK, resolveIn } from '../markup.ts';
 import { amendSystem } from '../prompts.ts';
 import { asEv, linesOnlyIn, type SegRow, wordsChanged } from './evidence.ts';
 import { rewriteLinks } from './linkables.ts';
+import type { PageCode } from './page-code.ts';
 import type { DocInfo, Ev, Linkable, Prior } from './types.ts';
 
 export interface AmendContext {
@@ -224,6 +225,8 @@ export async function amendDraft(
   offered: Linkable[],
   taskId: string,
   locked: (line: string) => boolean,
+  /** The page's blocks of code, each a line of `priorLines`: shown to the editor as they are, and renewed by code (page-code.ts). */
+  code: PageCode,
   notes: string[] = [],
   /** Clauses as they read before an earlier amendment, which lines of the page cite for the value they gave then. */
   earlier: Ev[] = [],
@@ -327,7 +330,7 @@ export async function amendDraft(
     : '';
   const article = [
     `L0 (${prompts.verify.lead}): ${local(prior.summary ?? '')}`,
-    ...priorLines.flatMap((l, i) => (l.trim() && !isTombstone(l) ? [`L${i + 1}: ${local(l)}`] : [])),
+    ...priorLines.flatMap((l, i) => (l.trim() && !isTombstone(l) ? [`L${i + 1}: ${code.back(local(l))}`] : [])),
   ];
 
   const reply = await chatJson(
@@ -361,7 +364,9 @@ export async function amendDraft(
       .replace(/\u0001(\d+)\u0001/g, (_, i: string) => (r.used.length > 0 ? earlierCites[Number(i)]! : ''))
       .trimEnd();
   };
-  const resolve = (text: string) => rewriteLinks(text.split('\n').map(resolveLine).join('\n'), offered);
+  const texts = ev.map((e) => e.text);
+  const resolve = (text: string) =>
+    rewriteLinks(code.settle(text, ev).split('\n').map(resolveLine).join('\n'), offered, texts);
   // A line struck by an earlier edition of a document goes when that document is amended again.
   const amendedDocs = new Set(changes.filter((c) => c.why === 'revision').map((c) => c.document_id));
   const drop = new Set(
@@ -376,7 +381,8 @@ export async function amendDraft(
     text: e.text ?? undefined,
   }));
   const evText = new Map([...olds.map((o) => [o.id, o.text] as const), ...ev.map((e) => [e.id, e.text] as const)]);
-  const applied = applyEdits(priorLines, edits, changes, resolve, drop, locked, (id) => evText.get(id));
+  const held = (l: string) => locked(l) || code.linesOf(l).length > 0;
+  const applied = applyEdits(priorLines, edits, changes, resolve, drop, held, (id) => evText.get(id));
 
   // The summary: the editor's, when it gave one that cites something; otherwise what of the old one still holds, pointed at the sources as they are now.
   const proposed = reply.summary?.trim() ? resolve(reply.summary).replace(/\s+/g, ' ').trim() : '';

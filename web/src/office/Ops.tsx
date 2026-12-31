@@ -8,7 +8,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Agent, Roster } from '../admin/editors/types';
 import { get } from '../api';
-import { Chevron } from '../components/icons';
 import { TableWrap, Time } from '../components/ui';
 import { useT } from '../i18n';
 import { fmtNum } from '../util';
@@ -75,97 +74,90 @@ export function OpsPanel({
             <AddAgent editors={snap.editors ?? []} onAdded={onAdded} onOpen={onChoose} onSaid={onSaid} />
           </div>
         )}
-        <nav className="ops-links" aria-label={t('office.ops.links')}>
-          <Link to="/admin?tab=ai">
-            {t('office.ops.toAi')} <Chevron size={14} />
-          </Link>
-          <Link to="/admin?tab=editors">
-            {t('office.ops.toEditors')} <Chevron size={14} />
-          </Link>
-        </nav>
+        <dl className="stat-row">
+          <div>
+            <dt>{t('office.stat.working')}</dt>
+            <dd>
+              {fmtNum(working)}
+              <small> / {fmtNum(cast.characters.length)}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('office.runners')}</dt>
+            <dd>
+              {fmtNum(cast.runners.busy)}
+              <small> / {fmtNum(cast.runners.enabled)}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('office.stat.waiting')}</dt>
+            <dd>{queue ? fmtNum(queue.waiting) : '–'}</dd>
+          </div>
+        </dl>
       </div>
 
-      <dl className="ops-tiles">
-        <div>
-          <dt>{t('office.stat.working')}</dt>
-          <dd>
-            {fmtNum(working)}
-            <small>/{fmtNum(cast.characters.length)}</small>
-          </dd>
-        </div>
-        <div>
-          <dt>{t('office.stat.waiting')}</dt>
-          <dd>{queue ? fmtNum(queue.waiting) : '–'}</dd>
-        </div>
-        <div>
-          <dt>{t('office.runners')}</dt>
-          <dd>
-            {fmtNum(cast.runners.busy)}
-            <small>
-              /{fmtNum(cast.runners.enabled)} {t('office.ops.inUse')}
-            </small>
-          </dd>
-        </div>
-        <div className={failures.length ? 'bad' : undefined}>
-          <dt>{t('office.ops.failed')}</dt>
-          <dd>{fmtNum(failures.length)}</dd>
-        </div>
-      </dl>
-
-      <div className="ops-grid">
-        <section className="ops-sec" aria-labelledby="ops-queue">
-          <h2 id="ops-queue">{t('office.ops.queue')}</h2>
-          {!queue || queue.by_kind.length === 0 ? (
-            <p className="ops-none">{t('office.queue.empty')}</p>
-          ) : (
-            <ul className="ops-bars">
-              {queue.by_kind.map((k) => (
-                <li key={k.kind}>
-                  <span className="name">{k.label}</span>
-                  <span className="bar" aria-hidden>
-                    <span style={{ width: `${(100 * k.waiting) / most}%` }} />
-                  </span>
-                  <b>{fmtNum(k.waiting)}</b>
-                </li>
-              ))}
-            </ul>
-          )}
-          {queue && queue.running > 0 && (
-            <p className="ops-note">{t('office.ops.running', { n: fmtNum(queue.running) })}</p>
-          )}
+      {/* What waits and what failed are told when something does; with nothing of the kind, the figures say so. */}
+      {failures.length > 0 && (
+        <section className="tile" aria-labelledby="ops-failed">
+          <div className="tile-bar">
+            <h2 id="ops-failed">
+              {t('office.ops.failed')} <span className="count">{fmtNum(failures.length)}</span>
+            </h2>
+            <Link className="tile-more" to="/admin?tab=tasks&status=failed">
+              {t('office.ops.failedMore')}
+            </Link>
+          </div>
+          <ul className="tile-rows ops-failures">
+            {failures.slice(0, FAILURES_SHOWN).map((f) => (
+              <li key={f.id}>
+                <b>{f.editor_name ?? f.agent_name}</b>
+                <span>{f.subject?.href ? <Link to={f.subject.href}>{f.text}</Link> : f.text}</span>
+                <Time iso={f.at} />
+              </li>
+            ))}
+          </ul>
         </section>
-
-        <section className="ops-sec" aria-labelledby="ops-failed">
-          <h2 id="ops-failed">{t('office.ops.failed')}</h2>
-          {failures.length === 0 ? (
-            <p className="ops-none">{t('office.ops.failedNone')}</p>
-          ) : (
-            <ul className="ops-failures">
-              {failures.slice(0, FAILURES_SHOWN).map((f) => (
-                <li key={f.id}>
-                  <b>{f.editor_name ?? f.agent_name}</b>
-                  <span>{f.subject?.href ? <Link to={f.subject.href}>{f.text}</Link> : f.text}</span>
-                  <Time iso={f.at} />
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link className="ops-more" to="/admin?tab=ai">
-            {t('office.ops.failedMore')}
-          </Link>
+      )}
+      {queue && queue.by_kind.length > 0 && (
+        <section className="tile" aria-labelledby="ops-queue">
+          <div className="tile-bar">
+            <h2 id="ops-queue">
+              {t('office.ops.queue')} <span className="count">{fmtNum(queue.waiting)}</span>
+              {queue.running > 0 && (
+                <span className="count">{t('office.ops.running', { n: fmtNum(queue.running) })}</span>
+              )}
+            </h2>
+          </div>
+          <ul className="ops-bars">
+            {queue.by_kind.map((k) => (
+              <li key={k.kind}>
+                <span className="name">{k.label}</span>
+                <span className="bar" aria-hidden>
+                  <span style={{ width: `${(100 * k.waiting) / most}%` }} />
+                </span>
+                <b>{fmtNum(k.waiting)}</b>
+              </li>
+            ))}
+          </ul>
         </section>
+      )}
 
-        <Spending snap={snap} cast={cast} onChoose={onChoose} />
+      <Spending snap={snap} cast={cast} onChoose={onChoose} />
 
-        <section className="ops-sec wide" aria-labelledby="ops-runners">
+      <section className="tile" aria-labelledby="ops-runners">
+        <div className="tile-bar">
           <h2 id="ops-runners">
-            {t('office.runners')}{' '}
-            <span>{t('office.runners.count', { busy: cast.runners.busy, n: runners.length })}</span>
+            {t('office.runners')} <span className="count">{fmtNum(runners.length)}</span>
           </h2>
-          {act && <RunnersControl enabled={snap.capacity.enabled} max={snap.capacity.max} setCount={setCount} />}
-          <RunnerList runners={runners} editors={snap.editors ?? []} />
-        </section>
-      </div>
+          <div className="ops-runners-tools">
+            {act && <RunnersControl enabled={snap.capacity.enabled} max={snap.capacity.max} setCount={setCount} />}
+            <Link className="tile-more" to="/admin?tab=ai">
+              {t('office.ops.toAi')}
+            </Link>
+          </div>
+        </div>
+        <RunnerList runners={runners} editors={snap.editors ?? []} />
+      </section>
     </div>
   );
 }
@@ -217,12 +209,17 @@ function Spending({ snap, cast, onChoose }: { snap: OfficeSnapshot; cast: Cast; 
       })) ?? null);
   const byId = new Map(cast.characters.map((c) => [c.id, c]));
   return (
-    <section className="ops-sec wide" aria-labelledby="ops-spend">
-      <h2 id="ops-spend">{t('office.ops.spend')}</h2>
+    <section className="tile" aria-labelledby="ops-spend">
+      <div className="tile-bar">
+        <h2 id="ops-spend">{t('office.ops.spend')}</h2>
+        <Link className="tile-more" to="/admin?tab=editors">
+          {t('office.ops.toEditors')}
+        </Link>
+      </div>
       {failed && !rows ? (
-        <p className="ops-none">{t('office.ops.spendFailed')}</p>
+        <p className="tile-empty">{t('office.ops.spendFailed')}</p>
       ) : !rows ? (
-        <p className="ops-none">{t('common.loading')}</p>
+        <p className="tile-empty">{t('common.loading')}</p>
       ) : (
         <TableWrap>
           <table className="ops-table">

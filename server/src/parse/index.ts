@@ -135,12 +135,12 @@ const TEXT_BY_EXT: Record<string, FileFormat> = {
   vcard: 'vcf',
   ipynb: 'ipynb',
   log: 'txt',
-  yaml: 'txt',
-  yml: 'txt',
-  toml: 'txt',
-  ini: 'txt',
-  cfg: 'txt',
-  conf: 'txt',
+  yaml: 'settings',
+  yml: 'settings',
+  toml: 'settings',
+  ini: 'settings',
+  cfg: 'settings',
+  conf: 'settings',
 };
 
 /** Names of files that hold only sound, in containers that may hold a video as well. */

@@ -243,8 +243,17 @@ export function withinEditsInside(a: string, text: string, max: number): boolean
   return Math.min(...prev) <= max;
 }
 
+/** The part of a text between two places, without half of a character (an emoji, a rare syllable) at either end. */
+export function between(s: string, from: number, to: number): string {
+  const inside = (at: number) =>
+    at > 0 && at < s.length && /[\udc00-\udfff]/.test(s[at]!) && /[\ud800-\udbff]/.test(s[at - 1]!);
+  const start = Math.max(0, from);
+  const end = Math.max(start, Math.min(s.length, to));
+  return s.slice(inside(start) ? start + 1 : start, inside(end) ? end - 1 : end);
+}
+
 export function truncate(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}…`;
+  return s.length <= max ? s : `${between(s, 0, max - 1)}…`;
 }
 
 /**

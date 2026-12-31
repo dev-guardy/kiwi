@@ -15,6 +15,7 @@ import {
   settleLeadRepeats,
   shapeOf,
   withoutEmptyHeadings,
+  withoutLedItem,
   withoutLoneItems,
   withoutRepeatedLines,
   withoutTitle,
@@ -746,6 +747,28 @@ describe('a sentence said twice in one paragraph', () => {
   });
 });
 
+describe('a list of one item under the line that opens it', () => {
+  it('is set in that line', () => {
+    expect(withoutLedItem('You can keep them tidy by:\n\n- Reviewing them in one view.\n\nThat is all.')).toBe(
+      'You can keep them tidy by reviewing them in one view.\n\nThat is all.',
+    );
+    expect(withoutLedItem('정리하면:\n- 거치대는 하루 전에 신청한다[@seg_a]')).toBe(
+      '정리하면: 거치대는 하루 전에 신청한다[@seg_a]',
+    );
+  });
+
+  it('stays where there are more, where something hangs on it, and in code', () => {
+    for (const body of [
+      'Bring:\n- a lamp\n- a lock',
+      'Bring:\n\n- a lamp\n\n- a lock',
+      'Bring:\n- a lamp\n  - with its battery',
+      'Bring:\n\nA lamp.',
+      '```\nbring:\n- a lamp\n```',
+    ])
+      expect(withoutLedItem(body)).toBe(body);
+  });
+});
+
 describe('a list of one item', () => {
   it('is the paragraph it is, unless a line opens it or another item stands beside it', () => {
     const long = '견인료는 차종에 따라 다르다[@seg_a]. 야간에는 절반을 더 받는다[@seg_a].';
@@ -753,9 +776,19 @@ describe('a list of one item', () => {
     for (const body of [
       `## 견인료\n\n- ${long}\n- 할인은 없다[@seg_a].`,
       `## 견인료\n\n견인료는 다음과 같다:\n\n- ${long}`,
-      '## 견인료\n\n- 할인은 없다[@seg_a].',
+      `## 견인료\n\n견인료는 다음과 같이 받는다[@seg_a].\n\n- ${long}`,
+      '## 견인료\n\n- 할인 없음[@seg_a]',
+      '## 견인료\n\n- 이렇게 적는다[@seg_a].\n\n  ```\n  견인 1\n  ```',
     ])
       expect(withoutLoneItems(body)).toBe(body);
+    expect(withoutLoneItems('할인도 있다[@seg_b].\n- 할인은 없다[@seg_a].\n{{원문:seg_a}}')).toBe(
+      '할인도 있다[@seg_b].\n\n할인은 없다[@seg_a].\n\n{{원문:seg_a}}',
+    );
+    expect(withoutLoneItems('- 할인은 없다[@seg_a].', () => true)).toBe('- 할인은 없다[@seg_a].');
+    // A number with no other under its heading is no list either; a step after a table is one.
+    expect(withoutLoneItems(`## 견인료\n\n1. ${long}\n\n## 보관\n\n1. 끝낸다.\n\n표\n\n2. 닫는다.`)).toBe(
+      `## 견인료\n\n${long}\n\n## 보관\n\n1. 끝낸다.\n\n표\n\n2. 닫는다.`,
+    );
   });
 });
 

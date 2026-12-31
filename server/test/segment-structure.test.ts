@@ -5,6 +5,7 @@
  * printed headings. No model and no database.
  */
 import { describe, expect, it } from 'vitest';
+import { parseMarkdown } from '../src/parse/markdown.ts';
 import type { Line, ParsedFile } from '../src/parse/types.ts';
 import { segmentFile, wrapGlue } from '../src/segment/segmenter.ts';
 
@@ -14,6 +15,39 @@ const prose = (n: number, page = 1): Line[] =>
     text: `${i + 1}분기 실적은 메모리 가격 상승과 출하 증가에 힘입어 시장 기대를 크게 웃돌았으며 하반기에도 이어질 것으로 본다.`,
     page,
   }));
+
+describe('code', () => {
+  const read = async (md: string) => segmentFile(await parseMarkdown(new TextEncoder().encode(md))).segments;
+
+  it('keeps its lines, its empty lines and how far each is set in, and names no part by them', async () => {
+    const code = ['```yaml', '# 1. 등대', 'lamp:', '  port: 80', '', '  1. oil:', '    - olive', '```'].join('\n');
+    const [part, ...more] = await read(`# 켜기\n\n이렇게   쓴다.\n\n${code}\n\n끝.`);
+    expect(more).toEqual([]);
+    expect(part!.label).toBe('켜기');
+    expect(part!.text).toBe(`켜기\n이렇게 쓴다.\n${code}\n끝.`);
+  });
+
+  it('is the same passage whatever its language is called, and however it was set out before', async () => {
+    const [named] = await read('# 켜기\n\n```yaml\nlamp:\n  port: 8080\n```');
+    const [bare] = await read('# 켜기\n\n```\nlamp: port: 8080\n```');
+    expect(named!.norm_hash).toBe(bare!.norm_hash);
+  });
+
+  it('is code in every passage it is cut into, and cut between its parts', async () => {
+    const parts = Array.from({ length: 160 }, (_, i) =>
+      [`lamp_${i + 1}:`, '  oil: olive from the southern slope', '  wick: cotton, woven twice', ''].join('\n'),
+    );
+    const cut = await read(`# 켜기\n\n\`\`\`yaml\n${parts.join('\n')}\n\`\`\``);
+    expect(cut.length).toBeGreaterThan(1);
+    for (const s of cut) {
+      const lines = s.text.split('\n');
+      const from = lines.indexOf('```yaml');
+      expect(lines[from + 1]).toMatch(/^lamp_\d+:$/);
+      expect(lines.at(-1)).toBe('```');
+    }
+    expect(cut.flatMap((s) => s.text.match(/^lamp_\d+:$/gm) ?? [])).toHaveLength(160);
+  });
+});
 
 describe('tables', () => {
   it('keeps a table with its caption, its units and its notes, apart from the prose around it', () => {
@@ -930,6 +964,27 @@ describe('what a guide prints that is no heading, and what is one', () => {
     expect(named(act, '§ 7.33 The bell.')).toBe(true);
     // A note with an address is no heading.
     expect(named(said(TEXT, '2. https://harbour.example/lamps', TEXT), 'harbour.example')).toBe(false);
+  });
+
+  it('takes a section that a sentence cites for no heading, and one repealed for one', () => {
+    const at = (text: string) =>
+      paths([{ text: 'The board shall decide all questions of law. 5 H. C.', full: true }, { text }, ...prose(3)]);
+    expect(at('§706 (emphasis added). Pp. 26–29.').join()).not.toContain('706');
+    expect(at('§ 31 (repealed)').join()).toContain('§ 31 (repealed)');
+  });
+
+  it('puts the notes under a stroke after the sentence they stand in, whatever their size, and drops the stroke', () => {
+    const lines: Line[] = [
+      { text: 'The keeper of the lamps would not always find them lit, but envisioned', page: 1, full: true },
+      { text: '——————', page: 1 },
+      { text: '*Together with No. 22, Buoys, Inc. v. Department of Lamps, on review from', page: 1, full: true },
+      { text: 'the First Harbour.', page: 1 },
+      { text: 'that the last word on the lamps would be the word of the harbour board.', page: 2 },
+    ];
+    const [one] = segmentFile({ format: 'pdf', lines, warnings: [] } as unknown as ParsedFile).segments;
+    expect(one!.text).toContain('envisioned that the last word');
+    expect(one!.text).toContain('\n*Together with No. 22');
+    expect(one!.text).not.toContain('———');
   });
 
   it('puts "3.3.2" under "3.3" though a heading without a number stands between them', () => {

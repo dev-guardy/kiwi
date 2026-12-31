@@ -3,8 +3,8 @@
  * as it are doing, or resting. Open to everyone; a title the viewer may not see never reaches this
  * page. Each agent has a single desk, even when several runners work as it.
  *
- * What a reader sees, in order: the room; the agents, each with its temperament, the work it reaches
- * for and what it made; beside them what is being done now and what was just done. No agent owns a
+ * What a reader sees, in order: the room; the agents, a row each, with what they have in hand or
+ * made last; beside them what was just done, as it is done. No agent owns a
  * kind of work: any does any, as a person in an office does. The room is a picture of what the words
  * say, and what moves in it is decoration: progress is only ever the server's own count. When the
  * server is not heard from, the room stands still and the page says so.
@@ -17,7 +17,6 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useS
 import { useSearchParams } from 'react-router-dom';
 import { useSession } from '../app';
 import { Pause } from '../components/icons';
-import { PixelMotion } from '../components/KiwiMotion';
 import { Sheet } from '../components/Sheet';
 import { Empty, SkeletonRows, Time } from '../components/ui';
 import { Rich, type Translate, useT } from '../i18n';
@@ -26,7 +25,7 @@ import { CharacterCard } from '../office/Card';
 import { LinkStatus, ResumeAll } from '../office/Controls';
 import { asReader, type Character, castOf } from '../office/cast';
 import { Feed, HOUSEKEEPING } from '../office/Lists';
-import { agentPath, atWork, NowList } from '../office/Now';
+import { agentPath, atWork } from '../office/Now';
 import { OpsPanel } from '../office/Ops';
 import { Roster } from '../office/Roster';
 import Stage from '../office/Stage';
@@ -145,8 +144,6 @@ export function OfficePage() {
   const told = admin ? snap.feed : snap.feed.filter((f) => !HOUSEKEEPING.has(f.verb));
   const feed = allFeed ? told : told.slice(0, FEED_SHORT);
   const known = new Set(characters.map((c) => c.id));
-  // When the last task was done: what a room where everyone rests has been resting since.
-  const lastDone = snap.feed.find((f) => admin || f.verb !== 'failed') ?? null;
   // Arrow keys, Home and End move along the tabs and show the view as they go (WAI-ARIA tabs).
   const onTabKey = (e: React.KeyboardEvent) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
@@ -241,59 +238,40 @@ export function OfficePage() {
             </div>
 
             <div className="office-body">
-              <div className="office-main">
-                <section className="office-roster-sec" aria-labelledby="office-roster">
+              <section className="tile office-roster-sec" aria-labelledby="office-roster">
+                <div className="tile-bar">
                   <h2 id="office-roster">
-                    {t('office.agents')} <span>{characters.length}</span>
+                    {t('office.agents')} <span className="count">{characters.length}</span>
+                    <span className="count">
+                      {working.length ? t.n('office.now.working', working.length) : t('office.now.resting')}
+                    </span>
                   </h2>
-                  <Roster characters={characters} now={now} admin={admin} selected={selected} onChoose={choose} />
-                </section>
-              </div>
-              {/* What goes on in the room, as it goes: who is at work now, then what was just done. Beside the agents on
-                  a wide screen; on a narrow one the work in hand comes first, under the room (office.css). */}
-              <aside className="office-side">
-                <section className="office-now-sec" aria-labelledby="office-now">
-                  <h2 id="office-now">
-                    {t('office.now.section')} {working.length > 0 && <span>{working.length}</span>}
-                  </h2>
-                  {working.length > 0 ? (
-                    <NowList characters={working} now={now} onChoose={choose} />
-                  ) : (
-                    <p className="office-resting">
-                      <PixelMotion name="sleep" />
-                      <span>
-                        <b>{t('office.now.allResting')}</b>
-                        {t('office.now.allResting.note')}
-                      </span>
-                      {lastDone && (
-                        <span className="office-resting-last">
-                          <Rich
-                            text={t('office.now.lastDone', { when: '<when></when>' })}
-                            parts={{ when: () => <Time iso={lastDone.at} /> }}
-                          />
-                        </span>
-                      )}
-                    </p>
-                  )}
-                </section>
-                <section className="office-feed-sec" aria-labelledby="office-feed">
+                  <span className="tile-cols" aria-hidden>
+                    {t('office.card.lately')}
+                  </span>
+                </div>
+                <Roster characters={characters} now={now} admin={admin} selected={selected} onChoose={choose} />
+              </section>
+              {/* What was just done, as it is done: beside the agents on a wide screen, after them on a narrow one. */}
+              <aside className="tile office-side" aria-labelledby="office-feed">
+                <div className="tile-bar">
                   <h2 id="office-feed">{t('office.feed.title')}</h2>
-                  {told.length === 0 ? (
-                    <p className="office-none">{t('office.feed.empty')}</p>
-                  ) : (
-                    <Feed items={feed} known={known} to={agentPath} replace listRef={feedList} admin={admin} />
-                  )}
-                  {told.length > FEED_SHORT && (
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      onClick={() => setAllFeed((v) => !v)}
-                      aria-expanded={allFeed}
-                    >
-                      {allFeed ? t('office.feed.less') : t('office.feed.more', { n: told.length - FEED_SHORT })}
-                    </button>
-                  )}
-                </section>
+                </div>
+                {told.length === 0 ? (
+                  <p className="tile-empty">{t('office.feed.empty')}</p>
+                ) : (
+                  <Feed items={feed} known={known} to={agentPath} replace listRef={feedList} admin={admin} />
+                )}
+                {told.length > FEED_SHORT && (
+                  <button
+                    type="button"
+                    className="tile-all"
+                    onClick={() => setAllFeed((v) => !v)}
+                    aria-expanded={allFeed}
+                  >
+                    {allFeed ? t('office.feed.less') : t('office.feed.more', { n: told.length - FEED_SHORT })}
+                  </button>
+                )}
               </aside>
             </div>
           </>

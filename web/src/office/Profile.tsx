@@ -23,15 +23,16 @@ import {
 import { type Dispositions, KIND_ROLES, type Kind, type Role } from '../admin/editors/types';
 import { ApiError, patch, post } from '../api';
 import { Alert, Check } from '../components/icons';
-import { Badge } from '../components/ui';
 import { type Key, useT } from '../i18n';
-import { AgentFace, PixelIcon } from './bits';
-import type { Character } from './cast';
+import { AgentFace } from './bits';
+import type { Character, Mood } from './cast';
 import { dispositionsOf, type LeaningNumbers, ORDER, position } from './dispositions';
 import { LeaningSheet } from './Leanings';
-import { MOOD_TONE, moodIcon, moodLabel, traitsOf } from './words';
+import { MOOD_TONE, moodSaid, traitsOf } from './words';
 import './profile.css';
 
+/** Moods with a reason to tell under the name. */
+const TROUBLED: readonly Mood[] = ['noRunner', 'failed', 'paused', 'resting'];
 /** The kinds of work, in the order the console lists them (agents/profiles.ts, ROLES). */
 const ROLES: readonly Role[] = ['write', 'review', 'discover', 'organise', 'post', 'community', 'reply'];
 /** As the server bounds them (agents/profiles.ts, MAX). */
@@ -74,12 +75,15 @@ interface Saved extends Fields {
 export function AgentProfile({
   c,
   nameId,
+  standing,
   edit,
   onSaid,
   children,
 }: {
   c: Character;
   nameId: string;
+  /** How it stands, in a few words (Roster.tsx). */
+  standing: string;
   /** An administrator, connected: the profile can be changed here. */
   edit: boolean;
   onSaid: (text: string) => void;
@@ -211,13 +215,7 @@ export function AgentProfile({
             )}
             <span className="sr-only">, {t('office.card.label', { name: draft.name })}</span>
           </h2>
-          <span className="chips">
-            {e.is_default && <Badge>{t('agents.default')}</Badge>}
-            <Badge tone={MOOD_TONE[c.mood]} className="mood">
-              <PixelIcon name={moodIcon(c)} size={12} />
-              {moodLabel(c, t)}
-            </Badge>
-          </span>
+          <p className={`standing ${MOOD_TONE[c.mood]}`}>{standing}</p>
         </div>
       </div>
       {editable ? (
@@ -230,17 +228,13 @@ export function AgentProfile({
       ) : (
         draft.intro && <p className="intro">{draft.intro}</p>
       )}
-      <ul className="traits" aria-label={t('office.card.traits')}>
-        {traits.length ? (
-          traits.map((x) => (
-            <li key={x.d} className="chip">
-              {x.word}
-            </li>
-          ))
-        ) : (
-          <li className="chip">{t('office.trait.none')}</li>
-        )}
-      </ul>
+      {traits.length > 0 && (
+        <p className="traits">
+          <span className="sr-only">{t('office.card.traits')}: </span>
+          {traits.map((x) => x.word).join(' · ')}
+        </p>
+      )}
+      {TROUBLED.includes(c.mood) && <p className="note">{moodSaid(c, t)}</p>}
       {children}
       <Roles
         kind={e.kind ?? 'wiki'}
@@ -459,9 +453,9 @@ function Roles({
 }) {
   const t = useT();
   const offered = ROLES.filter((r) => (KIND_ROLES[kind] ?? ROLES).includes(r));
+  // Any agent does any work: only one kept to one kind of work has something to show, or to choose, here.
+  if (kind === 'any') return null;
   if (!onChange) {
-    // Given its work by the editor-in-chief: what it may be given says nothing a reader needs (the card says what it was given).
-    if (kind === 'any') return null;
     return (
       <p className="office-roles">
         <span className="label">{t('agents.group.roles')}</span>

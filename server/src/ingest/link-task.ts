@@ -191,7 +191,7 @@ async function materialize(
       >`select norm_hash, text from segments where document_id = ${documentId}`
     ).map((r) => [r.norm_hash, r.text]),
   );
-  const reread: Array<{ id: string; type: 'figure_read' | 'table_read' }> = [];
+  const reread: Array<{ id: string; type: 'figure_read' | 'table_read' | 'code_read' }> = [];
   for (const d of drafts) {
     const m = alignment.matches[d.ordinal]!;
     const [row] = await tx<{ id: string }[]>`
@@ -213,7 +213,8 @@ async function materialize(
     const was = readBefore.get(d.norm_hash);
     if (was !== undefined && was !== d.text) {
       if (d.kind !== 'figure') {
-        if (setOutAnew(was, d.text)) reread.push({ id: segmentId, type: 'table_read' });
+        const type = setOutAnew(was, d.text);
+        if (type) reread.push({ id: segmentId, type });
       } else if (d.text.length * 2 >= was.length) reread.push({ id: segmentId, type: 'figure_read' });
     }
     await tx`

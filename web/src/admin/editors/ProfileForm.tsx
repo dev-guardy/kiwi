@@ -14,7 +14,7 @@ import { errorText } from '../api';
 import { FormError, TextField, useNotify } from '../ui';
 import { ROLE_LABEL } from './bits';
 import { EffectsPanel, effectLines } from './Effects';
-import { Cards, Checks, Group, IconPicker, NumberField, TextArea } from './fields';
+import { Cards, Checks, Group, NumberField, TextArea } from './fields';
 import type { Agent, Dispositions, Effects, Fields, Limits, MemoryPolicy, Role, Roster } from './types';
 import { KIND_ROLES, KINDS } from './types';
 
@@ -166,7 +166,6 @@ export function ProfileForm({
               error={errorFor('intro')}
               disabled={locked}
             />
-            <IconPicker value={draft.icon} icons={choices.icons} onChange={(v) => set('icon', v)} disabled={locked} />
           </Group>
 
           <Group title={t('agents.group.kind')} note={t('agents.group.kind.note')}>

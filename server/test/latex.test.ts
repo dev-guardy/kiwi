@@ -53,7 +53,7 @@ describe('a note with formulas', () => {
       'The head is h=p/(ρ g), and n_1 * n_2 of them.',
       'It costs $5 today and $10 tomorrow, and $HOME/$USER is a path.',
       'H2O and BERT LARGE at T_c, $3.',
-      'echo $A_1 $B_1',
+      '```sh\necho $A_1 $B_1\n```',
       'E=mc^2',
     ]);
   });
@@ -123,7 +123,7 @@ By \eqref{eq:h}, water rises.
       'h=p/(ρ g) (1)',
       'By (1), water rises.',
       'Lemma 1 (Fenn). Water falls.',
-      '\\lamp{1}',
+      '```\n\\lamp{1}\n```',
       '## References',
       '[1] O. Brandt. Oil. 1990.',
       '[2] I. Fenn. Lamps. 1984.',

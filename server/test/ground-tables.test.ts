@@ -26,7 +26,7 @@ vi.mock('../src/llm/client.ts', async (original) => {
   };
 });
 
-const { ground } = await import('../src/social/ground.ts');
+const { ground, plainOf } = await import('../src/social/ground.ts');
 
 const passage = (id: string, text: string) => ({
   id,
@@ -88,5 +88,39 @@ describe('a table in a post', () => {
       { pages: [], taskId: 't', post: true },
     );
     expect(nowhere.text).toBe('## 끝\n\n즐겁게 읽는다.');
+  });
+});
+
+describe('code in a post', () => {
+  const withCode = {
+    ev: [
+      passage(
+        'seg_c',
+        '열람실 화면 켜기\n화면은 `screen on` 으로 켠다.\n```sh\nscreen on --room 2\nscreen dim 40\n```',
+      ),
+    ],
+    docs: (shown as { docs: unknown }).docs,
+  };
+  const post = (block: string) =>
+    `화면이 꺼져 있으면 이렇게 켠다:\n\n\`\`\`sh\n${block}\n\`\`\`\n\n그다음은 \`[[불 끄기]]\`라고 적는다.`;
+  const options = { pages: [], taskId: 't', post: true };
+
+  it('is kept as it stands in a passage, and no check reads its lines as sentences', async () => {
+    model.shown = [];
+    const text = post('screen on --room 2\nscreen dim 40');
+    // The line that leads to it says whose it is.
+    expect((await ground(text, withCode as never, options)).text).toBe(text.replace('켠다:', '켠다:[@seg_c]'));
+    expect(model.shown).toEqual([]);
+  });
+
+  it('goes where no passage has it, and the words that led into it with it', async () => {
+    const g = await ground(post('screen on --room 9'), withCode as never, options);
+    expect(g.text).toBe('그다음은 `[[불 끄기]]`라고 적는다.');
+  });
+
+  it('is read without its backticks, a name in it whole', () => {
+    expect(plainOf('**값**은 `max_open_files`이고 `[[불 끄기]]`는 _그대로_ 둔다.')).toBe(
+      '값은 max_open_files이고 [[불 끄기]]는 그대로 둔다.',
+    );
   });
 });

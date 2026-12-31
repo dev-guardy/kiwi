@@ -927,8 +927,9 @@ function AppearanceMenu({ theme, toggleTheme }: { theme: Theme; toggleTheme: () 
 }
 
 /**
- * The sections under one button, where the page's own tabs already name them: the search page's verticals
- * (위키, 블로그, 커뮤니티) under the box, and the same words again beside it, read as two menus of one thing.
+ * The sections under one button: on a phone, whose bar has no room for them, and on the search page, whose own tabs
+ * already name them (위키, 블로그, 커뮤니티 under the box, and the same words again beside it, read as two menus of one
+ * thing).
  */
 function SectionsMenu({ isAdmin, queued, atWork }: { isAdmin: boolean; queued: number; atWork: number }) {
   const t = useT();
@@ -1001,6 +1002,7 @@ function noticeWords(t: Translate, n: NotificationView): string {
   if (n.kind === 'evidence_found') return t('notifications.evidence_found', { days: n.facts.days ?? 0 });
   if (n.kind === 'answered') return t('notifications.answered');
   if (n.kind === 'space_asked') return t('notifications.space_asked', { name: n.facts.by ?? '' });
+  if (n.kind === 'space_removed') return t('notifications.space_removed', { name: n.facts.by ?? '' });
   const { files = 0, failed = 0 } = n.facts;
   if (!files) return t.n('notifications.space_unread', failed);
   return [t.n('notifications.space_ready', files), failed > 0 && t.n('notifications.space_failed', failed)]
@@ -1315,7 +1317,10 @@ function Shell({ children, theme, toggleTheme }: { children: ReactNode; theme: T
   const scrolled = useScrolledPast(4);
   // The first page's large logo, once it has gone under the bar: the bar's own comes in where its place was kept.
   const logoGone = useScrolledPast(useCallback(() => (home ? heroLogoBottom() : 0), [home]));
-  const sections = searching ? <SectionsMenu isAdmin={!!user?.is_admin} queued={queued} atWork={atWork} /> : null;
+  // On a phone the places do not fit beside the logo either; the bar's row of them is not drawn there (styles.css).
+  const phone = useMedia(PHONE);
+  const sections =
+    searching || phone ? <SectionsMenu isAdmin={!!user?.is_admin} queued={queued} atWork={atWork} /> : null;
   // The line under the place you are in slides to the next one as you go, as a tab's does.
   const navBox = useIndicator<HTMLElement>('a.active', searching);
 

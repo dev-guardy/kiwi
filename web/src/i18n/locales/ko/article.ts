@@ -137,6 +137,8 @@ export const article: Record<keyof typeof en, string> = {
   'article.panel.contextFailed': '앞뒤 구간을 불러오지 못함',
   'article.panel.openFile': '원본 파일 {where} 열기',
   'article.panel.openFileAll': '원본 파일 열기',
+  'article.code.copy': '복사',
+  'article.code.copied': '복사됨',
   'article.panel.copy': '링크 복사',
   'article.panel.copied': '링크 복사됨',
   'article.panel.copyFailed': '주소창에서 주소 복사',

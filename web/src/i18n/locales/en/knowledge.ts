@@ -103,6 +103,7 @@ export const knowledge = {
   'notifications.evidence_found': 'New material answers the question you left {days} days ago',
   'notifications.answered': 'Your question was answered',
   'notifications.space_asked': '{name} asked you into a space',
+  'notifications.space_removed': '{name}, an administrator, removed your space',
   'notifications.space_ready_one': '{n} file ready to use',
   'notifications.space_ready_other': '{n} files ready to use',
   'notifications.space_failed_one': '{n} could not be read',

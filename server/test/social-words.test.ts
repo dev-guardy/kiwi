@@ -30,6 +30,11 @@ describe('a paragraph by its sentences', () => {
     ]);
     // An apostrophe or a bracket left open hides nothing.
     expect(sentencesOf("It's here. Go (now. Then.")).toEqual(["It's here.", 'Go (now.', 'Then.']);
+    // An apostrophe is no quotation, and does not keep one in straight double quotes from being one.
+    expect(sentencesOf('The manual\'s note says "Close it first. Then turn it." and stops. That\'s all.')).toEqual([
+      'The manual\'s note says "Close it first. Then turn it." and stops.',
+      "That's all.",
+    ]);
   });
 
   it('breaks paragraphs into sentences and puts them back as they stood, less what went', () => {
@@ -84,6 +89,12 @@ describe('what an agent wrote, tidied', () => {
     expect(tidy(['## 가', '2. 하나', '## 나', '1. 둘'])).toBe('## 가\n1. 하나\n## 나\n1. 둘');
   });
 
+  it('keeps a heading whose parts have headings of their own', () => {
+    const parted = ['## 순서', '', '**전화라면**:', '1. 알린다', '', '### 창구라면', '', '부른다.'].join('\n');
+    expect(tidy(parted.split('\n'))).toBe(parted);
+    expect(tidy(['## 순서', '', '### 창구라면', '', '## 끝', '', '닫는다.'])).toBe('## 끝\n\n닫는다.');
+  });
+
   it('takes the parting words of a chat assistant off the end, and nothing else', () => {
     expect(tidy(['답은 이렇다. 궁금한 점 더 있으면 물어봐 주세요!'])).toBe('답은 이렇다.');
     expect(tidy(['답은 이래요.', '', '도움이 되었으면 좋겠어요.'])).toBe('답은 이래요.');
@@ -99,6 +110,8 @@ describe('a voice kept', () => {
     expect(drifts('이 절차를 거쳐야 합니다[@seg_a].', 'warm')).toBe(true);
     expect(drifts('이 절차를 거쳐야 해요[@seg_a].', 'warm')).toBe(false);
     expect(drifts('먼저 확인할까요?', 'witty')).toBe(false);
+    expect(drifts('접수증부터 챙기자[@seg_a].', 'warm')).toBe(true);
+    expect(drifts('열쇠를 받는 사람은 관리자.', 'warm')).toBe(false);
     expect(drifts('기한은 열흘이다.', 'plain')).toBe(false);
     expect(drifts('기한은 열흘이에요.', 'plain')).toBe(true);
     expect(drifts('기한은 열흘입니다.', 'plain')).toBe(true);

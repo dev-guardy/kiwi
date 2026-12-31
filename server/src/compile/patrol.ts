@@ -38,6 +38,7 @@ import { errorMessage, log } from '../util/log.ts';
 import { checkConflicts, mayCheckConflicts } from './conflicts.ts';
 import { understandRound } from './context.ts';
 import { coverageRound, coverPerRound } from './coverage.ts';
+import { subjectAsked } from './demand.ts';
 import { detailRound } from './detail.ts';
 import { queueDiscovery } from './editorial.ts';
 import { proposeUntold } from './fold.ts';
@@ -160,9 +161,10 @@ export function titleLike(q: string): boolean {
 
 /**
  * Pages people are asking for. A term searched repeatedly that no page is named after,
- * and that at least two documents talk about, becomes a concept. It goes through the
- * same resolution as a concept proposed by the planner, so "휴가 종류" asked ten times
- * attaches to an existing page about the same thing instead of duplicating it.
+ * that at least two documents talk about and that stands for one thing in them (demand.ts),
+ * becomes a concept. It goes through the same resolution as a concept proposed by the planner,
+ * so "휴가 종류" asked ten times attaches to an existing page about the same thing instead of
+ * duplicating it.
  */
 async function demand(taskId: string): Promise<{ created: number; attached: number }> {
   // Deciding what a search term is a page about takes a model; it waits with the rest when the day's budget is used up,
@@ -261,10 +263,32 @@ async function demand(taskId: string): Promise<{ created: number; attached: numb
       await decide('thin');
       continue;
     }
-    const first = docs[0]!;
+    // Whether the words are one subject, and which of the passages say something of it (demand.ts).
+    let subject: Awaited<ReturnType<typeof subjectAsked>>;
+    try {
+      subject = await subjectAsked(
+        term.q.trim(),
+        docs.slice(0, 8).flatMap((d) => d.list.slice(0, 6).map((x) => ({ segmentId: x.id, documentId: d.documentId }))),
+        taskId,
+      );
+    } catch (e) {
+      log.warn('patrol: not asked whether a search term is a subject', { error: errorMessage(e) });
+      continue; // not decided: try again next round
+    }
+    if (!subject) {
+      await decide('no_subject');
+      continue;
+    }
+    const kept = new Map<string, string[]>();
+    for (const u of subject.uses) kept.set(u.documentId, [...(kept.get(u.documentId) ?? []), u.segmentId]);
+    if (kept.size < 2) {
+      await decide('thin');
+      continue;
+    }
+    const [[firstDocument, firstPassages], ...others] = [...kept] as [[string, string[]], ...Array<[string, string[]]>];
     const r = await resolveConcepts(
-      first.documentId,
-      [{ name: term.q.trim(), aliases: [], summary: '', segmentIds: first.list.slice(0, 6).map((x) => x.id) }],
+      firstDocument,
+      [{ name: term.q.trim(), aliases: [], summary: subject.what, segmentIds: firstPassages }],
       taskId,
     );
     const topicId = r.topicIds[0];
@@ -272,11 +296,8 @@ async function demand(taskId: string): Promise<{ created: number; attached: numb
       await decide('thin');
       continue;
     }
-    // The other documents that were counted, attached here by the same count that qualified the term.
-    for (const d of docs.slice(1, 8)) {
-      const rows = d.list
-        .slice(0, 6)
-        .map((x) => ({ topic_id: topicId, segment_id: x.id, document_id: d.documentId, origin: 'retrieval' }));
+    for (const [document_id, passages] of others) {
+      const rows = passages.map((segment_id) => ({ topic_id: topicId, segment_id, document_id, origin: 'retrieval' }));
       await sql`insert into topic_evidence ${sql(rows)} on conflict do nothing`;
     }
     await findMentionsOfConcept(topicId);

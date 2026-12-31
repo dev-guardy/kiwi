@@ -26,44 +26,19 @@
   font-size: var(--fs-small);
   color: var(--text-2);
 }
-/* A dot and a word, no fill: live is green, gone quiet is a hollow amber ring. */
+/* Said only when nothing is heard: that all is well needs no word. */
 .office-link .what {
+  min-height: var(--h-1);
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
-  min-height: var(--h-1);
-  color: var(--text-2);
-}
-.office-link .dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--r-pill);
-  background: var(--ok);
-}
-.office-link.l-live .dot {
-  animation: office-pulse 1.8s ease-in-out infinite;
-  animation-play-state: var(--loop);
-}
-.office-link.l-polling .dot {
-  background: var(--accent);
-}
-/* Opening the channel: a grey dot that turns green when the first word comes. */
-.office-link.l-connecting .dot {
-  background: var(--text-4);
-}
-/* Hollow when nothing is heard: the shape says it as well as the colour. */
-.office-link.l-stale .dot,
-.office-link.l-lost .dot {
-  background: none;
-  box-shadow: inset 0 0 0 0.125rem var(--warn);
+  color: var(--warn);
 }
 .office-link.l-lost .what {
   color: var(--del);
-  font-weight: 600;
 }
 .office-link .as-of {
   color: var(--text-3);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -100,7 +75,7 @@
 }
 .office.is-frozen .office-scroll canvas,
 .office.is-frozen .now-kiwi,
-.office.is-frozen .agent-card-kiwi {
+.office.is-frozen .agent-row-kiwi {
   filter: grayscale(1);
   opacity: 0.62;
 }
@@ -136,7 +111,7 @@
   rotate: 180deg;
 }
 .office-pan button:hover {
-  background: var(--accent-soft);
+  background: var(--bg-soft);
 }
 .office-pan button:disabled {
   opacity: 0;
@@ -144,424 +119,119 @@
 }
 
 /* ───────── the sections ───────── */
-.office-view h2 {
-  margin: 0 0 var(--sp-6);
-  font-size: var(--fs-h4);
-  font-weight: 600;
-  line-height: var(--lh-snug);
-  letter-spacing: var(--ls-1);
-}
-.office-view h2 > span {
-  margin-left: var(--sp-2);
-  color: var(--text-3);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-/* What is being done now, a line for each agent at work, the live ones on the accent's tint: the first thing the side
-   column says, above what was just done. */
-.office-now-sec .now-list {
-  gap: var(--sp-4);
-}
-.office-now-sec .now-line {
-  padding: var(--sp-5) 0;
-  border-bottom: 1px solid var(--line);
-}
-.office-resting {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-  margin: 0;
-  padding: var(--sp-5) var(--sp-6);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg);
-  color: var(--text-2);
-  font-size: var(--fs-ui);
-  line-height: var(--lh-ui);
-}
-/* The words beside the sleeping kiwi, not under it, however narrow the column. */
-.office-resting > span:first-of-type {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.office-resting .pixel-motion {
-  border-radius: var(--r-3);
-  background: var(--kiwi-tile);
-}
-.office-resting b {
-  display: block;
-  color: var(--text);
-  font-size: var(--fs-row);
-}
-.office-resting-last {
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
 .office-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(19rem, 26vw, 23rem);
+  grid-template-columns: minmax(0, 1fr) clamp(19rem, 27vw, 24rem);
   align-items: start;
-  gap: var(--sp-16);
-  margin-top: var(--sp-20);
+  gap: var(--sp-8);
+  margin-top: var(--sp-16);
 }
-.office-main {
-  display: grid;
-  gap: var(--sp-20);
-  min-width: 0;
+.office-body > .tile {
+  margin-top: 0;
 }
-.office-none {
+.office-body .tile-bar :is(h2, h2 .count) {
   margin: 0;
-  padding: var(--sp-10) var(--sp-8);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-2);
-  color: var(--text-3);
+}
+.office-body .tile-bar h2 {
   font-size: var(--fs-ui);
-  text-align: center;
+  font-weight: 500;
+  letter-spacing: var(--ls-0);
 }
-
-/* ───────── the editor-in-chief ───────── */
-.chief {
-  min-width: 0;
-  padding: var(--sp-10);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-4);
-  background: color-mix(in srgb, var(--accent-soft) 45%, var(--bg-raised));
-}
-.chief-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  flex-wrap: wrap;
-}
-.chief-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--h-3);
-  height: var(--h-3);
-  border-radius: 50%;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  color: var(--logo);
-}
-.chief-head > div {
-  flex: 1;
-  min-width: 0;
-}
-.office-view .chief-head h2 {
-  margin: 0;
-}
-.chief-head p {
-  margin: var(--sp-1) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-}
-.chief-head .chief-at {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
-.chief-none {
-  margin: var(--sp-8) 0 0;
-  color: var(--text-3);
-  font-size: var(--fs-ui);
-}
-.chief-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
-  gap: var(--sp-6);
-  margin-top: var(--sp-10);
-}
-/* Two or four kinds of work lie two by two, not three and one. */
-.chief-board.even {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-/* Positioned, so that the words said only to a screen reader stay inside it when the board is scrolled sideways. */
-.chief-duty {
-  position: relative;
-  min-width: 0;
-  padding: var(--sp-6) var(--sp-6) var(--sp-5);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-sm);
-}
-.chief-duty h4 {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  margin: 0 0 var(--sp-4);
-  color: var(--accent);
-  font-size: var(--fs-ui);
-  font-weight: 600;
-}
-.chief-duty ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--sp-4);
-}
-.chief-duty li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-.chief-line {
-  display: grid;
-  min-width: 0;
-}
-.chief-who {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.chief-name {
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-ui);
-  font-weight: 600;
-  line-height: var(--lh-snug);
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chief-name:hover {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.1875rem;
-}
-.chief-also {
-  flex: none;
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-1);
-  background: var(--bg-sunken);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-.chief-why {
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-snug);
-}
-.chief-empty,
-.chief-free {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-.chief-free {
-  margin-top: var(--sp-8);
-}
-.chief-free b {
-  margin-right: var(--sp-2);
-  color: var(--text-2);
-  font-weight: 600;
-}
-/* The kinds of work given to one agent, with why: on its own card. */
-.chief-says {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--sp-3);
-}
-.chief-says li {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--sp-4);
+.office-body .tile-bar .count {
+  font-weight: 400;
 }
 
 /* ───────── the agents ───────── */
-.roster {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* A row each: the kiwi at what it does, who it is, what it has in hand or made last, and its day in one figure. */
+.agent-row {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
-  gap: var(--sp-8);
-}
-.agent-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-  min-width: 0;
-  padding: var(--sp-8);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    box-shadow var(--dur-1) var(--ease-out);
-}
-.agent-card:has(.agent-card-name:hover) {
-  border-color: var(--line-strong);
-}
-.agent-card.on {
-  border-color: var(--text);
-  box-shadow: var(--shadow);
-}
-.agent-card-head {
-  display: flex;
+  grid-template-columns: auto minmax(0, 9fr) minmax(0, 11fr) 3rem;
   align-items: center;
-  gap: var(--sp-5);
-  min-width: 0;
+  gap: var(--sp-8);
+  padding: var(--sp-5) var(--sp-8);
 }
-.agent-card-head h3 {
-  flex: 1;
-  min-width: 0;
+.agent-row:last-child {
+  border-radius: 0 0 var(--r-3) var(--r-3);
+}
+.agent-row:hover {
+  background: var(--bg-soft);
+}
+.agent-row.on {
+  background: var(--bg-soft);
+}
+.agent-row:is(.m-paused, .m-resting) .agent-row-kiwi {
+  opacity: 0.7;
+}
+.agent-row h3 {
   margin: 0;
   font-size: var(--fs-row);
+  font-weight: 500;
   line-height: var(--lh-snug);
   letter-spacing: var(--ls-0);
 }
-.agent-card-name {
+.agent-row-name {
   max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
   color: var(--text);
   font: inherit;
-  font-weight: 500;
   text-align: left;
 }
-.agent-card-name:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 0.1875rem;
+/* The whole row opens the agent's card; a link in it still leads where it says. */
+.agent-row-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
-.agent-card-intro {
+.agent-row-now a {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+}
+.agent-row-now a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.agent-row p {
   margin: 0;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+}
+.agent-row :is(.agent-row-who p, .on) {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.traits {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-.traits .chip {
-  background: var(--bg-soft);
+.agent-row .state {
   color: var(--text-2);
-}
-/* What it is doing now: the kiwi the room shows for it, and the words. Work stands out in the accent. */
-/* Between hairlines, not in a box of its own: a card does not hold another card. */
-.agent-card-now {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  padding: var(--sp-5) 0;
-  border-block: 1px solid var(--line);
-}
-.agent-card-now p {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-4);
   font-size: var(--fs-ui);
   line-height: var(--lh-snug);
 }
-.agent-card-now .state {
+.agent-row.busy .state {
   color: var(--text);
   font-weight: 500;
 }
-.agent-card.busy .agent-card-now .state {
-  color: var(--accent);
-}
-.agent-card-now .since {
+.agent-row .since {
+  margin-left: var(--sp-3);
   color: var(--text-3);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-small);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-.agent-card-now .on {
-  grid-column: 1 / -1;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agent-card-now a.on:hover {
-  color: var(--accent);
-}
-.agent-card-now .on.muted svg {
+.agent-row .on svg {
   vertical-align: -1.5px;
-  color: var(--warn);
 }
-.agent-card-facts {
-  display: grid;
-  gap: var(--sp-3);
-  margin: 0;
-  font-size: var(--fs-ui);
-  line-height: var(--lh-snug);
-}
-.agent-card-facts > div {
-  display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--sp-4);
-}
-.agent-card-facts dt {
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-.agent-card-facts dd {
-  min-width: 0;
-  margin: 0;
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-.agent-card-facts .muted {
-  color: var(--text-3);
-}
-.duty-chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-.agent-card-made h4 {
-  margin: 0 0 var(--sp-3);
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  font-weight: 600;
-}
-.agent-card.m-paused .agent-card-kiwi,
-.agent-card.m-resting .agent-card-kiwi {
-  opacity: 0.7;
-}
-.agent-card-made {
-  padding-top: var(--sp-6);
-  border-top: 1px solid var(--line);
+.agent-row .agent-row-day {
+  color: var(--text);
+  font-size: var(--fs-row);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* What was done, a line each: on an agent's card, and in the card that opens. */
-.office-steps,
 .office-tasks {
   list-style: none;
   margin: 0;
@@ -569,60 +239,10 @@
   display: grid;
   gap: var(--sp-3);
 }
-.office-steps li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: var(--sp-4);
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  line-height: var(--lh-ui);
-}
-.office-steps li .text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.office-steps li a {
-  color: var(--text);
-}
-.office-steps li a:hover {
-  color: var(--accent);
-}
-.office-steps li .lock svg {
-  margin-right: var(--sp-2);
-  vertical-align: -1.5px;
-  color: var(--warn);
-}
-.office-steps li.failed {
-  color: var(--del);
-}
-.office-steps time {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
 
-/* ───────── beside the agents: what is being done, then what was just done ───────── */
-.office-side {
-  position: sticky;
-  top: calc(var(--header-h) + var(--sp-8));
-  display: grid;
-  align-content: start;
-  gap: var(--sp-16);
-  max-height: calc(100dvh - var(--header-h) - var(--sp-16));
-  min-width: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding: var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-4);
-  background: var(--bg-raised);
-}
-.office-feed-sec {
-  min-width: 0;
-}
-.office-feed-sec > .btn {
-  margin-top: var(--sp-4);
+/* ───────── beside the agents: what was just done ───────── */
+.office-side .office-feed li {
+  padding-inline: var(--sp-8);
 }
 
 /* Before the first snapshot: the room's shape and the cards', so nothing jumps when it arrives. */
@@ -669,10 +289,19 @@
   letter-spacing: var(--ls-1);
   overflow-wrap: anywhere;
 }
-.office-card .chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
+.office-card .standing {
+  margin: 0;
+  color: var(--text-2);
+}
+.office-card .standing.warn {
+  color: var(--warn);
+}
+.office-card .standing.del {
+  color: var(--del);
+}
+.office-card .traits {
+  color: var(--text-3);
+  font-size: var(--fs-small);
 }
 .office-card p {
   margin: 0 0 var(--sp-4);
@@ -682,15 +311,6 @@
   color: var(--text-3);
   font-size: var(--fs-small);
   font-weight: 600;
-}
-.office-card-now {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-6);
-}
-.office-card-now > :last-child {
-  flex: 1;
-  min-width: 0;
 }
 .office-card .state {
   display: flex;
@@ -796,9 +416,6 @@
   overflow-wrap: anywhere;
 }
 .office-tasks .error {
-  padding: var(--sp-2) var(--sp-4);
-  border-radius: var(--r-1);
-  background: var(--del-soft);
   color: var(--del);
   overflow-wrap: anywhere;
 }
@@ -867,7 +484,7 @@
 }
 .ops-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--sp-6) var(--sp-12);
@@ -907,86 +524,27 @@
 .ops-tools .btn svg {
   vertical-align: -2px;
 }
-.ops-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-4) var(--sp-10);
+.ops .stat-row small {
+  color: var(--text-3);
   font-size: var(--fs-ui);
 }
-.ops-links a {
-  display: inline-flex;
+.ops > .tile {
+  margin: 0;
+}
+.ops .table-wrap {
+  margin: 0;
+  border: 0;
+}
+.ops-runners-tools {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
-}
-.ops-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-  gap: var(--sp-6);
-  margin: 0;
-}
-.ops-tiles > div {
-  display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-8) var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
-}
-.ops-tiles dt {
-  color: var(--text-2);
-  font-size: var(--fs-small);
-}
-.ops-tiles dd {
-  margin: 0;
-  font-size: var(--fs-h3);
-  font-weight: 600;
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
-}
-.ops-tiles dd small {
-  margin-left: var(--sp-1);
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-.ops-tiles > .bad {
-  border-color: var(--del-soft);
-}
-.ops-tiles > .bad dd {
-  color: var(--del);
-}
-.ops-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: var(--sp-8);
-}
-.ops-sec {
-  min-width: 0;
-  padding: var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-raised);
-}
-.ops-sec.wide {
-  grid-column: 1 / -1;
-}
-.office-view .ops-sec h2 {
-  font-size: var(--fs-row);
-}
-.ops-none,
-.ops-note {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-}
-.ops-note {
-  margin-top: var(--sp-6);
+  gap: var(--sp-4) var(--sp-10);
 }
 .ops-bars {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--sp-8);
   display: grid;
   gap: var(--sp-4);
 }
@@ -1018,7 +576,7 @@
   display: block;
   height: 100%;
   border-radius: var(--r-pill);
-  background: var(--accent);
+  background: var(--text-3);
 }
 .ops-use {
   display: inline-grid;
@@ -1042,15 +600,15 @@
 }
 .ops-table th,
 .ops-table td {
-  padding: var(--sp-4) var(--sp-5);
+  padding: var(--sp-5) var(--sp-8);
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: middle;
 }
 .ops-table thead th {
   color: var(--text-3);
-  font-size: var(--fs-small);
-  font-weight: 600;
+  font-size: var(--fs-caption);
+  font-weight: 500;
 }
 .ops-table tbody tr:last-child :is(th, td) {
   border-bottom: 0;
@@ -1068,36 +626,28 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
 }
 .ops-agent:hover {
-  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 0.1875rem;
-}
-.ops-failures {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--sp-4);
 }
 .ops-failures li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--sp-1) var(--sp-4);
-  padding-bottom: var(--sp-4);
-  border-bottom: 1px solid var(--line);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
+  padding: var(--sp-5) var(--sp-8);
 }
 .ops-failures li > b {
   color: var(--text);
+  font-weight: 500;
 }
 .ops-failures li > span {
   grid-column: 1 / -1;
-  color: var(--del);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 .ops-failures li > span a {
@@ -1109,17 +659,12 @@
   color: var(--text-3);
   font-size: var(--fs-caption);
 }
-.ops-more {
-  display: inline-block;
-  margin-top: var(--sp-6);
-  font-size: var(--fs-small);
-}
 .office-seats {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   min-width: auto;
-  margin: 0 0 var(--sp-6);
+  margin: 0;
   padding: 0;
   border: 0;
   font-size: var(--fs-ui);
@@ -1143,29 +688,17 @@
   color: var(--text-3);
   font-size: var(--fs-small);
 }
-.office-runners {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--sp-2);
-}
 .office-runners li {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-4);
-  padding: var(--sp-3) var(--sp-5);
-  border-radius: var(--r-2);
-  background: var(--bg-sunken);
+  padding: var(--sp-4) var(--sp-8);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
   color: var(--text-3);
 }
 .office-runners li .pxi {
   margin-top: var(--sp-2);
-}
-.ops-sec.wide .office-runners {
-  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
 }
 .office-runners li.busy {
   color: var(--text-2);
@@ -1176,7 +709,7 @@
 }
 .office-runners li b {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .office-runners .lock svg {
   vertical-align: -1.5px;
@@ -1235,27 +768,6 @@
   .office-body {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* One column: the work in hand right under the room, what was just done after the agents, each a card of its own. */
-  .office-side {
-    display: contents;
-  }
-  .office-now-sec {
-    order: -1;
-  }
-  .office-feed-sec {
-    padding: var(--sp-10);
-    border: 1px solid var(--line);
-    border-radius: var(--r-4);
-    background: var(--bg-raised);
-  }
-  .office-now-sec .now-list {
-    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
-  }
-}
-@media (max-width: 860px) {
-  .ops-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 560px) {
   .page.office {
@@ -1268,40 +780,23 @@
   .office-body {
     margin-top: var(--sp-16);
   }
-  .chief,
-  .office-side,
-  .office-feed-sec {
-    padding: var(--sp-8);
+  /* A row of two lines: who it is, then what it has in hand. How it leans is in its card, a tap away. */
+  .agent-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--sp-1) var(--sp-6);
+    padding: var(--sp-5) var(--sp-6);
   }
-  /* The layout in a row a finger moves along, one kind of work after another, not a column taller than the screen. */
-  .chief-board,
-  .chief-board.even {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(15rem, 80%);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-    margin-inline: calc(-1 * var(--sp-8));
-    padding: 0 var(--sp-8) var(--sp-2);
-    scroll-padding-inline: var(--sp-8);
+  .agent-row-kiwi {
+    grid-row: span 2;
   }
-  .chief-duty {
-    scroll-snap-align: start;
-  }
-  .agent-card {
-    padding: var(--sp-6) var(--sp-6) var(--sp-8);
-  }
-  /* What it made is in its card, a tap away: on a phone the list of agents stays a list of agents. */
-  .agent-card-made {
+  .agent-row-who p {
     display: none;
   }
-  /* Names a finger chooses by. */
-  :is(.agent-card-name, .chief-name) {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--h-1);
+  .agent-row-now {
+    grid-column: 2 / -1;
+  }
+  .agent-row .agent-row-day {
+    grid-area: 1 / 3;
   }
   .office-card {
     padding: var(--sp-8);

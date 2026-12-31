@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { namesSubject } from '../src/compile/write/carried.ts';
+import { namesSubject, placeFor } from '../src/compile/write/carried.ts';
 
 describe('a line added to a page on one subject', () => {
   it('names the subject by its name, another name of it, or a word of a name of several words', () => {
@@ -24,5 +24,28 @@ describe('a line added to a page on one subject', () => {
     ).toBe(false);
     // A short or lower-case word of a name is no name: "the" of "The Verge", "sam" of a sentence.
     expect(namesSubject('The judge asked the witness to slow down.[@seg_a]', ['The Verge'])).toBe(false);
+  });
+});
+
+describe('the section an addition is for', () => {
+  const page = () => [
+    { heading: '', text: '자전거를 빌린다.' },
+    { heading: '신청', text: '창구에 낸다.' },
+  ];
+
+  it('is the one of that name, or a new one', () => {
+    const secs = page();
+    expect(placeFor(secs, '## 신청').text).toBe('창구에 낸다.');
+    placeFor(secs, '반납').text = '이레 안에 돌려준다.';
+    expect(secs[2]).toEqual({ heading: '반납', text: '이레 안에 돌려준다.' });
+  });
+
+  it('is the text before the first heading where the reply names that, and never a heading called so', () => {
+    const secs = page();
+    expect(placeFor(secs, '(머리말)')).toBe(secs[0]);
+    const none = page().slice(1);
+    expect(placeFor(none, '(머리말)').heading).toBe('그 밖의 사항');
+    expect(placeFor(none, '').heading).toBe('그 밖의 사항');
+    expect(none).toHaveLength(2);
   });
 });

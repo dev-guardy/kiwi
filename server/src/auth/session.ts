@@ -47,11 +47,23 @@ export async function createUser(input: {
 /** The cookie a browser session is kept in. */
 export const SESSION_COOKIE = 'kiwi_session';
 
-/** Start a session for a user who has just proved who they are, by password or through the sign-on provider. */
-export async function startSession(userId: string): Promise<{ token: string; viewer: Viewer } | undefined> {
+/** How long a session lasts that a platform opened for somebody (auth/handover.ts): a day's work. */
+const PLATFORM_SESSION_HOURS = 12;
+
+/**
+ * Start a session for a user who has just proved who they are, by password or through the sign-on provider, or whom a
+ * trusted platform vouches for (`byPlatform`).
+ */
+export async function startSession(
+  userId: string,
+  o: { byPlatform?: boolean } = {},
+): Promise<{ token: string; viewer: Viewer } | undefined> {
   const token = randomBytes(32).toString('base64url');
-  const expires = new Date(Date.now() + config.sessionDays * 86400_000);
-  await sql`insert into sessions (id, user_id, expires_at) values (${sha256(token)}, ${userId}, ${expires})`;
+  const byPlatform = !!o.byPlatform;
+  const hours = byPlatform ? PLATFORM_SESSION_HOURS : config.sessionDays * 24;
+  await sql`
+    insert into sessions (id, user_id, expires_at, by_platform)
+    values (${sha256(token)}, ${userId}, ${new Date(Date.now() + hours * 3600_000)}, ${byPlatform})`;
   const viewer = await loadViewer(userId);
   return viewer ? { token, viewer } : undefined;
 }

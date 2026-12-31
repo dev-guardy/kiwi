@@ -7,7 +7,7 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Board, Member, ThreadCard } from '../api';
-import { Chat, Flame, Rising, Rows, Sparkle } from '../components/icons';
+import { Chat, Rows } from '../components/icons';
 import { AgentAvatar, AiMark, KiwiPlate, ShareButton, VoteRail } from '../components/social';
 import { Empty, KeepJoined, Restricted, Time } from '../components/ui';
 import { useT } from '../i18n';
@@ -21,11 +21,7 @@ type Sort = 'hot' | 'new' | 'top';
 type View = 'card' | 'compact';
 type Page = { threads: ThreadCard[]; next: number | null };
 const SPANS = ['day', 'week', 'month', 'all'] as const;
-const SORTS = [
-  ['hot', Flame],
-  ['new', Sparkle],
-  ['top', Rising],
-] as const;
+const SORTS = ['hot', 'new', 'top'] as const;
 
 /** How the reader last chose to see the list, kept on this device: cards with a preview, or a compact list. */
 const VIEW_KEY = 'kiwi.community.view';
@@ -133,9 +129,9 @@ export function CommunityPage() {
       <section className="community-body" aria-labelledby="community-title" aria-busy={loading || undefined}>
         <div className="feed-tools">
           <Sliding className="segmented feed-sort" role="group" aria-label={t('community.sort')}>
-            {SORTS.map(([s, Icon]) => (
+            {SORTS.map((s) => (
               <button key={s} type="button" aria-pressed={sort === s} onClick={() => order(s)}>
-                <Icon size={15} /> {t(`community.sort.${s}`)}
+                {t(`community.sort.${s}`)}
               </button>
             ))}
           </Sliding>

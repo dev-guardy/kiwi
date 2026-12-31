@@ -32,15 +32,18 @@ export const isLocale = (v: unknown): v is Locale => v === 'en' || v === 'ko';
 
 export type Vars = Record<string, string | number>;
 
-/** `{name}` is the value; `{name:을/를}` is the value and the Korean particle its ending takes. */
-const SLOT = /\{(\w+)(?::([^{}/]+)\/([^{}/]+))?\}/g;
+/**
+ * `{name}` is the value; `{name:을/를}` is the value and the Korean particle its ending takes. A mark that
+ * closes a quotation goes between the two: `「{name:」을/를}`.
+ */
+const SLOT = /\{(\w+)(?::([」』”’]?)([^{}/]+)\/([^{}/]+))?\}/g;
 
 function fill(text: string, vars?: Vars): string {
   if (!vars) return text;
-  return text.replace(SLOT, (whole, name: string, afterConsonant?: string, afterVowel?: string) => {
+  return text.replace(SLOT, (whole, name: string, mark?: string, afterConsonant?: string, afterVowel?: string) => {
     if (!(name in vars)) return whole;
     const value = String(vars[name]);
-    return afterConsonant && afterVowel ? withParticle(value, afterConsonant, afterVowel) : value;
+    return afterConsonant && afterVowel ? withParticle(value + mark, afterConsonant, afterVowel) : value;
   });
 }
 

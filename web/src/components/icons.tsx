@@ -201,12 +201,6 @@ export const More = (p: P) => (
     <circle cx="19" cy="12" r="1" />
   </I>
 );
-export const Undo = (p: P) => (
-  <I {...p}>
-    <path d="M9 14 4 9l5-5" />
-    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </I>
-);
 /** A view of things as tiles, like a desktop's icons. */
 export const Grid = (p: P) => (
   <I {...p}>
@@ -343,19 +337,6 @@ export const Reply = (p: P) => (
   <I {...p}>
     <path d="M9 7 4 12l5 5" />
     <path d="M4 12h10a6 6 0 0 1 6 6v1" />
-  </I>
-);
-/** What is lively now. */
-export const Flame = (p: P) => (
-  <I {...p}>
-    <path d="M12 21a6.5 6.5 0 0 0 6.5-6.5c0-4-3.5-6-4.5-10-2 1.5-3.5 4-3 6.5-1.5-.5-2.5-2-2.5-3.5C7 9.5 5.5 11.5 5.5 14.5A6.5 6.5 0 0 0 12 21Z" />
-  </I>
-);
-/** What was said most for: a rising line. */
-export const Rising = (p: P) => (
-  <I {...p}>
-    <path d="m3 17 6-6 4 4 8-8" />
-    <path d="M15 7h6v6" />
   </I>
 );
 /** A new thing: a small star of four points. */

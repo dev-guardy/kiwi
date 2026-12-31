@@ -15,6 +15,7 @@
  */
 import { translator } from '../i18n/index.ts';
 import { withParticle } from '../util/hangul.ts';
+import { rejoined } from '../util/stops.ts';
 
 /** What the decision's numbers stood for, by the names this viewer may know them by; null for a number that was never given. */
 export interface Numbered {
@@ -101,17 +102,8 @@ function replaceWithParticles(
 }
 
 /** Sentences: a full stop, question or exclamation mark and a space, not after an abbreviation or an initial. */
-function sentences(text: string): string[] {
-  const parts = text.split(/(?<=[.!?。])\s+/);
-  const out: string[] = [];
-  for (const p of parts) {
-    const last = out.at(-1);
-    if (last && /(?:\b(?:Co|Ltd|Inc|Corp|No|vs|etc|e\.g|i\.e|Fig|p)\.|\b[A-Z]\.)$/.test(last))
-      out[out.length - 1] = `${last} ${p}`;
-    else if (p.trim()) out.push(p.trim());
-  }
-  return out;
-}
+const sentences = (text: string): string[] =>
+  rejoined(text.split(/(?<=[.!?。])\s+/).map((s) => s.trim())).filter(Boolean);
 
 /** A sentence that only concludes: the action it names is on screen already. */
 const CONCLUSION =

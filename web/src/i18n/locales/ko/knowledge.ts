@@ -104,6 +104,7 @@ export const knowledge: Record<keyof typeof en, string> = {
   'notifications.evidence_found': '{days}일 전에 남긴 질문에 새 근거를 찾음',
   'notifications.answered': '질문에 답이 달림',
   'notifications.space_asked': '{name} 님이 공간에 초대함',
+  'notifications.space_removed': '관리자 {name} 님이 공간을 지움',
   'notifications.space_ready_one': '파일 {n}개 사용 가능',
   'notifications.space_ready_other': '파일 {n}개 사용 가능',
   'notifications.space_failed_one': '{n}개는 읽지 못함',

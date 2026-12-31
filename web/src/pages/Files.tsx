@@ -9,12 +9,13 @@ import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState 
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Pipeline } from '../api';
 import { useSession } from '../app';
-import { Check as CheckIcon, Files as FilesIcon, Globe, Lock, Upload, Users, X } from '../components/icons';
+import { X } from '../components/icons';
 import { Badge, Empty, SkeletonRows, type Tone } from '../components/ui';
 import { type Key, useT } from '../i18n';
 import { useRead } from '../reads';
 import { fmtBytes, fmtNum } from '../util';
 import { every } from '../visible';
+import { FileGlyph } from './drive/glyphs';
 import {
   type Candidate,
   emptyBox,
@@ -26,20 +27,11 @@ import {
   type Verdict,
 } from './upload/check';
 import { useFileDrop } from './upload/drop';
-import { type Format, type Formats, familiesOf, familyName } from './upload/formats';
+import { type Format, type Formats, familyName, formatsLine, roundBytes } from './upload/formats';
+import { extOf, Meter } from './upload/going';
 import { folderOf, fromList, PICK_CAP, type Picking } from './upload/pick';
-import { type PipelineFile, ProcessingList, reasonOf, Steps } from './upload/processing';
-import {
-  active,
-  cancel,
-  clearDone,
-  enqueue,
-  finished,
-  forget,
-  retry,
-  type Sending,
-  useSending,
-} from './upload/sending';
+import { UploadList } from './upload/processing';
+import { active, enqueue, finished, useSending } from './upload/sending';
 import { ShownChoice, useShown } from './upload/shown';
 import '../sources.css';
 
@@ -56,11 +48,10 @@ interface Collection {
 
 /** A format by its extensions; the old HWP that shares its extension with the current one is told apart. */
 const formatName = (f: Format) => (f.id === 'hwp3' ? 'HWP 3.0' : f.extensions.map((e) => e.toUpperCase()).join(' · '));
+/** From this many files on, what was found about them is also said in a line over the list. */
+const SUMMED = 5;
 /** Focus, once React has drawn what replaces the control that held it. */
 const focusSoon = (pick: () => HTMLElement | null | undefined) => requestAnimationFrame(() => pick()?.focus());
-/** A limit is a round number: "100 MB", not "100.0 MB". */
-const roundBytes = (n: number) => fmtBytes(n).replace(/\.0(?=\s)/, '');
-const extOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toUpperCase() : '');
 
 export function FilesPage() {
   const t = useT();
@@ -126,9 +117,8 @@ export function FilesPage() {
     );
     check.removeMany(new Set(toSend.map((c) => c.id)));
     // The button pressed is gone or disabled now: focus follows the files to where their sending is shown.
-    focusSoon(() => document.getElementById('up-sent-title'));
+    focusSoon(() => document.getElementById('up-list-title'));
   };
-  const byVersion = new Map((pipe.data?.files ?? []).map((f) => [f.id, f]));
 
   return (
     <div className="page wide up-page">
@@ -140,10 +130,8 @@ export function FilesPage() {
       {cols.data && list.length === 0 && <Empty title={t('files.target.none')} />}
       {col && (
         <>
-          <div className="up-intake">
-            <Target list={list} col={col} onChoose={choose} />
-            <Drop formats={formats.data} onPick={take} capped={capped} />
-          </div>
+          <Target list={list} col={col} onChoose={choose} />
+          <Drop formats={formats.data} onPick={take} capped={capped} />
           {check.cands.length > 0 && (
             <CheckSection
               check={check}
@@ -162,8 +150,7 @@ export function FilesPage() {
           )}
         </>
       )}
-      {sending.length > 0 && <SentSection items={sending} byVersion={byVersion} />}
-      <ProcessingList pipe={pipe.data} error={!!pipe.error} admin={admin} />
+      <UploadList pipe={pipe.data} error={!!pipe.error} admin={admin} sending={sending} />
     </div>
   );
 }
@@ -171,28 +158,32 @@ export function FilesPage() {
 /** Where the files go, and who reads that collection: the first thing decided, the first thing said. */
 function Target({ list, col, onChoose }: { list: Collection[]; col: Collection; onChoose: (id: string) => void }) {
   const t = useT();
-  const ReadersIcon = col.level > 0 ? Lock : col.everyone ? Globe : Users;
+  const readers = [
+    t('files.target.readers', { readers: col.everyone ? t('doc.fact.everyone') : col.audience }),
+    col.level > 0 ? t('files.target.level', { n: col.level }) : '',
+    t.n('files.target.sources', col.documents),
+  ];
   return (
-    <section className="up-target" aria-labelledby="up-target-label">
-      <label className="field up-target-field">
-        <span id="up-target-label">{t('files.target')}</span>
-        <select value={col.id} onChange={(e) => onChoose(e.target.value)} disabled={list.length < 2}>
-          {list.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name} · {t.n('files.target.sources', c.documents)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="up-readers">
-        <ReadersIcon size={14} />
-        <span>
-          {t('files.target.readers', { readers: col.everyone ? t('doc.fact.everyone') : col.audience })}
-          {col.level > 0 && ` · ${t('files.target.level', { n: col.level })}`}
-        </span>
-      </p>
-      {col.description && <p className="doc-note up-target-about">{col.description}</p>}
-    </section>
+    <div className="up-target">
+      {list.length > 1 ? (
+        <label className="up-target-field">
+          <span>{t('files.target')}</span>
+          <select value={col.id} onChange={(e) => onChoose(e.target.value)}>
+            {list.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="up-target-field">
+          <span>{t('files.target')}</span> <b>{col.name}</b>
+        </p>
+      )}
+      <p className="up-readers">{readers.filter(Boolean).join(' · ')}</p>
+      {col.description && <p className="up-target-about">{col.description}</p>}
+    </div>
   );
 }
 
@@ -230,16 +221,12 @@ function Drop({
   );
 
   const accept = formats ? formats.extensions.map((e) => `.${e}`).join(',') : undefined;
-  const off = formats?.formats.filter((f) => !f.available) ?? [];
   const limits = formats?.limits;
 
   return (
-    <section className={`up-drop${over ? ' over' : ''}`} aria-labelledby="up-drop-title">
-      <span className="up-drop-icon" aria-hidden="true">
-        <Upload size={20} />
-      </span>
+    <section className="up-drop" aria-labelledby="up-drop-title">
       <p className="up-drop-title" id="up-drop-title">
-        {over ? t('files.drop.release') : t('files.drop')}
+        {t('files.drop')}
       </p>
       {dropError && (
         <p className="form-error" role="alert">
@@ -248,13 +235,12 @@ function Drop({
       )}
       {over && (
         <div className="up-drop-shade" aria-hidden>
-          <Upload size={28} />
           {t('files.drop.release')}
         </div>
       )}
       <div className="up-drop-actions">
         <button type="button" id="up-choose" className="btn primary" onClick={() => files.current?.click()}>
-          <FilesIcon size={14} /> {t('files.choose')}
+          {t('files.choose')}
         </button>
         <button type="button" className="btn" onClick={() => folder.current?.click()}>
           {t('files.chooseFolder')}
@@ -272,34 +258,27 @@ function Drop({
         onChange={chosen}
       />
       {formats && (
-        <div className="up-formats">
-          <p>{t('files.formats', { list: familiesOf(t, formats).join(', ') })}</p>
-          {off.length > 0 && (
-            <p className="up-formats-off">{t('files.formats.off', { list: off.map(formatName).join(', ') })}</p>
-          )}
+        <details className="up-formats">
+          <summary>{formatsLine(t, formats)}</summary>
+          <dl>
+            {formats.formats.map((f) => (
+              <div key={f.id} className={f.available ? '' : 'off'}>
+                <dt>
+                  {familyName(t, f.id)} <span className="meta">{formatName(f)}</span>
+                </dt>
+                <dd>{readsOf(t, f)}</dd>
+              </div>
+            ))}
+          </dl>
           {limits && (
             <p>
               {t('files.limits', {
-                size: roundBytes(limits.max_file_bytes),
                 archive: fmtNum(limits.archive_files),
                 unpacked: roundBytes(limits.max_unpacked_bytes),
               })}
             </p>
           )}
-          <details className="up-format-list">
-            <summary>{t('files.formats.all')}</summary>
-            <dl>
-              {formats.formats.map((f) => (
-                <div key={f.id} className={f.available ? '' : 'off'}>
-                  <dt>
-                    {familyName(t, f.id)} <span className="meta">{formatName(f)}</span>
-                  </dt>
-                  <dd>{readsOf(t, f)}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-        </div>
+        </details>
       )}
       {capped && (
         <p className="up-capped" role="status">
@@ -384,32 +363,27 @@ function CheckSection({
     ['files.check.sum.newVersion', flat.filter((v) => v.new_version_of).length],
     ['files.check.sum.vision', flat.filter((v) => v.supported && v.vision === 'pages').length],
   ];
+  const told = [
+    ...sum.filter(([, n]) => n > 0).map(([k, n]) => `${t(k)} ${fmtNum(n)}`),
+    ...(ignored.length ? [t.n('files.check.ignored', ignored.length)] : []),
+  ];
   const bytes = toSend.reduce((a, c) => a + c.file.size, 0);
   const total = cands.reduce((a, c) => a + c.file.size, 0);
   const busy = phase.kind !== 'idle' && phase.kind !== 'failed';
+  // Everything looked at and nothing of it to send: what is left is why, and taking it off the page.
+  const refused = !toSend.length && !waiting.length && !busy;
 
   return (
-    <section className="up-section up-check" aria-labelledby="up-check-title">
-      <div className="up-head">
-        <h2 id="up-check-title">{t('files.check.title')}</h2>
-        <span className="up-head-meta">{t.n('files.check.files', cands.length, { size: fmtBytes(total) })}</span>
+    <section className="tile up-check" aria-labelledby="up-check-title">
+      <div className="tile-bar">
+        <h2 id="up-check-title">
+          {t(refused ? 'files.check.notSent' : 'files.check.title')}{' '}
+          <span className="count">{fmtNum(cands.length)}</span>
+        </h2>
+        <span className="up-bar-size">{fmtBytes(total)}</span>
       </div>
       <PhaseLine phase={phase} onRetry={() => void check.retry()} />
-      <dl className="up-sum">
-        <div className="up-sum-lead">
-          <dt>{t('files.check.sum.send')}</dt>
-          <dd>{fmtNum(toSend.length)}</dd>
-        </div>
-        {sum
-          .filter(([, n]) => n > 0)
-          .map(([k, n]) => (
-            <div key={k}>
-              <dt>{t(k)}</dt>
-              <dd>{fmtNum(n)}</dd>
-            </div>
-          ))}
-      </dl>
-      {ignored.length > 0 && <p className="doc-note">{t.n('files.check.ignored', ignored.length)}</p>}
+      {told.length > 0 && cands.length > SUMMED && <p className="up-line">{told.join(' · ')}</p>}
 
       {waiting.length > 0 && (
         <Group title={t('files.check.pendingGroup')} n={waiting.length}>
@@ -426,7 +400,7 @@ function CheckSection({
         </Group>
       )}
       {notSent.length > 0 && (
-        <Group title={t('files.check.notSent')} n={notSent.length}>
+        <Group title={refused ? null : t('files.check.notSent')} n={notSent.length}>
           {notSent.map((c) => (
             <CandidateRow
               key={c.id}
@@ -440,7 +414,7 @@ function CheckSection({
         </Group>
       )}
 
-      {here && (
+      {here && !refused && (
         <section className="up-policy" aria-labelledby="up-policy-title">
           <h3 id="up-policy-title">{t('files.check.policy')}</h3>
           <dl>
@@ -462,28 +436,25 @@ function CheckSection({
 
       {/* In the bar that stays in sight: what is answered here is answered before anything is sent, however long the list. */}
       <div className="up-sendbar">
-        <ShownChoice shown={shown} onChange={onShown} />
+        {!refused && <ShownChoice shown={shown} onChange={onShown} />}
         {!shown && cands.some((c) => c.askedFor === colId && c.verdict?.duplicate) && (
           <p className="doc-note up-shown-here">{t('files.shown.here')}</p>
         )}
-        <span className="up-sendbar-what">
-          {toSend.length
-            ? t.n('files.check.files', toSend.length, { size: fmtBytes(bytes) })
-            : busy
-              ? t('files.check.pending')
-              : t('files.check.whyNot')}
-        </span>
+        {!refused && (
+          <span className="up-sendbar-what">
+            {toSend.length
+              ? t.n('files.check.files', toSend.length, { size: fmtBytes(bytes) })
+              : t('files.check.pending')}
+          </span>
+        )}
         <button type="button" className="btn" onClick={onClear}>
           {t('files.check.clear')}
         </button>
-        <button type="button" className="btn primary" onClick={onSend} disabled={!toSend.length || busy}>
-          <Upload size={14} />{' '}
-          {toSend.length
-            ? t.n('files.check.send', toSend.length)
-            : busy
-              ? t('files.check.sendPlain')
-              : t('files.check.sendNone')}
-        </button>
+        {!refused && (
+          <button type="button" className="btn primary" onClick={onSend} disabled={!toSend.length || busy}>
+            {toSend.length ? t.n('files.check.send', toSend.length) : t('files.check.sendPlain')}
+          </button>
+        )}
       </div>
     </section>
   );
@@ -520,29 +491,15 @@ function PhaseLine({ phase, onRetry }: { phase: Check['phase']; onRetry: () => v
   );
 }
 
-function Meter({ share, label }: { share: number; label: string }) {
-  const pct = Math.max(0, Math.min(100, Math.round(share * 100)));
-  return (
-    <span
-      className="up-meter"
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-    >
-      <i style={{ transform: `scaleX(${pct / 100})` }} />
-    </span>
-  );
-}
-
-function Group({ title, n, children }: { title: string; n: number; children: ReactNode }) {
+function Group({ title, n, children }: { title: string | null; n: number; children: ReactNode }) {
   return (
     <div className="up-group">
-      <h3>
-        {title} <span className="up-n">{fmtNum(n)}</span>
-      </h3>
-      <ul className="up-items">{children}</ul>
+      {title && (
+        <h3>
+          {title} <span>{fmtNum(n)}</span>
+        </h3>
+      )}
+      <ul className="tile-rows">{children}</ul>
     </div>
   );
 }
@@ -636,12 +593,11 @@ function CandidateRow({
       : null;
   return (
     <li className="up-item">
+      <FileGlyph format={extOf(c.file.name)} size={30} />
       <div className="up-item-main">
         <span className="up-item-name">{c.file.name}</span>
         <span className="meta">
-          {[folder, fmtBytes(c.file.size), extOf(c.file.name), c.holds && t.n('files.check.holds', c.holds)]
-            .filter(Boolean)
-            .join(' · ')}
+          {[folder, fmtBytes(c.file.size), c.holds && t.n('files.check.holds', c.holds)].filter(Boolean).join(' · ')}
         </span>
       </div>
       <div className="up-item-verdict">
@@ -703,167 +659,6 @@ function CandidateRow({
           </ul>
         </details>
       )}
-    </li>
-  );
-}
-
-/**
- * Files sent from this page in this window: sending first (bytes on their way, then stored),
- * then what the server does with them, in two columns that never stand for each other.
- */
-function SentSection({ items, byVersion }: { items: readonly Sending[]; byVersion: Map<string, PipelineFile> }) {
-  const t = useT();
-  const done = items.filter(finished).length;
-  const going = items.some(active);
-  return (
-    <section className="up-section up-sent" aria-labelledby="up-sent-title">
-      <div className="up-head">
-        <h2 id="up-sent-title" tabIndex={-1}>
-          {t('files.send.title')}
-        </h2>
-        <span className="up-head-meta">
-          {t('files.send.summary', { done: fmtNum(done), total: fmtNum(items.length) })}
-        </span>
-        {items.some((i) => finished(i) || i.status === 'cancelled') && (
-          <button type="button" className="btn small ghost" onClick={clearDone}>
-            {t('files.send.dismiss')}
-          </button>
-        )}
-      </div>
-      {going && <p className="doc-note">{t('files.send.keepOpen')}</p>}
-      <div className="up-sent-cols" aria-hidden="true">
-        <span>{t('files.send.colFile')}</span>
-        <span>{t('files.send.transfer')}</span>
-        <span>{t('files.send.processing')}</span>
-      </div>
-      <ul className="up-sent-list">
-        {items.map((s) => (
-          <SentRow key={s.id} s={s} f={s.versionId ? byVersion.get(s.versionId) : undefined} byVersion={byVersion} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function SentRow({
-  s,
-  f,
-  byVersion,
-}: {
-  s: Sending;
-  f: PipelineFile | undefined;
-  byVersion: Map<string, PipelineFile>;
-}) {
-  const t = useT();
-  const name = s.file.name;
-  const pct = s.file.size ? Math.round((s.loaded / s.file.size) * 100) : 100;
-  const error = s.error ?? (s.errorKey ? t(s.errorKey, s.errorVars) : '');
-  const members = s.members ?? [];
-  let transfer: ReactNode;
-  if (s.status === 'waiting') transfer = <span className="up-quiet">{t('files.send.waiting')}</span>;
-  else if (s.status === 'sending')
-    transfer = (
-      <span className="up-progress">
-        <Meter share={s.file.size ? s.loaded / s.file.size : 1} label={t('files.send.progressLabel', { name })} />
-        <span className="up-pct">{pct}%</span>
-      </span>
-    );
-  else if (s.status === 'sent')
-    transfer = (
-      <span className="up-done">
-        <CheckIcon size={14} /> {t('files.send.done')}
-      </span>
-    );
-  else if (s.status === 'duplicate') transfer = <span>{t('files.send.duplicate')}</span>;
-  else if (s.status === 'cancelled') transfer = <span className="up-quiet">{t('files.send.cancelled')}</span>;
-  else transfer = <span className="up-bad">{t('files.send.failed')}</span>;
-
-  let processing: ReactNode;
-  if (!finished(s)) processing = <span className="up-quiet">{t('files.send.notYet')}</span>;
-  else if (members.length) {
-    const taken = members.filter((m) => m.ok && m.version_id);
-    processing = (
-      <details className="up-members">
-        <summary>{t.n('files.send.inside', members.length, { taken: fmtNum(taken.length) })}</summary>
-        <ul>
-          {members.map((m, i) => {
-            const mf = m.version_id ? byVersion.get(m.version_id) : undefined;
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a ZIP or a mail can send two members of one name; the list is drawn whole, and a row holds no state
-              <li key={`${m.filename}:${i}`}>
-                <span className="up-member-name">{m.filename}</span>
-                {!m.ok ? (
-                  <span className="up-member-notes">{m.error}</span>
-                ) : m.duplicate ? (
-                  <span className="up-quiet">{t('files.send.duplicate')}</span>
-                ) : mf ? (
-                  <Steps f={mf} />
-                ) : (
-                  <span className="up-quiet">{t('state.queued')}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </details>
-    );
-  } else if (f) processing = <Steps f={f} />;
-  else processing = <span className="up-quiet">{t('state.queued')}</span>;
-  const reason = f && finished(s) && !members.length ? reasonOf(t, f) : '';
-
-  return (
-    <li className="up-sent-row">
-      <div className="up-sent-file">
-        <span className="up-item-name">{f?.document_id ? <Link to={`/d/${f.document_id}`}>{name}</Link> : name}</span>
-        <span className="meta">
-          {[folderOf(s.path), fmtBytes(s.file.size), s.collection.name, s.shown === false ? t('drive.shown.mark') : '']
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
-      </div>
-      <div className="up-sent-cell">
-        <span className="up-cell-label">{t('files.send.transfer')}</span>
-        {transfer}
-        {error && <span className="up-reason">{error}</span>}
-      </div>
-      <div className="up-sent-cell">
-        <span className="up-cell-label">{t('files.send.processing')}</span>
-        {processing}
-        {reason && <span className="up-reason">{reason}</span>}
-      </div>
-      <div className="up-sent-actions">
-        {active(s) && (
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => cancel(s.id)}
-            aria-label={t('files.send.cancelLabel', { name })}
-          >
-            {t('files.send.cancel')}
-          </button>
-        )}
-        {(s.status === 'failed' || s.status === 'cancelled') && (
-          <>
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => retry(s.id)}
-              aria-label={t('files.send.retryLabel', { name })}
-            >
-              {t('files.send.retry')}
-            </button>
-            <button
-              type="button"
-              className="up-x"
-              onClick={() => forget(s.id)}
-              aria-label={t('files.send.forgetLabel', { name })}
-              title={t('files.send.forgetLabel', { name })}
-            >
-              <X size={14} />
-            </button>
-          </>
-        )}
-      </div>
     </li>
   );
 }

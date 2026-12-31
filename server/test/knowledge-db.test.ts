@@ -67,7 +67,7 @@ vi.mock('../src/social/ground.ts', async (original) => {
         text,
         cited,
         links: [],
-        stats: { lines: 1, cited: cited.length, kept: cited.length ? 1 : 0, dropped: 0, unverified: 0, general: 0 },
+        stats: { lines: 1, cited: cited.length, kept: cited.length ? 1 : 0, dropped: 0, unverified: 0 },
       };
     }),
   };

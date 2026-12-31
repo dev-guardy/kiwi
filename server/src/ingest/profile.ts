@@ -25,6 +25,7 @@ import { isTallyText } from '../tables/tally.ts';
 import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { notOurs, unreadable } from '../util/tongue.ts';
+import { asOfAnEvent } from './as-of-day.ts';
 import type { CoverLine } from './cover.ts';
 import {
   checkProfile,
@@ -38,6 +39,7 @@ import {
   type StoredProfile,
 } from './profile-check.ts';
 import { nameOf, type ProfileSegment, readingOf } from './profile-reading.ts';
+import { titleWithItsNames } from './title-name.ts';
 
 export type { ProfileSegment, StoredProfile };
 
@@ -404,6 +406,28 @@ export async function readProfile(input: ProfileInput, tx: Tx | typeof sql = sql
   });
   const { dropped } = checked;
   const profile = datesOfRule(checked.profile, input.header ?? {});
+  if (await asOfAnEvent(profile.dates, input.segments, { purpose: PURPOSE, taskId: input.taskId })) {
+    dropped.push({ field: 'dates.as_of', reason: 'an_event' });
+    delete profile.dates.as_of;
+  }
+  if (profile.title_gloss) {
+    // Said already of the same title, it is said so still: read again, a source would go by other words each time, and its pages with it.
+    const [before] = await tx<{ title: string | null; gloss: string | null }[]>`
+      select profile->'title'->>'value' as title, profile->'title_gloss'->>'value' as gloss
+      from document_profiles where version_id = ${input.versionId} and prompt_version = ${PROFILE_PROMPT}`;
+    if (before?.gloss && before.title === profile.title?.value) profile.title_gloss.value = before.gloss;
+    const named = await titleWithItsNames({
+      title: profile.title?.value ?? input.filename.replace(/\.[^.]+$/, ''),
+      translated: profile.title_gloss.value,
+      opening: [...input.cover.map((l) => l.text), ...input.segments.slice(0, 3).map((g) => g.text)]
+        .join('\n')
+        .slice(0, 2000),
+      purpose: PURPOSE,
+      taskId: input.taskId,
+    });
+    profile.title_gloss.value = named.translated;
+    cost += named.cost;
+  }
   await tx`
     insert into document_profiles (version_id, profile, kinds, terms, input_hash, prompt_version, model, cost_usd, prompt_tokens, completion_tokens, dropped)
     values (${input.versionId}, ${tx.json(profile as never)}, ${profile.kinds.map((k) => k.value)}, ${profileTerms(profile)}, ${inputHash}, ${PROFILE_PROMPT}, ${model},

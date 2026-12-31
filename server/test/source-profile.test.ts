@@ -9,7 +9,6 @@ import {
   balanced,
   bannerLines,
   type CoverLine,
-  casedFrom,
   chooseIssuer,
   chooseTitle,
   coverOf,
@@ -957,23 +956,5 @@ describe('series banners and the headline under the subject', () => {
       retitleWanted('SECTOR', { title: '반도체 업황 점검', from: 'cover' }, { banners: new Set(['sector']) }),
     ).toBe(true);
     expect(retitleWanted('SECTOR', { title: '반도체 업황 점검', from: 'cover' })).toBe(false);
-  });
-});
-
-describe('a title a cover sets in capitals', () => {
-  const own = 'NIST Privacy Framework: A Tool for Improving Privacy through Enterprise Risk Management, Version 1.0';
-  it('is written in the case of the title the file gives itself, as far as the same words go', () => {
-    expect(
-      casedFrom('NIST PRIVACY FRAMEWORK: A TOOL FOR IMPROVING PRIVACY THROUGH ENTERPRISE RISK MANAGEMENT', [own]),
-    ).toBe('NIST Privacy Framework: A Tool for Improving Privacy through Enterprise Risk Management');
-  });
-  it('is left alone where no title of the file has its words, and a title in case is not touched', () => {
-    expect(casedFrom('ZERO TRUST ARCHITECTURE', ['Something else'])).toBe('ZERO TRUST ARCHITECTURE');
-    expect(casedFrom('Zero Trust Architecture', [own])).toBe('Zero Trust Architecture');
-    expect(casedFrom('가람시 기록관리 규정', [own])).toBe('가람시 기록관리 규정');
-  });
-  it('is renamed to that case when its source is read again, and a title in case is not set back in capitals', () => {
-    expect(titleWorthReplacing('NIST PRIVACY FRAMEWORK', 'NIST Privacy Framework')).toBe(true);
-    expect(titleWorthReplacing('NIST Privacy Framework', 'NIST PRIVACY FRAMEWORK')).toBe(false);
   });
 });

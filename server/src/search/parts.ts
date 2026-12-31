@@ -16,6 +16,7 @@
  * which an item says nothing of whose it is (util/items.ts). The passage stays the unit that is cited and opened; a
  * part is how it is searched and how much of it is handed over at once. Pure.
  */
+import { fencesAround } from '../util/code.ts';
 import { linesAbove, overLine, saidAgain, saidBefore } from '../util/items.ts';
 import { HEAD_WITHIN, rowsAbove } from '../util/table.ts';
 import { cutLine, estimateTokens } from '../util/text.ts';
@@ -115,14 +116,19 @@ export function itemRuns(lines: string[]): Run[] | undefined {
   return cuts.map((from, i) => ({ from, to: cuts[i + 1] ?? lines.length }));
 }
 
-/** The lines of a run as text, under the head of the table or of the list it begins in. */
-export const runText = (lines: string[], run: Run): string =>
-  [
-    ...(run.head ?? []).map((k) => (isRow(lines[k]!) ? lines[k]! : saidAgain(lines[k]!))),
+/** The lines of a run as text, under the head of the table or of the list it begins in; code cut in two is code in both. */
+export function runText(lines: string[], run: Run): string {
+  const { above, below } = fencesAround(lines, run.from, run.to);
+  return [
+    ...(above === undefined
+      ? (run.head ?? []).map((k) => (isRow(lines[k]!) ? lines[k]! : saidAgain(lines[k]!)))
+      : [above]),
     ...lines.slice(run.from, run.to),
+    ...(below === undefined ? [] : [below]),
   ]
     .join('\n')
     .trim();
+}
 
 /**
  * The parts of a passage: itself when it is at most `limit` characters (partLimit), otherwise as few runs of

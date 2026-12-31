@@ -355,7 +355,7 @@ function StartTrial({
                   disabled={!on && full}
                   onChange={() => setPicked(on ? picked.filter((x) => x !== a.id) : [...picked, a.id])}
                 />
-                <AgentMark icon={a.icon} muted={a.status !== 'active'} />
+                <AgentMark agent={a} />
                 <span>
                   <b>{a.name}</b>
                   {a.intro && <small>{a.intro}</small>}

@@ -487,6 +487,7 @@ authoritative list. The ones changed most often:
 | `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | The first administrator's password, where the first visitor should not make the account; the token a trusted server uses for its users |
 | `PERSONAL_TOKENS` | Whether people may connect assistants of their own (`on` by default) |
 | `PLATFORM_ACCOUNTS` | `make`: a trusted server's users get an account here with its first request for them; `refuse` (default): only users KiWi knows |
+| `PLATFORM_SIGN_IN` | `on`: a trusted server may send its users on to a page here without another sign-in, administrators apart; `off` by default |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | Reading without signing in; single sign-on with an OpenID Connect provider |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | The site-wide interface language (`en` or `ko`) and the language pages are written in |
 | `WATCH_DIR`, `PATROL_MINUTES` | A folder watched for new files; minutes between rounds of upkeep |

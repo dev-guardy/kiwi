@@ -14,22 +14,12 @@ import { Badge, Time } from '../components/ui';
 import { type Key, useEveryLocale, useT } from '../i18n';
 import { fmtNum } from '../util';
 import { AgentActivity } from './Activity';
-import { AgentFigure, forHowLong } from './bits';
+import { forHowLong } from './bits';
 import type { Character } from './cast';
-import { DidLine } from './Lists';
 import { AgentProfile } from './Profile';
 import { standing } from './Roster';
-import {
-  type AgentView,
-  DUTIES,
-  type Duty,
-  type FeedItem,
-  STATE_LABEL,
-  STATE_PLACE,
-  type Subject,
-  type TaskView,
-} from './types';
-import { dutyLabel, kindLabel, moodSaid, motionOf, runnerSaid, stopsLabel, whyLabel } from './words';
+import { type AgentView, DUTIES, type Duty, STATE_LABEL, STATE_PLACE, type Subject, type TaskView } from './types';
+import { dutyLabel, kindLabel, runnerSaid, stopsLabel, whyLabel } from './words';
 
 /** What /api/admin/editors/:id/work answers (api/editors.ts). Names only of what this administrator may read. */
 interface WorkTask {
@@ -48,7 +38,6 @@ interface Work {
   holds: Array<{ id: string; title: string | null; stage: string; at: string }>;
 }
 
-const STEPS_SHOWN = 6;
 const LATELY_KINDS: ReadonlyArray<Duty | 'reply'> = [...DUTIES, 'reply'];
 
 /** `admin` reads what administrators may; `act` also offers pausing (not while the server is out of reach). */
@@ -72,29 +61,16 @@ export function CharacterCard({
   useEveryLocale();
   const id = useId();
   const stops = stopsLabel(c, t);
-  const lately = c.editor.lately ? LATELY_KINDS.filter((k) => (c.editor.lately?.[k] ?? 0) > 0) : null;
+  const lately = LATELY_KINDS.filter((k) => (c.editor.lately?.[k] ?? 0) > 0);
+  const reaches = c.editor.leans_to ?? [];
   return (
     <section className="office-card" aria-labelledby={`${id}-n`}>
       {/* Who it is, then what it is doing and did, then how it leans: the long sheet of leanings comes last. */}
-      <AgentProfile key={c.id} c={c} nameId={`${id}-n`} edit={act} onSaid={onSaid}>
-        <h3>{t('office.card.now')}</h3>
-        <div className="office-card-now">
-          <span className="now-kiwi">
-            <AgentFigure look={c.look} motion={motionOf(c)} />
-          </span>
-          {c.work.length === 0 && c.rounds.length === 0 ? (
-            <p className="what">
-              <b>{standing(c, t, admin)}</b>
-              <br />
-              {moodSaid(c, t)}
-              {c.since && (
-                <span className="when">
-                  {' · '}
-                  <Time iso={c.since} />
-                </span>
-              )}
-            </p>
-          ) : (
+      <AgentProfile key={c.id} c={c} nameId={`${id}-n`} standing={standing(c, t, admin)} edit={act} onSaid={onSaid}>
+        {/* At rest, its head has said so already. */}
+        {(c.work.length > 0 || c.rounds.length > 0) && (
+          <>
+            <h3>{t('office.card.now')}</h3>
             <ul className="office-now">
               {c.work.map((a) => (
                 <RunnerWork key={a.id} a={a} now={now} admin={admin} />
@@ -104,30 +80,30 @@ export function CharacterCard({
                 <RoundWork key={`${r.kind}-${i}`} r={r} now={now} />
               ))}
             </ul>
-          )}
-        </div>
+          </>
+        )}
         {stops && <p className="note stops">{stops}</p>}
-
-        {(c.editor.leans_to?.length ?? 0) > 0 && (
-          <>
+        {(reaches.length > 0 || lately.length > 0) && (
+          <dl className="facts">
             {/* Not a job: any agent does any work. What its temperament reaches for first when several wait. */}
-            <h3>{t('office.card.leansTo')}</h3>
-            <p className="what">{c.editor.leans_to!.map((d) => dutyLabel(d, t)).join(' · ')}</p>
-          </>
-        )}
-        {lately && (
-          <>
-            <h3>{t('office.card.lately')}</h3>
-            <p className="what">
-              {lately.length
-                ? lately
+            {reaches.length > 0 && (
+              <div>
+                <dt>{t('office.card.leansTo')}</dt>
+                <dd>{reaches.map((d) => dutyLabel(d, t)).join(' · ')}</dd>
+              </div>
+            )}
+            {lately.length > 0 && (
+              <div>
+                <dt>{t('office.card.lately')}</dt>
+                <dd>
+                  {lately
                     .map((k) => t('office.count', { what: dutyLabel(k, t), n: c.editor.lately?.[k] ?? 0 }))
-                    .join(' · ')
-                : t('office.card.lately.none')}
-            </p>
-          </>
+                    .join(' · ')}
+                </dd>
+              </div>
+            )}
+          </dl>
         )}
-        <Steps steps={c.steps} admin={admin} />
         <AgentActivity id={c.id} />
       </AgentProfile>
 
@@ -233,31 +209,6 @@ function Target({ subject, restricted, whole }: { subject: Subject | null; restr
   return whole ? <span className="muted">{t('office.card.wholeWiki')}</span> : null;
 }
 
-/**
- * Its recent lines in the feed, each with where it leads: the page, and the change when there was
- * one before. What failed is an administrator's to read, with its reason (below).
- */
-function Steps({ steps, admin }: { steps: FeedItem[]; admin: boolean }) {
-  const t = useT();
-  const shown = (admin ? steps : steps.filter((f) => f.verb !== 'failed')).slice(0, STEPS_SHOWN);
-  return (
-    <>
-      <h3>{t('office.card.steps')}</h3>
-      {shown.length === 0 ? (
-        <p className="muted">{t('agents.now.steps.none')}</p>
-      ) : (
-        <ol className="office-steps">
-          {shown.map((f) => (
-            <DidLine key={f.id} f={f}>
-              {f.verb === 'failed' && <span className="sr-only">{t('office.mood.failed')}</span>}
-            </DidLine>
-          ))}
-        </ol>
-      )}
-    </>
-  );
-}
-
 /** For administrators: failures with their reasons (for what they may read), and what waits for a person. */
 function AdminWork({ c }: { c: Character }) {
   const t = useT();
@@ -299,7 +250,6 @@ function AdminWork({ c }: { c: Character }) {
             {work.failures.slice(0, 3).map((task) => (
               <li key={task.id}>
                 <span className="head">
-                  <Badge tone="del">{t('agents.status.failed')}</Badge>
                   <b>{kindLabel(task.kind, t)}</b>
                   <Time iso={task.finished_at ?? task.started_at} />
                 </span>

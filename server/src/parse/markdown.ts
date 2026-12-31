@@ -11,8 +11,10 @@ import { micromark } from 'micromark';
 import { gfmFootnote, gfmFootnoteHtml } from 'micromark-extension-gfm-footnote';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { opensItem } from '../segment/grammar.ts';
+import { outsideCode } from '../util/code.ts';
 import { decodeText, splitLines } from './encoding.ts';
 import { decodeHtmlEntities, htmlLines, warningsOf } from './html.ts';
+import { withFences } from './indented.ts';
 import { mathIn } from './tex-math.ts';
 import type { Line, ParsedFile } from './types.ts';
 
@@ -23,15 +25,31 @@ const TITLED = /^(?:title|제목)$/i;
 /** What a field tells the program that shows the text: its looks and its address, nothing about what is written. */
 const OF_THE_PAGE = /^(?:css_?class(?:es)?|layout|permalink|slug|banner|cover)$/i;
 const FENCE = /^\s*(?:>\s*)*(`{3,}|~{3,})\s*(\S?)/;
+/** The same where it opens a block, which an item of a list may do with its first words ("- ```sh"). */
+const FENCE_OPENS = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,9}[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/;
 /** A line this wide (a letter of Hangul counts two) was broken by an editor's margin, not by its writer. */
 const WRAPPED = 60;
+/** A line as long as a clause: shorter ones, one under the other, are a list. */
+const CLAUSE = 40;
 /** What one note calls another by, in editors that link notes: "[[출장 규정|규정]]", "![[도면.png]]". */
 const NOTE_LINK = /(`+)(?:(?!\1).)+\1|(!?)\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g;
 /** What a site generator puts its own parts in with: "{{< note >}}", "{{< tooltip text="등대" id="lamp" >}}", "{{% tab %}}". */
 const SHORTCODE = /\{\{\s*(?:<|%)\s*(\/?)\s*([\w.-]+)\s*([^{}]*?)\s*\/?\s*(?:>|%)\s*\}\}/g;
+/** One of those broken over lines, and a link whose words are ("[Paper" / "lamps](lamps.md)"). */
+const BROKEN_PART = /\{\{\s*(?:<|%)[^{}]{0,400}?(?:>|%)\s*\}\}|(?<=\[[^[\]\n]{1,200})\n(?=[^[\]\n]{0,200}\]\()/g;
 /** The words a part shows are in one of these, or else what it names stands for them ("term_id="mooring-line""). */
 const SHOWN = /\b(?:text|title|name|caption|label|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const NAMES = /\b\w*id\s*=\s*"([\p{L}\p{N}_ -]+)"/u;
+/** The note a link leads to and the heading in it, as the editor shows them: "온실#물 주기" is "온실 > 물 주기", "#물 주기" its own heading. */
+const partsOf = (to: string): string => {
+  const parts = to.split('#').filter((x) => x.trim() && !x.startsWith('^'));
+  return parts.length ? parts.map((x) => x.trim()).join(' > ') : to;
+};
+const shownIn = (told: string): string | undefined => {
+  const shown = SHOWN.exec(told);
+  return shown ? (shown[1] ?? shown[2]) : undefined;
+};
+const shownBy = (told: string): string => shownIn(told) ?? NAMES.exec(told)?.[1]?.replace(/[-_]/g, ' ') ?? '';
 /** What a site is told of a heading or a block, and no reader: its anchor, its class ("## Pausing a lamp {#pausing}", "{: .note}"). */
 const ATTRIBUTES = /(?<=^\s*#{1,6}\s.*\S)\s*\{:?\s*[#.][^{}\n]*\}\s*$|^\s*\{:\s*[#.\w][^{}\n]*\}\s*$/;
 /**
@@ -109,20 +127,65 @@ function fieldsOf(front: string): { title?: string; lines: Line[] } {
   return { ...(title ? { title } : {}), lines };
 }
 
+/** A line that opens something of its own: an item, a heading, a row, a quote, a picture, markup of a page. */
+const OPENS = /^\s*(?:[-*+]\s|\d{1,9}[.)]\s|#{1,6}\s|\||>|<|!\[|\[[^\]]+\]:)/;
+/** What a word may stand in where a line begins with it: bold, code, a link. */
+const BEFORE_WORD = /^[\s*_`[("'“‘]*/;
+
+/**
+ * The lines that go on in the next because their paragraph was broken as its writer went along, at a clause or before a
+ * link ("A lamp's status is a" / "[LampStatus](…)" / "object, which has a phase"): a line of it other than the first
+ * begins with a small letter, so its line ends mean nothing. Lines under one that announces them are a list, and short
+ * ones are ("준비물" / "usb 케이블"): the line that goes on so is as long as a clause.
+ */
+function brokenAnywhere(lines: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  for (let from = 0; from < lines.length; ) {
+    let to = from + 1;
+    while (
+      lines[from]!.trim() &&
+      to < lines.length &&
+      lines[to]!.trim() &&
+      !OPENS.test(lines[to]!) &&
+      !FENCE_OPENS.test(lines[to]!)
+    )
+      to++;
+    const words = lines
+      .slice(from, to)
+      .map((l) => l.replace(SHORTCODE, (_, _c, _p, told: string) => shownBy(told)).replace(OPENS, ''))
+      .map((l) => l.replace(BEFORE_WORD, ''));
+    const goesOn = (line: string) => !/[:：]\s*$/.test(line);
+    const broken = words.some(
+      (w, i) => i > 0 && /^\p{Ll}/u.test(w) && goesOn(words[i - 1]!) && !/[.。!?]\s*$/.test(words[i - 1]!),
+    );
+    // Under the mark of an item they are the item's own words, whatever it begins with.
+    const begins = /^[^\p{Ll}]/u.test(words[0]!) || /^\s*(?:[-*+]|\d{1,9}[.)])\s/.test(lines[from]!);
+    if (broken && begins && words.some((w) => width(w) >= CLAUSE))
+      for (let i = from; i < to - 1; i++) if (goesOn(lines[i]!)) out.add(i);
+    from = to;
+  }
+  return out;
+}
+
 /** The text with its lines ended where their writer ended them, and with what other editors add said in plain Markdown. */
 function plainMarkdown(text: string): string {
-  const lines = text.split('\n');
+  const lines = outsideCode(text, (words) =>
+    words.replace(BROKEN_PART, (part) => part.replace(/[ \t]*\n[ \t]*/g, ' ')),
+  ).split('\n');
+  const broken = brokenAnywhere(lines);
   let fence: string | undefined;
   let remark = false;
   return lines
     .map((line, i) => {
-      const [, f, told] = FENCE.exec(line) ?? [];
-      // One that names a language opens a block and closes none.
-      if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length && !told))) {
-        fence = fence ? undefined : f;
+      if (fence) {
+        const [, f, told] = FENCE.exec(line) ?? [];
+        // One that names a language opens a block and closes none.
+        if (f && f[0] === fence[0] && f.length >= fence.length && !told) fence = undefined;
         return line;
       }
-      if (fence) return line;
+      fence = FENCE_OPENS.exec(line)?.[1];
+      // Right under the words of an item, a block loses the ends of its lines (micromark): an empty line between them.
+      if (fence) return FENCE.test(line) && lines[i - 1]?.trim() ? `${/^(?:\s*>)*/.exec(line)![0]}\n${line}` : line;
       if (REMARK_OPENS.test(line) && (remark || lines.slice(i + 1).some((l) => REMARK_OPENS.test(l)))) {
         remark = !remark;
         return '';
@@ -135,16 +198,13 @@ function plainMarkdown(text: string): string {
         .replace(CALLOUT, '$1')
         .replace(SHORTCODE, (m, closes: string, _part: string, told: string, at: number) => {
           if (closes) return '';
-          const shown = SHOWN.exec(told);
-          if (shown) return shown[1] ?? shown[2]!;
           // In a sentence, what it names is what it shows; alone on its line it only opens a part of the page.
-          return line.trim() === m.trim() || !/\p{L}/u.test(line.slice(0, at) + line.slice(at + m.length))
-            ? ''
-            : (NAMES.exec(told)?.[1]?.replace(/[-_]/g, ' ') ?? '');
+          const alone = line.trim() === m.trim() || !/\p{L}/u.test(line.slice(0, at) + line.slice(at + m.length));
+          return alone ? (shownIn(told) ?? '') : shownBy(told);
         })
         // What is quoted as code shows how a link is typed, and is none.
         .replace(NOTE_LINK, (m, code?: string, picture?: string, to?: string, shown?: string) =>
-          code ? m : picture ? '' : (shown ?? to!),
+          code ? m : picture ? '' : (shown ?? partsOf(to!)),
         )
         .replace(/(`+)(?:(?!\1).)+\1|==(?=\S)([^=\n]+?)(?<=\S)==/g, (m, _tick, marked?: string) => marked ?? m)
         .replace(/<\/img>/gi, '')
@@ -156,7 +216,8 @@ function plainMarkdown(text: string): string {
       const next = lines[i + 1];
       if (!said.trim() || !next?.trim()) return said;
       const goesOn =
-        width(said.trimEnd()) >= WRAPPED && !/[.。:;!?)\]]\s*$/.test(said) && !opensItem(next.replace(/\\/g, ''));
+        broken.has(i) ||
+        (width(said.trimEnd()) >= WRAPPED && !/[.。:;!?)\]]\s*$/.test(said) && !opensItem(next.replace(/\\/g, '')));
       return goesOn ? said : `${said.trimEnd()}  `;
     })
     .join('\n');
@@ -188,9 +249,10 @@ function withFormulas(text: string): string {
   let fence: string | undefined;
   for (const line of text.split('\n')) {
     const f = FENCE.exec(line)?.[1];
-    if (f && !fence) {
+    const opens = fence ? undefined : FENCE_OPENS.exec(line)?.[1];
+    if (opens) {
       flush();
-      fence = f;
+      fence = opens;
       out.push(line);
     } else if (fence) {
       if (f && f[0] === fence[0] && f.length >= fence.length) fence = undefined;
@@ -231,10 +293,10 @@ export async function parseMarkdown(data: Uint8Array): Promise<ParsedFile> {
     });
   const front = FRONT.exec(text);
   const fields = front ? fieldsOf(front[1]!) : undefined;
-  const html = micromark(plainMarkdown(withFormulas(fields ? text.slice(front![0].length) : text)), {
+  const html = micromark(plainMarkdown(withFormulas(withFences(fields ? text.slice(front![0].length) : text))), {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    // Lines set in by four spaces are the items of an item in what people write, not a program.
+    // Lines set in by four spaces are as often the items of an item: those that are a program have their fences (indented.ts).
     extensions: [gfmTable(), gfmFootnote(), { disable: { null: ['codeIndented'] } }],
     htmlExtensions: [gfmTableHtml(), gfmFootnoteHtml({ label: ' ', backLabel: '' })],
   });

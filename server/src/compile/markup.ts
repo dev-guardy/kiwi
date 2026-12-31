@@ -21,8 +21,10 @@
 
 import { isNothing, LOCAL_CALC, LOCAL_EMBED, STRAY_EMBED, words } from '../content/index.ts';
 import { PICTURE } from '../parse/cell-pictures.ts';
+import { aside, fencesOf } from '../util/code.ts';
 import { withParticle } from '../util/hangul.ts';
 import { withPoints } from '../util/notation.ts';
+import { rejoined } from '../util/stops.ts';
 import { asPageTitle } from '../util/text.ts';
 
 export interface ParsedArticle {
@@ -396,7 +398,7 @@ export function resolveIn(
 
 export function extractLinks(text: string): Array<{ target: string; display: string }> {
   const out: Array<{ target: string; display: string }> = [];
-  for (const m of text.matchAll(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g)) {
+  for (const m of aside(text).text.matchAll(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g)) {
     const target = m[1]!.trim();
     if (target) out.push({ target, display: (m[2] ?? target).trim() });
   }
@@ -412,14 +414,15 @@ export interface Section {
 /** Split a body at level-2 headings. Text before the first heading has heading ''. */
 export function sections(body: string): Section[] {
   const out: Section[] = [];
+  const code = aside(body);
   let heading = '';
   let buf: string[] = [];
   const flush = () => {
     const text = buf.join('\n').trim();
-    if (text || heading) out.push({ heading, text });
+    if (text || heading) out.push({ heading: code.back(heading), text: code.back(text) });
     buf = [];
   };
-  for (const line of body.split('\n')) {
+  for (const line of code.text.split('\n')) {
     const m = /^##\s+(.*)$/.exec(line);
     if (m) {
       flush();
@@ -448,14 +451,15 @@ export interface Unit {
 
 /**
  * The checkable units of a body: every paragraph line, list item and table row
- * that states something. Headings, table rules and verbatim embeds are not units.
+ * that states something. Headings, table rules, verbatim embeds and code are not units.
  */
 export function units(body: string): Unit[] {
   const out: Unit[] = [];
   const all = body.split('\n');
   const isEmbed = (t: string | undefined) => !!t && /^(?:[-*+]\s+)?\{\{원문:[^}]+\}\}$/.test(t.trim());
+  const code = fencesOf(all);
   all.forEach((raw, line) => {
-    if (isTombstone(raw)) return;
+    if (code[line] || isTombstone(raw)) return;
     const text = raw.replace(MARK, '').trim();
     if (!text || /^#{1,6}\s/.test(text) || /^\|?\s*:?-{2,}/.test(text) || isEmbed(text) || /^>/.test(text)) return;
     // The bold line above an embedded source or picture names it; it states nothing.
@@ -576,12 +580,15 @@ const SENTENCE_BREAK_AT_MARKS = new RegExp(`${SENTENCE_END}(?:\\s+(?!\\[@)|(?=\\
  * with its sentence. A full stop after a digit ends no sentence: "2021. 12. 7." is a date and "3.5%"
  * a number, and a sentence cut there leaves "12. 7." standing alone when its other half is taken out. English
  * sentences do end so ("It is correct as of 1 December 2026. The switchboard …"): there, by what stands around it.
+ * Nor does the stop of an abbreviation ("Chevron U.S.A. Inc. v. …", util/stops.ts).
  * Every place that takes a line apart into sentences (claims, changes, a reviewer's fix, a lead kept
  * through an amendment, the shape of a page) cuts it here, so that they all mean the same sentence.
  */
 export function sentencesOf(text: string, opts: { marksApart?: boolean } = {}): string[] {
-  return text
-    .split(opts.marksApart ? SENTENCE_BREAK_AT_MARKS : SENTENCE_BREAK)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return rejoined(
+    text
+      .split(opts.marksApart ? SENTENCE_BREAK_AT_MARKS : SENTENCE_BREAK)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
 }

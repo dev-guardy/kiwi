@@ -15,6 +15,7 @@ import {
   emptyStats,
   type Held,
   type LineSupport,
+  lineAsWritten,
   numbersNote,
   type Quote,
   quoteInParts,
@@ -44,7 +45,7 @@ import { sharedSystem } from '../prompts.ts';
 import { sharedOpening, verifierMessage } from './calls.ts';
 import { leadUndated, opensWithYear, type Undated, valuesOfDates, withoutYearBefore, yearsUnsaid } from './dated.ts';
 import { mostlyTable, numberSource, PAGE_GROUP, renderEvidence, yearOfSentence } from './evidence.ts';
-import { CITE, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
+import { CITE, closedAs, exempt, goneWithTheirList, isTableRow, setCites } from './lines.ts';
 import { type Place, placeOf, placeShown } from './place.ts';
 import type { DocInfo, Ev } from './types.ts';
 import { unitRow } from './unit-rows.ts';
@@ -345,7 +346,7 @@ export async function verify(
     )
       return null;
     const marker = /^(\s*(?:[-*+]|\d{1,2}[.)])\s+)/.exec(original)?.[1] ?? '';
-    let line = row ? text : marker + text.replace(/^(?:[-*+]|\d{1,2}[.)])\s+/, '');
+    let line = row ? text : closedAs(original, marker + text.replace(/^(?:[-*+]|\d{1,2}[.)])\s+/, ''));
     // An amendment mark belongs to the line, not to its wording.
     const mark = marksOf(original)[0];
     if (mark) line = setMark(line, mark);
@@ -403,6 +404,26 @@ export async function verify(
       );
       return original;
     }
+    // Nor is a line gone that says its passage's own sentences, where the verifier says that no passage has it, says
+    // nothing of it, or quotes what is not there. What it finds wrong of such a line otherwise is its to say.
+    const asWritten = () =>
+      lead || isTableRow(original)
+        ? undefined
+        : lineAsWritten(
+            original,
+            citedIds(original).flatMap((id) => {
+              const e = byId.get(id);
+              return e && !e.untrusted ? [{ id, text: e.text }] : [];
+            }),
+          );
+    if (!v || (v.verdict === 'drop' && (!v.problem || v.problem === 'not_stated'))) {
+      const quotes = asWritten();
+      if (quotes) {
+        tally(stats, AS_WRITTEN);
+        keep(original, AS_WRITTEN, quotes);
+        return original;
+      }
+    }
     if (!v) return hold('unverified', original, lead);
     note(v, original);
     // A line that cites nothing is left to the rules that hold whatever the models say (build).
@@ -420,7 +441,12 @@ export async function verify(
     tally(stats, text === null ? { ...v, verdict: 'drop' } : v);
     if (text === null) return null;
     const q = quoted(text, v) ?? quoted(citedAnew(text, v), v);
-    if (!q) return hold('unquoted', text, lead);
+    if (!q) {
+      const quotes = v.verdict === 'ok' ? asWritten() : undefined;
+      if (!quotes) return hold('unquoted', text, lead);
+      keep(text, v, quotes);
+      return text;
+    }
     keep(q.text, v, q.quotes);
     return q.text;
   };

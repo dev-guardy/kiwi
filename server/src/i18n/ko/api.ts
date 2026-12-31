@@ -74,6 +74,7 @@ export const api: Record<keyof typeof en, string> = {
   'space.name': '공간 이름 필요',
   'space.many': '한 사람이 만들 수 있는 공간 수({most}개)를 다 씀. 하나를 지운 뒤 다시 시도',
   'space.missing': '없는 공간이거나 들어와 있지 않은 공간',
+  'space.nobody': '없는 사람이나 그룹, 또는 내가 속하지 않은 그룹',
   'space.owner': '공간 소유자만 가능',
   'space.lastOwner': '공간에는 소유자가 필요. 다른 사람을 소유자로 정한 뒤 다시 시도',
   'space.groupOwner': '그룹은 읽기·편집만 가능. 소유자는 사람만 가능',
@@ -107,7 +108,6 @@ export const api: Record<keyof typeof en, string> = {
   'upload.preflight.visionPages': '쪽이 글자 그림으로 되어 있어 그림 판독(OCR)으로 읽음',
   'upload.preflight.visionMissing':
     '쪽이 글자 그림으로 되어 있는데 이 서버에는 그림 판독 모델이 없어 글자 없이 그림으로만 보관함',
-  'upload.preflight.visionUnknown': '그림 판독이 필요한지는 파일을 읽어야 알 수 있음',
   'upload.preflight.converter': 'LibreOffice로 {to} 형식으로 바꾼 뒤 읽음',
   'upload.preflight.transcribed': '말한 내용을 받아써서 읽음',
   'upload.preflight.transcribedVideo': '말한 내용을 받아써서 읽음. 화면에 보이는 것은 읽지 않음',

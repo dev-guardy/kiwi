@@ -76,6 +76,7 @@ export const api = {
   'space.name': 'Give the space a name.',
   'space.many': 'You own as many spaces as one person may ({most}). Remove one first.',
   'space.missing': 'There is no such space, or you are not in it.',
+  'space.nobody': 'There is no such person or group, or it is a group you are not in.',
   'space.owner': 'Only an owner of the space can do this.',
   'space.lastOwner': 'A space needs an owner. Make somebody else an owner first.',
   'space.groupOwner': 'A group can read or edit. An owner is a person.',
@@ -114,7 +115,6 @@ export const api = {
   'upload.preflight.visionPages': 'Its pages are pictures of text: the vision model reads them (OCR).',
   'upload.preflight.visionMissing':
     'Its pages are pictures of text, and this server has no vision model: they will be kept as pictures, without their text.',
-  'upload.preflight.visionUnknown': 'Whether its pages need the vision model is known once it is read.',
   'upload.preflight.converter': 'Read after LibreOffice converts it to {to}.',
   'upload.preflight.transcribed': 'What is said in it is written down and read.',
   'upload.preflight.transcribedVideo': 'What is said in it is written down and read; what the picture shows is not.',

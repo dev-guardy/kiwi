@@ -1,6 +1,6 @@
 /**
- * The drive's pictures of things: a folder (a person's, the agents', or one that marks what is dropped
- * in it with security groups), a file by its format, and the coloured marks of security groups.
+ * The drive's pictures of things: a folder (a plain one, or one that marks what is dropped in it
+ * with security groups), a file by its format, and the coloured marks of security groups.
  *
  * Drawn as SVG with the colours of the theme (styles.css: `--folder-*`, `--tag-*`), so they follow
  * light and dark and stay sharp at any size. They are pictures only: what they say is said in words
@@ -11,13 +11,16 @@ import { Eye } from '../../components/icons';
 import { useT } from '../../i18n';
 import type { DriveGroup, GroupColor } from './model';
 
-/** A folder. `kind`: whose it is; `colors`: the groups a security folder marks with, as bands along its foot. */
+/**
+ * A folder. Whether a person or an agent made it is said in its details, not in its colour. `colors`: the groups a
+ * security folder marks with, as bands along its foot.
+ */
 export function FolderGlyph({
   kind,
   colors = [],
   size = 56,
 }: {
-  kind: 'person' | 'agent' | 'secure';
+  kind: 'plain' | 'secure';
   colors?: readonly GroupColor[];
   size?: number;
 }) {
@@ -39,13 +42,6 @@ export function FolderGlyph({
       <g className="glyph-folder-front">
         <path d="M3 17a4 4 0 0 1 4-4h50a4 4 0 0 1 4 4v27a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" />
         <path className="glyph-folder-lip" d="M7 14h50" />
-        {kind === 'agent' && (
-          // The agents' mark: a four-pointed spark, where a desktop folder would carry its badge.
-          <path
-            className="glyph-folder-spark"
-            d="M48 30.5c.5 3.4 1.6 4.5 5 5-3.4.5-4.5 1.6-5 5-.5-3.4-1.6-4.5-5-5 3.4-.5 4.5-1.6 5-5z"
-          />
-        )}
         {kind === 'secure' && (
           <>
             <path

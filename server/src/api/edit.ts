@@ -21,6 +21,7 @@ import { LOCAL_EMBED, RAW_EMBED, words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { indexArticle } from '../search/indexer.ts';
 import { mayEdit } from '../settings.ts';
+import { outsideCode } from '../util/code.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { pageAi } from './ai-view.ts';
@@ -165,13 +166,11 @@ export function fromEditor(text: string, idOf: (n: number) => string | undefined
   return { text: resolved, unknown: [...unknown] };
 }
 
-/** Line ends made uniform, no trailing blank lines, no more than one blank line in a row. */
+/** Line ends made uniform, no trailing blank lines, no more than one blank line in a row but in code. */
 const tidyBody = (text: string) =>
-  text
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  outsideCode(text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, ''), (words) =>
+    words.replace(/\n{3,}/g, '\n\n'),
+  ).trim();
 
 /** An address a person may link to. The page's own notations (cite:, am:, wiki:) are not written by hand. */
 function badLink(text: string): boolean {

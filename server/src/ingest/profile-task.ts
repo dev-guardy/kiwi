@@ -183,6 +183,7 @@ export async function profileTask(payload: Record<string, unknown>, task: { id?:
     filename: c.filename,
     untitled,
     called,
+    texts: segments.map((s) => s.text),
   });
   const current = c.title ?? c.filename;
   const retitle =

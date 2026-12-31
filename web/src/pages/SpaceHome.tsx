@@ -9,15 +9,15 @@ import { Link } from 'react-router-dom';
 import { articlePath } from '../address';
 import type { EventRow } from '../api';
 import { useSession } from '../app';
-import { Check, More, Plus, Trash as TrashIcon, Upload, Users } from '../components/icons';
+import { Check, More, Plus, Trash as TrashIcon, Users } from '../components/icons';
 import { SearchBox } from '../components/SearchBox';
 import { Empty, SkeletonRows, Time } from '../components/ui';
-import { type Key, type Translate, useT } from '../i18n';
+import { type Key, useT } from '../i18n';
 import { usePresence } from '../motion';
 import { useRead } from '../reads';
 import { spaceRead, TRASH_READ } from '../routes';
 import { SPACE } from '../space';
-import { fmtBytes, fmtNum } from '../util';
+import { fmtNum } from '../util';
 import { every } from '../visible';
 import { checkFiles, type Skipped } from './drive/check';
 import { ConfirmDialog, message, PurgeDialog } from './drive/Dialogs';
@@ -30,7 +30,7 @@ import { FileRows } from './spaces/FileRows';
 import { MembersSheet } from './spaces/Members';
 import { dropMember, removeSpace, type SpaceFile, type SpaceView, underWay, usable } from './spaces/model';
 import { useFileDrop } from './upload/drop';
-import { type Formats, familiesOf } from './upload/formats';
+import { type Formats, formatsLine } from './upload/formats';
 import { folderOf, fromList, type Picking } from './upload/pick';
 import { active, enqueue, useSending } from './upload/sending';
 import '../social.css';
@@ -248,7 +248,6 @@ export function SpaceHomePage() {
       />
       {over && (
         <div className="up-drop-shade" aria-hidden>
-          <Upload size={28} />
           {t('space.drop.release')}
         </div>
       )}
@@ -434,9 +433,6 @@ function FirstFiles({ canChange, onChoose }: { canChange: boolean; onChoose: () 
   if (!canChange) return <Empty title={t('space.empty')}>{t('space.empty.reader')}</Empty>;
   return (
     <section className="up-drop space-first" aria-labelledby="space-first">
-      <span className="up-drop-icon" aria-hidden>
-        <Upload size={20} />
-      </span>
       <h2 className="up-drop-title" id="space-first">
         {t('space.first')}
       </h2>
@@ -446,19 +442,10 @@ function FirstFiles({ canChange, onChoose }: { canChange: boolean; onChoose: () 
           {t('files.choose')}
         </button>
       </div>
-      {formats.data && <p className="space-first-formats">{formatLine(t, formats.data)}</p>}
+      {formats.data && <p className="space-first-formats">{formatsLine(t, formats.data)}</p>}
     </section>
   );
 }
-
-/** What can be read here, and how large a file may be. */
-const formatLine = (t: Translate, f: Formats): string =>
-  [
-    familiesOf(t, f).join(', '),
-    f.limits && t('space.first.size', { size: fmtBytes(f.limits.max_file_bytes).replace(/\.0(?=\s)/, '') }),
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
 /** Pages listed beside the files; the wiki has all of them. */
 const WRITTEN = 8;

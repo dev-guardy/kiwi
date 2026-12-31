@@ -178,82 +178,6 @@
   color: var(--text);
   font-size: var(--fs-small);
 }
-.space-file {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  padding: var(--sp-6) var(--sp-8);
-}
-.space-file:hover {
-  background: var(--bg-soft);
-}
-.space-file > .glyph-file {
-  flex: none;
-}
-.space-file-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.space-file h3 {
-  overflow: hidden;
-  margin: 0;
-  font-size: var(--fs-ui);
-  font-weight: 500;
-  line-height: var(--lh-snug);
-  letter-spacing: var(--ls-0);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.space-file h3 a {
-  color: var(--text);
-}
-.space-file:is([data-state="waiting"], [data-state="reading"]) h3 {
-  color: var(--text-2);
-}
-.space-file-facts {
-  display: flex;
-  gap: 0 var(--sp-6);
-  margin: var(--sp-1) 0 0;
-  color: var(--text-3);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.space-file-name {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-}
-.space-file-why {
-  margin: var(--sp-1) 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-small);
-}
-.space-file-side {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-6);
-  font-size: var(--fs-small);
-}
-.space-file-page {
-  color: var(--text-2);
-}
-.space-file-state {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  color: var(--text-3);
-}
-.space-file[data-state="ready"] .space-file-state svg {
-  color: var(--ok);
-}
-.space-file[data-state="partly"] .space-file-state {
-  color: var(--warn);
-}
-.space-file[data-state="failed"] .space-file-state {
-  color: var(--del);
-}
 .space-files-more {
   padding: var(--sp-6) var(--sp-8);
   border-top: 1px solid var(--line);
@@ -400,22 +324,4 @@
 .member-role {
   color: var(--text-3);
   font-size: var(--fs-small);
-}
-
-@media (max-width: 720px) {
-  .space-file {
-    flex-wrap: wrap;
-    gap: var(--sp-3) var(--sp-6);
-  }
-  .space-file-main {
-    flex-basis: calc(100% - 3rem);
-  }
-  .space-file-side {
-    flex: 1 1 100%;
-    justify-content: flex-start;
-    padding-left: var(--sp-16);
-  }
-  .space-file-side > .btn.icon-only {
-    margin-left: auto;
-  }
 }

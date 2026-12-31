@@ -32,6 +32,7 @@ import type { Extraction } from '../parse/types.ts';
 import { currentPause, runnableKinds } from '../pause.ts';
 import { viewerScope } from '../search/acl-filter.ts';
 import { headingAnchor, plainText } from '../search/indexer.ts';
+import { plainOf } from '../social/ground.ts';
 import { postFacts } from '../social/posts.ts';
 import { documentUsageOf, LIST_WINDOW, usageCounted } from '../usage.ts';
 import { pageOf, type SortDirection } from '../util/paging.ts';
@@ -40,7 +41,6 @@ import { asPageTitle, normName } from '../util/text.ts';
 import { pageAi } from './ai-view.ts';
 import { disagreementKey, loadReviews } from './disagreements.ts';
 import { keptDocuments, sayable, served } from './kept.ts';
-import { postPath } from './paths.ts';
 import { sourceFacts } from './source-facts.ts';
 import { viewOf } from './view.ts';
 
@@ -244,32 +244,23 @@ async function movedAnchor(topicId: string, body: string): Promise<string | null
   return null;
 }
 
-/**
- * Around a post, as a blog shows it: its blogger's post before it and after it (by when they were written), among
- * what the reader may read.
- */
-async function postAround(
+/** Pages named under a post, at the most: the one it is about, and those it stands on beside it. */
+const POST_PAGES = 6;
+
+/** The pages a post was written from that the reader may read, the one it is about first (meta.post.items, social/blog.ts). */
+async function postPages(
   viewer: Viewer,
-  a: { id: string; created_at: Date },
   meta: unknown,
-): Promise<{
-  prev: { id: string; title: string; path: string } | null;
-  next: { id: string; title: string; path: string } | null;
-}> {
-  const by = ((meta ?? {}) as { post?: { by?: string } }).post?.by ?? null;
-  const near = (later: boolean) =>
-    by
-      ? sql<{ id: string; title: string }[]>`
-          select a.id, a.title from articles a join topics t on t.id = a.topic_id join revisions r on r.id = a.current_revision_id
-          where t.kind = 'post' and t.status = 'active' and a.status <> 'retired' and a.id <> ${a.id}
-            and r.meta->'post'->>'by' = ${by} and ${visible(viewer, 'a')} and ${fullest(viewer, 'a')}
-            and ${later ? sql`a.created_at > ${a.created_at}` : sql`a.created_at < ${a.created_at}`}
-          order by a.created_at ${later ? sql`asc` : sql`desc`} limit 1`
-      : Promise.resolve([]);
-  const [[prev], [next]] = await Promise.all([near(false), near(true)]);
-  const link = (p: { id: string; title: string } | undefined) =>
-    p ? { id: p.id, title: p.title, path: postPath(p.id, p.title) } : null;
-  return { prev: link(prev), next: link(next) };
+): Promise<Array<{ id: string; title: string; summary: string }>> {
+  const items = ((meta ?? {}) as { post?: { items?: string[] } }).post?.items ?? [];
+  const topics = items.filter((id) => id.startsWith('top_'));
+  if (!topics.length) return [];
+  const pages = await sql<{ id: string; title: string; summary: string }[]>`
+    select a.id, a.title, a.summary from articles a join topics t on t.id = a.topic_id
+    where a.topic_id = any(${topics}) and t.status = 'active' and t.kind <> 'post' and a.status <> 'retired'
+      and a.current_revision_id is not null and ${visible(viewer, 'a')} and ${fullest(viewer, 'a')}
+    order by array_position(${topics}, a.topic_id) limit ${POST_PAGES}`;
+  return pages.map((p) => ({ ...p, summary: plainOf(p.summary) }));
 }
 
 /**
@@ -532,9 +523,9 @@ async function articleAt(viewer: Viewer, id: string, seq?: number) {
     a.kind === 'synthesis' ? pageKindOfTopic(a.topic_id) : null,
     current ? asOfArticle(a.id) : null,
     a.kind === 'post'
-      ? Promise.all([postFacts(viewer, a.topic_id, r.meta), postAround(viewer, a, r.meta)]).then(([facts, around]) => ({
+      ? Promise.all([postFacts(viewer, a.topic_id, r.meta), postPages(viewer, r.meta)]).then(([facts, pages]) => ({
           ...facts,
-          ...around,
+          pages,
         }))
       : null,
   ]);

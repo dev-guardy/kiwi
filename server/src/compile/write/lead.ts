@@ -125,7 +125,11 @@ export async function repairLead(
       maxTokens: 600,
       temperature: 0.2,
     });
-    let lead: string | null = rewriteLinks(resolveIn(unlabel(res.text).replace(/\s+/g, ' '), ev).text, []).trim();
+    let lead: string | null = rewriteLinks(
+      resolveIn(unlabel(res.text).replace(/\s+/g, ' '), ev).text,
+      [],
+      ev.map((e) => e.text),
+    ).trim();
     if (!lead || citedIds(lead).length === 0) return null;
     let support = new Map<string, LineSupport>();
     if (config.compile.verify) {

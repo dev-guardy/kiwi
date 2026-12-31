@@ -4,6 +4,7 @@
  */
 
 import { sql } from '../../db.ts';
+import { examplesAsCode, outsideCode } from '../../util/code.ts';
 import { normName } from '../../util/text.ts';
 import { acrossDocuments } from '../synthesis.ts';
 import { pageTitle } from './evidence.ts';
@@ -80,19 +81,21 @@ export async function linkables(
   });
 }
 
-/** Keep links whose target was offered, in canonical form; unwrap the rest. */
-export function rewriteLinks(text: string, offered: Linkable[]): string {
+/** Keep links whose target was offered, in canonical form; unwrap the rest, but for one a source shows as an example. */
+export function rewriteLinks(text: string, offered: Linkable[], sources: readonly string[] = []): string {
   const byNorm = new Map<string, Linkable>();
   for (const l of offered) {
     byNorm.set(normName(l.offer), l);
     if (!byNorm.has(normName(l.title))) byNorm.set(normName(l.title), l);
   }
-  return text.replace(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g, (_, target: string, display?: string) => {
-    const shown = (display ?? target).trim();
-    const hit = byNorm.get(normName(target));
-    if (!hit) return shown;
-    return hit.title === shown ? `[[${hit.title}]]` : `[[${hit.title}|${shown}]]`;
-  });
+  return outsideCode(examplesAsCode(text, sources), (words) =>
+    words.replace(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g, (_, target: string, display?: string) => {
+      const shown = (display ?? target).trim();
+      const hit = byNorm.get(normName(target));
+      if (!hit) return shown;
+      return hit.title === shown ? `[[${hit.title}]]` : `[[${hit.title}|${shown}]]`;
+    }),
+  );
 }
 
 /** Name and aliases of a concept as the documents of one variant call it. */

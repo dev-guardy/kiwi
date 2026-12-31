@@ -399,6 +399,26 @@ describe('mendTables', () => {
       '- 평일은 22:00이다.[@a]',
     ]);
   });
+
+  it('takes in citations written behind a row, so that its table stays one', async () => {
+    const { mendTables } = await import('../src/compile/amend.ts');
+    expect(
+      mendTables([
+        '| Action | Key |',
+        '| Raise the flag | `Ctrl + ;` |[@a]',
+        '| Lower the flag | `Ctrl + L` | [@a] [@b]',
+        '',
+        'A line.[@a]',
+      ]),
+    ).toEqual([
+      '| Action | Key |',
+      '|---|---|',
+      '| Raise the flag | `Ctrl + ;` [@a] |',
+      '| Lower the flag | `Ctrl + L` [@a][@b] |',
+      '',
+      'A line.[@a]',
+    ]);
+  });
 });
 
 describe('embedFigures', () => {

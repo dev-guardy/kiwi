@@ -680,7 +680,10 @@ export function Dialog({
     // The element marked for it, else the first field; never the close button by accident.
     const target =
       d.querySelector<HTMLElement>('[data-autofocus]') ??
-      d.querySelector<HTMLElement>('.adm-dialog-body input, .adm-dialog-body select, .adm-dialog-body textarea') ??
+      // Of a group of options, the one that is chosen.
+      d.querySelector<HTMLElement>(
+        '.adm-dialog-body :is(input:not([type="radio"]:not(:checked)), select, textarea):not(:disabled)',
+      ) ??
       d.querySelector<HTMLElement>('.adm-dialog-foot button');
     target?.focus();
   }, [step]);

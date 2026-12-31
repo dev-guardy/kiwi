@@ -50,7 +50,15 @@ export async function mayMakeSpaces(viewer: Viewer): Promise<boolean> {
 /** Why a space cannot be made or changed as asked; the route says it in the reader's words. */
 export class SpaceRefusal extends Error {
   constructor(
-    public readonly why: 'name' | 'many' | 'missing' | 'owner' | 'last_owner' | 'group_owner' | 'not_allowed',
+    public readonly why:
+      | 'name'
+      | 'many'
+      | 'missing'
+      | 'nobody'
+      | 'owner'
+      | 'last_owner'
+      | 'group_owner'
+      | 'not_allowed',
     public readonly vars: Record<string, string | number> = {},
   ) {
     super(why);
@@ -107,9 +115,20 @@ async function roleIn(
   return found;
 }
 
+/** Spaces whose use was written down by this process within the hour. */
+const usedLately = new TtlCache<true>(3600_000, 10_000);
+
+/** Somebody who is in a space uses it: written down to the hour, for whoever tidies up many of them (spaces/directory.ts). */
+export async function useSpace(id: string): Promise<void> {
+  if (usedLately.get(id)) return;
+  usedLately.set(id, true);
+  await sql`update collections set used_at = now() where id = ${id} and (used_at is null or used_at < now() - interval '1 hour')`;
+}
+
 /** This person inside a space, or undefined when it is not theirs to go into. */
 export async function enterSpace(viewer: Viewer, id: string): Promise<Viewer | undefined> {
   const at = await roleIn(viewer, id);
+  if (at && !at.as_admin) await useSpace(id);
   return at && inSpace(viewer, at);
 }
 
@@ -146,9 +165,10 @@ async function owned(viewer: Viewer, id: string, o: { gone?: boolean } = {}): Pr
   return s;
 }
 
-async function anySpace(id: string): Promise<{ name: string }> {
-  const [s] = await sql<{ name: string }[]>`
-    select name from collections where id = ${id} and kind = 'space' and removed_at is null`;
+/** A space whoever is in it, for what an administrator does about spaces. */
+async function anySpace(id: string, o: { gone?: boolean } = {}): Promise<{ name: string; removed_at: Date | null }> {
+  const [s] = await sql<{ name: string; removed_at: Date | null }[]>`
+    select name, removed_at from collections where id = ${id} and kind = 'space' and (removed_at is null or ${!!o.gone})`;
   if (!s) throw new SpaceRefusal('missing');
   return s;
 }
@@ -288,7 +308,7 @@ export async function setMember(
             select name from groups where id = ${ref} and (${viewer.isAdmin} or ${principal} = any(${viewer.principals})
               or exists (select 1 from space_members where space_id = ${id} and principal = ${principal}))`
         : [];
-  if (!who) throw new SpaceRefusal('missing');
+  if (!who) throw new SpaceRefusal('nobody');
   // A group's members come and go by an administrator's hand: a space belongs to people.
   if (type === 'group' && role === 'owner') throw new SpaceRefusal('group_owner');
   await sql.begin(async (tx) => {
@@ -319,7 +339,7 @@ export async function dropMember(viewer: Viewer, id: string, principal: string):
     await tx`select 1 from collections where id = ${id} for update`;
     await keepsAnOwner(tx, id, principal);
     const gone = await tx`delete from space_members where space_id = ${id} and principal = ${principal} returning 1`;
-    if (gone.length === 0) throw new SpaceRefusal('missing');
+    if (gone.length === 0) throw new SpaceRefusal('nobody');
     await recordAccessChange(tx, viewer, {
       action: 'space.member_removed',
       subject: { type: 'space', id, name: space.name },
@@ -333,32 +353,38 @@ export async function dropMember(viewer: Viewer, id: string, principal: string):
 // ───────────────────────── taking a space away ─────────────────────────
 
 /** Take a space away: closed to everyone at once, kept as long as the trash keeps things, then gone (spaces/remove.ts). */
-export async function removeSpace(viewer: Viewer, id: string): Promise<void> {
-  const space = await owned(viewer, id);
+export async function removeSpace(viewer: Viewer, id: string, o: { asAdmin?: boolean } = {}): Promise<void> {
+  const asAdmin = !!o.asAdmin && viewer.isAdmin;
+  const space = asAdmin ? await anySpace(id) : await owned(viewer, id);
   await sql.begin(async (tx) => {
     await tx`update collections set removed_at = now(), removed_by = ${viewer.userId} where id = ${id}`;
     await recordAccessChange(tx, viewer, {
       action: 'space.removed',
       subject: { type: 'space', id, name: space.name },
-      own: true,
+      own: !asAdmin,
     });
   });
   forgetSpaces();
 }
 
-export async function restoreSpace(viewer: Viewer, id: string): Promise<Space> {
-  const space = await owned(viewer, id, { gone: true });
+export async function restoreSpace(
+  viewer: Viewer,
+  id: string,
+  o: { asAdmin?: boolean } = {},
+): Promise<Space | undefined> {
+  const asAdmin = !!o.asAdmin && viewer.isAdmin;
+  const space = asAdmin ? await anySpace(id, { gone: true }) : await owned(viewer, id, { gone: true });
   if (space.removed_at)
     await sql.begin(async (tx) => {
       await tx`update collections set removed_at = null, removed_by = null where id = ${id} and removed_at is not null`;
       await recordAccessChange(tx, viewer, {
         action: 'space.restored',
         subject: { type: 'space', id, name: space.name },
-        own: true,
+        own: !asAdmin,
       });
     });
   forgetSpaces();
-  return (await spaceFor(viewer, id))!;
+  return spaceFor(viewer, id);
 }
 
 /** The space a page or a source is of, where this person may go into it: for an address that does not name the space. */

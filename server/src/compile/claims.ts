@@ -755,6 +755,43 @@ export function rowAsWritten(row: string, passages: Array<{ id: string; text: st
   return undefined;
 }
 
+/** What a line of a source or of a page begins with before its sentence: a list item's mark, an article's name, a paragraph's number. */
+const LINE_HEAD =
+  /^\s*(?:(?:[-*+–•·○◦●▪■□ㅇ]|\d{1,2}[.)]|[가-하][.)])\s+(?=\S)|제\d+조(?:의\d+)?\s?\([^)]*\)\s*|[①-⑳]\s*)/;
+const withoutHead = (line: string): string => {
+  const rest = line.replace(LINE_HEAD, '');
+  return rest === line ? line.trim() : withoutHead(rest);
+};
+/** The least a sentence has, in letters, for its words to be found by themselves. */
+const AS_WRITTEN_MIN = 14;
+
+/**
+ * The support of a line that says a passage's own sentences: each of its sentences is one of the passage, whole, from
+ * its first word to its stop. Asked of a list of three such items, the verifier found two of them "in no passage". Part
+ * of a sentence is not enough ("the gate stays shut" of "nobody says that the gate stays shut"), nor is a heading,
+ * which ends in no stop: it names what comes and says none of it.
+ */
+export function lineAsWritten(line: string, passages: Array<{ id: string; text: string }>): Quote[] | undefined {
+  const plain = (t: string) => normName(t.replace(/\*\*|`/g, ''));
+  const said = sentencesOf(withoutHead(line.replace(/\[@[a-z0-9_]+\]/g, '')));
+  if (!said.length || said.some((s) => plain(s).length < AS_WRITTEN_MIN)) return undefined;
+  for (const p of passages) {
+    const own = new Map<string, string>();
+    const take = (text: string, item = false) => {
+      for (const s of [text, ...sentencesOf(text)]) {
+        const bare = withoutHead(s);
+        if (item || /[.!?。！？]["'”’)\]]*$/.test(bare)) own.set(plain(bare), bare);
+      }
+    };
+    // A sentence may run on over the lines of a page read as it was printed.
+    take(p.text.replace(/\s*\n\s*/g, ' '));
+    for (const raw of p.text.split('\n')) take(raw.trim(), withoutHead(raw) !== raw.trim());
+    const quotes = said.flatMap((s) => own.get(plain(s)) ?? []);
+    if (quotes.length === said.length) return quotes.map((quote) => ({ segment_id: p.id, quote }));
+  }
+  return undefined;
+}
+
 /** The cells of a row that hold anything, without its citations and the pictures code put in them. */
 const cellsOfRow = (row: string): string[] =>
   // A cell's picture is the passage's, put there by code (compile/table-pictures.ts): no word of the row.

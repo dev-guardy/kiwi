@@ -114,23 +114,32 @@ describe('a passage whose rows were set out anew', () => {
   it('tells its page: its columns have names they did not have, or its lines have become a table', () => {
     // The second row of the head was left out of the part of a long table that goes on over a page.
     expect(setOutAnew(`별표 (계속)\n| 어긴 일 | 처분 | 처분 | 처분 |\n${rows}`, `별표 (계속)\n${named}\n${rows}`)).toBe(
-      true,
+      'table_read',
     );
     // A part that began at its first row, and has its head now.
-    expect(setOutAnew(rows, `${named}\n${rows}`)).toBe(true);
+    expect(setOutAnew(rows, `${named}\n${rows}`)).toBe('table_read');
     expect(
       setOutAnew(
         '분기별 반납\n1분기 2분기\n본관 1,240 1,310\n동관 860 905\n서관 412 388',
         '분기별 반납\n| | 1분기 | 2분기 |\n| --- | --- | --- |\n| 본관 | 1,240 | 1,310 |\n| 동관 | 860 | 905 |\n| 서관 | 412 | 388 |',
       ),
-    ).toBe(true);
+    ).toBe('table_read');
+  });
+
+  it('tells its page when what stood in it as lines of text is code, which its indents belong to', () => {
+    const flat = '설정은 이렇게 쓴다\nlamp:\nport: 80\noil: 3';
+    const code = '설정은 이렇게 쓴다\n```yaml\nlamp:\n  port: 80\n  oil: 3\n```';
+    expect(setOutAnew(flat, code)).toBe('code_read');
+    expect(setOutAnew(code, code.replace('80', '80 '))).toBeUndefined();
   });
 
   it('says nothing where the same table was only cut elsewhere, or is no table', () => {
     const whole = `${named}\n${rows}`;
-    expect(setOutAnew(whole, whole)).toBe(false);
-    expect(setOutAnew(whole, `${whole}\n| 초소 이탈 | ◉ | | |`)).toBe(false);
-    expect(setOutAnew(`${whole}\n| 초소 이탈 | ◉ | | |`, whole)).toBe(false);
-    expect(setOutAnew('본관은 1층에 있다.\n동관은 2층에 있다.', '본관은 1층에 있다. 동관은 2층에 있다.')).toBe(false);
+    expect(setOutAnew(whole, whole)).toBeUndefined();
+    expect(setOutAnew(whole, `${whole}\n| 초소 이탈 | ◉ | | |`)).toBeUndefined();
+    expect(setOutAnew(`${whole}\n| 초소 이탈 | ◉ | | |`, whole)).toBeUndefined();
+    expect(
+      setOutAnew('본관은 1층에 있다.\n동관은 2층에 있다.', '본관은 1층에 있다. 동관은 2층에 있다.'),
+    ).toBeUndefined();
   });
 });

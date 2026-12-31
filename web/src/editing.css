@@ -201,9 +201,9 @@ h4:hover > .h-lock,
   gap: var(--sp-5) var(--sp-8);
   margin-top: var(--sp-6);
   padding: var(--sp-6) var(--sp-8);
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--line);
   border-radius: var(--r-2);
-  background: var(--accent-soft);
+  background: var(--bg-raised);
 }
 .editor-recover h2 {
   display: flex;
@@ -313,7 +313,7 @@ h4:hover > .h-lock,
 }
 .mg-taken {
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-4);
-  border-left: 2px solid var(--accent-line);
+  border-left: 2px solid var(--text);
 }
 .mg-taken.theirs {
   border-left-color: var(--line-strong);
@@ -326,8 +326,8 @@ h4:hover > .h-lock,
 }
 .mg-conflict {
   padding: var(--sp-5) var(--sp-6);
-  border: 1px solid var(--warn);
-  background: var(--warn-soft);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
 }
 .mg-conflict.settled {
   border-color: var(--line);

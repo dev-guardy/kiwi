@@ -34,6 +34,10 @@
   background: var(--bg-raised);
   box-shadow: 0 0 0 0.1875rem var(--accent-soft);
 }
+/* The heading it stands in takes margins away: the name begins where the line under it does. */
+.office-card .office-inline.name {
+  margin: 0 calc(var(--sp-2) * -1 - 1px);
+}
 /* Changed and not saved: the field keeps a quiet edge until it is. */
 .office-inline.changed:not(:focus) {
   border-color: var(--accent-line);
@@ -103,9 +107,8 @@
   color: var(--text);
 }
 .office-role[aria-pressed="true"] {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--text-3);
+  color: var(--text);
 }
 .office-role .box {
   display: grid;

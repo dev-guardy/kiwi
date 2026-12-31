@@ -82,6 +82,8 @@ export const config = {
   serviceToken: opt('KIWI_SERVICE_TOKEN'),
   // Whether a user the platform names whom nobody here knows is refused, or given an account (auth/platform.ts).
   platformAccounts: (str('PLATFORM_ACCOUNTS', 'refuse') === 'make' ? 'make' : 'refuse') as 'refuse' | 'make',
+  // Whether the platform may send the people it acts for on to a page here already signed in (auth/handover.ts).
+  platformSignIn: str('PLATFORM_SIGN_IN', 'off') === 'on',
   // Reading without signing in. When on, the principal "all" means anyone who can reach
   // the server, and "members" means anyone signed in. Off: every request needs a login.
   guestAccess: str('GUEST_ACCESS', 'off') === 'on',

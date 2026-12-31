@@ -76,13 +76,18 @@ export const ko = {
     none: '없음',
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[다요]\.?$/,
-    /** The end of a line that says only that something comes next. */
+    /** What stands before the pages named under an agent's answer. */
+    seeAlso: '관련 글',
     /** All a section says when it says there is nothing ("없음."). */
     nothing: /^(?:해당\s*(?:사항|내용)?\s*)?없(?:음|다|습니다)\.?$/,
+    /** The end of a line that says only that something comes next. */
     leadIn: /(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같(?:다|음|습니다)[.:]?$/,
-    /** Words that say a list comes: "다음 각 호의 어느 하나", "아래 세 가지", "다음과 같은 경우"; not "다음 달". */
+    /**
+     * Words that say a list comes: "다음 각 호의 어느 하나", "아래 세 가지", "다음과 같은 경우"; not "다음 달", nor "아래" right after
+     * a noun, where it is what something stands under ("계획 아래 하는 네 가지 사업").
+     */
     announces:
-      /(?:다음|아래)의?\s*(?=\s|각)(?!\s*(?:달|해|날|주|번|차례|연도|년도|분기|학기|회차?|쪽|장|페이지))\s*(?:각\s*)?(?:(?:[가-힣]+|\d+[가-힣]*)\s+|\d+\s*){0,2}?(?:호|목|사항|경우|가지|표|항목|요건|사유|서류|기준|순서|절차|내용)(?=[은는이가을를의에와과로으도만들대별]|[^가-힣]|$)|(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같/,
+      /(?:다음|(?<![^\s은는이가을를에의로서도고며면게지히,.:("'“‘「]\s)아래)의?\s*(?=\s|각)(?!\s*(?:달|해|날|주|번|차례|연도|년도|분기|학기|회차?|쪽|장|페이지))\s*(?:각\s*)?(?:(?:[가-힣]+|\d+[가-힣]*)\s+|\d+\s*){0,2}?(?:호|목|사항|경우|가지|표|항목|요건|사유|서류|기준|순서|절차|내용)(?=[은는이가을를의에와과로으도만들대별]|[^가-힣]|$)|(?:다음|아래)(?:\s*각\s*호)?[과와]\s*같/,
 
     /** Change notes of revisions: read in a page's history and in recent changes. */
     note: {
@@ -92,6 +97,7 @@ export const ko = {
       added: (label: string) => `${label} 신설`,
       removed: '삭제된 부분 반영',
       tableRead: (label?: string) => (label ? `${label} 표를 다시 읽어 반영` : '표를 다시 읽어 반영'),
+      codeRead: (label?: string) => (label ? `${label} 코드를 다시 읽어 반영` : '코드를 다시 읽어 반영'),
       figureRead: (label?: string) => (label ? `${label} 그림을 다시 읽어 반영` : '그림을 다시 읽어 반영'),
       reflected: (title: string) => `${title} 반영`,
       /** Several documents brought to the page at once; `names` are the first few, `more` how many were left out. */
@@ -163,7 +169,7 @@ export const ko = {
         `${source ?? '근거 자료'} ${{ corrected: '정정', retracted: '철회', superseded: '대체' }[what]}${withdrawn ? ' 취소' : ''} 반영`,
       /** Two documents found to be the same source were joined (ingest/placement.ts). */
       sourceMerged: (from: string | undefined, into: string | undefined): string =>
-        from && into ? `${from}을(를) ${into}에 합친 것 반영` : '같은 자료를 하나로 합친 것 반영',
+        from && into ? `${withParticle(from, '을', '를')} ${into}에 합친 것 반영` : '같은 자료를 하나로 합친 것 반영',
       /**
        * What the writing changed, from comparing the two texts (compile/note.ts). Headings are
        * named while they are few; `''` when nothing a reader sees differs.
@@ -220,6 +226,8 @@ export const ko = {
       related: '관련 원문',
       otherChanges: '그 밖에 바뀐 부분',
       otherMatters: '그 밖의 사항',
+      /** What the writer is told to call the section on what sources say differently (write/differences.ts). */
+      differences: '자료 간 차이',
       otherClauses: '그 밖의 내용',
     },
 
@@ -785,16 +793,45 @@ JSON 하나만 출력한다: {"what":"…","kind":"name" 또는 "term","to":"…
         `대상: "${name}"${descriptor ? ` — ${descriptor}` : ''}${passage ? `\n근거 원문: ${passage}` : ''}\n\n[한국어 자료]\n${own.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(없음)'}`,
     },
 
-    /** Whether a passage of one document that names a concept is about that concept (compile/mention-gate.ts). */
+    /** Whether a passage of one document that names a concept has something to say of it (compile/mention-gate.ts). */
     mention: {
-      system: `자료의 구절마다, 그 구절이 위키의 한 개념에 관한 것인지 판정한다. 개념은 이름과 설명, 그 개념을 다룬 자료로 주어진다.
-- 구절이 그 개념 자체(같은 제도, 같은 기구, 같은 회사, 같은 기술)를 말하면 true.
-- 이름이 같아도 다른 대상이면 false: 다른 기관·지부·회사의 같은 이름의 제도, 같은 낱말의 다른 뜻.
-- 이름만 지나가며 나오고 그 개념에 대해 아무것도 말하지 않으면 false.
-- 확신이 없으면 false.
-JSON 하나만 출력한다: {"judgements":[{"n":번호,"about":true|false,"why":"10단어 이내"}]}`,
-      item: (n: number, x: { concept: string; conceptDocs: string; passageDoc: string; passage: string }) =>
-        `[${n}] 개념: ${x.concept}\n   개념을 다룬 자료: ${x.conceptDocs || '(알 수 없음)'}\n   구절의 자료: ${x.passageDoc || '(알 수 없음)'}\n   구절: ${x.passage}`,
+      system: `위키에 한 개념을 다루는 글이 있다. 다른 자료의 구절에 그 개념의 이름이 나온다. 구절이 그 글에 보탤 것을 주는지 본다.
+- "says": 구절이 그 개념에 대해 말하는 것을 열 낱말 안으로 적는다. 구절에 적힌 것만 적고, 없으면 빈칸으로 둔다.
+- "is": 하나를 고른다.
+  - "is": 그 개념이 무엇인지, 어떻게 이루어지는지, 누구인지, 어떤 일을 하는지 말한다.
+  - "applies": 그 개념에 해당하는 사람이나 일에 무엇이 되고 안 되는지, 얼마나, 언제, 누가 하는지 말한다.
+  - "name": 이름이 지나갈 뿐이다. 문서의 머리말·서명란·연락처·문서번호, 목록이나 차례의 한 줄, 다른 이름의 일부, 인용한 규정의 이름, 흔한 낱말이다. 구절은 다른 것을 말한다.
+  - "other": 이름이 같은 다른 것이다. 다른 기관이나 다른 문서가 따로 정한 같은 이름, 다른 규정의 같은 번호, 다른 뜻이다.
+JSON 객체 하나만 출력한다: {"says":"…","is":"is | applies | name | other"}`,
+      user: (x: { concept: string; conceptDocs: string; passageDoc: string; passage: string }) =>
+        `개념: ${x.concept}${x.conceptDocs ? `\n그 글의 자료: ${x.conceptDocs}` : ''}\n구절의 자료: ${x.passageDoc}\n구절: ${x.passage}`,
+    },
+
+    /** Whether words that readers keep searching for are the subject of one page, by how the sources use them (compile/demand.ts). */
+    asked: {
+      system: `사람들이 위키에서 어떤 말을 찾는다. 그 말로 된 글은 아직 없다. 위키의 자료가 그 말을 쓴 대목을 보고, 그 말이 글 한 편의 주제가 되는지 가린다.
+- "what": 대목에 적힌 것만으로, 그 말이 무엇인지 한 문장으로 적는다. 자료마다 다른 것을 가리켜 한 문장으로 적을 수 없으면 빈칸으로 둔다.
+- "is": 하나를 고른다.
+  - "subject": 어느 자료에서나 같은 하나를 가리킨다. 제도, 기구, 직위, 사람, 사물, 일, 기준처럼 그것이 무엇이고 어떻게 되는지 설명할 수 있다.
+  - "number": 자료 안의 자리나 번호이다. 조, 항, 장, 별표, 서식, 항목 번호는 자료마다 다른 내용을 가리킨다.
+  - "word": 여러 일에 두루 쓰는 낱말이다. 자료마다 다른 일에 쓰여 한 가지로 설명할 수 없다.
+  - "several": 이름은 같지만 자료마다 따로 있는 다른 것이다.
+JSON 객체 하나만 출력한다: {"what":"…","is":"subject | number | word | several"}`,
+      user: (term: string, uses: ReadonlyArray<{ document: string; passage: string }>) =>
+        `찾는 말: ${term}\n\n${uses.map((u, i) => `[${i + 1}] ${u.document}\n${u.passage}`).join('\n\n')}`,
+    },
+
+    /** Whether a section on what sources say differently has a difference to tell of (compile/write/differences.ts). */
+    differs: {
+      system: `위키 글의 [절]은 자료들이 서로 다르게 말하는 것을 알리는 자리이다. 정말 다르게 말하는지 가린다.
+- "question": 절에 나온 두 자료가 함께 답하는 물음 하나를 적는다. 누가 하는지, 얼마인지, 며칠인지, 되는지 안 되는지, 무엇까지 들어가는지처럼 답이 하나로 정해지는 물음이다. 그런 물음이 없으면 빈칸으로 둔다.
+- "one", "other": 그 물음에 대한 두 자료의 답을 절에 적힌 대로 몇 낱말로 각각 적는다. 답하지 않은 자료는 빈칸으로 둔다.
+- "is": 하나를 고른다.
+  - "differ": 두 답이 어긋난다. 독자는 어느 쪽을 따를지 알아야 한다.
+  - "beside": 한쪽이 그 물음에 답하지 않거나, 두 자료가 서로 다른 일을 말하거나, 한쪽이 다른 쪽을 자세히 풀거나 보탰을 뿐이다.
+  - "same": 두 답이 같다.
+JSON 객체 하나만 출력한다: {"question":"…","one":"…","other":"…","is":"differ | beside | same"}`,
+      user: (title: string, section: string) => `[글]\n${title}\n\n[절]\n${section}`,
     },
 
     /**
@@ -1228,9 +1265,11 @@ ${editorialRules}
       /** For a page on one subject: what a passage it cites nothing of is asked for. */
       ofSubject: (subject: string) =>
         `글에 이 조각의 내용이 없다: 이 조각이 ${subject}에 대해 말하는 것만 쓰고, 말하는 것이 없으면 아무것도 쓰지 않는다`,
-      /** `headings` are the page's sections in order; the text before the first has no heading. */
+      /** How the text before the first heading is named among the sections, and so in a reply. */
+      opening: '(머리말)',
+      /** `headings` are the page's sections in order, the text before the first by `opening`. */
       user: (headings: string[], article: string, missing: string, subject?: string) =>
-        `${subject ? `[글의 주제]\n${subject}\n\n` : ''}[글의 절 목록]\n${headings.map((h) => `- ${h || '(머리말)'}`).join('\n')}\n\n[지금의 글]\n${article}\n\n[빠진 내용]\n${missing}`,
+        `${subject ? `[글의 주제]\n${subject}\n\n` : ''}[글의 절 목록]\n${headings.map((h) => `- ${h}`).join('\n')}\n\n[지금의 글]\n${article}\n\n[빠진 내용]\n${missing}`,
     },
 
     /** Checking each line of a page against the passages it cites. */
@@ -1381,6 +1420,56 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
       /** Follows a document in another language than the wiki's (ingest/profile.ts). */
       foreign: (gloss: boolean) =>
         `[언어] 이 자료는 한국어가 아니고, 이 위키는 한국어로 쓴다. subjects와, applies_to·excludes의 text는 한국어로 쓴다. 그대로 옮기는 것(제목, 이름, 숫자, 날짜, type_specific의 값)은 자료에 적힌 그대로 둔다.${gloss ? ` 항목 하나를 꼭 더 쓴다. "title_gloss": 제목이 한국어로 무슨 말인지. 그 글자를 모르는 사람이 무슨 자료인지 알게 하는 것이다. {"v":"…","c":0.9,"s":[1]}. 한국어로 널리 부르는 이름이 있는 것이면 그 이름만 쓴다. 그 밖의 제목은 한국어로 옮기되, 문서의 종류만 말하는 제목이면 누구의 것인지 무엇에 관한 것인지를 함께 쓴다. 40자를 넘지 않는다. 제목이 없으면 파일 이름을 같은 방식으로 옮긴다. 연도는 서기로 쓴다.` : ''}`,
+      /** What a day is in the document that gives it (ingest/as-of-day.ts). The kinds are read by the code. */
+      day: {
+        system: '문서에 나오는 날짜 하나가 무슨 날인지 말한다. JSON 객체 하나만 출력한다.',
+        user: (day: string, text: string) => `날짜: ${day}
+
+이 날짜가 나오는 조각:
+${text}
+
+JSON {"words": 조각에서 이 날짜가 나오는 말을 그대로 옮긴 것, "is": 아래 종류 하나}로 쓴다.
+종류:
+- figures: 문서의 수치, 주가, 현황이 이 날을 기준으로 적힌 것이다
+- event: 이 날 어떤 일이 있었고, 문서가 그 일을 전하거나 그 뒤에 나왔다
+- document: 문서를 쓰거나 내거나 고친 날이다
+- other: 셋 다 아니다`,
+      },
+      /** Whether a name in a translated title is the one the title has (ingest/title-name.ts). The three kinds are read by the code. */
+      titleNames: {
+        system: '한국어 자료의 제목을 다른 언어로 옮긴 것이 맞는지 본다. JSON 객체 하나만 출력한다.',
+        user: (title: string, translated: string, words: string[]) => `한국어 제목: ${title}
+옮긴 제목: ${translated}
+
+옮긴 제목의 다음 낱말이 각각 무엇인지 말한다: ${words.map((w) => `"${w}"`).join(', ')}
+- "translation": 한국어 제목에 있는 낱말의 뜻을 옮긴 말.
+- "name": 한국어 제목에 있는 이름을 그 언어에서 흔히 쓰는 대로 적은 것.
+- "other": 한국어 제목에 없는 다른 곳, 다른 사람, 다른 기관의 이름.
+
+{"words":[{"word":"…","from":"한국어 제목에서 그 낱말에 해당하는 말, 그대로","is":"translation, name, other 중 하나"}]}
+"other"이면 from에는 한국어 제목에 있는 이름만 적고(무엇인지를 말하는 낱말은 뺀다), word에는 옮긴 제목에서 그 이름으로 바꿀 이름 전체를 적는다.`,
+        same: (
+          from: string,
+          read: string,
+          word: string,
+        ) => `한국어 제목에 ${from}(읽는 소리 ${read})이 있고, 옮긴 제목은 그것을 "${word}"라고 적었다.
+
+- "same": ${word}는 바로 그 이름을 소리대로, 또는 널리 쓰는 대로 적은 것이다.
+- "another": ${word}는 한국어로 다른 이름인 곳, 사람, 기관의 이름이다.
+
+{"korean":"${word}를 한글로 적으면","is":"same 또는 another"}`,
+        right: (
+          title: string,
+          translated: string,
+          wrong: { word: string; from: string; read: string }[],
+        ) => `한국어 제목: ${title}
+그 이름을 읽는 소리: ${wrong.map((w) => `${w.from} = ${w.read}`).join(', ')}
+옮긴 제목: ${translated}
+
+옮긴 제목의 ${wrong.map((w) => `"${w.word}"`).join(', ')}: 다른 것의 이름이다. 그 자리에 한국어 제목에 있는 이름을 위의 글자로 넣는다. 이름만 넣는다. 무엇인지를 말하는 낱말(도서관, 학교, 마을)은 이미 옮겨져 있다. 같은 이름을 뜻으로 한 번 더 적었으면 소리로 한 번만 적는다. 다른 것은 바꾸지 않는다.
+
+{"title":"바로잡은 제목"}`,
+      },
       system: `문서 하나를 읽고, 그것이 어떤 문서인지 정리한다. 이 정리는 문서끼리의 관계를 판단하고, 위키 글에서 출처의 성격(누가 냈는지, 언제의 것인지, 누구에게 적용되는지, 누구의 의견인지)을 밝히는 데 쓰인다.
 
 받는 것
@@ -1408,7 +1497,7 @@ JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인�
 - subjects: 주제를 나타내는 짧은 말 2~6개. 정해진 목록은 없다.
 - subject_keys: 문서가 다루는 주된 대상(회사, 제품, 기관, 지역)의 이름 1~5개를 영어에서 흔히 쓰는 꼴로, 로마자로 쓴다(영어 이름이 없으면 음역한다). 다른 언어로 된 같은 대상의 문서를 찾는 데만 쓰고, 문서가 말한 것으로 보이지 않는다.
 - stance: 문서의 진술이 어떤 성격인지. rules(지켜야 할 규칙), facts(보고된 사실), opinions(의견, 전망, 추정, 권고). 섞여 있으면 여럿. "whose"는 그 진술의 주인(규정이면 제정 기관, 리포트의 투자의견과 전망이면 증권사).
-- dates: issued(발행·공포·작성일), effective(이 문서가 정한 규칙이 시행되는 날. 규칙을 정하는 문서에만 쓴다. 소식지나 보고서가 전하는 다른 규정의 시행일처럼 문서가 다루는 다른 것의 시행일은 이 문서의 것이 아니다), as_of(수치·주가 같은 자료의 기준일), valid_until(유효기간의 끝), period_covered(다루는 기간: from, to, text). 날짜는 YYYY-MM-DD로 쓰고, 일이나 월을 모르면 YYYY-MM이나 YYYY로 쓴다.
+- dates: issued(발행·공포·작성일), effective(이 문서가 정한 규칙이 시행되는 날. 규칙을 정하는 문서에만 쓴다. 소식지나 보고서가 전하는 다른 규정의 시행일처럼 문서가 다루는 다른 것의 시행일은 이 문서의 것이 아니다), as_of(수치·주가 같은 자료의 기준일.), valid_until(유효기간의 끝), period_covered(다루는 기간: from, to, text). 날짜는 YYYY-MM-DD로 쓰고, 일이나 월을 모르면 YYYY-MM이나 YYYY로 쓴다.
 - identifiers: rule_number(규정·법령의 번호, 예: "제123호"), report_id(보고서·문서 번호), edition(판·버전 표시, 예: "개정 3판", "v2.1"), series(연속 간행물의 이름과 회차).
 - stated_relations: 문서가 다른 문서와의 관계를 스스로 밝힌 곳. kind는 supersedes(상대 문서 전체를 대체·폐지), amends(개정), corrects(정정), retracts(철회), translates(번역), part_of_series(연속물의 일부), refers_to(참조). "target"에 상대 문서를 문서에 적힌 대로, "passage"에 그렇게 밝힌 구절을 글자 그대로(200자 이내) 쓴다. 같은 연속물의 앞선 리포트의 전망·투자의견·수치를 고친다는 것은 supersedes가 아니라 part_of_series다. 좁은 지역이나 대상 안에서 다른 규정보다 먼저 적용된다는 것(구의 세칙이 그 구에서 시 규정보다 우선한다)은 상대를 대체하는 것이 아니므로 refers_to다. 스스로 번역본이라고 밝힌 문서는 원문을 "영어 원문"처럼만 적었더라도 translates이며, target에는 적힌 대로 쓴다.
 - type_specific: 이 종류의 문서에만 있는 중요한 속성(리포트의 투자의견과 목표주가, 회의록의 회의 일시와 참석 기관, 설명서의 제품명과 모델, 계약서의 당사자, 발표자료의 행사명 같은 것). 키는 짧은 영어 snake_case, 값은 문서에 적힌 그대로.

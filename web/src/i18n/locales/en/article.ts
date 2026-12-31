@@ -146,6 +146,8 @@ export const article = {
   'article.panel.contextFailed': 'The passages around it could not be loaded.',
   'article.panel.openFile': 'Open the file at {where}',
   'article.panel.openFileAll': 'Open the file',
+  'article.code.copy': 'Copy',
+  'article.code.copied': 'Copied',
   'article.panel.copy': 'Copy link',
   'article.panel.copied': 'Link copied',
   'article.panel.copyFailed': 'Copy the address from the address bar',

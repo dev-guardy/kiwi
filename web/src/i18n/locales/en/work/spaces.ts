@@ -40,7 +40,6 @@ export const spaces = {
   'space.first': 'Add the first files',
   'space.first.about':
     'Drop files or folders anywhere here. Once they are read you can search them and ask about them, and pages are written from them.',
-  'space.first.size': 'up to {size} a file',
   'space.empty': 'No files yet',
   'space.empty.reader': 'Someone who can edit this space adds them.',
 

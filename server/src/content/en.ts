@@ -90,6 +90,7 @@ export const en: Content = {
     none: 'none',
     /** How a sentence of a page ends; a short line that does not end so is a label. */
     sentenceEnd: /[.!?]["')\]]?$/,
+    seeAlso: 'See also',
     nothing: /^(?:none|nothing|not applicable|n\/a)\.?$/i,
     leadIn: /\b(?:as follows|(?:is|are) the following)[.:]?$/i,
     /** Words that say a list comes: "any of the following", "the steps set out below"; not "the following day". */
@@ -104,6 +105,7 @@ export const en: Content = {
       added: (label) => `${label} added`,
       removed: 'Removed passages taken out',
       tableRead: (label) => (label ? `${label}: table read again` : 'Tables read again'),
+      codeRead: (label) => (label ? `${label}: code read again` : 'Code read again'),
       figureRead: (label) => (label ? `${label}: picture read again` : 'Pictures read again'),
       reflected: (title) => `Added from ${title}`,
       reflectedMany: (names, more) =>
@@ -195,6 +197,7 @@ export const en: Content = {
       related: 'Related sources',
       otherChanges: 'Other parts that changed',
       otherMatters: 'Other matters',
+      differences: 'Differences between sources',
       otherClauses: 'Other content',
     },
 
@@ -690,16 +693,45 @@ Output one JSON object and nothing else: {"what":"…","kind":"name" or "term","
         `The thing: "${name}"${descriptor ? ` — ${descriptor}` : ''}${passage ? `\nPassage: ${passage}` : ''}\n\n[Sources in English]\n${own.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none)'}`,
     },
 
-    /** Whether a passage of one document that names a concept is about that concept; see the Korean pack. */
+    /** Whether a passage of one document that names a concept has something to say of it; see the Korean pack. */
     mention: {
-      system: `For each passage, decide whether it is about a concept of the wiki. The concept is given by its name, its description and the documents it was drawn from.
-- true when the passage speaks of that concept itself (the same scheme, body, company or technology).
-- false when the name is the same but the thing is another: a scheme of the same name of another organisation, unit or company; another sense of the same word.
-- false when the name only passes by and the passage says nothing about the concept.
-- When unsure, false.
-Output one JSON object and nothing else: {"judgements":[{"n":number,"about":true|false,"why":"at most 10 words"}]}`,
-      item: (n, x) =>
-        `[${n}] Concept: ${x.concept}\n   Documents of the concept: ${x.conceptDocs || '(unknown)'}\n   Document of the passage: ${x.passageDoc || '(unknown)'}\n   Passage: ${x.passage}`,
+      system: `The wiki has a page about one concept. A passage of another source has the name of that concept in it. Look whether the passage gives that page anything.
+- "says": what the passage says of the concept, in at most ten words. Only what stands in the passage; leave it empty when it says nothing of it.
+- "is": choose one.
+  - "is": it says what the concept is, how it is made up, who it is, or what it does.
+  - "applies": it says what the people or things the concept covers may or may not do, how much, when, or who does it.
+  - "name": the name only passes by. A letterhead, a signature, a contact line, a reference number, a line of a list or of a table of contents, part of a longer name, the name of a cited rule, or an everyday word. The passage is about something else.
+  - "other": something else of the same name. A thing another organisation or another document sets up for itself under that name, the same number in another set of rules, or another sense.
+Output one JSON object and nothing else: {"says":"…","is":"is | applies | name | other"}`,
+      user: (x) =>
+        `Concept: ${x.concept}${x.conceptDocs ? `\nSources of that page: ${x.conceptDocs}` : ''}\nSource of the passage: ${x.passageDoc}\nPassage: ${x.passage}`,
+    },
+
+    /** Whether words that readers keep searching for are the subject of one page; see the Korean pack. */
+    asked: {
+      system: `Readers of a wiki keep searching for some words. No page is named so. Look at the places where the sources use them, and decide whether they are the subject of one page.
+- "what": say in one sentence what they stand for, from the passages alone. Leave it empty when they stand for a different thing in each source and one sentence cannot say it.
+- "is": choose one.
+  - "subject": they stand for one and the same thing in every source. A scheme, a body, a post, a person, an object, an activity or a standard, of which it can be explained what it is and how it goes.
+  - "number": a place or a number within a document. An article, paragraph, chapter, annex, form or item number stands for something else in every source.
+  - "word": a word used of all sorts of things. The sources use it of different matters, and no one explanation covers them.
+  - "several": the same name, and yet a separate thing in each source.
+Output one JSON object and nothing else: {"what":"…","is":"subject | number | word | several"}`,
+      user: (term, uses) =>
+        `Searched for: ${term}\n\n${uses.map((u, i) => `[${i + 1}] ${u.document}\n${u.passage}`).join('\n\n')}`,
+    },
+
+    /** Whether a section on what sources say differently has a difference to tell of; see the Korean pack. */
+    differs: {
+      system: `A [Section] of a wiki page is there to tell readers that sources say different things. Decide whether they do.
+- "question": the one question that two sources of the section both answer. One with a definite answer: who does it, how much, within how many days, whether it is allowed, what it takes in. Leave it empty when there is none.
+- "one", "other": what each of the two sources answers, in a few words, as the section has it. Leave it empty for a source that does not answer.
+- "is": choose one.
+  - "differ": the two answers go against each other. A reader has to know which to follow.
+  - "beside": one of them does not answer the question, or they speak of different things, or one only spells out or adds to the other.
+  - "same": the two answers are the same.
+Output one JSON object and nothing else: {"question":"…","one":"…","other":"…","is":"differ | beside | same"}`,
+      user: (title, section) => `[Page]\n${title}\n\n[Section]\n${section}`,
     },
 
     /** What every call that reads a page's sources begins with; see the Korean pack. */
@@ -1085,9 +1117,11 @@ Output format (output this and nothing else; one block per section)
       /** For a page on one subject: what a passage it cites nothing of is asked for. */
       ofSubject: (subject: string) =>
         `the page has nothing of this passage: write only what it says of ${subject}, and nothing if it says nothing of ${subject}`,
-      /** `headings` are the page's sections in order; the text before the first has no heading. */
+      /** How the text before the first heading is named among the sections, and so in a reply. */
+      opening: '(opening)',
+      /** `headings` are the page's sections in order, the text before the first by `opening`. */
       user: (headings, article, missing, subject) =>
-        `${subject ? `[Page subject]\n${subject}\n\n` : ''}[Sections of the page]\n${headings.map((h) => `- ${h || '(opening)'}`).join('\n')}\n\n[Current page]\n${article}\n\n[Missing]\n${missing}`,
+        `${subject ? `[Page subject]\n${subject}\n\n` : ''}[Sections of the page]\n${headings.map((h) => `- ${h}`).join('\n')}\n\n[Current page]\n${article}\n\n[Missing]\n${missing}`,
     },
 
     /** Checking each line of a page against the passages it cites. */
@@ -1215,6 +1249,53 @@ Output one JSON object and nothing else: {"conflicts":[{"topic":"briefly, what t
       /** Follows a document in another language than the wiki's (ingest/profile.ts). */
       foreign: (gloss) =>
         `[Language] This document is not in English, and this wiki is written in English. Write "subjects", and the "text" of applies_to and excludes, in English. Everything copied (titles, names, numbers, dates, the values of type_specific) stays as the document prints it.${gloss ? ` One item more, always: "title_gloss", what its title says in English, so that a reader who does not know its letters can tell what it is: {"v":"…","c":0.9,"s":[1]}. Of a thing with a name in English, that name alone. Of any other title, its words in English, names in Latin letters, with whose or what of where the title says only what kind of a document it is; 80 characters at most. Without a title, the same of the file's name. Years are those of the common calendar.` : ''}`,
+      /** What a day is in the document that gives it (ingest/as-of-day.ts). The kinds are read by the code. */
+      day: {
+        system: 'You say what one date is in a document. Output one JSON object and nothing else.',
+        user: (day, text) => `The date: ${day}
+
+The passage it stands in:
+${text}
+
+Write JSON {"words": the words of the passage the date stands in, copied, "is": one of the kinds}.
+Kinds:
+- figures: the figures, prices or facts of the document are stated as they stood on this day
+- event: something took place on this day, and the document tells of it or came after it
+- document: the day the document itself was written, issued or revised
+- other: none of these`,
+      },
+      /** Whether a name in a translated title is the one the title has (ingest/title-name.ts). The three kinds are read by the code. */
+      titleNames: {
+        system:
+          'You check how the title of a Korean document was put into English. Output one JSON object and nothing else.',
+        user: (title, translated, words) => `Korean title: ${title}
+English title: ${translated}
+
+Say of each of these words of the English title what it is: ${words.map((w) => `"${w}"`).join(', ')}
+- "translation": an English word that says what a word of the Korean title means.
+- "name": a name the Korean title has, as it is commonly written in English.
+- "other": a name of a place, a person or a body that is not the one in the Korean title.
+
+{"words":[{"word":"…","from":"the word of the Korean title it stands for, copied","is":"translation, name or other"}]}
+For "other", "from" is the name alone as the Korean title has it, without the word for what kind of thing it is, and "word" is the whole name in the English title that it replaces.`,
+        same: (
+          from,
+          read,
+          word,
+        ) => `In the title of a Korean document stands ${from}, which is read ${read}. The English title has "${word}" for it.
+
+- "same": ${word} is how that very name is written in English, by its sound or by custom.
+- "another": ${word} is the name of another place, person or body, with another Korean name.
+
+{"korean":"how ${word} is written in Korean","is":"same or another"}`,
+        right: (title, translated, wrong) => `Korean title: ${title}
+As its names are read: ${wrong.map((w) => `${w.from} is ${w.read}`).join('; ')}
+English title: ${translated}
+
+The English title has ${wrong.map((w) => `"${w.word}"`).join(' and ')} in it, a name of something else. Put the name the Korean title has in its place, in the letters given here: the name alone, as the word for what kind of thing it is (library, school, village) is in English already. Where the English title says the name twice, once by its meaning, say it once, by its sound. Change nothing else.
+
+{"title":"the English title put right"}`,
+      },
       system: `Read one document and set out what kind of document it is. What you write is used to judge how documents relate to each other, and to say in wiki pages what a source is: who issued it, as of when, whom it applies to, whose opinion it states.
 
 What you are given

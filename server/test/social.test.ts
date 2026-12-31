@@ -7,12 +7,15 @@ import { blogParams, communityParams, voiceOf } from '../src/agents/params.ts';
 import { NEUTRAL } from '../src/agents/profiles.ts';
 import { withoutBareRemovals } from '../src/api/social.ts';
 import { bestJudged, keptCandidates, placeNow, placeOf, quoted, sectionOf } from '../src/social/ask.ts';
-import { checkPostPlan, cleanTags, type Offer, pick, readerNote, titleOverlap } from '../src/social/blog.ts';
-import { boardNamed, boardSlug, cleanBoards, likeBoard } from '../src/social/boards.ts';
+import { checkPostPlan, cleanTags, type Offer, pick, titleOverlap } from '../src/social/blog.ts';
+import { boardSlug, cleanBoards, likeBoard, whereTo } from '../src/social/boards.ts';
 import { nextTurn } from '../src/social/clock.ts';
 import { lineAbout } from '../src/social/comments.ts';
 import { dekOf, plainOf, tidy } from '../src/social/ground.ts';
 import { classForTurn, commonLens, permissionOf, widestFirst } from '../src/social/lens.ts';
+import { figuresGone, recited } from '../src/social/revise.ts';
+import { evenHeadings } from '../src/social/sentences.ts';
+import { holdsAll, sameWords } from '../src/social/shift.ts';
 import { hotness } from '../src/social/votes.ts';
 import { normName } from '../src/util/text.ts';
 
@@ -77,7 +80,7 @@ describe('a plan for a post', () => {
   };
 
   it('is kept with the items offered, its form, and its tags cleaned', () => {
-    const r = checkPostPlan(reply, offered, new Set(), [], ['howto', 'checklist'], new Set());
+    const r = checkPostPlan(reply, offered, new Set(), [], ['howto', 'checklist']);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.choice.items.map((o) => o.id)).toEqual(['top_b', 'top_a']);
@@ -86,35 +89,38 @@ describe('a plan for a post', () => {
     expect(r.choice.outline).toEqual(['Before you apply']);
   });
 
-  it('is not kept when nothing is to be written, the title is taken or near one written, or it centres on the same again', () => {
-    expect(checkPostPlan({ ...reply, write: false }, offered, new Set(), [], ['checklist'], new Set())).toEqual({
+  it('is not kept when nothing is to be written, the title is taken or near one written, or it names nothing offered', () => {
+    expect(checkPostPlan({ ...reply, write: false }, offered, new Set(), [], ['checklist'])).toEqual({
       ok: false,
       why: 'none',
     });
-    expect(checkPostPlan(reply, offered, new Set([normName(reply.title)]), [], ['checklist'], new Set())).toMatchObject(
-      { ok: false },
-    );
+    expect(checkPostPlan(reply, offered, new Set([normName(reply.title)]), [], ['checklist'])).toMatchObject({
+      ok: false,
+    });
     expect(
       checkPostPlan(
         reply,
         offered,
         new Set(),
-        ['Five things new staff miss about their leave'],
+        [{ title: 'Five things new staff miss about their leave' }],
         ['checklist'],
-        new Set(),
       ),
     ).toEqual({ ok: false, why: 'written' });
-    expect(checkPostPlan({ ...reply, items: [7] }, offered, new Set(), [], ['checklist'], new Set())).toEqual({
+    expect(checkPostPlan({ ...reply, items: [7] }, offered, new Set(), [], ['checklist'])).toEqual({
       ok: false,
       why: 'no items',
     });
-    expect(checkPostPlan(reply, offered, new Set(), [], ['checklist'], new Set(['top_b']))).toEqual({
-      ok: false,
-      why: 'again',
-    });
     // A form the blogger does not write in is replaced by one it does.
-    const r = checkPostPlan({ ...reply, form: 'story' }, offered, new Set(), [], ['howto'], new Set());
+    const r = checkPostPlan({ ...reply, form: 'story' }, offered, new Set(), [], ['howto']);
     expect(r.ok && r.choice.form).toBe('howto');
+  });
+
+  it('has its sections on one level, whichever the writer set them on', () => {
+    expect(evenHeadings('Open.\n### One\na\n### Two\n#### Deeper\n```\n### not one\n```\n## In short\nb')).toBe(
+      'Open.\n## One\na\n## Two\n### Deeper\n```\n### not one\n```\n## In short\nb',
+    );
+    expect(evenHeadings('### One\n### Two')).toBe('## One\n## Two');
+    expect(evenHeadings('## One\n### Under it\n## Two')).toBe('## One\n### Under it\n## Two');
   });
 
   it('compares titles by their words', () => {
@@ -225,7 +231,7 @@ describe('the community', () => {
     expect(hotness(0, 0)).toBeGreaterThan(0);
   });
 
-  it('names its boards once each, never a catch-all, and files a question on the nearest', () => {
+  it('names its boards once each, never a catch-all', () => {
     const boards = cleanBoards({
       boards: [
         { name: '인사', description: '인사 이야기' },
@@ -237,9 +243,46 @@ describe('the community', () => {
     expect(boards.map((b) => b.name)).toEqual(['인사', 'Security and access']);
     expect(boards[1]!.description).toHaveLength(80);
     expect(boardSlug(' 인사 / 복무 ')).toBe('인사-복무');
-    const rows = boards.map((b, i) => ({ id: `b${i}`, slug: boardSlug(b.name), name: b.name, description: '' }));
-    expect(boardNamed('Security', rows).name).toBe('Security and access');
-    expect(boardNamed('없는 게시판', rows).name).toBe('인사');
+  });
+
+  it('files a question on the board of its field, and opens one under the widest name where there is none', () => {
+    const rows = [
+      { name: 'Law', threads: 3 },
+      { name: 'Food science', threads: 1 },
+    ];
+    const open = { middle: 'Contract law', wide: 'law', description: 'Contracts', of: 'Law' };
+    expect(whereTo({ nearest: 1, fits: 'same field', open }, rows)).toEqual({ board: rows[0] });
+    expect(whereTo({ nearest: 1, fits: 'part of it', open }, rows)).toEqual({ board: rows[0] });
+    // Said to be nowhere, under a name there is: that one.
+    expect(whereTo({ nearest: 2, fits: 'another field', open }, rows)).toEqual({ board: rows[0] });
+    const taxes = { middle: 'Sales tax', wide: 'taxation', description: 'Sales tax', of: 'Taxes' };
+    expect(whereTo({ nearest: 1, fits: 'another field', open: taxes }, rows)).toEqual({
+      open: { name: 'Taxation', description: 'Taxes' },
+      else: rows[0],
+    });
+    // A name that runs on is none: the middle one is taken, or the nearest board.
+    const long = { ...taxes, wide: 'Taxes, duties and other charges of the state' };
+    expect(whereTo({ nearest: 0, fits: '', open: long }, rows)).toEqual({
+      open: { name: 'Sales tax', description: 'Sales tax' },
+    });
+    const none = { middle: '물품을 맡은 사람의 책임과 보고 체계', wide: '' };
+    expect(whereTo({ nearest: 2, fits: 'another field', open: none }, rows)).toEqual({ board: rows[1] });
+  });
+
+  it('parts a board that holds too much of what is asked', () => {
+    const open = { middle: 'Contract law', wide: 'Law', description: 'Contracts', of: 'Law' };
+    const rows = (law: number, other: number) => [
+      { name: 'Law', threads: law },
+      { name: 'Health', threads: other },
+    ];
+    const part = { nearest: 1, fits: 'part of it', open };
+    expect(whereTo(part, rows(20, 20))).toEqual({
+      open: { name: 'Contract law', description: 'Contracts', apart: true },
+      else: { name: 'Law', threads: 20 },
+    });
+    expect(whereTo(part, rows(20, 60))).toMatchObject({ board: { name: 'Law' } });
+    expect(whereTo(part, rows(8, 4))).toMatchObject({ board: { name: 'Law' } });
+    expect(whereTo({ ...part, fits: 'same field' }, rows(20, 20))).toMatchObject({ board: { name: 'Law' } });
   });
 
   it('keeps a board’s name whole, or cuts it where a word ends', () => {
@@ -291,9 +334,17 @@ describe('what a comment is about, and text as it is stored', () => {
 
   it('keeps no heading left with nothing under it, and reads without marks', () => {
     expect(tidy(['## A', '', '## B', 'text', '', '', '- ', '## C'])).toBe('## B\ntext');
-    expect(plainOf('## 제목\n본문[@seg_a] {{원문:seg_b}} [[위키 글|그 글]] [일반] 상식')).toBe(
-      '제목\n본문  그 글 [일반] 상식',
+    // Citations left on a line of their own go to the sentence over them, and nowhere else.
+    expect(tidy(['The gate shuts at nine.', '', '[@seg_a] [@seg_b]', '', 'It opens at six.'])).toBe(
+      'The gate shuts at nine.[@seg_a][@seg_b]\n\nIt opens at six.',
     );
+    expect(tidy(['The gate shuts at nine. [@seg_a] [@seg_b] It opens at six [@seg_a].'])).toBe(
+      'The gate shuts at nine.[@seg_a][@seg_b] It opens at six [@seg_a].',
+    );
+    expect(tidy(['| a | b |', '|---|---|', '| 1 | 2[@seg_a] |', '', '[@seg_a]', '', 'End.'])).toBe(
+      '| a | b |\n|---|---|\n| 1 | 2[@seg_a] |\n\nEnd.',
+    );
+    expect(plainOf('## 제목\n본문[@seg_a] {{원문:seg_b}} [[위키 글|그 글]] 상식')).toBe('제목\n본문  그 글 상식');
   });
 });
 
@@ -422,20 +473,25 @@ describe('where a question was raised', () => {
   });
 });
 
-describe('a post’s update line', () => {
-  it('says what a reader sees changed, and leaves out what was done to the citations', () => {
-    expect(
-      readerNote(
-        '동부구 세칙의 시행일을 2026년 12월 1일로 수정하고, 개정 전 유예시간 120분 조항의 근거 번호를 S3로 변경했어요',
-      ),
-    ).toBe('동부구 세칙의 시행일을 2026년 12월 1일로 수정');
-    expect(readerNote('Corrected the effective date, and renumbered citations S2 and S3')).toBe(
-      'Corrected the effective date',
-    );
-    expect(readerNote('보관료를 12,000원으로 고쳤어요')).toBe('보관료를 12,000원으로 고쳤어요');
+describe('a post brought up to date', () => {
+  it('knows a passage read again that says what it said', () => {
+    expect(sameWords('Tows cost  40,000 won.', 'Tows cost 40,000 won')).toBe(true);
+    expect(sameWords('Tows cost 40,000 won.', 'Tows cost 45,000 won.')).toBe(false);
+    expect(holdsAll('Article 3. Tows cost 40,000 won. Storage is extra.', 'Tows cost 40,000 won.')).toBe(true);
+    expect(holdsAll('Tows cost a fee set by the district.', 'Tows cost 40,000 won.')).toBe(false);
   });
-  it('is not said when nothing a reader sees changed', () => {
-    expect(readerNote('근거 번호를 정리했어요')).toBe('');
+  it('knows the figures a change took out, so that a heading saying them follows', () => {
+    const changes = [
+      { was: '보관료는 하루 12,000원이고 3일까지다.[@seg_a]', now: '보관료는 하루 15,000원이고 3일까지다.[@seg_b]' },
+    ];
+    const gone = [...figuresGone(changes)];
+    expect(gone).toHaveLength(1);
+    expect(gone[0]).toContain('12');
+    expect(figuresGone([{ was: 'Bring it back in time.', now: 'Bring it back within 21 days.' }]).size).toBe(0);
+  });
+  it('gives a sentence its citation where it stood', () => {
+    expect(recited('하루 뒤에 견인한다[@seg_a][@seg_b].', ['seg_c'])).toBe('하루 뒤에 견인한다[@seg_c].');
+    expect(recited('It is towed after a day.', ['seg_c'])).toBe('It is towed after a day.[@seg_c]');
   });
 });
 

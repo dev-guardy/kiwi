@@ -12,6 +12,7 @@
 import type { Line } from '../parse/types.ts';
 import { type DocumentHeader, ruleIssuer } from '../segment/segmenter.ts';
 import { asPageTitle, normForHash, shownDots } from '../util/text.ts';
+import { casedByText, casedFrom, shouted } from './title-case.ts';
 
 export interface CoverLine {
   text: string;
@@ -445,6 +446,8 @@ export function chooseTitle(o: {
   untitled?: boolean | undefined;
   /** The file's name, where that is what it is called (noteName). */
   called?: string | undefined;
+  /** The document's passages: how it writes the words of a title that is set in capitals. */
+  texts?: string[];
 }): TitleChoice {
   const covered = [...o.cover.map((l) => l.text), ...o.supportingText];
   const tidyTitle = (t: string) => tidy(t, covered);
@@ -512,9 +515,9 @@ export function chooseTitle(o: {
       ? { title: tidyTitle(hint), from: 'hint', printed: hint, confidence: SURENESS.hint }
       : { title: fromFile, from: 'filename', confidence: SURENESS.filename };
   }
-  // A title read from a cover set in capitals is written as the file's own title writes the same words, where it does.
-  if (choice.from === 'model' || choice.from === 'cover')
-    choice = { ...choice, title: casedFrom(choice.title, o.hints) };
+  // A title set in capitals is written as the file's own title writes the same words, and else as its sentences do.
+  if (choice.from !== 'filename' && choice.from !== 'described')
+    choice = { ...choice, title: casedByText(casedFrom(choice.title, o.hints), o.texts ?? []) };
   const offered: TitleCandidate[] = [
     ...prominent.slice(0, 5).map((t) => ({ title: tidyTitle(t), from: 'cover' as const })),
     ...o.hints
@@ -590,29 +593,6 @@ export function partNames(lines: ReadonlyArray<Pick<Line, 'text' | 'part' | 'pag
   }
   for (const on of alike.values()) if (new Set(on.values()).size > 1) parts.push(...new Set(on.values()));
   return parts;
-}
-
-/**
- * A title set in capitals ("NIST PRIVACY FRAMEWORK: A TOOL FOR …", as a cover prints it), in the letter case of a title
- * the file gives itself with the same words ("NIST Privacy Framework: A Tool for …", its metadata): the words of the
- * one, as far as the capitals go, in the other's case. Left as it is when no such title is given: capitals are not
- * guessed into a case (an acronym is not a word). Pure.
- */
-export function casedFrom(title: string, hints: readonly string[]): string {
-  if (!/[A-Z]/.test(title) || /\p{Ll}/u.test(title)) return title;
-  const words = (s: string) => [...s.matchAll(/[\p{L}\p{N}]+/gu)];
-  const mine = words(title).map((m) => m[0].toLowerCase());
-  if (mine.length < 2) return title;
-  for (const hint of hints) {
-    if (!/\p{Ll}/u.test(hint)) continue;
-    const theirs = words(hint);
-    if (theirs.length < mine.length || !mine.every((w, i) => theirs[i]![0].toLowerCase() === w)) continue;
-    const last = theirs[mine.length - 1]!;
-    // The hint's own spelling up to the last of the same words, with the punctuation the title closes on.
-    const tail = title.slice(title.search(/[^\p{L}\p{N}\s]*$/u));
-    return `${hint.slice(0, last.index + last[0].length)}${/^[)\]’”]+$/.test(tail) ? tail : ''}`.trim();
-  }
-  return title;
 }
 
 /** What an edition keeps of how its title was chosen (document_versions.meta.titles). */
@@ -727,8 +707,8 @@ const ADDS_ENOUGH = 6;
 export function titleWorthReplacing(current: string, proposed: string): boolean {
   const a = normForHash(current);
   const b = normForHash(proposed);
-  // The same words, once set in capitals and now in the case the file writes them in (casedFrom).
-  if (a === b) return current !== proposed && !/\p{Ll}/u.test(current) && casedFrom(current, [proposed]) === proposed;
+  // The same words, once set in capitals and now in the case the file writes them in (title-case.ts).
+  if (a === b) return shouted(current) && !shouted(proposed);
   if (!a || !b) return false;
   const oldInNew = writtenIn(current, [proposed]);
   const newInOld = writtenIn(proposed, [current]);

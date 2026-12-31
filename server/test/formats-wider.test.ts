@@ -381,11 +381,11 @@ describe('a manual in another markup', () => {
     expect(said(book)).toEqual([
       '# Tides',
       'Measured twice a day.',
-      'tides.head()',
+      '```python\ntides.head()\n```',
       '| day | tide |',
       '| Mon | 3.1 |',
-      'print(1)',
-      '1',
+      '```python\nprint(1)\n```',
+      '```\n1\n```',
     ]);
   });
 });

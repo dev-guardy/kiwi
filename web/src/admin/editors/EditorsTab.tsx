@@ -78,22 +78,7 @@ export function EditorsTab({ onOpen }: { onOpen: (tab: 'ai') => void }) {
         }
       />
 
-      <div className="agt-policy">
-        <h3>{t('agents.policy.title')}</h3>
-        <p>
-          {t('agents.policy.body', {
-            publish: t(`agents.policy.publish.${p.publish}` as Key),
-            important: t(`agents.policy.important.${p.important}` as Key),
-            approval: t(`agents.policy.approval.${p.approval}` as Key),
-            unsettled: t(`agents.policy.unsettled.${p.unsettled}` as Key),
-          })}{' '}
-          <button type="button" className="adm-link" onClick={() => onOpen('ai')}>
-            {t('agents.policy.open')}
-          </button>
-        </p>
-        {p.paused && <p className="adm-warn">{t('agents.policy.paused')}</p>}
-      </div>
-
+      {p.paused && <p className="adm-warn">{t('agents.policy.paused')}</p>}
       <h3 className="adm-h3">
         {t('agents.list')}
         <span className="adm-count quiet">{fmtNum(current.length)}</span>
@@ -117,6 +102,22 @@ export function EditorsTab({ onOpen }: { onOpen: (tab: 'ai') => void }) {
           {showArchived && <AgentTable agents={archived} roster={data} onOpen={show} />}
         </>
       )}
+
+      {/* What holds for all of them, whatever their profile says: read once, so it stands after the list. */}
+      <div className="agt-policy">
+        <h3 className="adm-h3">{t('agents.policy.title')}</h3>
+        <p>
+          {t('agents.policy.body', {
+            publish: t(`agents.policy.publish.${p.publish}` as Key),
+            important: t(`agents.policy.important.${p.important}` as Key),
+            approval: t(`agents.policy.approval.${p.approval}` as Key),
+            unsettled: t(`agents.policy.unsettled.${p.unsettled}` as Key),
+          })}{' '}
+          <button type="button" className="adm-link" onClick={() => onOpen('ai')}>
+            {t('agents.policy.open')}
+          </button>
+        </p>
+      </div>
 
       <TrialsSection roster={data} />
       <TwinsSection roster={data} />
@@ -167,7 +168,7 @@ function AgentTable({ agents, roster, onOpen }: { agents: Agent[]; roster: Roste
             <tr key={a.id} className={a.status === 'active' ? '' : 'idle'}>
               <th scope="row">
                 <span className="agt-who">
-                  <AgentMark icon={a.icon} muted={a.status !== 'active'} />
+                  <AgentMark agent={a} />
                   <span>
                     <button
                       type="button"
@@ -177,7 +178,6 @@ function AgentTable({ agents, roster, onOpen }: { agents: Agent[]; roster: Roste
                     >
                       {a.name}
                     </button>
-                    <span className="agt-version">{t('agents.version', { n: a.version })}</span>
                     {a.is_default && (
                       <Badge tone="accent" title={t('agents.default.note')}>
                         {t('agents.default')}

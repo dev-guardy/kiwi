@@ -28,6 +28,7 @@ import { chatJson } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND, enqueueWrite } from '../tasks/schedule.ts';
+import { outsideCode } from '../util/code.ts';
 import { randomId } from '../util/ids.ts';
 import { log } from '../util/log.ts';
 import { normForHash } from '../util/text.ts';
@@ -71,10 +72,7 @@ export async function postComment(
   o: { target_type: 'page' | 'thread'; target_id: string; parent_id?: string | null; body: string },
 ): Promise<CommentRow> {
   if (viewer.guest || !viewer.userId) throw new CommentRefused('guest');
-  const body = o.body
-    .replace(/\r\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const body = outsideCode(o.body.replace(/\r\n/g, '\n'), (words) => words.replace(/\n{3,}/g, '\n\n')).trim();
   if (!body) throw new CommentRefused('empty');
   if (body.length > COMMENT_MAX) throw new CommentRefused('tooLong');
   const [recent] = await sql<{ n: number }[]>`

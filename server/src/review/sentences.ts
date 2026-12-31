@@ -5,12 +5,14 @@
  * or spacing. A reviewer's fix names a claim; the sentence is found here by cutting lines into
  * sentences exactly as change.ts does, so the claims found are the claims counted. Pure.
  */
+import { support } from '../compile/amend.ts';
 import { type Claim, claimKey, plain } from '../compile/change.ts';
 import { locate as wordsIn } from '../compile/claims.ts';
 import { citedIds, MARK, sentencesOf, setMark } from '../compile/markup.ts';
-import { exempt, isTableRow, isTableRule } from '../compile/write/lines.ts';
+import { exempt, hardNumbers, inText, isTableRow, isTableRule } from '../compile/write/lines.ts';
 import { type Place, placeOf } from '../compile/write/place.ts';
 import { isDetailLine } from '../content/index.ts';
+import { fencesOf } from '../util/code.ts';
 
 export interface Located {
   where: 'summary' | 'body';
@@ -26,9 +28,10 @@ export const sentences = (line: string): string[] => sentencesOf(line, { marksAp
 export function locate(text: { summary: string; body: string }, key: string): Located | null {
   for (const s of sentences(text.summary)) if (claimKey(s) === key) return { where: 'summary', line: 0, raw: s };
   const lines = text.body.split('\n');
+  const code = fencesOf(lines);
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i]!.trim();
-    if (!t || /^#{1,6}\s/.test(t)) continue;
+    if (!t || code[i] || /^#{1,6}\s/.test(t)) continue;
     for (const s of sentences(t)) if (claimKey(s) === key) return { where: 'body', line: i, raw: s };
   }
   return null;
@@ -179,6 +182,27 @@ export function wordForWord(line: string, passages: ReadonlyMap<string, string>)
   const said = plain(line);
   if (isTableRow(line) || /…|\.{3}/.test(said)) return false;
   return citedIds(line).some((id) => passages.has(id) && wordsIn(said, passages.get(id)!)?.length === 1);
+}
+
+/** How much of a condition one sentence says for it to tell the condition. */
+const TELLS = 0.85;
+
+/**
+ * Whether the condition a sentence is said to leave out is told all the same: in the sentence itself, in its paragraph or
+ * in the line before or after it, or, of a sentence of the lead, anywhere on the page. A page says a rule in one sentence
+ * and its exception in the next; read one by one, each lacks the other. Pure.
+ */
+export function toldBeside(text: Text, claim: Pick<Claim, 'key'>, condition: string): boolean {
+  const at = locate(text, claim.key);
+  if (!at || (condition.match(/[\p{L}\p{N}]/gu) ?? []).length < 8) return false;
+  const lines = text.body.split('\n').filter((l) => l.trim());
+  const raw = at.where === 'body' ? text.body.split('\n')[at.line]! : '';
+  const k = lines.indexOf(raw);
+  const near = at.where === 'summary' ? [text.summary, ...lines] : lines.slice(Math.max(0, k - 1), k + 2);
+  return near
+    .filter((l) => !/^\s*(?:#{1,6}\s|\{\{)/.test(l))
+    .flatMap(sentences)
+    .some((s) => support(condition, plain(s)) >= TELLS && hardNumbers(condition).every((n) => inText(n, plain(s))));
 }
 
 /** Where on the page a claim of its body stands (compile/write/place.ts); null for one of the lead. */

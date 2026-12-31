@@ -12,6 +12,7 @@
  * result deserve a mark.
  */
 import { isQuoteHeading } from '../content/index.ts';
+import { fencesOf } from '../util/code.ts';
 import { randomId } from '../util/ids.ts';
 import { normName } from '../util/text.ts';
 import { isTombstone, MARK, markIds, marksOf, numberHaystack, sentencesOf, setMark } from './markup.ts';
@@ -94,6 +95,9 @@ export const isRuleRow = (cells: string[] | null): boolean =>
 const saysNothing = (cells: string[] | null): boolean =>
   !!cells && !isRuleRow(cells) && cells.every((c) => /^[\s\-–—]*$/.test(c.replace(CITE, '')));
 
+/** A row with its citations behind it ("| Haul in | h |[@seg_a]"): no row, as it stands, to anything that reads a table. */
+const CITED_BEHIND = /^(\s*\|.*\S)\s*\|\s*((?:\[@[a-z0-9_]+\]\s*)+)$/;
+
 /**
  * Tables as a renderer needs them: every row closed and as wide as its header, with the
  * rule under the header that makes it one. Rows that have no header to stand under read as
@@ -104,15 +108,20 @@ const saysNothing = (cells: string[] | null): boolean =>
  * reader does not see (styles.css), so that its rows stay a table. Lines that are already right
  * are not touched.
  */
-export function mendTables(lines: string[]): string[] {
+export function mendTables(written: string[]): string[] {
+  const lines = written.map((l) =>
+    l.replace(CITED_BEHIND, (_, row: string, marks: string) => `${row} ${marks.replace(/\s+/g, '')} |`),
+  );
   const out: string[] = [];
+  const code = fencesOf(lines);
+  const row = (i: number) => i < lines.length && !code[i] && lines[i]!.trim().startsWith('|');
   for (let i = 0; i < lines.length; ) {
-    if (!lines[i]!.trim().startsWith('|')) {
+    if (!row(i)) {
       out.push(lines[i++]!);
       continue;
     }
     let run: string[] = [];
-    while (i < lines.length && lines[i]!.trim().startsWith('|')) run.push(lines[i++]!);
+    while (row(i)) run.push(lines[i++]!);
     if (run.length > 1 && !isTableRow(run[run.length - 1]!) && citesOf(run[run.length - 1]!).length === 0) run.pop();
     run = run.filter((l) => !saysNothing(rowCells(l)));
     if (run.length === 0) continue;

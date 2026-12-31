@@ -69,7 +69,6 @@ export function KnowledgeState({ status, onOpen }: { status: ContentStatus | nul
       aria-haspopup="dialog"
       onClick={onOpen}
     >
-      <span className="knowledge-dot" aria-hidden="true" />
       <span>{stateWords(t, status)}</span>
     </button>
   );
@@ -194,11 +193,8 @@ export function ClaimsPanel({
     >
       {status?.state && (
         <p className="claims-state" data-state={status.state}>
-          <span className="knowledge-dot" aria-hidden="true" />
-          <span>
-            <b>{stateWords(t, status)}</b>
-            {hint && <span className="claims-hint">{hint}</span>}
-          </span>
+          <b>{stateWords(t, status)}</b>
+          {hint && <span className="claims-hint">{hint}</span>}
         </p>
       )}
       <p className="claims-lead">{t('knowledge.panel.lead')}</p>

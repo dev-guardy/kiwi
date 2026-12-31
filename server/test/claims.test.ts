@@ -16,6 +16,7 @@ import {
   gateClaims,
   heldReason,
   type LineSupport,
+  lineAsWritten,
   locate,
   locateByWords,
   quoteInParts,
@@ -731,5 +732,30 @@ describe('a quote kept within its length', () => {
     expect(long.startsWith(kept)).toBe(true);
     expect(long[kept.length]).toBe(' ');
     expect(clippedQuote('short words')).toBe('short words');
+  });
+});
+
+describe('a line in its passage’s own words', () => {
+  const at = (line: string, text: string) => lineAsWritten(line, [{ id: 'seg_a', text }])?.map((q) => q.quote);
+  const menu =
+    'Copy text from a leaflet\nOn a computer, select the text.\n- Copy as quote copies the text, followed by a link to it.\n- Copy link copies a link to that passage.';
+
+  it('stands on the sentence it says, an item of a list or one of a paragraph', () => {
+    expect(at('- **Copy as quote** copies the text, followed by a link to it.[@seg_a]', menu)).toEqual([
+      'Copy as quote copies the text, followed by a link to it.',
+    ]);
+    const rule = '제4조(당직 편성) ① 당직근무자는\n총무과장이 임명한다. ② 당직근무는 매일 한다.';
+    expect(at('1. 당직근무자는 총무과장이 임명한다. 당직근무는 매일 한다.', rule)).toBeUndefined();
+    expect(at('- 당직근무자는 총무과장이 임명한다.[@seg_a]', rule)).toEqual(['당직근무자는 총무과장이 임명한다.']);
+    expect(
+      at('2. 집단으로 상관에게 항의하는 행위를 한다', '1. 결사 및 단체행동\n2. 집단으로 상관에게 항의하는 행위를 한다'),
+    ).toHaveLength(1);
+  });
+
+  it('stands on no part of one, no heading and no other words', () => {
+    expect(at('The gate stays shut on Sundays.', 'Nobody says that the gate stays shut on Sundays.')).toBeUndefined();
+    expect(at('Copy text from a leaflet', menu)).toBeUndefined();
+    expect(at('Copy link copies a link to the page.', menu)).toBeUndefined();
+    expect(at('On a computer, select the text. Then print it on paper.', menu)).toBeUndefined();
   });
 });

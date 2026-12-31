@@ -31,6 +31,7 @@ import { exempt } from '../compile/write/lines.ts';
 import { isQuoteHeading, PACKS } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { isFigureText } from '../segment/segmenter.ts';
+import { aside } from '../util/code.ts';
 import { normName } from '../util/text.ts';
 import { formatQueueAudit, runQueueAudit } from './audit-queue.ts';
 
@@ -135,7 +136,8 @@ const RAW: Array<[RegExp, string]> = [
     'a local source embed',
   ],
   [/<\/?(?:title|summary|body|aliases|questions|categories)>/i, 'a tag of the model’s answer'],
-  [/^\s*```/m, 'a code fence'],
+  // One with its end shows code (util/code.ts); one without shows the rest of the page as code.
+  [/^\s*(?:```|~~~)/m, 'a code fence left open'],
 ];
 
 /** The words of a line: no citations, marks, list marker, emphasis or spacing. */
@@ -283,7 +285,8 @@ export function auditPage(p: AuditPage, world: AuditWorld): Finding[] {
 
   const recorded = new Set(p.amendments);
   for (const id of markIds(p.body)) if (!recorded.has(id)) add('mark.orphan', id);
-  for (const [pattern, what] of RAW) if (pattern.test(`${p.summary}\n${written}`)) add('markup.raw', what);
+  const said = aside(`${p.summary}\n${written}`, 'blocks').text;
+  for (const [pattern, what] of RAW) if (pattern.test(said)) add('markup.raw', what);
   return found;
 }
 

@@ -151,6 +151,8 @@ describe('Markdown', () => {
           '> [!note] 참고',
           '> https://example.org/a_b_c',
           '',
+          '[[온실#물 주기]]와 [[#밤에 할 일]]을 본다.',
+          '',
           '[^a]: 2026년에 고쳤다.',
         ].join('\n'),
       ),
@@ -159,12 +161,67 @@ describe('Markdown', () => {
       '2026년 조직도',
       '참고',
       'https://example.org/a_b_c',
+      '온실 > 물 주기와 밤에 할 일을 본다.',
       '[1] 2026년에 고쳤다.',
     ]);
   });
 
+  it('joins a paragraph its writer broke at a clause or before a link, and leaves a list of short lines', async () => {
+    expect(
+      await lines(
+        [
+          "A lamp's status field is a",
+          '[LampStatus](/docs/lamp/#status)',
+          'object, which has a `phase`. It is a simple summary',
+          'of where the lamp is.',
+          '',
+          '- Paper lamps, which are seen to every evening by',
+          '  {{< note_tip',
+          '  text="the keeper" term_id="keeper" >}}',
+          '',
+          '* [lamps of',
+          'glass](/docs/lamp/glass/)',
+          'that are cleaned on the first day of the week',
+          '',
+          'What is needed:',
+          'oil',
+          'a wick',
+          '',
+          '준비물',
+          'usb 케이블',
+          'hdmi 케이블',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      "A lamp's status field is a LampStatus object, which has a phase. It is a simple summary of where the lamp is.",
+      '- Paper lamps, which are seen to every evening by the keeper',
+      '- lamps of glass that are cleaned on the first day of the week',
+      'What is needed:',
+      'oil',
+      'a wick',
+      '준비물',
+      'usb 케이블',
+      'hdmi 케이블',
+    ]);
+  });
+
   it('leaves a program as it is typed', async () => {
-    expect(await lines('```sh\ngrep ==x== **/*.md  # [[a|b]]\n```')).toEqual(['grep ==x== **/*.md # [[a|b]]']);
+    expect(await lines('```sh\ngrep ==x== **/*.md  # [[a|b]]\n```')).toEqual([
+      '```sh\ngrep ==x== **/*.md  # [[a|b]]\n```',
+    ]);
+    const lamp = '```yaml\nlamp:\n  port: 80\n```';
+    // Right under the words of an item, as its first words, and in a quote.
+    expect(await lines('- 이렇게 쓴다:\n  ```yaml\n  lamp:\n    port: 80\n  ```\n- **끝**')).toEqual([
+      '- 이렇게 쓴다:',
+      lamp,
+      '- 끝',
+    ]);
+    expect(await lines('1. 쓴다\n2. ```yaml\n   lamp:\n     port: 80\n   ```\n3. **끝**')).toEqual([
+      '1. 쓴다',
+      lamp,
+      '3. 끝',
+    ]);
+    expect(await lines('> 예:\n> ```yaml\n> lamp:\n>   port: 80\n> ```')).toEqual(['예:', lamp]);
   });
 
   it('keeps no anchor of a heading as part of its name', async () => {

@@ -3,17 +3,19 @@
  * by an initial), votes and likes that answer at once and settle with the server, a link put on the clipboard, and the
  * text of what an agent or a person wrote, its citations as links to the passages a reader may open.
  */
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type CommentRef, post } from '../api';
 import { useSession } from '../app';
 import { boldClosed } from '../as-meant';
 import { copyText } from '../clipboard';
+import { aside, codeOf } from '../code';
 import { useT } from '../i18n';
 import { AgentFace } from '../office/bits';
 import { lookFor } from '../office/cast';
 import { BASE } from '../space';
 import { keepTogether } from '../typeset';
+import { CodeBlock } from './CodeBlock';
 import { Check, Heart, Share, Vote } from './icons';
 import { PixelMotion, type PixelName } from './KiwiMotion';
 import { TableWrap } from './ui';
@@ -28,14 +30,12 @@ export function AgentAvatar({ id, size = 28, away = false }: { id: string; size?
   );
 }
 
-/** A person: the first letter of their name on a ground of its own. Guests are not told who wrote. */
+/** A person: the first letter of their name. Guests are not told who wrote. */
 export function PersonAvatar({ name, size = 28 }: { name: string | null; size?: number }) {
   const letter = (name ?? '').trim().slice(0, 1).toUpperCase() || '·';
-  let h = 0;
-  for (const ch of name ?? '') h = (h * 31 + ch.charCodeAt(0)) % 8;
   return (
     <span
-      className={`avatar person tint-${h}`}
+      className="avatar person"
       style={{ width: `${size / 16}rem`, height: `${size / 16}rem`, fontSize: `${(size * 0.45) / 16}rem` }}
       aria-hidden
     >
@@ -324,7 +324,7 @@ function inline(
   key: string,
 ): ReactNode[] {
   const out: ReactNode[] = [];
-  const pattern = /(\[@[a-z0-9_]+\])|(\[\[[^\]]+\]\])|(\*\*[^*]+\*\*)|(`[^`]+`)|(https?:\/\/[^\s)]+)/g;
+  const pattern = /(\[@[a-z0-9_]+\])|(\[\[[^\]]+\]\])|(\*\*[^*]+\*\*)|(``[^\n]+?``|`[^`]+`)|(https?:\/\/[^\s)]+)/g;
   let at = 0;
   let i = 0;
   // Where the last number ended: two with nothing between them read as a list, ¹,² rather than ¹².
@@ -358,7 +358,7 @@ function inline(
         </Link>,
       );
     } else if (m[3]) out.push(<b key={k}>{inline(m[3].slice(2, -2), refs, number, `${k}b`)}</b>);
-    else if (m[4]) out.push(<code key={k}>{m[4].slice(1, -1)}</code>);
+    else if (m[4]) out.push(<code key={k}>{codeOf(m[4]).code}</code>);
     else if (m[5])
       out.push(
         <a key={k} href={m[5]} rel="noopener noreferrer nofollow" target="_blank">
@@ -371,17 +371,22 @@ function inline(
   return out;
 }
 
-/** A person's line: their words as written, an address in it a link that opens elsewhere. */
+/** A person's line: their words as written, an address in it a link that opens elsewhere, what is between backticks as code. */
 function addresses(line: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   let i = 0;
-  for (const m of line.matchAll(/https?:\/\/[^\s)]+/g)) {
+  for (const m of line.matchAll(/(``[^\n]+?``|`[^`\n]+`)|https?:\/\/[^\s)]+/g)) {
     if (m.index! > at) out.push(keepTogether(line.slice(at, m.index), `${key}t${at}`));
+    const k = `${key}-${i++}`;
     out.push(
-      <a key={`${key}-${i++}`} href={m[0]} rel="noopener noreferrer nofollow ugc" target="_blank">
-        {m[0]}
-      </a>,
+      m[1] ? (
+        <code key={k}>{codeOf(m[1]).code}</code>
+      ) : (
+        <a key={k} href={m[0]} rel="noopener noreferrer nofollow ugc" target="_blank">
+          {m[0]}
+        </a>
+      ),
     );
     at = m.index! + m[0].length;
   }
@@ -402,7 +407,7 @@ const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 /**
  * What an agent or a person wrote, as a comment shows it: paragraphs, lists, quotes, tables and headings of a few
  * levels, a line of general knowledge marked as such, a picture of a source as a link to it. People's words are shown
- * as written: nothing in them is read as markup but line breaks, emphasis and addresses.
+ * as written: nothing in them is read as markup but line breaks, addresses and code.
  */
 export function SocialText({
   text,
@@ -413,26 +418,43 @@ export function SocialText({
   refs?: Record<string, CommentRef>;
   person?: boolean;
 }) {
-  const t = useT();
   const order = citedOrder(text, refs);
   const number = (id: string) => order.indexOf(id) + 1;
-  if (person)
+  // Code is set aside while the lines are read: nothing in it is a list, a table or a link.
+  const code = aside(text);
+  const block = (line: string, key: string | number) => (
+    <CodeBlock key={key}>
+      <code>{code.block(line)!.code}</code>
+    </CodeBlock>
+  );
+  if (person) {
+    const paragraphs = code.text
+      .split('\n')
+      .map((line) => (code.block(line) ? `\n${line}\n` : line))
+      .join('\n')
+      .split(/\n{2,}/);
     return (
       <div className="social-text person">
-        {text.split(/\n{2,}/).map((p, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one fixed text
-          <p key={i}>
-            {p.split('\n').map((line, j) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed paragraph
-              <span key={j}>
-                {j > 0 && <br />}
-                {addresses(line, `${i}-${j}`)}
-              </span>
-            ))}
-          </p>
-        ))}
+        {paragraphs.map((p, i) =>
+          code.block(p) ? (
+            block(p, i)
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one fixed text
+            <p key={i}>
+              {p.split('\n').map((line, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: lines of one fixed paragraph
+                <span key={j}>
+                  {j > 0 && <br />}
+                  {addresses(code.back(line), `${i}-${j}`)}
+                </span>
+              ))}
+            </p>
+          ),
+        )}
       </div>
     );
+  }
+  const words = (line: string, key: string) => inline(code.back(line), refs, number, key);
   const blocks: ReactNode[] = [];
   let list: { ordered: boolean; start: number; items: ReactNode[] } | null = null;
   const flush = () => {
@@ -449,7 +471,7 @@ export function SocialText({
     );
     list = null;
   };
-  const raws = text.split('\n');
+  const raws = code.text.split('\n');
   const lines = raws.map((raw) => boldClosed(withEmbeds(raw, refs)));
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n]!;
@@ -471,11 +493,15 @@ export function SocialText({
         flush();
         list = { ordered, start: ordered ? Number(item[2]) : 1, items: [] };
       }
-      list.items.push(<li key={key}>{lineWith(item[3]!, key)}</li>);
+      list.items.push(<li key={key}>{words(item[3]!, key)}</li>);
       continue;
     }
     flush();
     if (!line.trim()) continue;
+    if (code.block(line)) {
+      blocks.push(block(line, key));
+      continue;
+    }
     // A table: a row of headings, the rule under it, and its rows, all written with bars.
     if (TABLE_ROW.test(line) && TABLE_RULE.test(lines[n + 1] ?? '')) {
       const head = cellsOf(line);
@@ -490,7 +516,7 @@ export function SocialText({
                 {head.map((cell, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the cells of one fixed row
                   <th key={i} scope="col">
-                    {inline(cell, refs, number, `${key}h${i}`)}
+                    {words(cell, `${key}h${i}`)}
                   </th>
                 ))}
               </tr>
@@ -501,7 +527,7 @@ export function SocialText({
                 <tr key={r}>
                   {head.map((_, i) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: the cells of one fixed row
-                    <td key={i}>{inline(row[i] ?? '', refs, number, `${key}r${r}c${i}`)}</td>
+                    <td key={i}>{words(row[i] ?? '', `${key}r${r}c${i}`)}</td>
                   ))}
                 </tr>
               ))}
@@ -514,33 +540,16 @@ export function SocialText({
     }
     const heading = /^(#{2,4})\s+(.*)$/.exec(line);
     if (heading) {
-      blocks.push(<h4 key={key}>{inline(heading[2]!, refs, number, key)}</h4>);
+      blocks.push(<h4 key={key}>{words(heading[2]!, key)}</h4>);
       continue;
     }
     if (/^>\s?/.test(line)) {
-      blocks.push(<blockquote key={key}>{inline(line.replace(/^>\s?/, ''), refs, number, key)}</blockquote>);
+      blocks.push(<blockquote key={key}>{words(line.replace(/^>\s?/, ''), key)}</blockquote>);
       continue;
     }
-    blocks.push(<p key={key}>{lineWith(line, key)}</p>);
+    blocks.push(<p key={key}>{words(line, key)}</p>);
   }
   flush();
-  // A sentence of general knowledge starts with its mark, wherever in the paragraph the sentence stands.
-  function lineWith(line: string, key: string): ReactNode {
-    const parts = line.split(/\s*\[(?:일반|general)\]\s*/i);
-    if (parts.length === 1) return inline(line, refs, number, key);
-    return parts.map((part, i) => (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one fixed line
-      <Fragment key={i}>
-        {i > 0 && (
-          <>
-            {i > 1 || parts[0] ? ' ' : null}
-            <span className="general-mark">{t('comments.general')}</span>{' '}
-          </>
-        )}
-        {inline(part, refs, number, `${key}g${i}`)}
-      </Fragment>
-    ));
-  }
   return <div className="social-text">{blocks}</div>;
 }
 

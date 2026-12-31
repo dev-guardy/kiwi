@@ -90,6 +90,7 @@ import { Rail } from './Rail';
 import { GroupChips, GroupsDialog, SecureFolderDialog, type Securing, SecurityDialog } from './Security';
 import { SendDialog, type Showing, ShownDialog } from './Shown';
 import { Side } from './Side';
+import { SpacesPlace } from './SpacesPlace';
 import { TrashView } from './TrashView';
 import { Tray } from './Tray';
 
@@ -152,7 +153,7 @@ export function DrivePage() {
   // With one collection there is nothing to choose: the drive opens in it.
   const only = cols.length === 1 ? cols[0]!.id : '';
   const want = useMemo(
-    () => (only && !asked.collection && !asked.q ? { ...asked, collection: only } : asked),
+    () => (only && !asked.collection && !asked.q && asked.place !== 'spaces' ? { ...asked, collection: only } : asked),
     [asked, only],
   );
   const read = documentsRead(want);
@@ -202,8 +203,8 @@ export function DrivePage() {
               ? t('drive.filed')
               : t('drive.title');
   useEffect(() => {
-    document.title = `${placeName} · ${t('drive.title')} · KiWi`;
-  }, [t, placeName]);
+    document.title = `${want.place === 'spaces' ? t('spaces.title') : placeName} · ${t('drive.title')} · KiWi`;
+  }, [t, placeName, want.place]);
 
   // ── finding in the collection: typing reaches the address after a pause ──
   const [typed, setTyped] = useState(want.q);
@@ -619,6 +620,8 @@ export function DrivePage() {
   // ── the columns ──
   const sideInColumns = useMedia(SIDE_IN_COLUMNS);
   const railInColumns = useMedia(RAIL_IN_COLUMNS);
+  // The list of the collections and the trash have nothing to tell beside them.
+  const alone = (!col && !searching && !want.group) || want.place === 'trash';
   const [sideOpen, setSideOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const one = chosen.length === 1 ? chosen[0]! : null;
@@ -665,7 +668,7 @@ export function DrivePage() {
             ? inInbox
               ? col.waiting
               : col.sources
-            : cols.reduce((s, c) => s + c.sources + c.waiting, 0);
+            : cols.reduce((s, c) => s + (inInbox ? 0 : c.sources) + c.waiting, 0);
   // Files handed in here and not sources yet are listed with the place, so they count with it.
   const handedIn = want.place === 'trash' || group || searching ? 0 : (list.data?.uploads?.length ?? 0);
   const pages = list.data ? Math.ceil(list.data.total / list.data.size) : 0;
@@ -787,9 +790,42 @@ export function DrivePage() {
       <KiwiMark size={22} />
     ) : null;
 
+  const groupsDialog = dialog?.kind === 'groups' && tree.data && (
+    <GroupsDialog tree={tree.data} onClose={() => setDialog(null)} onTreeChanged={() => tree.reload()} />
+  );
+  const railSheet = !railInColumns && (
+    <Sheet
+      open={railOpen}
+      onClose={() => setRailOpen(false)}
+      side="left"
+      modal
+      label={t('drive.tree')}
+      className="drive-sheet"
+    >
+      {rail}
+    </Sheet>
+  );
+
+  // Not the wiki's sources: nothing of theirs is picked, dropped or filed there.
+  if (want.place === 'spaces')
+    return (
+      <div className="page wide drive-page">
+        <div className="drive is-alone">
+          {railInColumns && (
+            <aside className="drive-rail" aria-label={t('drive.tree')}>
+              {rail}
+            </aside>
+          )}
+          <SpacesPlace want={want} go={go} openRail={railInColumns ? undefined : () => setRailOpen(true)} />
+        </div>
+        {railSheet}
+        {groupsDialog}
+      </div>
+    );
+
   return (
     <div className="page wide drive-page">
-      <div className="drive" data-dragging={dragging ? '' : undefined}>
+      <div className={`drive${alone ? ' is-alone' : ''}`} data-dragging={dragging ? '' : undefined}>
         {railInColumns && (
           <aside className="drive-rail" aria-label={t('drive.tree')}>
             {rail}
@@ -867,12 +903,12 @@ export function DrivePage() {
               </span>
               {folder?.area === 'inbox' && <GroupChips tree={tree.data} ids={folder.security} />}
               {folder && folder.area === 'tree' && (
-                <Badge
-                  tone={folder.made_by === 'agent' ? 'accent' : ''}
+                <span
+                  className="drive-by"
                   title={t(folder.made_by === 'agent' ? 'drive.by.agent.hint' : 'drive.by.person.hint')}
                 >
                   {t(folder.made_by === 'agent' ? 'drive.by.agent' : 'drive.by.person')}
-                </Badge>
+                </span>
               )}
               {group && !group.mine && <Badge tone="warn">{t('drive.groups.notMineShort')}</Badge>}
               {primary}
@@ -1012,7 +1048,7 @@ export function DrivePage() {
                   </Sliding>
                 )}
                 <span className="drive-bar-gap" />
-                {!sideInColumns && (
+                {!sideInColumns && !alone && (
                   <button
                     type="button"
                     className="btn small"
@@ -1071,21 +1107,10 @@ export function DrivePage() {
             <Pager page={want.page} pages={pages} onPage={(n) => go({ page: n })} label={t('docs.pager')} />
           )}
         </section>
-        {sideInColumns && <aside className="drive-side">{side}</aside>}
+        {sideInColumns && !alone && <aside className="drive-side">{side}</aside>}
       </div>
 
-      {!railInColumns && (
-        <Sheet
-          open={railOpen}
-          onClose={() => setRailOpen(false)}
-          side="left"
-          modal
-          label={t('drive.tree')}
-          className="drive-sheet"
-        >
-          {rail}
-        </Sheet>
-      )}
+      {railSheet}
       {!sideInColumns && (
         <Sheet
           open={sideOpen}
@@ -1244,9 +1269,7 @@ export function DrivePage() {
           }}
         />
       )}
-      {dialog?.kind === 'groups' && tree.data && (
-        <GroupsDialog tree={tree.data} onClose={() => setDialog(null)} onTreeChanged={() => tree.reload()} />
-      )}
+      {groupsDialog}
       {dialog?.kind === 'purge' && (
         <PurgeDialog
           ids={dialog.ids}

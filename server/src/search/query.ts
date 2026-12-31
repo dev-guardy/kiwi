@@ -183,6 +183,14 @@ const MAX_PASSAGES = 12;
 const DEEPEN_RESULTS = 5;
 const DEEPEN_POOL = 40;
 const DEEPEN_JUDGED = 40;
+/**
+ * The same for a person's question, lighter: a results page quotes under each result the place that answers, and the
+ * first round has the cross-encoder read two passages of each.
+ */
+const LOOKED_INTO = 3;
+const LOOKED_JUDGED = 20;
+/** How far down the list the source a page is about may stand and still be quoted under it (search/grouping.ts). */
+const LOOKED_SOURCES = 15;
 /** Results whose passages are all judged, so that none is given in an order nobody judged: as many as an assistant may ask for. */
 const DEEPEN_GIVEN = 10;
 /**
@@ -335,7 +343,8 @@ export async function search(req: SearchRequest): Promise<SearchResponse> {
   // On a page a person reads, a source takes one place and its other results stand under it (search/grouping.ts).
   const fold = req.group === true && !shape.deep && (vertical === 'all' || vertical === 'wiki');
   // What the reranker judged to answer hardly at all, beside what it judged to answer, is marked: a page folds it away.
-  const listed = markWeak(fold ? foldBySource(ranked.hits, ranked.searched_for ?? q) : ranked.hits);
+  const looked = ranked.searched_for ?? q;
+  const listed = markWeak(fold ? foldBySource(ranked.hits, looked, isQuestion(looked)) : ranked.hits);
   if (fold) ranked = { ...ranked, total: listed.length };
   const shown = listed.slice((page - 1) * size, page * size);
   const facts = await resultFacts(req.viewer, shown);
@@ -413,6 +422,9 @@ export const passageForJudge = (
  * again, within these results only, and the cross-encoder reads the passages one by one. Each
  * result's passages then come best first, with what it made of each (`relevance`).
  *
+ * A person's question is read further for as well, `brief`ly: what is quoted under a result is the place in it that
+ * answers.
+ *
  * One more round trip to the index and one more to the cross-encoder, under the same deadline: when
  * either fails, the results stand as they were. `rest` are the results after those read into. False
  * when the cross-encoder was asked and did not answer.
@@ -488,6 +500,8 @@ async function deepen(
   worded: unknown[],
   byMeaning: unknown[],
   titleOf: (c: Candidate) => string,
+  /** For somebody at a results page: fewer passages, and no waiting longer than the page does. */
+  brief = false,
 ): Promise<boolean> {
   if (lead.length === 0) return true;
   const byParent = new Map(lead.map((c) => [c.id, c]));
@@ -513,16 +527,24 @@ async function deepen(
     });
   }
   if (!rerankEnabled()) return true;
-  const everyPart = await otherParts([...lead, ...rest], q);
+  const everyPart = brief ? [] : await otherParts([...lead, ...rest], q);
   // The cross-encoder reads the passages that stand highest in this round, whichever of these results they are
   // of: one source that holds every part of an answer is read as far into as five that each hold a little.
   // The results after them are not read further into, but the passages they came with are judged as well: a
   // passage nobody judged would be given after every passage somebody did, however good it is.
+  // Read briefly, those each result came with are among them, or one nobody judged would give way to one somebody did.
+  const cameWith = new Set(
+    brief
+      ? lead.flatMap((c) => [...c.passages.values()].sort((x, y) => x.rank - y.rank).slice(0, RERANK_PASSAGES))
+      : [],
+  );
   const unread = [
     ...lead
-      .flatMap((c) => [...c.passages].map(([id, p]) => ({ p, c, stands: within.get(id) ?? 0 })))
+      .flatMap((c) =>
+        [...c.passages].map(([id, p]) => ({ p, c, stands: (within.get(id) ?? 0) + (cameWith.has(p) ? 1 : 0) })),
+      )
       .sort((x, y) => y.stands - x.stands || x.p.rank - y.p.rank)
-      .slice(0, DEEPEN_JUDGED),
+      .slice(0, brief ? LOOKED_JUDGED : DEEPEN_JUDGED),
     ...rest.flatMap((c) =>
       [...c.passages.values()]
         .sort((x, y) => x.rank - y.rank)
@@ -558,7 +580,7 @@ async function deepen(
   const judged = await judge(
     judgedBy,
     unread.map((u) => u.text),
-    true,
+    !brief,
   );
   if (judged) for (const [i, u] of unread.entries()) u.p.relevance = Number(judged[i]!.toFixed(4));
   return judged !== undefined;
@@ -1415,8 +1437,8 @@ async function retrieveRanked(
   }
   laps.lap('rerank');
 
+  const title = (c: Candidate) => (c.type === 'article' ? aById.get(c.id)!.title : dById.get(c.id)!.title);
   if (shape.deep) {
-    const title = (c: Candidate) => (c.type === 'article' ? aById.get(c.id)!.title : dById.get(c.id)!.title);
     if (
       !(await deepen(
         list.slice(0, DEEPEN_RESULTS),
@@ -1430,6 +1452,14 @@ async function retrieveRanked(
       ))
     )
       unjudged = true;
+  } else if (asking && reranked) {
+    const first = list.slice(0, LOOKED_INTO);
+    // A page's source is quoted under the page, from its own passages.
+    const about = new Set(first.map((c) => (c.type === 'article' ? aById.get(c.id)!.document_id : undefined)));
+    const theirs = list.slice(LOOKED_INTO, LOOKED_SOURCES).filter((c) => c.type === 'document' && about.has(c.id));
+    const into = [...first, ...theirs];
+    await deepen(into, [], text, judgedBy, vector, wordedPassages, passageFilters, title, true);
+    laps.lap('look');
   }
 
   // Of the editions of one rule that are sources of their own, the newest first: the sources, and the pages of each.

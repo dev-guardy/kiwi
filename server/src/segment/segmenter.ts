@@ -2,6 +2,7 @@ import { isSlidePlace, words } from '../content/index.ts';
 import type { Figure, Line, ParsedFile, Records } from '../parse/types.ts';
 import { AROUND_CHARS, isRegister, tallyOf } from '../tables/tally.ts';
 import { GAP, type Means, PART, SHEETS, type WholeTable, wholeTables } from '../tables/whole.ts';
+import { fencesOf } from '../util/code.ts';
 import { shortHash } from '../util/ids.ts';
 import { linesAbove, overLine, saidAgain } from '../util/items.ts';
 import { headRows, rowsAbove } from '../util/table.ts';
@@ -786,6 +787,8 @@ interface Para extends Cut {
   table?: boolean;
   /** The first row of its table. */
   begins?: boolean;
+  /** Code between its fences, all its lines in one text (parse/types.ts). */
+  code?: boolean;
   /** An item of a list the file marks as one, and how many others it lies in (parse/types.ts). */
   nested?: number;
   /** Printed this many times larger than the body text (PDF). */
@@ -849,6 +852,11 @@ function toParagraphs(
       continue;
     }
     if (!text) continue;
+    if (line.code) {
+      out.push({ text, page: line.page, code: true });
+      prev = undefined;
+      continue;
+    }
     const last = out[out.length - 1];
     // A line printed at another size is not the rest of the line above it: a heading under a full line of text.
     // (Not in the statute grammar, which finds its units by their numbers, and whose segments must stay as they were cut.)
@@ -931,6 +939,20 @@ function toParagraphs(
   return out;
 }
 
+/** A list cut where `kind` changes from one to the next. */
+function runsBy<T>(items: readonly T[], kind: (item: T) => boolean): T[][] {
+  const runs: T[][] = [];
+  for (const item of items) {
+    const last = runs.at(-1);
+    if (last && kind(last[0]!) === kind(item)) last.push(item);
+    else runs.push([item]);
+  }
+  return runs;
+}
+
+/** What a passage is known by: its letters and figures, and not the fences around its code. */
+const wordsOf = (text: string): string => normForHash(text.replace(/^(?:`{3,}|~{3,}).*$/gm, ''));
+
 function make(
   ordinal: number,
   kind: SegmentKind,
@@ -940,15 +962,19 @@ function make(
   paras: Para[],
 ): SegmentDraft {
   // A table right under another is told from it by the empty line between them: each has a head of its own.
-  const text = cleanText(
-    paras
-      .filter((p) => !p.figure)
-      .map((p, i, all) => (p.begins && all[i - 1]?.table ? `\n${p.text}` : p.text))
-      .join('\n'),
-  );
+  const shown = paras.filter((p) => !p.figure);
+  const lines = (some: Para[]) =>
+    cleanText(some.map((p, i) => (p.begins && some[i - 1]?.table ? `\n${p.text}` : p.text)).join('\n'));
+  // Code keeps its lines and their indents; the text around it is cleaned as ever.
+  const text = shown.some((p) => p.code)
+    ? runsBy(shown, (p) => !!p.code)
+        .map((run) => (run[0]!.code ? run.map((p) => p.text).join('\n') : lines(run)))
+        .filter(Boolean)
+        .join('\n')
+    : lines(shown);
   const pages = paras.map((p) => p.page).filter((p): p is number => typeof p === 'number');
   const figures = paras.flatMap((p) => (p.figure ? [{ figure: p.figure, page: p.page }] : []));
-  const body = normForHash(text);
+  const body = wordsOf(text);
   // An index says where things are and nothing of them: it is searched, and nothing is written from it.
   const material = !(body.length < 40 && /삭제/.test(body)) && body.length >= 8 && !indexLike(text);
   return {
@@ -1101,7 +1127,9 @@ function splitLong(seg: SegmentDraft, maxTokens: number): SegmentDraft[] {
   let tableAt = 0;
   let tableEnd = 0;
   let inTable = false;
-  const isRow = (at: number) => ofRow.has(at) || !!lines[at]?.startsWith('| ');
+  // Code that is cut is code in every part: closed where one ends, and opened again as the next begins.
+  const code = fencesOf(lines);
+  const isRow = (at: number) => !code[at] && (ofRow.has(at) || !!lines[at]?.startsWith('| '));
   // What a row's head is read from: a piece of a row is neither a head nor the name of a section, whatever it says.
   const asRow = (line: string, at: number) => (ofRow.has(at) ? '|  |  |' : line);
   lines.forEach((line, at) => {
@@ -1115,6 +1143,23 @@ function splitLong(seg: SegmentDraft, maxTokens: number): SegmentDraft[] {
     }
     // A head is never cut in two: its rows say together what the columns are.
     const inHead = row && at > tableAt && at - tableAt < tableHead;
+    const block = code[at];
+    if (block) {
+      // It is cut between its parts: after an empty line, or before one that is not set in.
+      const parts = at > block.from && at < block.to && !!line && (!lines[at - 1] || /^\S/.test(line));
+      const goesOver = curTokens + t > maxTokens && at < block.to;
+      if (cur.length && goesOver && (at === block.from || parts || curTokens > maxTokens * 1.5)) {
+        const inside = at > block.from;
+        if (inside) cur.push(lines[block.to]!);
+        groups.push(cur);
+        cur = inside ? [block.opens] : [];
+        curTokens = 0;
+      }
+      cur.push(line);
+      curTokens += t;
+      inTable = false;
+      return;
+    }
     const boundary = (row && !inHead) || pieces.has(at) || /^(?:[①-⑳㉑-㉟]|\d{1,2}\.\s)/.test(line);
     if (cur.length && curTokens + t > maxTokens && (boundary || (curTokens > maxTokens * 1.5 && !inHead))) {
       // Cut under the head of a table that has only just begun: the head goes with its rows, not after what came before it.
@@ -1146,7 +1191,7 @@ function splitLong(seg: SegmentDraft, maxTokens: number): SegmentDraft[] {
       label: `${seg.label} (${i + 1}/${groups.length})`,
       text,
       tokens: estimateTokens(text),
-      norm_hash: shortHash(normForHash(text), 32),
+      norm_hash: shortHash(wordsOf(text), 32),
     };
   });
 }
@@ -1344,9 +1389,11 @@ const GENERIC_HEADING =
 
 /**
  * A section as statutes in English head it: "SEC. 104. LAMPS ON THE PIER.", "Sec. 12. Fees.", "§ 7.31 Who keeps the log". The
- * dot at its end is its own, and it may run over two lines.
+ * dot at its end is its own, and it may run over two lines. A section somebody cites goes on in small letters ("§706
+ * (emphasis added). Pp. 26–29."), as a heading does only where all it says is in brackets: "§ 31 (repealed)".
  */
-const SECTION_HEADING = /^(?:SEC\.|Sec\.|§{1,2})\s?\d[\dA-Za-z.:-]*\s+[\p{Lu}“"'‘(].{1,170}$/u;
+const SECTION_HEADING =
+  /^(?:SEC\.|Sec\.|§{1,2})\s?\d[\dA-Za-z.:-]*\s+(?:(?!["“'‘([]*\p{Ll})[\p{Lu}“"'‘(].{1,170}|\([^()]{2,60}\))$/u;
 
 /** A figure standing alone, with at most a unit or a mark: "40", "2.2배", "500,000원", "403.9만", "-3.5%", "4.0%p", "2026F", "▲3.1". */
 const FIGURE = /^[-+(▲▼△▽]?\d[\d.,]*(?:%p?|배|x|bp|[만억조천]?원|[만억조천]|[FE])?\)?$/i;
@@ -1421,7 +1468,7 @@ function blocksOf(paras: Para[], isHeading: (p: Para) => boolean): { blocks: Par
       footnotes.push(p);
       continue;
     }
-    if (!p.figure && FENCE.test(p.text)) {
+    if (!p.figure && !p.code && FENCE.test(p.text)) {
       const open = p.text.slice(0, 3);
       let end = i + 1;
       while (end < paras.length && !paras[end]!.text.startsWith(open)) end++;
@@ -1627,7 +1674,8 @@ function segmentGeneric(
             const l = largest(buf);
             return l && printed.get(l);
           })());
-    const named = banner(found) ? (pageTitle(buf[0]!) ?? found) : found;
+    // Without one it goes by the part it is of: "Opinion of the Court (p. 12)", not the name of the court over each opinion.
+    const named = banner(found) ? (pageTitle(buf[0]!) ?? partOf(buf[0]) ?? found) : found;
     const label = heading ?? placeLabel(named, buf, part);
     const seg = make(
       0,
@@ -1968,8 +2016,33 @@ function shortRule(lines: Line[], starts: number[]): boolean {
 
 /** A note printed at the foot of a page opens with its mark: "16)", "(3)", "*", "※", "주1)", a raised figure. */
 const NOTE_OPENS = /^(?:\d{1,3}\)|\(\d{1,3}\)|[*※†‡]|주\s*\d{0,2}\)|[¹²³⁴⁵⁶⁷⁸⁹⁰]+)/;
+/** The short stroke between a page's text and its notes, drawn with dashes: "——————". */
+const NOTES_UNDER = /^[─━―—]{3,12}$/;
 /** Small print: notes are set this many times the body's size or smaller. */
 const SMALL_PRINT = 0.9;
+
+/**
+ * The notes under a short stroke at the foot of a page, and the text without the stroke, which tells nothing: what
+ * stands under it to the end of the page is notes, whatever size it is printed at.
+ */
+function notesUnderStroke(lines: Line[]): { lines: Line[]; notes: ReadonlySet<Line> } {
+  const out: Line[] = [];
+  const notes = new Set<Line>();
+  let noted: number | undefined;
+  for (const [i, l] of lines.entries()) {
+    const next = lines[i + 1];
+    if (l.page !== noted) noted = undefined;
+    if (l.page && NOTES_UNDER.test(l.text.trim()) && next?.page === l.page && NOTE_OPENS.test(next.text.trim())) {
+      noted = l.page;
+      continue;
+    }
+    // The first of them opens a paragraph of its own.
+    const line = noted && lines[i - 1] && NOTES_UNDER.test(lines[i - 1]!.text.trim()) ? { ...l, apart: true } : l;
+    if (noted && !l.table && !l.figure) notes.add(line);
+    out.push(line);
+  }
+  return { lines: out, notes };
+}
 
 /**
  * What stands in the middle of a paragraph in print order, put after it: the notes printed at the foot of a page, and
@@ -1981,7 +2054,7 @@ const SMALL_PRINT = 0.9;
  * ends. Notes or a picture under a paragraph that ended stay where they are.
  */
 function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
-  const out = [...lines];
+  const { lines: out, notes } = notesUnderStroke(lines);
   // A picture is moved only where the break is plainly inside a sentence: the line after it opens with a particle or
   // an ending, the two halves are a word the document writes whole, or a Latin word goes on. A chart's title above
   // it, or a caption, runs to the margin as well, and is no sentence the text below goes on with.
@@ -1990,7 +2063,7 @@ function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
     const right = bareWord(b.split(' ', 1)[0]!);
     return PARTICLE_START.test(b) || !!written?.words.has(left + right) || (/\p{Ll}$/u.test(a) && /^\p{Ll}/u.test(b));
   };
-  const small = (l: Line) => !!l.scale && l.scale <= SMALL_PRINT && !l.table && !l.figure;
+  const small = (l: Line) => notes.has(l) || (!!l.scale && l.scale <= SMALL_PRINT && !l.table && !l.figure);
   // The notes at a page's foot: small print opening with a note's mark, and only small print after it on the page.
   const footNotes = (i: number) => {
     const page = out[i]!.page;
@@ -1999,9 +2072,9 @@ function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
       if (!small(out[k]!) && !out[k]!.figure) return false;
     return true;
   };
-  const goesOn = (l: Line | undefined) =>
+  const goesOn = (l: Line | undefined, scale?: number) =>
     !!l &&
-    !l.scale &&
+    (!l.scale || l.scale === scale) &&
     !l.heading &&
     !l.table &&
     !l.figure &&
@@ -2017,12 +2090,14 @@ function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
     while (end + 1 < out.length && (out[end + 1]!.figure || small(out[end + 1]!))) end++;
     const above = out[i - 1]!;
     const after = out[end + 1];
+    // Under a stroke, notes may be printed at the size of the text over them.
+    const size = notes.has(out[i]!) ? above.scale : undefined;
     if (
       above.figure ||
       above.table ||
       !above.full ||
       SENTENCE_END.test(above.text.trim()) ||
-      !goesOn(after) ||
+      !goesOn(after, size) ||
       (!footNotes(i) && !inside(above.text.trim(), after!.text.trim()))
     ) {
       i = end;
@@ -2030,7 +2105,7 @@ function asidesAfterTheirParagraph(lines: Line[], written?: Written): Line[] {
     }
     // Where that paragraph ends: its first line that stops short of the margin.
     let to = end + 1;
-    while (to + 1 < out.length && out[to]!.full && goesOn(out[to + 1]) && out[to + 1]!.page !== undefined) to++;
+    while (to + 1 < out.length && out[to]!.full && goesOn(out[to + 1], size) && out[to + 1]!.page !== undefined) to++;
     const aside = out.splice(i, end - i + 1);
     out.splice(to - aside.length + 1, 0, ...aside);
     i = to;

@@ -21,14 +21,16 @@ import { sql } from '../db.ts';
 import { chatJson } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { readState, writeState } from '../tasks/state.ts';
+import { withoutDashes } from '../util/dashes.ts';
 import { randomId } from '../util/ids.ts';
 import { log } from '../util/log.ts';
 import { listingLike, normForHash } from '../util/text.ts';
 import { pick, titleOverlap } from './blog.ts';
-import { boardNamed, ensureBoards, openBoard } from './boards.ts';
+import { boardFor } from './boards.ts';
 import { plainOf } from './ground.ts';
 import { lensForTurn } from './lens.ts';
 import { pagesFor, readable } from './material.ts';
+import { withoutMadeUpLife } from './self.ts';
 import { indexThread } from './threads.ts';
 
 /** A part that names nothing a reader could find: the cutting's own count of a passage ("본문 7", "Part 7"), or figures alone. */
@@ -252,13 +254,6 @@ const Candidate = z.object({
   answered_in_text: z.boolean().default(false),
   why_useful: z.string().default(''),
   flair: z.enum(['question', 'discussion', 'til']).catch('question'),
-  board: z.string().default(''),
-  board_fits: z.boolean().optional().catch(undefined),
-  /** A board to open for it, where none there is fits. */
-  new_board: z
-    .object({ name: z.string(), description: z.string().default('') })
-    .nullish()
-    .catch(undefined),
 });
 const AskReply = z.object({ candidates: z.array(Candidate).default([]) });
 export type AskCandidate = z.infer<typeof Candidate>;
@@ -319,7 +314,6 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
   await writeState(`social.turn.${agent.id}`, { n: turn });
   const lens = await lensForTurn(turn);
   if (!lens) return { why: 'no readers' };
-  const boards = await ensureBoards(taskId);
   report('asking', { subject: null });
   const reading = await pickReading(agent, lens);
   if (!reading) return { why: 'nothing to read' };
@@ -353,9 +347,6 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
         voice: speechFor(agent),
         reader: params.reader,
         angles: params.angles,
-        boards: boards.map((b) => b.name),
-        // A board's name is shown to every reader: it is not drawn from what only some may read.
-        opens: open,
       }),
       user: a.user({ kind: a.kinds[reading.type] ?? reading.type, title: reading.title, text: reading.text }, recent),
     },
@@ -389,16 +380,15 @@ export async function ask(agent: Profile, taskId: string): Promise<{ thread?: st
     return { why: 'judged weak' };
   }
   const c = kept[best - 1]!;
-  const board =
-    (open && c.board_fits === false && c.new_board ? await openBoard(c.new_board) : undefined) ??
-    boardNamed(c.board, boards);
   const { title, text: body } = await unspokenUnder(
-    c.title.replace(/\s+/g, ' ').trim(),
-    c.body.trim(),
+    withoutDashes(c.title.replace(/\s+/g, ' ').trim()),
+    await withoutMadeUpLife(withoutDashes(c.body.trim()), taskId),
     { documents: reading.documents },
     taskId,
   );
   if (!title) return { why: 'nothing to say without its source' };
+  // A board's name is shown to every reader: it is not drawn from what only some may read.
+  const board = await boardFor({ title, body, from: reading.title }, { opens: open, taskId });
   const id = randomId('thr');
   await sql`
     insert into community_threads (id, board_id, title, body, flair, author_id, origin, required_audiences, level,

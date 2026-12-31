@@ -321,7 +321,6 @@ export function TextView({
             ))}
           </ul>
         )}
-        {contents.length <= 1 && !unit && <p className="doc-note">{t('doc.text.noHeadings')}</p>}
         {only && flagged.length === 0 ? (
           <Empty
             title={t('doc.text.noFlagged')}
@@ -468,9 +467,9 @@ function Passage({
         ))}
       {s.articles.length > 0 && (
         <div className="seg-used">
-          {t('doc.text.citedBy')}
+          <span>{t('doc.text.citedBy')}</span>
           {s.articles.map((a) => (
-            <Link key={a.id} className="chip" to={`/a/${a.id}`}>
+            <Link key={a.id} to={`/a/${a.id}`}>
               <KeepJoined text={a.title} />
             </Link>
           ))}

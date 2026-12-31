@@ -602,18 +602,29 @@ export async function chatStream(
   }
 }
 
-/** Pull the first JSON value out of a model reply that may wrap it in prose or fences. */
+/**
+ * The JSON value of a model's reply, which may stand in prose or between fences. A fence is the reply's own only where
+ * it opens before the JSON does: one further on is code that the text in the JSON shows, and taken for the reply's it
+ * left nothing of an article about a shell command.
+ */
 export function extractJson(text: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
-  const body = (fenced?.[1] ?? text).trim();
+  const body = text.trim();
   try {
     return JSON.parse(body);
   } catch {
     const start = body.search(/[[{]/);
     if (start === -1) throw new Error('no JSON found in model reply');
-    const open = body[start]!;
-    const close = open === '{' ? '}' : ']';
-    const end = body.lastIndexOf(close);
+    const fence = body.indexOf('```');
+    const last = body.lastIndexOf('```');
+    if (fence !== -1 && fence < start) {
+      const inside = body.slice(fence, last > fence ? last : undefined).replace(/^```[a-z]*\s*/i, '');
+      try {
+        return JSON.parse(inside);
+      } catch {
+        // Something else stands between the fences too: looked for by its brackets below.
+      }
+    }
+    const end = body.lastIndexOf(body[start] === '{' ? '}' : ']');
     if (end <= start) throw new Error('unterminated JSON in model reply');
     return JSON.parse(body.slice(start, end + 1));
   }

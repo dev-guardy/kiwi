@@ -108,6 +108,33 @@ describe('a book in two columns', () => {
     );
     expect(flat(lines)).not.toMatch(/Cite as|Opinion of the Harbour|MARLOW/);
   });
+
+  it('names the part by the line over facing pages, not by the case on one side and how it is cited on the other', async () => {
+    const paper = (name: string, from: number, count: number): Run[][] =>
+      Array.from({ length: count }, (_, i) => [
+        // Each paper counts its pages from 1 again.
+        {
+          x: LEFT,
+          y: 800,
+          text: (i + 1) % 2 ? `Cite as: 12 H.R. ____ (2020)      ${i + 1}` : `${i + 1}      MARLOW v. LAMPS`,
+        },
+        { x: LEFT + 120, y: 772, text: name },
+        ...page(from + i),
+      ]);
+    const { pageParts } = await parseFile(
+      makeTextPdf([
+        ...paper('Opinion of the Harbour Board', 1, 12),
+        ...paper('BUOY, J., concurring', 13, 5),
+        ...paper('MARLOW, J., dissenting', 18, 9),
+      ]),
+      'pdf',
+    );
+    expect([...new Set(pageParts)]).toEqual([
+      'Opinion of the Harbour Board',
+      'BUOY, J., concurring',
+      'MARLOW, J., dissenting',
+    ]);
+  });
 });
 
 describe('where the lines of a column end (margins.ts)', () => {

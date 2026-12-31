@@ -23,6 +23,10 @@ import {
 /** A pause in typing this long, in milliseconds, and the names that fit are asked for. */
 const ASK_AFTER = 150;
 
+/** What stands under a name: how many a group is, or a person's login where it is not the name already. */
+const under = (of: Person, t: ReturnType<typeof useT>): string | false =>
+  of.type === 'group' ? t.n('space.members.group', of.people ?? 0) : of.login !== of.name && (of.login ?? '');
+
 export function MembersSheet({
   view,
   me,
@@ -86,8 +90,7 @@ export function MembersSheet({
             <span className="member-name">
               <b>{m.name}</b>
               <span className="meta">
-                {m.type === 'group' ? t.n('space.members.group', m.people ?? 0) : m.login}
-                {m.principal === me && ` · ${t('space.members.you')}`}
+                {[under(m, t), m.principal === me && t('space.members.you')].filter(Boolean).join(' · ')}
               </span>
             </span>
             {owner ? (
@@ -227,9 +230,7 @@ function AskIn({
                 <Face of={p} />
                 <span className="member-name">
                   <b>{p.name}</b>
-                  <span className="meta">
-                    {p.type === 'group' ? t.n('space.members.group', p.people ?? 0) : p.login}
-                  </span>
+                  <span className="meta">{under(p, t)}</span>
                 </span>
               </button>
             </li>

@@ -9,6 +9,8 @@
  * lines, and a table cut into keeps its head row, without which its figures say nothing. Pure.
  */
 
+import { fencesAround } from '../util/code.ts';
+
 /** The engine's HTML encoder (highlight.encoder = html), undone. */
 const decode = (s: string) =>
   s.replace(
@@ -87,7 +89,13 @@ export function excerptAround(text: string, at: number | undefined, limit: numbe
     };
   }
   const parts: string[] = [];
-  if (first > 0) {
+  const around = fencesAround(
+    lines.map((l) => text.slice(l.start, l.end)),
+    first,
+    last + 1,
+  );
+  if (first > 0 && around.above !== undefined) parts.push(around.above, GAP);
+  else if (first > 0) {
     // Inside a table: the row the table opens with says what its columns are.
     let head = first;
     while (head > 0 && isRow(text.slice(lines[head - 1]!.start, lines[head - 1]!.end))) head--;
@@ -96,5 +104,6 @@ export function excerptAround(text: string, at: number | undefined, limit: numbe
   }
   parts.push(slice(first, last));
   if (last < lines.length - 1) parts.push(GAP);
+  if (around.below !== undefined) parts.push(around.below);
   return { text: parts.join('\n'), cut: true };
 }

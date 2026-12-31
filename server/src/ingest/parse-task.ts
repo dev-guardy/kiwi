@@ -105,6 +105,7 @@ export async function parseTask(payload: Record<string, unknown>, task: { id: st
       filename: v.filename,
       untitled: read.untitled,
       called: v.format === 'md' && !read.titleHint ? noteName(v.filename) : undefined,
+      texts: seg.segments.map((s) => s.text),
     });
     header.title = titled.title;
     const issued = profile?.dates.issued?.value;

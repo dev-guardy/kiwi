@@ -1,14 +1,6 @@
 /* The office's pieces that the first page shows too (HomeOffice.tsx): the room's frame, what is
    being done now, and what was just done. The office page's own layout is office.css. */
 
-/* The pixel kiwis stand on a tile of their own, so their dark outline reads on a dark page too. */
-:root {
-  --kiwi-tile: var(--bg-soft);
-}
-:root[data-theme="dark"] {
-  --kiwi-tile: color-mix(in srgb, var(--text) 18%, var(--bg-raised));
-}
-
 /* ───────── the room ───────── */
 .office-scroll {
   overflow: auto hidden;
@@ -44,7 +36,7 @@
 }
 
 /* ───────── a kiwi beside words ───────── */
-:is(.now-kiwi, .feed-kiwi, .agent-card-kiwi) {
+:is(.now-kiwi, .feed-kiwi, .agent-row-kiwi) {
   flex: none;
   display: grid;
   place-items: center;

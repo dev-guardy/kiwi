@@ -53,6 +53,10 @@ describe('which problems of a review are left unsettled', () => {
       item(LINES[3]!, { severity: 'minor', outcome: 'narrowed', resolved: true }),
     ];
     expect(unsettled(items).map((i) => i.claim)).toEqual([LINES[0], LINES[2]]);
+    // That a sentence could say more takes it out for nobody.
+    const more = { severity: 'minor', outcome: 'ask_person', issue: 'missing_condition' } as const;
+    expect(unsettled([item(LINES[0]!, more)])).toEqual([]);
+    expect(unsettled([item(LINES[0]!, { ...more, severity: 'major' })])).toHaveLength(1);
     // Counted by sentence, once however many rounds remarked on it; not one a major problem already takes out.
     expect(minorRemarks(items)).toBe(1);
     expect(minorRemarks([...items, item(LINES[1]!, { severity: 'major' })])).toBe(0);

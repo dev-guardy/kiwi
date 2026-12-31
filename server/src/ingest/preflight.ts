@@ -152,6 +152,7 @@ const VISION: Partial<Record<FileFormat, VisionNeed>> = {
   csv: 'none',
   tsv: 'none',
   txt: 'none',
+  settings: 'none',
   captions: 'none',
   audio: 'none',
   video: 'none',

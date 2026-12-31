@@ -328,7 +328,7 @@ describe.skipIf(!db)('a space', () => {
       (await ask('boss', 'GET', '/api/admin/spaces')).body.spaces.find((s: { id: string }) => s.id === id),
     ).toMatchObject({
       name: 'Private',
-      owners: ['ann Vale'],
+      owners: [{ name: 'ann Vale', login: 'ann' }],
       files: 1,
     });
   });
@@ -387,6 +387,15 @@ describe.skipIf(!db)('a space', () => {
         body: JSON.stringify({ login: 'emma', password: '!platform' }),
       });
       expect(signIn.status).toBe(401);
+      // Her name follows what the platform calls her. Somebody with an account of their own keeps theirs.
+      const called = async (login: string, name: string) =>
+        ((await (await as(login, name)).json()) as { user: { name: string } }).user.name;
+      expect(await called('emma', 'Émma Stone')).toBe('Émma Stone');
+      expect(await called('emma', 'Émma Stone')).toBe('Émma Stone');
+      const own = await called('ann', 'Ann of the platform');
+      expect(own).not.toBe('Ann of the platform');
+      const names = await sql`select name from users where login in ('ann', 'emma') order by login`;
+      expect(names.map((n) => n.name)).toEqual([own, 'Émma Stone']);
       expect((await as('two\tlines', 'x')).status).toBe(403);
       await sql`update users set disabled = true where login = 'emma'`;
       const { forgetViewers } = await import('../src/auth/session.ts');
@@ -488,6 +497,58 @@ describe.skipIf(!db)('a space', () => {
              (select count(*)::int from topics where space_id = ${id}) as topics, (select count(*)::int from audiences where id = ${`spa_${id}`}) as audiences,
              (select count(*)::int from space_members where space_id = ${id}) as members`;
     expect(left[0]).toEqual({ spaces: 0, documents: 0, topics: 0, audiences: 0, members: 0 });
+  });
+
+  it('is found among many by whoever runs the wiki: by name or owner, unused, without an owner, taken away', async () => {
+    const list = async (query: string) => (await ask('boss', 'GET', `/api/admin/spaces?${query}`)).body;
+    const names = async (query: string) => (await list(query)).spaces.map((s: { name: string }) => s.name);
+    const orchard = await make('ben', 'Orchard 100%');
+    const loom = await make('cleo', 'Loom room');
+    const { counts } = await list('');
+    expect(counts.all).toBe((await list('')).total);
+    // The drive says how many there are, to them alone.
+    expect((await ask('boss', 'GET', '/api/drive')).body.spaces).toBe(counts.all);
+    expect((await ask('cleo', 'GET', '/api/drive')).body.spaces).toBeUndefined();
+    // A sign that means "anything" to the database is a letter like any other here.
+    expect(await names('q=100%25')).toEqual(['Orchard 100%']);
+    expect(await names('q=%25%25')).toEqual([]);
+    expect(await names('q=cleo')).toContain('Loom room');
+    expect(await names('q=orchard&sort=name')).toEqual(['Orchard 100%']);
+
+    // Used by going in, not by an administrator's looking; a file put in counts as well.
+    await sql`update collections set created_at = now() - interval '1 year', used_at = now() - interval '200 days' where id in (${orchard}, ${loom})`;
+    expect(await names('list=idle&sort=name')).toEqual(['Loom room', 'Orchard 100%']);
+    await forget();
+    await ask('boss', 'GET', `/api/spaces/${orchard}`);
+    await ask('cleo', 'GET', `/api/spaces/${loom}`);
+    expect(await names('list=idle')).toEqual(['Orchard 100%']);
+    await read(
+      (await put('ben', orchard, 'graft.txt', 'Pears are grafted in March, onto quince.')).body.results[0].version_id,
+    );
+    expect(await names('list=idle')).toEqual([]);
+
+    // Its owner has left: it is on its own until somebody is given it.
+    await sql`update users set disabled = true where id = ${ids.ben!}`;
+    expect(await names('list=ownerless')).toContain('Orchard 100%');
+    expect((await ask('boss', 'PUT', `/api/admin/spaces/${orchard}/owner`, { user: ids.cleo })).status).toBe(200);
+    expect(await names('list=ownerless')).not.toContain('Orchard 100%');
+    await sql`update users set disabled = false where id = ${ids.ben!}`;
+    await forget();
+
+    // Taken away by whoever runs the wiki, those who own it are told, and may have it back.
+    expect((await ask('ann', 'DELETE', `/api/admin/spaces/${orchard}`)).status).toBe(403);
+    expect((await ask('boss', 'DELETE', `/api/admin/spaces/${orchard}`)).status).toBe(200);
+    expect(await names('list=removed')).toContain('Orchard 100%');
+    expect(await names('')).not.toContain('Orchard 100%');
+    const told = await sql<
+      { user_id: string }[]
+    >`select user_id from notifications where kind = 'space_removed' order by 1`;
+    expect(told.map((n) => n.user_id)).toEqual([ids.ben, ids.cleo].sort());
+    expect((await ask('boss', 'POST', `/api/admin/spaces/${orchard}/restore`)).status).toBe(200);
+    expect((await ask('cleo', 'GET', `/api/spaces/${orchard}`)).status).toBe(200);
+    // Page by page.
+    expect((await list('page=999')).spaces).toEqual([]);
+    expect((await ask('boss', 'GET', '/api/admin/spaces?list=everything')).body.spaces.length).toBeGreaterThan(0);
   });
 
   it('is written down for administrators: who made it, whom they asked in, and that it was taken away', async () => {

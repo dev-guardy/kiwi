@@ -13,6 +13,7 @@ import {
   keepJoined,
   notFoundHtml,
   postHeadHtml,
+  sourceHtml,
   type WikiFrontView,
   wikiFrontHtml,
 } from '../src/api/app-markup.ts';
@@ -394,16 +395,14 @@ describe('a source as the server writes it', () => {
     expect(html).toContain('<div class="page wide doc-page">');
     // Where it lies: its collection, then its folders, each a place of the drive.
     expect(html).toContain(
-      ' 자료<span class="doc-where"><span aria-hidden="true">›</span><a href="/docs?collection=col_1">공용</a></span><span class="doc-kind">규정</span></div>',
+      '<div class="crumb"><a href="/docs">자료</a><span class="doc-where"><span aria-hidden="true">›</span><a href="/docs?collection=col_1">공용</a></span><span class="doc-kind">규정</span></div>',
     );
     expect(html).toContain('<h1>당직 &amp; 비상근무 규정</h1>');
     // Each date by its own name; the title printed in the source and the file it came as, apart from the title shown.
     expect(html).toContain(
       '<div><dt>발행처</dt><dd>가람시</dd></div><div><dt>시행일</dt><dd>2026.04.01</dd></div><div><dt>발행일</dt><dd>2026.03.01</dd></div>',
     );
-    expect(html).toContain(
-      '<div><dt>자료 묶음</dt><dd><a href="/docs?collection=col_1">공용</a></dd></div><div><dt>열람</dt><dd>전체 사용자</dd></div>',
-    );
+    expect(html).toContain('<div><dt>발행일</dt><dd>2026.03.01</dd></div><div><dt>열람</dt><dd>전체 사용자</dd></div>');
     expect(html).toContain('<div class="wide"><dt>원문에 적힌 제목</dt><dd>당직 및 비상근무 규정</dd></div>');
     expect(html).toContain('<div class="wide"><dt>파일 이름</dt><dd class="doc-break">당직규정_최종.pdf</dd></div>');
     expect(html).toContain('href="/api/versions/ver_2/file"');
@@ -415,6 +414,24 @@ describe('a source as the server writes it', () => {
     );
     expect(html).not.toContain('문서');
     expect(html).not.toContain('style=');
+  });
+
+  it('opens a source for a reader on the file: who issued it and when, the ways to the file, its pages and its citations', () => {
+    const html = sourceHtml(ko, {
+      ...doc,
+      segments: [{ articles: [{ id: 'art_s' }, { id: 'art_x' }] }],
+      citations: { cites: [{}], cited_by: [], elsewhere: [] },
+    });
+    expect(html).toContain('<div class="page wide reader-src">');
+    expect(html).toContain('<span>파일</span><span>가람시</span><span>2026.04.01</span></div>');
+    expect(html).toContain('원본 받기 (PDF, 460 KB)</a>');
+    // The page of the source, one of its parts, and one of another source that cites it: each once.
+    expect(html).toContain('>이 자료로 쓴 글 3편</button>');
+    expect(html).toContain('>인용 관계</button>');
+    // How it is kept is its keepers' to see.
+    expect(html).not.toContain('doc-tabs');
+    expect(html).not.toContain('/docs?');
+    expect(sourceHtml(en, { ...doc, articles: [], segments: [] })).not.toContain('<button');
   });
 
   it('marks the view the address names, an unconfirmed title, and an earlier version with the way to the current one', () => {

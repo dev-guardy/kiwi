@@ -860,7 +860,8 @@ export async function planTask(
     const to = { to: went.successor_id, version_id: versionId };
     if (went.share < SAME_WORDS) return { type: 'modified', from, ...to };
     const now = all.find((s) => s.id === went.successor_id);
-    return now && setOutAnew(went.text, now.text) ? { type: 'table_read', ...to } : undefined;
+    const type = now && setOutAnew(went.text, now.text);
+    return type ? { type, ...to } : undefined;
   };
   if (stale.length) {
     for (const e of stale) {

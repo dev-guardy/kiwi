@@ -11,13 +11,16 @@
  *   - that a sentence is not in its passages, or says more than they do, is put to the same verifier as
  *     every line the writer wrote (compile/write/verify.ts, verify): where it quotes the words that bear the
  *     sentence out, the sentence stands and the remark is dropped. A reviewer with nothing to find finds
- *     fault with wording: before, one sound sentence in six was taken out on such remarks;
+ *     fault with wording: before, one sound sentence in six was taken out on such remarks. Where the verifier
+ *     does not find it either, the words that bear the sentence out are asked for (social/borne.ts), and it goes only
+ *     when there are none: of 168 sentences the two had taken out of one wiki, one in seven stood in its passage;
+ *   - a condition a sentence is said to leave out is no remark where the sentence beside it tells it;
  *   - a fix goes through the verifier as well; a fix it drops is not applied.
  *
  * What follows from what stood is decided by review/outcome.ts. A review runs at most as many
  * rounds as the reviewer's profile allows (a later round looks only at what the round before
  * changed), within its tokens per review and REVIEW_MAX_MS, and stops when the text goes back and
- * forth or when it disputes again a claim an earlier review of this page settled: those are left
+ * forth or when passages contradict a claim an earlier review of this page settled: those are left
  * to a person. Every round is stored as it was (proposal_reviews), the proposal is changed only by
  * verified fixes, and the publishing policy has the last word (review/decide.ts).
  *
@@ -32,8 +35,9 @@ import { type MemoryEntry, remember, searchedClean, settledBefore } from '../age
 import { type ReviewParams, reviewParams } from '../agents/params.ts';
 import type { Profile } from '../agents/profiles.ts';
 import { inScope } from '../agents/scope.ts';
+import { support } from '../compile/amend.ts';
 import { baseRevision, loadProposal, type ProposalRow } from '../compile/approve.ts';
-import { type Claim, claimChange, claimKey } from '../compile/change.ts';
+import { type Claim, claimChange, claimKey, plain } from '../compile/change.ts';
 import { brokenAtQuote } from '../compile/claims.ts';
 import { indexNearness } from '../compile/discover.ts';
 import { citedIds, resolveIn } from '../compile/markup.ts';
@@ -41,6 +45,7 @@ import { fingerprint } from '../compile/proposals.ts';
 import { leadFromBody, withoutEmptyHeadings } from '../compile/shape.ts';
 import { unspoken } from '../compile/unspoken.ts';
 import { passagesAsEvidence, renderEvidence } from '../compile/write/evidence.ts';
+import { setCites } from '../compile/write/lines.ts';
 import { placeShown } from '../compile/write/place.ts';
 import type { DocInfo, Ev } from '../compile/write/types.ts';
 import { verify } from '../compile/write/verify.ts';
@@ -50,6 +55,7 @@ import { chatJson, modelFor, TruncatedError } from '../llm/client.ts';
 import { stopIfPaused } from '../pause.ts';
 import { os } from '../search/os.ts';
 import { INDEX } from '../search/schema.ts';
+import { whatBears } from '../social/borne.ts';
 import type { TaskRow } from '../tasks/queue.ts';
 import { randomId } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
@@ -68,7 +74,16 @@ import {
   reviewPassed,
   type Stopped,
 } from './outcome.ts';
-import { asWritten, inWords, namesPassage, placeIn, replaceClaim, saysSomething, wordForWord } from './sentences.ts';
+import {
+  asWritten,
+  inWords,
+  namesPassage,
+  placeIn,
+  replaceClaim,
+  saysSomething,
+  toldBeside,
+  wordForWord,
+} from './sentences.ts';
 import { settle } from './settle.ts';
 
 /** The longest one review may take, whatever the reviewer's profile says. */
@@ -80,6 +95,8 @@ const REMOVED_SHOWN = 10;
 const REPLY_MAX = 6000;
 /** Remarks that say a sentence is not in its passages, or not so: the verifier's question, put to it again. */
 const DOUBTS: ReadonlySet<Issue> = new Set(['unsupported', 'overstated']);
+/** How much of a sentence the words found for it say, at the least. */
+const BORNE_MIN = 0.5;
 /** What the verifier leaves in place of a line it could not bear out: the passage itself. */
 const SHOWN_WHOLE = /^\{\{원문:/;
 
@@ -265,6 +282,26 @@ async function weigh(
     else if (citedIds(now).some((s) => !citedIds(line).includes(s))) out.wording.set(id, now);
     else out.sound.add(id);
   });
+  // Neither finds the sentence in its passages. Asked for the words it stands on, a small model finds some it had passed
+  // over, and code finds them in the passage or does not.
+  const lost = doubted.filter((d) => out.unfounded.has(d.id));
+  if (lost.length) {
+    const borne = await whatBears(
+      lost.map((d) => plain(d.line)),
+      { ev, docs: shown.docs },
+      { purpose: 'review.borne', taskId },
+    ).catch((e) => {
+      log.warn('review: the words a sentence stands on could not be asked for', { error: errorMessage(e) });
+      return null;
+    });
+    lost.forEach(({ id, line }, k) => {
+      const by = borne?.get(k);
+      if (by?.is !== 'told' || support(plain(line), by.quote) < BORNE_MIN) return;
+      out.unfounded.delete(id);
+      if (citedIds(line).includes(by.id)) out.sound.add(id);
+      else out.wording.set(id, setCites(line, [...citedIds(line), by.id]));
+    });
+  }
   fixes.forEach(({ id }, k) => {
     const now = stands(doubted.length + k);
     if (now && !out.sound.has(id)) out.wording.set(id, now);
@@ -598,6 +635,10 @@ export async function runReview(
         continue;
       }
       const issue = r.issue === 'contradicted' && counter.length === 0 ? 'unsupported' : r.issue;
+      if (issue === 'missing_condition' && toldBeside(reading, claim, r.condition)) {
+        totals.discarded++;
+        continue;
+      }
       items.push({
         id: randomId('rvi'),
         claim: claim.text,
@@ -639,15 +680,16 @@ export async function runReview(
         else if (weighed.unanswered.has(itemId)) fix.action = 'none';
       }
 
-    // The same claim disputed again after an earlier review of this page settled it: a person decides.
+    // Passages contradict a claim again that an earlier review of this page settled: a person decides. A sentence that is
+    // written again without its condition is given it again: taken for a dispute, it was lost to the page.
     const again = disputedAgain(
-      items.filter((i) => !i.removed).map((i) => i.claim_key),
+      items.filter((i) => !i.removed && i.issue === 'contradicted').map((i) => i.claim_key),
       settled,
     );
-    if (again.length) stopped = 'repeat_dispute';
+    const open = items.filter((i) => !again.includes(i.claim_key));
 
     const broughtIn: string[] = [];
-    for (const item of stopped ? [] : items) {
+    for (const item of open) {
       const by = weighed.wording.get(item.id);
       const next = by && replaceClaim(text, item.claim_key, by);
       if (!next) continue;
@@ -658,17 +700,14 @@ export async function runReview(
       takenOut.add(item.claim_key);
       broughtIn.push(claimKey(by));
     }
-    if (!stopped) {
-      for (const item of items.filter(
-        (i) =>
-          i.fix.action === 'remove' && !i.removed && ['unsupported', 'contradicted', 'overstated'].includes(i.issue),
-      )) {
-        const next = replaceClaim(text, item.claim_key, null);
-        if (!next) continue;
-        text = { summary: next.summary, body: next.body };
-        item.fix.applied = true;
-        takenOut.add(item.claim_key);
-      }
+    for (const item of open.filter(
+      (i) => i.fix.action === 'remove' && !i.removed && ['unsupported', 'contradicted', 'overstated'].includes(i.issue),
+    )) {
+      const next = replaceClaim(text, item.claim_key, null);
+      if (!next) continue;
+      text = { summary: next.summary, body: next.body };
+      item.fix.applied = true;
+      takenOut.add(item.claim_key);
     }
     // What the fixes left behind: no heading over nothing, and a lead where the lead itself was taken out.
     if (items.some((i) => i.fix.applied)) {
@@ -676,7 +715,8 @@ export async function runReview(
       text = { summary: text.summary.trim() || leadFromBody(body), body };
     }
     // A fix that brings back what an earlier round of this review took out: the text is going back and forth.
-    if (!stopped && pingPong(earlier, broughtIn)) stopped = 'ping_pong';
+    if (pingPong(earlier, broughtIn)) stopped = 'ping_pong';
+    if (again.length) stopped = 'repeat_dispute';
 
     for (const item of items) {
       const ownIds = item.claimObj.cites;

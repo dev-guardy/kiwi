@@ -33,8 +33,9 @@ function pagesFromApi(): Plugin {
       headers: {
         accept: data ? (req.headers.accept ?? '*/*') : 'text/html',
         'x-forwarded-host': req.headers.host ?? '',
-        // The page as data is the reader's own; the HTML a search engine gets is the guest's, as before.
-        ...(data && req.headers.cookie ? { cookie: req.headers.cookie } : {}),
+        // As nginx passes it on: a page as data is the reader's own, and the HTML, which is the guest's for everybody,
+        // says whether somebody is signed in, so that the bar does not offer them to sign in while the app loads.
+        ...(req.headers.cookie ? { cookie: req.headers.cookie } : {}),
         ...(req.headers['if-none-match'] ? { 'if-none-match': req.headers['if-none-match'] } : {}),
       },
     })

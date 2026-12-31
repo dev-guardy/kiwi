@@ -7,7 +7,6 @@ import type { PixelName } from '../components/KiwiMotion';
 import { inEveryLocale, type Key, type Translate } from '../i18n';
 import { type Character, habitOf, type Mood } from './cast';
 import { ORDER, position } from './dispositions';
-import type { IconName } from './icons';
 import {
   type AgentState,
   type AgentView,
@@ -63,15 +62,6 @@ export function moodLabel(c: Character, t: Translate): string {
     case 'resting':
       return c.editor.resting === 'hours' ? t('office.mood.hours') : t('office.mood.limit');
   }
-}
-
-/** The picture beside that name: the work itself, or what keeps the agent from it. */
-export function moodIcon(c: Character): IconName {
-  if (c.mood === 'working' || c.mood === 'stopping')
-    return c.lead ? c.lead.state : c.state === 'indexing' ? 'indexing' : 'researching';
-  if (c.mood === 'noRunner') return 'offline';
-  if (c.mood === 'waiting') return 'idle';
-  return c.mood;
 }
 
 /** When a working agent will stop, if it was asked to. */

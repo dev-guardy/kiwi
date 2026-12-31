@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import type { DocumentView } from '../api';
 import { useSession } from '../app';
-import { Book, Clock, Contents, Doc, Download, Eye, History, KindIcon, Link2, Lock } from '../components/icons';
+import { Download, Eye, Lock } from '../components/icons';
 import { KeepJoined } from '../components/ui';
 import { type Key, Rich, useT } from '../i18n';
 import { Sliding } from '../motion';
@@ -25,13 +25,13 @@ type View = 'original' | 'text' | 'structure' | 'used' | 'versions' | 'processin
  * administrators': they keep the sources (pages/drive).
  */
 const READER_VIEWS: readonly View[] = ['original', 'text', 'used'];
-const VIEWS: Array<[View, Key, typeof Doc]> = [
-  ['original', 'doc.view.original', Doc],
-  ['text', 'doc.view.text', Book],
-  ['structure', 'doc.view.structure', Contents],
-  ['used', 'doc.view.used', Link2],
-  ['versions', 'doc.view.versions', History],
-  ['processing', 'doc.view.processing', Clock],
+const VIEWS: Array<[View, Key]> = [
+  ['original', 'doc.view.original'],
+  ['text', 'doc.view.text'],
+  ['structure', 'doc.view.structure'],
+  ['used', 'doc.view.used'],
+  ['versions', 'doc.view.versions'],
+  ['processing', 'doc.view.processing'],
 ];
 
 /** The page of a source on its way: the header, the tabs and the first lines where they will be. */
@@ -168,17 +168,9 @@ export function DocumentPage() {
     <div className="page wide doc-page">
       <header className="doc-head">
         <div className="crumb">
-          {admin ? (
-            <Link to="/docs">
-              <KindIcon kind="source" /> {t('doc.crumb')}
-            </Link>
-          ) : (
-            <span>
-              <KindIcon kind="source" /> {t('doc.crumb')}
-            </span>
-          )}
+          <Link to="/docs">{t('doc.crumb')}</Link>
           {/* Where it lies in the drive: its collection, then the folders down to it (pages/drive), for those who keep it. */}
-          {admin && doc.collection_id && (
+          {doc.collection_id && (
             <span className="doc-where">
               <span aria-hidden>›</span>
               <Link to={`/docs?collection=${encodeURIComponent(doc.collection_id)}`}>{doc.collection}</Link>
@@ -225,16 +217,6 @@ export function DocumentPage() {
               </div>
             ) : null,
           )}
-          <div>
-            <dt>{t('doc.fact.collection')}</dt>
-            <dd>
-              {admin && doc.collection_id ? (
-                <Link to={`/docs?collection=${encodeURIComponent(doc.collection_id)}`}>{doc.collection}</Link>
-              ) : (
-                doc.collection
-              )}
-            </dd>
-          </div>
           {readers && (
             <div>
               <dt>{t('doc.fact.readers')}</dt>
@@ -275,7 +257,7 @@ export function DocumentPage() {
         )}
       </header>
       <Sliding boxRef={tabs} className="tabs doc-tabs" role="navigation" aria-label={t('doc.views')}>
-        {views.map(([v, label, Icon]) => (
+        {views.map(([v, label]) => (
           <Link
             key={v}
             to={to(v)}
@@ -283,7 +265,6 @@ export function DocumentPage() {
             className={v === view ? 'active' : undefined}
             aria-current={v === view ? 'page' : undefined}
           >
-            <Icon size={16} />
             {t(label)}
             {v === 'text' && flagged > 0 && (
               <span className="doc-tab-n warn" title={t.n('doc.view.flagged', flagged)}>

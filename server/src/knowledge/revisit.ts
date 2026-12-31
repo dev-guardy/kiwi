@@ -111,7 +111,12 @@ export async function revisitTask(payload: Record<string, unknown>, task: { id: 
     },
     Revisit,
   );
-  const grounded = await ground(out.answer, shown, { pages: [], taskId: task.id, voice: agent.dispositions.voice });
+  const grounded = await ground(out.answer, shown, {
+    pages: [],
+    taskId: task.id,
+    voice: agent.dispositions.voice,
+    states: true,
+  });
   if (!grounded.text.trim() || grounded.cited.length === 0) return { skipped: 'did not hold' };
   const docs = [...shown.docs.values()].filter((d) =>
     grounded.cited.some((c) => shown.ev.find((e) => e.id === c)?.document_id === d.id),

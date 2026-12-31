@@ -49,7 +49,7 @@ import { overviewHold } from './plan.ts';
 import { KIND_VERSION, PROMPT_VERSION } from './prompts.ts';
 import { oversizedPages, replan } from './replan.ts';
 import { messagesOnly } from './trust.ts';
-import { linesCarried } from './write/carried.ts';
+import { citedLines, linesCarried } from './write/carried.ts';
 
 export interface Counts {
   /** Passages with something to say, without those about the document itself. */
@@ -259,14 +259,11 @@ export async function measure(documentIds: string[]): Promise<Measured[]> {
   const said = new Map<string, string[]>();
   const whole = new Set<string>();
   for (const p of pages) {
-    for (const line of `${p.summary}\n${p.body}`.split('\n')) {
-      for (const m of line.matchAll(cite)) {
-        const id = now.get((m[1] ?? m[2])!) ?? (m[1] ?? m[2])!;
-        if (!current.has(id)) continue;
-        if (m[2]) whole.add(id);
-        else said.set(id, [...(said.get(id) ?? []), line]);
-      }
-    }
+    const standing = (id: string) => now.get(id) ?? id;
+    const text = `${p.summary}\n${p.body}`;
+    for (const m of text.matchAll(cite)) if (m[2] && current.has(standing(m[2]))) whole.add(standing(m[2]));
+    for (const { line, ids } of citedLines(text))
+      for (const id of new Set(ids.map(standing))) if (current.has(id)) said.set(id, [...(said.get(id) ?? []), line]);
   }
   const held = new Map<string, number>();
   for (const r of await sql<{ document_id: string; segment_id: string; tokens: number }[]>`

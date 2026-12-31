@@ -2,7 +2,8 @@
  * The drive's places, beside what is open: for each collection, the files handed in and not yet filed
  * (with the folders that mark what is dropped in them with security groups), the folders the agents
  * keep, and the trash; below them, the security groups, each a place of its own that gathers every
- * source marked with it, wherever it lies (like a desktop's tags).
+ * source marked with it, wherever it lies (like a desktop's tags); and, for an administrator, the spaces people
+ * keep of their own, all in one place.
  *
  * Every place takes what is dragged onto it, so a source can be moved anywhere without opening the
  * place first. The way to what is open is unfolded; the rest unfolds on demand and stays as it was left.
@@ -10,7 +11,7 @@
 import { type DragEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { KiwiMark } from '../../components/brand';
-import { Chevron, Folder, Inbox, Lock, Trash } from '../../components/icons';
+import { Chevron, Folder, Inbox, Lock, Trash, Users } from '../../components/icons';
 import { useT } from '../../i18n';
 import { Reveal } from '../../motion';
 import { type DocumentsWant, documentsAddress } from '../../routes';
@@ -133,16 +134,7 @@ export function Rail({
       depth,
       to: at({ collection: c.id, folder: f.id, place }),
       current: !want.q && !want.group && want.collection === c.id && want.folder === f.id,
-      icon:
-        f.area === 'inbox' ? (
-          <Lock size={14} />
-        ) : f.made_by === 'agent' ? (
-          <span className="drive-node-agent">
-            <Folder size={15} />
-          </span>
-        ) : (
-          <Folder size={15} />
-        ),
+      icon: f.area === 'inbox' ? <Lock size={14} /> : <Folder size={15} />,
       name: f.name,
       n: f.total,
       marks: f.area === 'inbox' ? <GroupDots groups={groupsOf(tree, f.security)} max={3} /> : undefined,
@@ -242,6 +234,21 @@ export function Rail({
           </ul>
         )}
       </section>
+      {tree.spaces !== undefined && (
+        <section className="drive-tree-groups" aria-label={t('spaces.title')}>
+          <ul>
+            {line({
+              id: 'spaces',
+              depth: 0,
+              to: at({ collection: '', place: 'spaces' }),
+              current: want.place === 'spaces',
+              icon: <Users size={15} />,
+              name: t('spaces.title'),
+              n: tree.spaces,
+            })}
+          </ul>
+        </section>
+      )}
     </nav>
   );
 }

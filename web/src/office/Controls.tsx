@@ -27,26 +27,12 @@ export function LinkStatus({
   onRetry: () => void;
 }) {
   const t = useT();
-  if (link === 'mock') return null;
-  const off = link === 'stale' || link === 'lost';
-  // Before the first word too: the heading keeps its height (on a phone the line is a row of its own), and says what it is doing.
-  const shown = link === 'loading' ? 'connecting' : link;
-  const label =
-    shown === 'connecting'
-      ? t('office.link.connecting')
-      : shown === 'live'
-        ? t('office.link.live')
-        : shown === 'polling'
-          ? t('office.link.polling')
-          : shown === 'stale'
-            ? t('office.link.stale')
-            : t('office.link.lost');
+  if (link !== 'stale' && link !== 'lost') return null;
   return (
-    <div className={`office-link l-${shown}`}>
+    <div className={`office-link l-${link}`}>
       <span role="status" className="what">
-        <i aria-hidden className="dot" />
-        {label}
-        {off && heardAt && (
+        {link === 'stale' ? t('office.link.stale') : t('office.link.lost')}
+        {heardAt && (
           <span className="as-of">
             {' · '}
             <Rich
@@ -56,11 +42,9 @@ export function LinkStatus({
           </span>
         )}
       </span>
-      {off && (
-        <button type="button" className="btn small ghost" onClick={onRetry}>
-          <Refresh size={13} /> {t('office.link.retry')}
-        </button>
-      )}
+      <button type="button" className="btn small ghost" onClick={onRetry}>
+        <Refresh size={13} /> {t('office.link.retry')}
+      </button>
     </div>
   );
 }

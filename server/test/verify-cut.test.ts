@@ -155,6 +155,16 @@ describe('a verifier’s reply cut short', () => {
     // A complete reply that the model padded with blank space until the limit is complete.
     expect(extractJson(`{"lines":[]}${'\n'.repeat(50)}`)).toEqual({ lines: [] });
   });
+
+  it('is read whole where the text in it shows code between fences', () => {
+    const post = { dek: 'Keys', body: 'List them:\n\n```bash\nzfs list -o name\n```\n\nThen [unload] them.' };
+    const json = JSON.stringify(post);
+    expect(extractJson(json)).toEqual(post);
+    expect(extractJson(`Here it is:\n${json}\nDone.`)).toEqual(post);
+    expect(extractJson(`\`\`\`json\n${json}\n\`\`\``)).toEqual(post);
+    expect(extractJson('```\n[{"n":1}]\n```\nThat is all {so far}.')).toEqual([{ n: 1 }]);
+    expect(() => extractJson('```bash\nls\n```')).toThrow('no JSON found');
+  });
 });
 
 describe('a line the verifier passes', () => {
@@ -402,5 +412,22 @@ describe('what the verifier is shown of a line', () => {
     // Lines that are not the whole of a page are given where they stand.
     await verify([page[6]!], '', ev, docs, new Set(), 'tsk_1', false, [{ under: ['당직비', '휴일'], columns: [] }]);
     expect(model.asked[1]!.page.split('\n')[1]).toBe('[자리: 당직비 > 휴일]');
+  });
+});
+
+describe('a line in its passage’s own words', () => {
+  const own = `- ${clause}[@seg_a]`;
+  const said = async (verdict: Record<string, unknown>) => {
+    model.answer = (shown) => ({ lines: shown.map((line) => ({ line, kind: 'fact', ...verdict })) });
+    return (await verify([own], '', ev as never, docs as never, new Set(), 'tsk_v', false)).lines[0];
+  };
+
+  it('stays where the verifier finds it in no passage, or quotes what is not there', async () => {
+    expect(await said({ verdict: 'drop', problem: 'not_stated', quotes: [] })).toBe(own);
+    expect(await said({ verdict: 'ok', quotes: [{ s: 1, quote: '총무과장이 임명하기로 한다' }] })).toBe(own);
+  });
+
+  it('goes where something else is wrong with it', async () => {
+    expect(await said({ verdict: 'drop', problem: 'time', quotes: [] })).toBeNull();
   });
 });

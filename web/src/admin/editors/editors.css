@@ -3,25 +3,16 @@
 
 /* ───────── an agent's picture ───────── */
 .agt-mark {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--h-1);
-  height: var(--h-1);
+  display: grid;
+  place-items: center;
+  padding: var(--sp-1);
   border-radius: var(--r-2);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--kiwi-tile);
 }
 .agt-mark.large {
-  width: var(--h-3);
-  height: var(--h-3);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--r-4);
-}
-.agt-mark.muted {
-  background: var(--bg-sunken);
-  color: var(--text-3);
+  padding: var(--sp-2);
+  border-radius: var(--r-3);
 }
 .agt-badges {
   display: inline-flex;
@@ -38,17 +29,6 @@
 }
 
 /* ───────── what no agent changes ───────── */
-.agt-policy {
-  padding: var(--sp-8) var(--sp-10);
-  border-inline-start: 3px solid var(--accent-line);
-  border-radius: 0 var(--r-3) var(--r-3) 0;
-  background: var(--bg-soft);
-}
-.agt-policy h3 {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-ui);
-  font-weight: 600;
-}
 .agt-policy p {
   margin: 0;
   max-width: 72ch;
@@ -65,16 +45,11 @@
 }
 .agt-name {
   margin-right: var(--sp-3);
+  color: var(--text);
+  text-decoration-color: transparent;
   font-size: var(--fs-ui);
   font-weight: 600;
   text-align: left;
-}
-.agt-version {
-  margin-right: var(--sp-3);
-  font-size: var(--fs-small);
-  font-weight: 400;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
 .agt-table td .chip + .adm-cell-sub {
   display: block;
@@ -272,9 +247,9 @@
   position: sticky;
   top: calc(var(--header-h) + var(--sp-8));
   padding: var(--sp-8) var(--sp-10);
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--line);
   border-radius: var(--r-3);
-  background: var(--accent-soft);
+  background: var(--bg-raised);
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
 }
@@ -350,7 +325,6 @@ fieldset.agt-field {
 }
 
 /* The radio itself is not drawn, but it is what takes focus and the arrow keys. */
-.agt-icons input,
 .agt-daylist input {
   position: absolute;
   opacity: 0;
@@ -358,23 +332,19 @@ fieldset.agt-field {
   margin: 0;
   cursor: pointer;
 }
-.agt-icons label:has(input:focus-visible),
 .agt-daylist label:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.agt-icons label:has(input:disabled),
 .agt-daylist label:has(input:disabled) {
   cursor: not-allowed;
   opacity: 0.6;
 }
-.agt-icons,
 .agt-daylist {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-3);
 }
-.agt-icons label,
 .agt-daylist label {
   position: relative;
   display: inline-flex;
@@ -389,7 +359,6 @@ fieldset.agt-field {
   font-size: var(--fs-ui);
   cursor: pointer;
 }
-.agt-icons label.on,
 .agt-daylist label.on {
   border-color: var(--accent);
   background: var(--accent-soft);

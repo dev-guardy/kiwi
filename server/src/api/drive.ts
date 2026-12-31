@@ -38,6 +38,7 @@ import {
 } from '../drive/trash.ts';
 import { figureDescription } from '../segment/segmenter.ts';
 import { mayUpload } from '../settings.ts';
+import { countSpaces } from '../spaces/directory.ts';
 import { enqueue } from '../tasks/queue.ts';
 import { BAND } from '../tasks/schedule.ts';
 import { forgetKept } from '../util/scoped.ts';
@@ -216,6 +217,8 @@ async function driveTree(viewer: Viewer) {
     filing_waits: await filingWaits(),
     trash_days: await trashDays(),
     levels: FOLDER_DEPTH_MAX,
+    // People's own spaces lie beside the collections for whoever runs the wiki (spaces/directory.ts).
+    ...(viewer.isAdmin && !viewer.space ? { spaces: await countSpaces() } : {}),
   };
 }
 

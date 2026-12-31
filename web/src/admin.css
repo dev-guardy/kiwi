@@ -286,6 +286,10 @@
   line-height: var(--lh-ui);
   color: var(--text-3);
 }
+/* Said before what it is about: over a table, or over the field that finds somebody. */
+.adm-hint.is-before {
+  margin: 0 0 var(--sp-6);
+}
 .adm-link {
   padding: 0;
   border: 0;
@@ -323,7 +327,7 @@
   font-variant-numeric: tabular-nums;
 }
 .adm-count.alert {
-  background: var(--del-soft);
+  background: var(--bg-sunken);
   color: var(--del);
 }
 .adm-count.quiet {
@@ -588,8 +592,8 @@
   height: 2.25rem;
   align-self: center;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-sunken);
+  color: var(--text-2);
   font-size: var(--fs-ui);
   font-weight: 600;
 }
@@ -1245,17 +1249,10 @@ button.adm-stat:first-child:hover {
   font-size: var(--fs-ui);
   font-weight: 500;
 }
-.adm-radio.on {
-  background: var(--accent-soft);
-}
 .adm-radio.on b {
-  color: var(--accent);
   font-weight: 600;
 }
-.adm-radio.on small {
-  color: var(--ink-soft);
-}
-.adm-radio:focus-within {
+.adm-radio:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
 }
 .adm-radio small {
@@ -1284,16 +1281,17 @@ button.adm-stat:first-child:hover {
   gap: var(--sp-4);
   margin: var(--sp-6) 0 0;
   padding: var(--sp-5) var(--sp-6);
-  border: 1px solid var(--warn-soft);
+  border: 1px solid var(--line);
   border-radius: var(--r-2);
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--bg-raised);
+  color: var(--text);
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
 }
 .adm-warn svg {
   flex: none;
   margin-top: var(--sp-1);
+  color: var(--warn);
 }
 
 /* ───────── checklists ───────── */
@@ -1505,10 +1503,11 @@ fieldset.adm-checklist {
   margin: 0 0 var(--sp-8);
   padding: var(--sp-5) var(--sp-6);
   border-radius: var(--r-2);
-  background: var(--del-soft);
+  background: var(--bg-raised);
   color: var(--del);
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
+  border: 1px solid var(--line);
 }
 .adm-error svg {
   flex: none;
@@ -1753,11 +1752,7 @@ fieldset.adm-checklist {
   display: grid;
   place-items: center;
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 50%;
-  background: var(--ok-soft);
-  color: var(--ok);
+  color: var(--text-3);
 }
 /* A record shown in a dialog: what it is, and its value. */
 .adm-kv {
@@ -1978,37 +1973,13 @@ fieldset.adm-checklist {
   border-top: 1px solid var(--line-strong);
 }
 .adm-att-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--sp-6);
-  min-height: 3.75rem;
-  padding: var(--sp-5) 0;
+  gap: var(--sp-8);
+  min-height: 3.25rem;
+  padding: var(--sp-4) 0;
   border-bottom: 1px solid var(--line);
-}
-.adm-att-item:last-child {
-  border-bottom: 0;
-}
-.adm-att-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--r-pill);
-  background: var(--bg-sunken);
-  color: var(--text-2);
-}
-.adm-att-item.del .adm-att-mark {
-  background: var(--del-soft);
-  color: var(--del);
-}
-.adm-att-item.warn .adm-att-mark {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.adm-att-item.accent .adm-att-mark {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .adm-att-text {
   flex: 1;
@@ -2022,27 +1993,50 @@ fieldset.adm-checklist {
   font-weight: 500;
   line-height: var(--lh-snug);
 }
+/* The mark of what is wrong follows the words, so that every line begins at the same edge. */
+.adm-att-text b svg {
+  margin-left: var(--sp-3);
+  vertical-align: -1.5px;
+}
+.adm-att-item.del svg:not(.adm-att-go *) {
+  color: var(--del);
+}
+.adm-att-item.warn svg:not(.adm-att-go *) {
+  color: var(--warn);
+}
 .adm-att-text small {
   font-size: var(--fs-small);
   color: var(--text-3);
 }
-.adm-att-item .btn {
+/* The whole line leads there. */
+.adm-att-go {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+.adm-att-go::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.adm-att-item:hover .adm-att-go {
+  color: var(--text);
+  text-decoration: none;
 }
 .adm-allgood {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
   margin: 0;
   padding: var(--sp-6) 0;
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line);
+  color: var(--text-2);
   font-size: var(--fs-row);
-  font-weight: 500;
-}
-.adm-allgood .adm-att-mark {
-  background: var(--ok-soft);
-  color: var(--ok);
 }
 .adm-restricted-note {
   display: flex;
@@ -2401,9 +2395,9 @@ div.adm-model-kind,
   gap: var(--sp-4) var(--sp-8);
   margin: 0 0 var(--sp-12);
   padding: var(--sp-6) var(--sp-8);
-  border: 1px solid var(--warn-soft);
+  border: 1px solid var(--line);
   border-radius: var(--r-3);
-  background: var(--warn-soft);
+  background: var(--bg-raised);
   color: var(--text);
 }
 .adm-paused > svg {
@@ -2928,8 +2922,8 @@ div.adm-model-kind,
   margin: var(--sp-3) 0 var(--sp-2);
   padding: var(--sp-4) var(--sp-5);
   border-radius: var(--r-2);
-  background: var(--del-soft);
-  color: var(--del);
+  background: var(--bg-soft);
+  color: var(--text);
   font-family: var(--mono);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);

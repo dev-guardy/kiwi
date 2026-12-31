@@ -779,7 +779,6 @@ export function ArticlePage() {
           ) : (
             <>
               <div className="crumb">
-                <KindIcon kind={article.kind} />
                 {style === 'blog' ? (
                   <Link to="/blog">{t('blog.title')}</Link>
                 ) : (
@@ -919,7 +918,7 @@ export function ArticlePage() {
                 </span>
                 <span className="actions">
                   {canEdit && article.revision.is_current && (
-                    <Link className="btn small" to={`/a/${article.id}/edit`}>
+                    <Link className={`btn small${style === 'blog' ? ' ghost' : ''}`} to={`/a/${article.id}/edit`}>
                       <Pencil size={14} /> {t('edit.action')}
                     </Link>
                   )}
@@ -1235,7 +1234,6 @@ export function ArticlePage() {
       {wide && (
         <aside className="panel" aria-labelledby="panel-title">
           <div className="panel-head">
-            <QuoteIcon size={17} />
             <h2 id="panel-title" className="panel-title">
               {t('article.panel.title')} <span className="count">{cited.length}</span>
             </h2>
@@ -1689,20 +1687,8 @@ function PostFoot({ article }: { article: Article }) {
     article.revision.is_current ? `/api/comments?page=${encodeURIComponent(article.topic_id)}` : null,
   );
   const posts = blog.data?.posts ?? [];
-  const at = posts.findIndex((p) => p.article_id === article.id);
-  // The posts written just before and after it come with the post (server: api/views.ts, postAround); where they do
-  // not, from the blog's list: newest first, the one above this was written after it, the one below before it.
-  const known = post.prev !== undefined || post.next !== undefined;
-  const newer = known ? (post.next ?? undefined) : at > 0 ? posts[at - 1] : undefined;
-  const nearOlder = known ? (post.prev ?? undefined) : at >= 0 ? posts[at + 1] : undefined;
-  // Further back than the blog's first page, the post before this one is asked for by date.
-  const farOlder = useRead<{ posts: PostCard[] }>(
-    !known && by && blog.data?.next && !nearOlder
-      ? `/api/blog?by=${encodeURIComponent(by.id)}&before=${encodeURIComponent(article.created_at)}&size=1`
-      : null,
-  );
-  const older = nearOlder ?? farOlder.data?.posts[0];
   const others = posts.filter((p) => p.article_id !== article.id).slice(0, 5);
+  const pages = post.pages ?? [];
   const blogger = bloggers.data?.authors.find((a) => a.id === by?.id);
   const comments = post.comments ?? said.data?.comments.filter((c) => !c.removed).length;
   // The comments stand at the end of the same article (components/Comments.tsx draws them as section.comments).
@@ -1745,6 +1731,25 @@ function PostFoot({ article }: { article: Article }) {
         )}
         <CopyLink />
       </div>
+      {pages.length > 0 && (
+        <section className="tile post-pages" aria-labelledby="post-pages">
+          <div className="tile-bar">
+            <h2 id="post-pages">{t('blog.pages')}</h2>
+          </div>
+          <ul className="tile-rows">
+            {pages.map((p) => (
+              <li key={p.id}>
+                <Link to={`/a/${p.id}`}>
+                  <span className="post-page-title">
+                    <KeepJoined text={p.title} />
+                  </span>
+                  {p.summary && <span className="post-page-dek">{p.summary}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {by && (
         <section className="post-blog" aria-labelledby="post-blog-name">
           <div className="post-blog-who">
@@ -1777,30 +1782,6 @@ function PostFoot({ article }: { article: Article }) {
             </div>
           )}
         </section>
-      )}
-      {(older || newer) && (
-        <nav className="post-near" aria-label={t('blog.near')}>
-          {older && (
-            <Link to={older.path} className="post-near-link older" rel="prev">
-              <span className="post-near-dir">
-                <Chevron size={14} /> {t('blog.prev')}
-              </span>
-              <span className="post-near-title">
-                <KeepJoined text={older.title} />
-              </span>
-            </Link>
-          )}
-          {newer && (
-            <Link to={newer.path} className="post-near-link newer" rel="next">
-              <span className="post-near-dir">
-                {t('blog.next')} <Chevron size={14} />
-              </span>
-              <span className="post-near-title">
-                <KeepJoined text={newer.title} />
-              </span>
-            </Link>
-          )}
-        </nav>
       )}
     </footer>
   );

@@ -1,4 +1,5 @@
 import { type CSSProperties, Fragment, type ReactNode } from 'react';
+import { type Aside, aside, closed } from '../code';
 import { useT } from '../i18n';
 import { withinRule } from '../item-names';
 import { noteMarks } from '../note-marks';
@@ -6,6 +7,7 @@ import { withoutPlace } from '../passage';
 import { PICTURE, pictureUrl, withoutPictures } from '../pictures';
 import { at } from '../space';
 import { keepTogether } from '../typeset';
+import { CodeBlock } from './CodeBlock';
 import { TableWrap } from './ui';
 
 /**
@@ -341,6 +343,7 @@ type Block =
   | { kind: 'table'; rows: string[][]; head?: boolean }
   | { kind: 'chart'; title: string; rows: string[][]; notes: string[] }
   | { kind: 'notes'; lines: string[] }
+  | { kind: 'code'; code: string; lang: string }
   | { kind: 'line'; text: string; cls?: string; mark?: string; depth?: number };
 
 const rowsOf = (lines: string[], i: number): [string[][], number] => {
@@ -362,13 +365,21 @@ const rowsOf = (lines: string[], i: number): [string[][], number] => {
  * The lines of a passage as blocks to set. A list item's depth is read from its mark: the
  * first mark met opens the list, a new one goes a level in, and a mark met before goes back
  * to its level, as "□ … ○ … - …" nest in a Korean report and "- … ◦ … ▪ …" in a deck.
+ * `held`: the code set aside, each piece a line of its own.
  */
-function blocksOf(lines: string[]): Block[] {
+function blocksOf(lines: string[], held: Aside): Block[] {
   const out: Block[] = [];
   let marks: string[] = [];
   let lastLetter = -1;
   for (let i = 0; i < lines.length; ) {
     const line = lines[i]!;
+    const code = held.block(line);
+    if (code) {
+      out.push({ kind: 'code', code: code.code, lang: code.lang });
+      marks = [];
+      i++;
+      continue;
+    }
     if (line.startsWith('| ')) {
       const [rows, next] = rowsOf(lines, i);
       out.push({ kind: 'table', rows });
@@ -568,7 +579,9 @@ export function SegText({
   id?: string;
 }) {
   const t = useT();
-  const lines = (label ? withoutLabel(text.split('\n'), label) : text.split('\n')).flatMap(itemsOf);
+  const held = aside(closed(text));
+  const all = held.text.split('\n').map((l) => (held.block(l) ? l : held.back(l)));
+  const lines = (label ? withoutLabel(all, label) : all).flatMap(itemsOf);
   // What a line's end must not part (20%면) is kept in the runs left as they are; marked words are drawn by who marks them.
   const given = (s: string): ReactNode => {
     const drawn = mark ? mark(s) : s;
@@ -583,9 +596,15 @@ export function SegText({
   const m = (s: string) => withPictures(s, id, plainMark);
   return (
     <div className="seg-text">
-      {blocksOf(lines).map((b, i) => {
+      {blocksOf(lines, held).map((b, i) => {
         // biome-ignore-start lint/suspicious/noArrayIndexKey: the blocks of one passage's text and the lines in them, in order; none holds state that belongs to its place (a table's frame measures itself again)
         if (b.kind === 'table') return <Table key={i} rows={b.rows} mark={m} head={b.head} />;
+        if (b.kind === 'code')
+          return (
+            <CodeBlock key={i}>
+              <code className={b.lang ? `language-${b.lang}` : undefined}>{mark ? mark(b.code) : b.code}</code>
+            </CodeBlock>
+          );
         if (b.kind === 'chart')
           return (
             <figure key={i} className="seg-chart">

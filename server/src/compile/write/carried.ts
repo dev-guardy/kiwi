@@ -7,15 +7,25 @@ import { isQuoteHeading, prompts, words } from '../../content/index.ts';
 import { chat } from '../../llm/client.ts';
 import { withoutListed } from '../../people/listed.ts';
 import { isTallyText } from '../../tables/tally.ts';
+import { fencesOf } from '../../util/code.ts';
 import { decimalComma, withPoints } from '../../util/notation.ts';
 import { rowCells } from '../../util/table.ts';
 import { bigrams, normName, scriptOf, withoutHistory } from '../../util/text.ts';
 import { otherTongue } from '../../util/tongue.ts';
 import { lessContact, withoutContactLines } from '../claims.ts';
-import { citedIds, joinSections, localizeCitations, numberHaystack, resolveIn, sections } from '../markup.ts';
+import {
+  citedIds,
+  joinSections,
+  localizeCitations,
+  numberHaystack,
+  resolveIn,
+  type Section,
+  sections,
+} from '../markup.ts';
 import { writtenOtherwise } from '../stated.ts';
 import type { Gap } from './calls.ts';
 import { CITE, hardNumbers, inText, isTableRow, isTableRule } from './lines.ts';
+import type { PageCode } from './page-code.ts';
 import type { Ev } from './types.ts';
 
 /**
@@ -39,13 +49,35 @@ export const onlyItsName = (e: Pick<Ev, 'text' | 'label'>): boolean => {
   return lines.length === 0 || (lines.length === 1 && normName(lines[0]!) === normName(e.label));
 };
 
-export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
+/**
+ * The lines of a text with the passages each is told from: those it cites; for the head of a table those its rows cite,
+ * which names their columns and cites nothing itself; and for a line of code those of the line that leads to the block.
+ * Counted without its head, a table of keys and what they do was asked for again, head and rows, and stood twice. Pure.
+ */
+export function citedLines(text: string): Array<{ line: string; ids: string[] }> {
+  const lines = text.split('\n');
+  const code = fencesOf(lines);
+  let led: string[] = [];
+  return lines.map((line, i) => {
+    if (code[i]) return { line, ids: led };
+    const own = citedIds(line);
+    if (line.trim()) led = own;
+    if (own.length || !isTableRow(line) || !isTableRule(lines[i + 1] ?? '')) return { line, ids: own };
+    const rows: string[] = [];
+    for (let k = i + 2; k < lines.length && isTableRow(lines[k]!); k++) rows.push(...citedIds(lines[k]!));
+    return { line, ids: [...new Set(rows)] };
+  });
+}
+
+/** What a text says of each passage, by its id, and the passages it shows whole. Pure. */
+function saidOf(text: string): { said: Map<string, string>; quoted: Set<string> } {
   const said = new Map<string, string>();
-  const quoted = new Set<string>();
-  for (const line of `${summary}\n${body}`.split('\n')) {
-    for (const m of line.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)) quoted.add(m[1]!);
-    for (const m of line.matchAll(/\[@([a-z0-9_]+)\]/g)) said.set(m[1]!, `${said.get(m[1]!) ?? ''}\n${line}`);
-  }
+  for (const { line, ids } of citedLines(text)) for (const id of ids) said.set(id, `${said.get(id) ?? ''}\n${line}`);
+  return { said, quoted: new Set([...text.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)].map((m) => m[1]!)) };
+}
+
+export function findGaps(body: string, summary: string, required: Ev[]): Gap[] {
+  const { said, quoted } = saidOf(`${summary}\n${body}`);
   const gaps: Gap[] = [];
   for (const e of required) {
     if (quoted.has(e.id) || onlyItsName(e)) continue;
@@ -133,12 +165,7 @@ export function carriedBy(
   summary: string,
   required: Array<Pick<Ev, 'id' | 'text' | 'lists' | 'talk' | 'comma'>>,
 ): { lines: number; carried: number } {
-  const said = new Map<string, string>();
-  const quoted = new Set<string>();
-  for (const line of `${summary}\n${body}`.split('\n')) {
-    for (const m of line.matchAll(/\{\{원문:([a-z0-9_]+)\}\}/g)) quoted.add(m[1]!);
-    for (const m of line.matchAll(/\[@([a-z0-9_]+)\]/g)) said.set(m[1]!, `${said.get(m[1]!) ?? ''}\n${line}`);
-  }
+  const { said, quoted } = saidOf(`${summary}\n${body}`);
   let lines = 0;
   let carried = 0;
   for (const e of required) {
@@ -378,12 +405,55 @@ export function markedIn(text: string, missing: readonly string[]): string {
     .join('\n');
 }
 
+/**
+ * What is added to a page without the tables, and the rows of them, that the page has already: asked for one line of a
+ * passage, a model gives its table again, and a page showed each of its tables twice. `lines` are the page's. Pure.
+ */
+export function withoutRowsHad(added: string, lines: readonly string[]): string {
+  const key = (l: string) => normName(l.replace(CITE, ''));
+  const had = new Set(lines.filter((l) => isTableRow(l) && !isTableRule(l)).map(key));
+  const own = added.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < own.length; ) {
+    if (!isTableRow(own[i]!)) {
+      out.push(own[i++]!);
+      continue;
+    }
+    const from = i;
+    while (i < own.length && isTableRow(own[i]!)) i++;
+    const run = own.slice(from, i);
+    const head = run.findIndex(isTableRule) + 1;
+    const rows = run.slice(head).filter((l) => !had.has(key(l)));
+    if (rows.length) out.push(...run.slice(0, head), ...rows);
+  }
+  return out.join('\n');
+}
+
+/**
+ * The section of a page an addition is for, by the name a reply gave. What stands before the first heading is offered
+ * under a name of its own (prompts.patch.opening), and that name is no heading: two pages had come to have a section
+ * called "(opening)". Pure.
+ */
+export function placeFor(secs: Section[], named: string): Section {
+  const [heading, opening] = [named.trim().replace(/^#+\s*/, ''), normName(prompts.patch.opening)];
+  const atTop = normName(heading) === opening;
+  const found = secs.find((s) => (atTop ? !s.heading : s.heading && normName(s.heading) === normName(heading)));
+  if (found) return found;
+  const made = { heading: (!atTop && heading) || words.heading.otherMatters, text: '' };
+  // The name may be one the page has already.
+  const same = secs.find((s) => s.heading === made.heading);
+  if (!same) secs.push(made);
+  return same ?? made;
+}
+
 /** Ask for lines covering what the article left out, and place them. Returns the lines that were added. */
 export async function patchCoverage(
   body: string,
   gaps: Gap[],
   ev: Ev[],
   taskId: string,
+  /** The blocks of code of the page, which `body` has a line of one token for. */
+  code: Pick<PageCode, 'back' | 'settle' | 'linesOf'>,
   subject?: { name: string; aliases: string[] },
 ): Promise<{ body: string; added: Set<string> }> {
   const numberOf = new Map(ev.map((e, i) => [e.id, i + 1]));
@@ -406,8 +476,8 @@ export async function patchCoverage(
     maxTokens: 6000,
     temperature: 0.2,
     user: prompts.patch.user(
-      secs.map((s) => s.heading),
-      localizeCitations(body, (id) => numberOf.get(id)),
+      secs.map((s) => s.heading || prompts.patch.opening),
+      localizeCitations(code.back(body), (id) => numberOf.get(id)),
       wanted.join('\n\n'),
       subject?.name,
     ),
@@ -415,19 +485,26 @@ export async function patchCoverage(
   const names = subject ? [subject.name, ...subject.aliases] : [];
   const added = new Set<string>();
   for (const m of addsIn(res.text, res.truncated)) {
-    let text = resolveIn(m[2]!.trim(), ev).text.trim();
+    let text = resolveIn(code.settle(m[2]!.trim(), ev), ev).text.trim();
+    const isCode = (l: string) => code.linesOf(l).length > 0;
     // On a page on one subject, a line that names nothing of it was written for its source's other matters (namesSubject).
-    if (subject)
+    // Code goes with the line that leads to it.
+    if (subject) {
+      let led = false;
       text = text
         .split('\n')
-        .filter((l) => !l.trim() || /^\s*\|/.test(l) || namesSubject(l, names))
+        .filter((l) => {
+          if (!l.trim()) return true;
+          if (!isCode(l)) led = /^\s*\|/.test(l) || namesSubject(l, names);
+          return led;
+        })
         .join('\n')
         .trim();
-    if (!text || citedIds(text).length === 0) continue;
-    const heading = m[1]!.trim().replace(/^#+\s*/, '');
-    const target = secs.find((s) => s.heading && normName(s.heading) === normName(heading));
-    if (target) target.text = mergeUnderSubheadings(target.text, text);
-    else secs.push({ heading: heading || words.heading.otherMatters, text });
+    }
+    text = withoutRowsHad(text, body.split('\n')).trim();
+    if (!text || (citedIds(text).length === 0 && !text.split('\n').some(isCode))) continue;
+    const place = placeFor(secs, m[1]!);
+    place.text = mergeUnderSubheadings(place.text, text);
     for (const l of text.split('\n')) if (l.trim()) added.add(l);
   }
   return { body: added.size ? joinSections(secs) : body, added };

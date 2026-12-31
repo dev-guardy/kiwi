@@ -24,7 +24,7 @@ export function AnswerText({ body, sources, writing }: { body: string; sources: 
       // A word and the middle dot after it on one line: no line starts with the dot (typeset.tsx). Its spans are the
       // only ones: Markdown's own HTML is not read.
       rehypePlugins={writing ? [KEEP_MARKS, rehypeKeepTogether, rehypeWords] : [KEEP_MARKS, rehypeKeepTogether]}
-      allowedElements={['p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'span']}
+      allowedElements={['p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br', 'span', 'code', 'pre']}
       unwrapDisallowed
       components={{
         a({ href, children }) {

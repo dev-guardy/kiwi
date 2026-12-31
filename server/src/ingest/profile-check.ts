@@ -92,12 +92,14 @@ export interface StoredProfile {
     confidence: number;
   }>;
   type_specific: Record<string, StoredField<string | number | boolean | string[]>>;
+  /** Whose affairs it settles or records, where it holds for them alone; null where it speaks to anybody. Asked for once an agent writing for readers has to know (social/whose.ts). */
+  whose?: string | null;
 }
 
 export interface Dropped {
   field: string;
-  /** not_rules: a date a document takes effect, given for a document that lays down no rules. */
-  reason: 'shape' | 'no_evidence' | 'unsure' | 'not_in_source' | 'not_rules';
+  /** not_rules: a date a document takes effect, given for a document that lays down no rules. an_event: as-of-day.ts. */
+  reason: 'shape' | 'no_evidence' | 'unsure' | 'not_in_source' | 'not_rules' | 'an_event';
 }
 
 export interface CheckInput {

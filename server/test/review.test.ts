@@ -17,9 +17,8 @@ vi.mock('../src/db.ts', () => {
 
 const { importance, reviewNeed, IMPORTANCE } = await import('../src/review/importance.ts');
 const { itemOutcome, reviewOutcome, reviewPassed, pingPong, disputedAgain } = await import('../src/review/outcome.ts');
-const { asWritten, inWords, locate, namesPassage, replaceClaim, saysSomething, sentences, wordForWord } = await import(
-  '../src/review/sentences.ts'
-);
+const { asWritten, inWords, locate, namesPassage, replaceClaim, saysSomething, sentences, toldBeside, wordForWord } =
+  await import('../src/review/sentences.ts');
 const { pickReviewer } = await import('../src/review/route.ts');
 const { claimsOf, claimKey } = await import('../src/compile/change.ts');
 const settings = await import('../src/settings.ts');
@@ -418,5 +417,38 @@ describe('a profile cannot relax the rules of evidence', () => {
     // No disposition or field of a profile maps to the verifier or to the evidence a page needs.
     expect(Object.keys(P.NEUTRAL).some((k) => /verif|evidence|source|cite/i.test(k))).toBe(false);
     expect(Object.keys(P.presetFields(P.PRESETS[0]!, 'x', '')).some((k) => /verif|evidence|cite/i.test(k))).toBe(false);
+  });
+});
+
+describe('a condition a sentence is said to leave out', () => {
+  const text = {
+    summary: '등대지기는 밤마다 불을 켠다. [@s1]',
+    body: [
+      '## 점등',
+      '',
+      '등대지기는 해가 지면 불을 켠다. [@s1] 다만, 안개가 끼면 낮에도 켠다. [@s1]',
+      '',
+      '불은 해가 뜨면 끈다. [@s1]',
+      '- 기름이 모자라면 2시간 일찍 끈다. [@s1]',
+      '',
+      '## 기름',
+      '',
+      '기름은 달마다 받는다. [@s2]',
+    ].join('\n'),
+  };
+  const beside = (sentence: string, condition: string) => toldBeside(text, { key: claimKey(sentence) }, condition);
+
+  it('is told where the sentence, the one beside it or, of the lead, the page says it', () => {
+    expect(beside('등대지기는 해가 지면 불을 켠다.', '다만, 안개가 끼면 낮에도 켠다')).toBe(true);
+    expect(beside('불은 해가 뜨면 끈다.', '기름이 모자라면 2시간 일찍 끈다')).toBe(true);
+    expect(beside('다만, 안개가 끼면 낮에도 켠다.', '안개가 끼면 낮에도')).toBe(true);
+    expect(beside('등대지기는 밤마다 불을 켠다.', '안개가 끼면 낮에도 켠다')).toBe(true);
+  });
+
+  it('and is not where nothing says it, another section does, or its figure is another', () => {
+    expect(beside('불은 해가 뜨면 끈다.', '비가 오는 날에는 그대로 둔다')).toBe(false);
+    expect(beside('기름은 달마다 받는다.', '기름이 모자라면 2시간 일찍 끈다')).toBe(false);
+    expect(beside('불은 해가 뜨면 끈다.', '기름이 모자라면 3시간 일찍 끈다')).toBe(false);
+    expect(beside('여기 없는 문장이다.', '안개가 끼면 낮에도 켠다')).toBe(false);
   });
 });

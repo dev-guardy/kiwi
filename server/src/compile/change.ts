@@ -13,6 +13,7 @@
  * a rejected proposal added (or removed) are kept with it, and a later proposal that changes
  * nothing but those is the same change again (proposals.ts).
  */
+import { fencesOf } from '../util/code.ts';
 import { shortHash } from '../util/ids.ts';
 import { isTombstone, MARK, sentencesOf as sentences } from './markup.ts';
 
@@ -191,12 +192,14 @@ function sentencesOf(line: string): Array<{ raw: string; cites: string[] }> {
   return out;
 }
 
-/** The claims of a text (lead and body): every sentence that says something. Headings, embeds, table rules and struck lines say nothing here. */
+/** The claims of a text (lead and body): every sentence that says something. Headings, embeds, table rules, code and struck lines say nothing here. */
 export function claimsOf(t: Pick<PageText, 'summary' | 'body'>): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
   const lines = [t.summary, ...t.body.split('\n')];
+  const code = fencesOf(lines);
   for (const [at, line] of lines.entries()) {
+    if (code[at]) continue;
     const s = line.trim();
     if (!s || /^#{1,6}\s/.test(s) || /^\|?\s*:?-{2,}/.test(s) || EMBED_LINE.test(s) || isTombstone(s) || /^>/.test(s))
       continue;

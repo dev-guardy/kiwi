@@ -22,13 +22,14 @@
 import { asOfArticle, asOfDocuments } from '../as-of.ts';
 import { canSee, fullest, isRestricted, nameShown, SHOWN, type Viewer } from '../auth/acl.ts';
 import type { Amendment } from '../compile/amend.ts';
-import { isTombstone, MARK, showComputed } from '../compile/markup.ts';
+import { extractLinks, isTombstone, MARK, showComputed } from '../compile/markup.ts';
 import { withoutUnshown } from '../compile/unshown.ts';
 import { config } from '../config.ts';
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { overridesOf } from '../ingest/identity.ts';
 import { figureForReader } from '../segment/segmenter.ts';
+import { aside } from '../util/code.ts';
 import { normName, shownDots } from '../util/text.ts';
 import { disagreementKey, loadReviews } from './disagreements.ts';
 import { keptPassages, unshownIn } from './kept.ts';
@@ -287,7 +288,7 @@ export async function pageRecord(viewer: Viewer, id: string, base = ''): Promise
   const amendments = new Map((r.meta?.amendments ?? []).map((m) => [m.id, m]));
   const links = await resolveNames(
     viewer,
-    [...`${r.summary}\n${r.body}`.matchAll(LINK)].map((m) => m[1]!.trim()),
+    extractLinks(`${r.summary}\n${r.body}`).map((l) => l.target),
   );
   const link = (target: string, shown: string) => {
     const hit = links.get(normName(target));
@@ -388,7 +389,8 @@ export function markdownOf(
     if (!noted.includes(id)) noted.push(id);
     return `[^${id}]`;
   };
-  return text
+  const code = aside(text);
+  const out = code.text
     .split('\n')
     .filter((line) => !isTombstone(line))
     .map((line) => {
@@ -414,6 +416,7 @@ export function markdownOf(
         );
     })
     .join('\n');
+  return code.back(out);
 }
 
 /* ───────────────────────── as a Markdown file ───────────────────────── */

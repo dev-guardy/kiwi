@@ -24,12 +24,14 @@ const endOf = (sentence: string) =>
   sentence
     .replace(/\[@[a-z0-9_]+\]/g, '')
     .replace(/\{\{[^}]*\}\}/g, '')
-    .replace(/[\s*_`'"’”」』)）\]]+$/u, '')
+    .replace(/[\s*_`'"’”」』)）\]:：]+$/u, '')
     .trim();
 
-const FORMAL = /(?:니다|니까)[.!?…]*$/;
-/** A statement in "~다" writing: 있다, 한다, 이다, 했다. A question or an exclamation is left as it is. */
-const PLAIN = /다[.]*$/;
+const FORMAL = /([가-힣])(?:니다|니까)[.!?…]*$/;
+/** "~합니다", "~입니까": what stands before the ending closes on ㅂ. "아니다" and "지니다" do not, and are plain. */
+const formal = (end: string): boolean => ((FORMAL.exec(end)?.[1] ?? '가').charCodeAt(0) - 0xac00) % 28 === 17;
+/** A statement or an invitation in "~다" writing: 있다, 한다, 물어보자. A question or an exclamation is left as it is. */
+const PLAIN = /(?:다|(?:[하보두쓰말]|(?<=[ 다])[가주]|(?:챙|남|넘|맡|옮)기|(?:버|기다)리|지키)자)[.]*$/;
 // A polite statement; not a noun that ends so (필요, 중요, 주요, 수요, 개요, 강요, 소요).
 const POLITE = /(?<![필중주수개강소])요[.!…]*$/u;
 
@@ -42,8 +44,8 @@ export function drifts(sentence: string, voice: string): boolean {
   if (/['"’”」』]\s*[.!?…]*\s*(?:\[@[a-z0-9_]+\])*\s*$/.test(sentence.trim())) return false;
   const end = endOf(sentence);
   if (!/[가-힣]$/.test(end.replace(/[.!?…]+$/, ''))) return false;
-  if (voice === 'plain') return FORMAL.test(end) || POLITE.test(end);
-  if (voice === 'warm' || voice === 'witty') return FORMAL.test(end) || PLAIN.test(end);
+  if (voice === 'plain') return formal(end) || POLITE.test(end);
+  if (voice === 'warm' || voice === 'witty') return formal(end) || PLAIN.test(end);
   return false;
 }
 
@@ -64,6 +66,13 @@ export function onlyEndingChanged(before: string, after: string): boolean {
 
 const Restyled = z.object({ sentences: z.array(z.string()).default([]) });
 
+/** A sentence, and before it the words in bold that were said as one of their own: "**The office decides.** Until then …" */
+const BOLD_FIRST = /^(\*\*[^*]+[.!?]\*\*(?:\s*\[@[a-z0-9_]+\])*)\s+(\S[\s\S]*)$/;
+/** One that leads by a colon to words it quotes: "답변은 이렇게 끝맺는다: “따라서 …”". */
+const QUOTES_AFTER = /^([^"“'‘:：]*[가-힣][:：])\s+(["“'‘「『][\s\S]*)$/;
+const parts = (sentence: string): string[] =>
+  (BOLD_FIRST.exec(sentence) ?? QUOTES_AFTER.exec(sentence))?.slice(1) ?? [sentence];
+
 /**
  * A text with the sentences that left `voice` put back in it, and how many were. `taskId` names the call for its cost.
  * A call that fails leaves the text as it was.
@@ -75,9 +84,9 @@ export async function keepVoice(
 ): Promise<{ text: string; restyled: number }> {
   const lines = text.split('\n');
   const split = lines.map((line) => {
-    if (!line.trim() || /^\s*(?:#|>|\||\{\{)/.test(line)) return null;
+    if (!line.trim() || /^\s*(?:#|>|\||\{\{|\uE010)/.test(line)) return null;
     const prefix = MARKER.exec(line)?.[1] ?? '';
-    return { prefix, sentences: sentencesOf(line.slice(prefix.length)) };
+    return { prefix, sentences: sentencesOf(line.slice(prefix.length)).flatMap(parts) };
   });
   const found: Array<{ line: number; index: number; sentence: string }> = [];
   split.forEach((s, line) => {

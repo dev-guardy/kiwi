@@ -161,17 +161,31 @@ export function rowSaid(text: string, q: string): string | undefined {
     .join(' · ');
 }
 
-/** The passages of an original worth showing beside a page written from it, best first; none when none of them answers. */
-export function originalOf(h: SearchHit, q: string): OriginalOfSource | undefined {
+/** Relevances nearer to each other than this are taken for the same. */
+const BAND = 0.05;
+const bandOf = (relevance = 0): number => Math.round(relevance / BAND);
+
+/**
+ * The passages of an original worth showing beside a page written from it, best first; none when none of them answers.
+ *
+ * Words typed for a search are best held by the passage they were typed for. A question also has words that only ask
+ * ("what records are kept for thirty years"), and the passage that shares the most of them is not the one that
+ * answers: there what the reranker made of each goes before how many it holds, which tells apart those it finds as good.
+ */
+export function originalOf(h: SearchHit, q: string, asking = false): OriginalOfSource | undefined {
   const held = h.passages
     .filter((p) => p.segment_id && !p.figure)
     .map((p) => ({ p, share: heldShare(q, `${p.heading} ${p.text}`) }))
     .filter(({ p, share }) => share === 1 || (p.relevance ?? 0) >= ORIGINAL_RELEVANT)
-    .sort((a, b) => b.share - a.share || (b.p.relevance ?? 0) - (a.p.relevance ?? 0));
+    .sort((a, b) => {
+      const said = (b.p.relevance ?? 0) - (a.p.relevance ?? 0);
+      const better = asking ? bandOf(b.p.relevance) - bandOf(a.p.relevance) : 0;
+      return better || b.share - a.share || said;
+    });
   const best = held[0];
   if (!best) return undefined;
   // A second one, only where it says as much of what was asked.
-  const shown = held.filter((x, i) => i === 0 || (x.share >= best.share && (x.p.relevance ?? 0) >= STRONG));
+  const shown = held.filter((x, i) => i === 0 || ((asking || x.share >= best.share) && (x.p.relevance ?? 0) >= STRONG));
   return {
     id: h.id,
     ...(h.format ? { format: h.format } : {}),
@@ -189,7 +203,7 @@ export function originalOf(h: SearchHit, q: string): OriginalOfSource | undefine
 const sourceOf = (h: SearchHit): string | null => (h.type === 'document' ? h.id : (h.document_id ?? null));
 
 /** The ranked list with each source's later results folded under its first. Pure; the order of what stays is kept. */
-export function foldBySource(hits: SearchHit[], q = '', kept = MORE_KEPT): SearchHit[] {
+export function foldBySource(hits: SearchHit[], q = '', asking = false, kept = MORE_KEPT): SearchHit[] {
   const place = new Map<string, SearchHit>();
   const out: SearchHit[] = [];
   for (const h of hits) {
@@ -202,7 +216,7 @@ export function foldBySource(hits: SearchHit[], q = '', kept = MORE_KEPT): Searc
       out.push(own);
       continue;
     }
-    const original = h.type === 'document' ? originalOf(h, q) : undefined;
+    const original = h.type === 'document' ? originalOf(h, q, asking) : undefined;
     if (original) {
       first.original = original;
       continue;

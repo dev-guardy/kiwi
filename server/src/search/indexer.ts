@@ -6,6 +6,7 @@ import { sql } from '../db.ts';
 import { PICTURE, withoutPictures } from '../parse/cell-pictures.ts';
 import { type Defined, definitionsIn, termKeys } from '../segment/defined.ts';
 import { figureForReader } from '../segment/segmenter.ts';
+import { aside, codeOf, outsideCode } from '../util/code.ts';
 import { chosungKey, jamoKey, syllableKey } from '../util/hangul.ts';
 import { normName } from '../util/text.ts';
 import { heardIn, ordinaryWords } from './heard.ts';
@@ -343,7 +344,10 @@ const CITATION = /\[@[^\]]+\]|\{\{원문:[^}]+\}\}/g;
  * A page's text without what only its own rendering reads: where links lead, heading marks, amendment marks, the lines
  * that lead to the detail. Tables keep their rows. Citations go too, unless they are still to be read off the lines.
  */
-function withoutMarkup(md: string, keepCitations = false): string {
+const withoutMarkup = (md: string, keepCitations = false): string =>
+  outsideCode(md, (words) => withoutSyntax(words, keepCitations));
+
+function withoutSyntax(md: string, keepCitations: boolean): string {
   // Struck lines say what is no longer true; they are shown to readers but not searched. Nor are
   // the lines that lead to the detail (compile/detail.ts): a list of other pages' titles.
   const text = stripMarks(
@@ -362,11 +366,15 @@ function withoutMarkup(md: string, keepCitations = false): string {
   return keepCitations ? text : text.replace(CITATION, '');
 }
 
-const asProse = (text: string): string =>
-  withoutTableSyntax(text)
+/** Markdown as running text. Code is left as it was written: what stands between bars there is no table. */
+function asProse(text: string, marked = false): string {
+  const code = aside(text);
+  const prose = withoutTableSyntax(code.text)
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/[ \t]+/g, ' ')
     .trim();
+  return marked ? code.back(prose) : code.back(prose, (c) => codeOf(c).code);
+}
 
 export function plainText(md: string): string {
   return asProse(withoutMarkup(md));
@@ -397,7 +405,7 @@ const asCitations = (text: string): string => text.replace(/\{\{원문:([^}]+)\}
 export function plainParts(md: string, o: { byItem?: boolean } = {}): SectionPart[] {
   const marked = withoutMarkup(md, true).trim();
   const bare = (line: string) => line.replace(CITATION, '');
-  const withMarks = (run: string, cites: string[]) => (cites.length ? { marked: asProse(asCitations(run)) } : {});
+  const withMarks = (run: string, cites: string[]) => (cites.length ? { marked: asProse(asCitations(run), true) } : {});
   const whole = (): SectionPart[] => {
     const text = asProse(bare(marked));
     const cites = citedIds(marked);

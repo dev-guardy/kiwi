@@ -448,6 +448,7 @@ MCP를 쓰지 않는 프로그램은 같은 헤더로 `GET /api/agent/search?q=�
 | `KIWI_ADMIN_PASSWORD`, `KIWI_SERVICE_TOKEN` | 처음 연 사람이 관리자를 만들지 못하게 할 때의 첫 관리자 비밀번호, 믿을 수 있는 서버가 사용자 대신 쓰는 토큰 |
 | `PERSONAL_TOKENS` | 사람이 자기 어시스턴트를 연결할 수 있는지(기본 `on`) |
 | `PLATFORM_ACCOUNTS` | `make`: 믿을 수 있는 서버가 처음 대신 물은 사용자의 계정을 만든다. `refuse`(기본): 이미 있는 사용자만 받는다 |
+| `PLATFORM_SIGN_IN` | `on`: 믿을 수 있는 서버의 사용자가 다시 로그인하지 않고 이곳의 글을 연다(관리자 제외). 기본 `off` |
 | `GUEST_ACCESS`, `OIDC_ISSUER` | 로그인 없이 읽기, OpenID Connect 공급자로 통합 로그인 |
 | `DEFAULT_LOCALE`, `CONTENT_LANG` | 사이트 전체 화면 언어(`en` 또는 `ko`)와 글을 쓰는 언어 |
 | `WATCH_DIR`, `PATROL_MINUTES` | 새 파일을 지켜보는 폴더, 순찰 회차 사이의 분 |

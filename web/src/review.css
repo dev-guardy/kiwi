@@ -278,10 +278,6 @@
 .review-banners .banner b {
   font-weight: 600;
 }
-.banner.review-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
 
 /* What can be done, kept in reach while the changes are read. */
 .review-actions {

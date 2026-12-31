@@ -6,6 +6,7 @@
  * "…", were told as those of the first. So wherever a text is cut inside a list, or lines of it are given alone, the
  * lines above go with it, as the head of a table goes with its rows (util/table.ts). Pure.
  */
+import { fencesOf } from './code.ts';
 
 const LETTERS = '가나다라마바사아자차카타파하';
 
@@ -63,9 +64,11 @@ export function linesAbove(lines: readonly string[]): Map<number, number[]> {
   /** The last line that is no item, where nothing has come after it. */
   let loose: number | undefined;
   const above = (list: Open[]) => list.flatMap((o) => (o.lead === undefined ? [o.at] : [o.lead, o.at]));
+  // A dash in code is none of the list the code stands in.
+  const code = fencesOf(lines);
   for (const [at, raw] of lines.entries()) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line || code[at]) continue;
     if (line.startsWith('|')) {
       loose = undefined;
       continue;

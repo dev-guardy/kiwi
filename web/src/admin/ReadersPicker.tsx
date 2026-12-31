@@ -95,7 +95,7 @@ export function ReadersPicker({
           {picked.length > 0 && (
             <ul className="adm-picked" aria-label={t('admin.readers.picked')}>
               {picked.map((p) => (
-                <li key={p} className="chip accent">
+                <li key={p} className="chip">
                   {p.startsWith('group:') ? <Users size={12} /> : <User size={12} />}
                   {labelOf(p)}
                   <button

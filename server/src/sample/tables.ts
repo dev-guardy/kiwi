@@ -111,6 +111,7 @@ export const OF_THE_INSTALLATION = [
   'embedding_cache',
   'group_members',
   'groups',
+  'handovers',
   'llm_calls',
   'oidc_logins',
   'profile_spend_hourly',

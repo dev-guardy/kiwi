@@ -120,7 +120,7 @@ export function AgentDetail({
     <section aria-labelledby="agt-detail-title" className="agt-detail">
       {back}
       <header className="agt-detail-head">
-        <AgentMark icon={a.icon} muted={a.status !== 'active'} large />
+        <AgentMark agent={a} large />
         <div className="agt-detail-name">
           <h2 id="agt-detail-title" tabIndex={-1}>
             {a.name}

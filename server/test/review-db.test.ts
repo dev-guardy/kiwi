@@ -20,6 +20,8 @@ const model = vi.hoisted(() => ({
   reviews: 0,
   /** What the stub verifier says of every line. */
   verdict: 'ok' as 'ok' | 'fix' | 'names' | 'drop' | 'fails' | 'silent',
+  /** What bears a sentence out that the verifier did not find (social/borne.ts), and what that is to it. */
+  borne: null as null | { quote: string; is: string },
 }));
 
 vi.mock('../src/llm/client.ts', async (original) => {
@@ -30,6 +32,8 @@ vi.mock('../src/llm/client.ts', async (original) => {
       // A line put in words that do not name the source: only one that is asked to be written again is answered.
       if (o.purpose === 'compile.unname')
         return schema.parse({ lines: /\[살필 줄\]|\[전\]/.test(o.user) ? [] : [{ n: 1, text: `${PASSAGE_A}[S1]` }] });
+      if (o.purpose === 'review.borne')
+        return schema.parse({ lines: [{ n: 1, s: 1, quote: model.borne?.quote ?? '', is: model.borne?.is ?? '' }] });
       if (o.purpose !== 'review.check') throw new Error(`unexpected call ${o.purpose}`);
       model.reviews++;
       // A second round reads the fixed sentence, and has nothing more to say about it.
@@ -337,6 +341,21 @@ describe.skipIf(!db)('a review by another perspective', () => {
     it('a sentence neither of them finds goes', async () => {
       const { body } = await reviewed('당직 근무자는 시장에게 보고한다.', 'drop', 'unsupported');
       expect(body).not.toContain('시장에게');
+    });
+
+    it.each([
+      ['당직 근무자는 매일 보고한다', 'told', true],
+      ['당직 근무자는 매일 보고한다', 'guess', false],
+      // Words no passage has are found nowhere, whatever they are called.
+      ['당직 근무자는 매일 빠짐없이 보고한다', 'told', false],
+    ])('but stays where the words it stands on are found: "%s", %s', async (quote, is, stays) => {
+      model.borne = { quote, is };
+      try {
+        const { body } = await reviewed('매일 보고하는 것은 당직 근무자이다.', 'drop', 'unsupported');
+        expect(body.includes('매일 보고하는 것은')).toBe(stays);
+      } finally {
+        model.borne = null;
+      }
     });
 
     it.each(['fails', 'silent'] as const)(

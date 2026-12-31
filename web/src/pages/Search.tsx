@@ -26,20 +26,7 @@ import { useSession } from '../app';
 import { KiwiMark, KiwiSearching } from '../components/brand';
 import { CasesNamed } from '../components/CasesNamed';
 import { DatesNamed } from '../components/calendar';
-import {
-  Accepted,
-  Alert,
-  Book,
-  Chat,
-  Chevron,
-  Feather,
-  Files,
-  Filter,
-  KindIcon,
-  Picture,
-  Search,
-  X,
-} from '../components/icons';
+import { Accepted, Alert, Chat, Chevron, Feather, Filter, KindIcon, Picture, X } from '../components/icons';
 import { KiwiMotion, QueryMotion } from '../components/KiwiMotion';
 import { Pager } from '../components/Pager';
 import { PlaceCard } from '../components/PlaceCard';
@@ -101,13 +88,13 @@ export const cleanSnippet = (html: string): string => {
  * across sources); the blog's posts; the community's threads; pictures; the original files. A space has neither a blog
  * nor a community.
  */
-const ALL_TABS: Array<[string, Key, typeof Search]> = [
-  ['all', 'search.tab.all', Search],
-  ['wiki', 'search.tab.wiki', Book],
-  ['blog', 'search.tab.blog', Feather],
-  ['community', 'search.tab.community', Chat],
-  ['figures', 'search.tab.figures', Picture],
-  ['source', 'search.tab.source', Files],
+const ALL_TABS: Array<[string, Key]> = [
+  ['all', 'search.tab.all'],
+  ['wiki', 'search.tab.wiki'],
+  ['blog', 'search.tab.blog'],
+  ['community', 'search.tab.community'],
+  ['figures', 'search.tab.figures'],
+  ['source', 'search.tab.source'],
 ];
 const TABS = SPACE ? ALL_TABS.filter(([key]) => key !== 'blog' && key !== 'community') : ALL_TABS;
 /** Tabs of earlier versions, as an address may still carry them. */
@@ -970,9 +957,9 @@ function SearchStart({ current, onTab }: { current: string; onTab: (v: string) =
       <KiwiSearching width={132} />
       <h2 id="search-start-title">{t('search.empty.title')}</h2>
       <p>{t('search.empty.body')}</p>
-      <ul className="search-kinds">
-        {kinds.map(([key, label, Icon], i) => (
-          <li key={key} style={{ '--i': i } as CSSProperties}>
+      <ul className="tile search-kinds">
+        {kinds.map(([key, label]) => (
+          <li key={key}>
             <button
               type="button"
               aria-pressed={current === key}
@@ -981,9 +968,6 @@ function SearchStart({ current, onTab }: { current: string; onTab: (v: string) =
                 focusBox();
               }}
             >
-              <span className="search-kind-icon" aria-hidden>
-                <Icon size={18} />
-              </span>
               <b>{t(label)}</b>
               <span>{t(`search.start.${key as 'wiki' | 'blog' | 'community' | 'figures' | 'source'}`)}</span>
             </button>
@@ -1012,10 +996,9 @@ function SearchTips({ tabs, tabHref }: { tabs: string[]; tabHref: (key: string) 
         <>
           <p className="search-tips-title">{t('search.tips.tabs')}</p>
           <ul className="search-elsewhere">
-            {TABS.filter(([key]) => tabs.includes(key)).map(([key, label, Icon]) => (
+            {TABS.filter(([key]) => tabs.includes(key)).map(([key, label]) => (
               <li key={key}>
                 <Link className="chip" to={tabHref(key)}>
-                  <Icon size={15} />
                   {t(label)}
                 </Link>
               </li>
@@ -1492,7 +1475,7 @@ export function SearchPage() {
       {/* The query in the box is the page's subject; a screen reader finds it as the page heading. */}
       <h1 className="sr-only">{q ? t('search.heading', { q }) : t('search.title')}</h1>
       <Sliding className="tabs search-tabs" role="tablist" aria-label={t('search.title')}>
-        {TABS.map(([key, label, Icon], index) => (
+        {TABS.map(([key, label], index) => (
           <button
             key={key}
             type="button"
@@ -1522,7 +1505,6 @@ export function SearchPage() {
             className={v === key ? 'active' : ''}
             onClick={() => set({ v: key === 'all' ? '' : key, page: '' })}
           >
-            <Icon size={16} />
             <Steady text={t(label)} />
           </button>
         ))}

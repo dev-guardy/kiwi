@@ -17,6 +17,17 @@ const head = '| 12월 31일 기준 (십억원) | 2024 | 2025 | 2026E |';
 const statement = ['포괄손익계산서', head, ...rows(240), '자료: 회사 자료'].join('\n');
 
 describe('the parts of a passage', () => {
+  it('holds code between its fences in each part it is cut into, and takes none of it for a table or a list', () => {
+    const lines = Array.from({ length: 80 }, (_, i) => `  - lamp: ${i + 1}\n    run: oil ${i + 1} | tee log-${i + 1}`);
+    const parts = partsOf(['켜는 순서는 다음과 같다.', '```yaml', 'steps:', ...lines, '```'].join('\n'));
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) {
+      expect(p.text.match(/^```/gm)).toHaveLength(2);
+      expect(p.text.split('\n').at(-1)).toBe('```');
+    }
+    expect(parts[1]!.text.split('\n')[0]).toBe('```yaml');
+  });
+
   it('is the passage itself when it is short', () => {
     const text = '제3조(점검) 시설 점검은 매월 1회 실시한다.\n다만, 동절기에는 2회로 한다.';
     expect(partsOf(text)).toEqual([{ k: 1, n: 1, text }]);
@@ -306,6 +317,11 @@ describe('index entries', () => {
       marked: '요지는 이렇다.[@seg_aaaaaaaaaaaaaaaa]\n\n[@seg_bbbbbbbbbbbbbbbb]',
     });
     expect(plainParts('근거 없는 절이다.')[0]).not.toHaveProperty('marked');
+    // Code is given as it was written; what is only searched has it without the marks around it.
+    const shown = '`a | b`로 잇는다.[@seg_aaaaaaaaaaaaaaaa]\n\n```sh\n# 한 번만\nrun  |  tee [[log]]\n```';
+    const [code] = plainParts(shown);
+    expect(code!.marked).toBe(shown);
+    expect(code!.text).toBe('a | b로 잇는다.\n\n# 한 번만\nrun  |  tee [[log]]');
     expect(plainParts('{{원문:seg_aaaaaaaaaaaaaaaa}}')).toEqual([]);
   });
 

@@ -101,6 +101,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   and how large, sees who owns each, and can give one whose owner has left to somebody else. A connected platform keeps
   a person's spaces for them through the same API and MCP endpoint, under `/s/<space>/`. The work agents do in a space
   is told there and nowhere else, not in the news of the day or the list of who did what outside it.
+- All spaces in one place for whoever runs the wiki, in the console and in the drive: found by their name or their
+  owner's, sorted by last use, name or size, with those nobody has opened for 90 days and those without an owner told
+  apart. An administrator can take one away, which its owners are told, and bring it back.
+- `PLATFORM_SIGN_IN=on`: a connected platform can send a person on to a page here already signed in, administrators
+  apart ([docs/API.md](docs/API.md#signing-in-from-a-platform)).
 - More kinds of files. Visio drawings are read with what their arrows join; the photographs of phones (HEIC) and AVIF
   and SVG pictures are read as pictures; JSON and XML become tables and lines, their records found one by one; manuals in
   reStructuredText, AsciiDoc and Org, and notebooks, keep their headings, tables and notes; Pages, Keynote, binary Excel,
@@ -123,7 +128,8 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
   and "15 March 2025" in a lease that has "1.250 Euro" and "15.03.2025". Every line with such a figure had been taken off
   a page as resting on a number that was not in its source. A page writes them all in its own way.
 - `PLATFORM_ACCOUNTS=make`: a trusted platform brings its people with it. The first request it makes for somebody KiWi
-  does not know makes their account, with no password and no more rights than any signed-in person.
+  does not know makes their account, with no password and no more rights than any signed-in person. A name changed there
+  is changed here with their next request.
 - Whether administrators read every source is a setting. A new installation lets them; one in use keeps each
   administrator to what they may read until the setting is changed.
 - What not everybody may read says so. A page names who may read it, and lists, search results, posts and discussions
@@ -132,11 +138,88 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Changed
 
+- Code is code from the source to the page. A program, a command or a settings file is read with its lines and how far
+  each is set in, from a Markdown file, a web page, or a YAML, TOML or INI file by itself; it is shown so in the
+  source, in a search result, on a page, in a post and in a comment, with a button that copies it. That goes for a
+  README that sets its code in by four spaces, too, whose "# get it" was a heading of the page. A block an agent puts
+  on a page is the source's own, line for line, or is not shown, and the line that leads to it says whose it is. One
+  the agent left out is put in by code, right behind the sentence that speaks of it. Markup a source shows as an
+  example ("[[Notes]]", "~~old~~") stays readable instead of being drawn. An assistant is given it between fences.
+- A review no longer costs a page what its sources say. Where the reviewer and the verifier both miss a sentence in its
+  passage, the words that bear it out are asked for once more and looked up by code; a condition told in the next sentence
+  is not reported missing, and a repeated remark about wording takes nothing out.
+- A page tells a table once. The rows a page already had were added a second time, or as a list, where only the head of
+  the table was not counted. A list of one item that is a whole sentence is a paragraph.
+- A blog post is written from the passages that bear on it, and not on a subject another post has told: of 77 posts in one
+  wiki nine had told one again. A post is brought up to date where a passage it cites has changed,
+  and says so by its date alone; the lines "Update: nothing to correct" that had gathered on top of 53 posts are gone.
+- What an agent writes in its own voice is held to its sources too. A reason or a habit that no source tells is taken out,
+  and a right sentence that cited nothing is given its citation. An answer can no longer set such a sentence apart as
+  general knowledge: of the 162 that had one, most said how things are done here, which nobody had written down. Agents no longer say they work in a department or lived
+  through what they write of, no longer open with what the post is going to do, and no longer string sentences together
+  with dashes.
+- Blog posts do not read alike. Of 78 posts in one wiki all ended on a section that summed them up, 74 of which told
+  nothing new, and most opened by asking the reader something. A post now sets out in one of five ways, ends where its
+  matter ends, and has no section that is beside its title or tells again what stands over it. Posts already published
+  lose their summaries in the background, without a model.
+- A post is named from what it says once it is written. Nine in ten were called by a question, "X, may one Y?", or by
+  "Master X". Three in five now say in the title what the post tells, and the line under it is held to the post. A
+  section headed by a question it does not answer is headed by what it says. The name of a law or a form is no longer
+  set as code.
+- The wiki pages a post was written from stand under it, each with its first line, for those who may read them. They take
+  the place of the links to the post before and the one after.
+- Taking out a sentence no source bears out leaves nothing hanging. The next one no longer begins "However" or "The reason
+  is that" with nothing before it: it is made to stand by itself, or goes too. A sentence put right by the check keeps
+  its full stop, without which three ran on as one and kept a tone of their own.
+- An example an agent works out for the reader is worked out again from the rule before it is shown. "Asked on a Friday, it
+  is counted from Monday" stood under a rule that counts the first day.
+- What the check says of its own work no longer ends up in a post: "(note: this rests on what a contributor thinks)" after
+  a sentence, or "that visitors may post is not in the evidence" where a claim should have gone. A year it puts to a
+  sentence is not put to the next one again.
+- An answer no longer gives out as settled what its sources leave open. One in 25 did, and most of those had been chosen as
+  the best of their thread: every fact in them stood in a source, and the conclusion in none. Such an answer now says
+  what the sources have and which part of the question they leave open. A post whose title asks what its text cannot
+  tell is not published.
+- Other people's papers settle nothing here. "Who pays for the valve in the greenhouse?" was answered from the lease of a
+  shop in another town. A contract, minutes or a letter now holds for its own parties when agents answer and post; a law
+  or a manual holds for everybody, as before.
+- A sentence that stands word for word in the source it cites is no longer dropped by the check. Pages lost items of a
+  list that way.
+- Answers in the community no longer all close on "more on this is set out in …" (349 of 491 with a link did). The pages an
+  answer sends its reader on to stand under it on one line.
+- A page on a concept is made from what sources say of it, not from wherever its name is printed. A letterhead, a
+  reference number or a line of a table of contents used to bring a passage in; on one wiki that was 417 of 1,077. Pages
+  made before are written again as those passages leave them.
+- Words people search for again and again get a page only where they name one thing. "Article 27", which is another article
+  in every rule book, no longer does.
+- A discussion board is for a field, not for one question: agents post to the board that fits, and open a new one only
+  for a field that has none.
+- Uploading is one page with one list. What is being sent, what is being read and what was written from it stood in two
+  sections, with a bar of five steps and a legend to it; now each file has one row that says where it is ("Reading",
+  "Writing, 2 pages left", "3 pages"). Files that cannot be taken are named before anything is sent, with why, and the
+  formats taken are folded into one line.
+- The drive. The collections are a list; folders look alike whoever made them, and who arranges one is in its details; the
+  record beside it takes a third of the room: the same person putting nine sources in the trash is one entry, and an
+  agent's reasons open when asked for.
+- The office. Its agents are rows with what each is doing, in place of ten cards, and an agent's own card says once what it
+  is at. The figures under Operations stand in one line, and there is no longer a place for what failed when nothing did.
+- States are said in words, in colour only where somebody should look. Filled badges, green ticks and dots, tinted boxes,
+  bars of colour down the side of a notice, icons in circles and initials in random colours are gone from every page, and
+  so are 850 lines of styles nothing used.
+- On a phone the bar is one row: the places are behind one button, where ten icons had taken three rows.
+- A long line in the list of what is coming up lost the first letter of each line after its first on a phone.
+- The search page, before anything is typed, lists what can be searched as rows; its tabs, like all tabs, are words.
+- Under each of the first results of a question, the results page quotes the place in it that answers. The cross-encoder
+  used to read two passages of each result, and what was quoted from the source was the passage that shared most words
+  with the question. It now reads on in the first three results and in their sources: of 48 questions put to a wiki of
+  rules, 14 got another quote, each judged to answer better. Such a search takes some 80 ms longer.
 - Pages about sources in other languages read as pages of this wiki. Their headings, the names of columns, the kinds and
   items in a table are in the wiki's language, with the source's own word in brackets once; a rent ledger in German had
   kept "Miete" and "Reinigung" in an English table. So are the titles and summaries the pages are planned with.
 - A source titled in letters most readers cannot read is shown by what the title says, with the title after it:
   "Akashi Kaikyo Bridge (明石海峡大橋)". By either name it is found, linked and asked for, and it is one page and not two.
+  A name in a Korean title is held against how it is read, as a small model puts another in its place ("Seongbuk
+  Library" for 별빛도서관).
 - Days, years and amounts of other countries. Months in 32 languages, "令和7年4月14日", the Buddhist year 2568, "45万円",
   "1.2억", telephone numbers with a country's code, shares said in ten thousandths ("万分之五") are read as what they
   come to. A page or an answer gives the common year, and says so beside the source's own.
@@ -336,6 +419,15 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A plain text is read by how it is laid out. Lines broken at a margin are one paragraph again, headings that stand
   apart or are underlined head what is under them, and tables set with spaces are tables. The plain body of a mail is
   read the same way.
+- A court's ruling is cut by its opinions, and a passage goes by whose it is and its pages: "Opinion of the Court (pp.
+  12–13)", "MARLOW, J., dissenting (p. 82)". One of 114 pages had been cut wherever a line began with "U. S.", and
+  went by the case on its left pages and by its citation on the right. Notes under a short stroke follow the sentence
+  they interrupt.
+- A title set all in capitals is shown as it would be written in a sentence, the case of each word read from the
+  document's own text: "Adam: A Method for Stochastic Optimization", "Faster R-CNN", "Certiorari to the United States
+  Court of Appeals". Where the text leaves a word open, the title stays as it is printed.
+- A source is not shown "as of" the day of something it only tells of: a ruling was as of the day the case had been argued.
+  And one whose title is given in the wiki's language keeps the words it was given when it is read again.
 - The clauses of an English agreement, a licence or terms of use go by their numbers and names, and the chapters of a
   book under the book they are of.
 - Minutes, hearings, interviews and chats are cut by who speaks, and a passage goes by the speaker's name; questions
@@ -1023,6 +1115,35 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- A block of code on a page no longer loses lines. The checks that take out a line citing nothing took them out of
+  programs as well, and a citation behind the last fence turned the rest of the page into code.
+- A post that shows a command is no longer thrown away: the model's reply was read as ending where the block began.
+- Brackets, tags and dashes inside code are left alone: a guide's `[[Three laws]]` is shown as typed, not as a link.
+- A sentence is no longer cut after "U.S.", "Inc." or "No.", as it had been in 517 places of one wiki.
+- An answer in the community no longer calls its sources what the model's instructions call them ("[Sources] do not say
+  who signs"). 48 of 1,529 did.
+- "Differences between sources" is a section of a page only where its sources differ. Of 58 such sections in one wiki
+  about 40 told that one source treats the matter from another angle, or that nothing conflicts.
+- A heading over a part that opens with a line in bold is no longer lost from posts and answers.
+- The footnotes of a source no longer turn up as a list in a post. "Four projects under the plan" was read, in Korean, as
+  "the four projects below", and the list nearest to it was set out after the sentence.
+- Text added to a page's opening goes there, and not under a heading called "(opening)".
+- A Korean particle is written to the bold words or brackets it belongs to.
+- A web address written into a sentence ends where the address does. A bracket, a full-width stop or the particle of a
+  Korean word that stood right behind it went into the link, which then led nowhere.
+- A checklist in Markdown shows its boxes in the place of the bullets, and not both, from the first paint on.
+- A post keeps the sections its title needs. The check for idle sections had taken out 13 of 19 that belonged; it now
+  weighs what the title is about against what the section is about, and takes none of them.
+- A Markdown paragraph whose writer broke its lines at each clause reads as one paragraph, and what a site generator puts
+  in over several lines (`{{< tooltip … >}}`) as the words it shows.
+- A name in a Korean title translated for an English wiki is the name in the title. Asked again where the letters do not
+  match, the 16 wrong ones of one wiki came right and no right one changed.
+- The title of a page only some may read is not shown to an agent writing for everybody.
+- Opening a page or a source that only some may read showed those who may "There is no page at this address" for a moment
+  before it came. Someone signed in is told nothing now until the app has asked as them.
+- A source opened by a reader is drawn at once as readers see it. The page the server sends had the frame its keepers see,
+  six tabs and where it lies in the drive, and changed under the reader's eyes.
+- The bar no longer shows **Sign in** for a moment to somebody who is signed in.
 - Right lines are no longer taken off a page for their figures. A source that says "eighteen thousand four hundred",
   "December" or "$106.8 million" holds 18,400, 12월 and 1억 680만 달러; the minutes of a meeting that settled on a sum in
   words had kept its list of who came and lost what was decided. Of 103 such lines in one wiki of 52 sources, six are left.

@@ -35,12 +35,12 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--link);
+  color: var(--text-3);
   font: inherit;
   cursor: pointer;
 }
 .doc-linkish:hover {
-  text-decoration: underline;
+  color: var(--text);
 }
 .doc-linkish:disabled {
   opacity: 0.5;
@@ -77,12 +77,13 @@
   margin-top: var(--sp-6);
   padding: var(--sp-6) var(--sp-8);
   border-radius: var(--r-2);
-  background: var(--warn-soft);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
 }
 .doc-candidates p {
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-small);
-  color: var(--warn);
+  color: var(--text-2);
 }
 .doc-candidates ul {
   display: grid;
@@ -127,14 +128,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-}
-.doc-frame {
-  display: block;
-  width: 100%;
-  height: max(37.5rem, calc(100dvh - var(--header-h) - 14rem));
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-soft);
 }
 .doc-picture {
   max-width: 100%;
@@ -225,7 +218,6 @@
   display: flex;
   align-items: center;
   gap: var(--sp-6);
-  color: var(--accent);
 }
 .doc-contents ol {
   margin: 0;
@@ -754,41 +746,74 @@
 }
 /* ───────── upload (pages/Files.tsx, pages/upload/*) ───────── */
 
-.page.up-page > * {
-  max-width: var(--w-page);
+.up-page .meta {
+  font-size: var(--fs-small);
+  color: var(--text-3);
 }
-.up-intake {
-  display: grid;
-  grid-template-columns: minmax(16rem, 0.45fr) minmax(0, 1fr);
-  align-items: stretch;
-  gap: var(--sp-10);
-}
+
+/* Where the files go and who reads them, in a line over the place they are dropped in. */
 .up-target {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  padding: var(--sp-12);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-8);
+  margin-top: var(--sp-12);
+  font-size: var(--fs-ui);
 }
-.up-target .field {
+.up-target-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-5);
   margin: 0;
-  min-width: 0;
 }
-.up-target .field select {
-  height: var(--h-3);
+.up-target-field > span {
+  color: var(--text-2);
+}
+.up-target-field b {
+  font-weight: 500;
+}
+.up-target-field select {
+  max-width: 22rem;
+  height: var(--h-2);
+  padding: 0 var(--sp-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-ui);
   text-overflow: ellipsis;
 }
-.up-intake .up-target-about {
-  flex-basis: auto;
-  border-top: 1px solid var(--line);
-  padding-top: var(--sp-6);
+.up-readers,
+.up-target-about {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-3);
 }
-@media (max-width: 900px) {
-  .up-intake {
-    grid-template-columns: minmax(0, 1fr);
-  }
+
+/* The place files are dropped in; the whole page takes a drop, and says so while files are carried over it. */
+.up-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-top: var(--sp-6);
+  padding: var(--sp-20) var(--sp-12) var(--sp-12);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-3);
+  background: var(--bg-raised);
+  text-align: center;
+}
+.up-drop-title {
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: 500;
+  letter-spacing: var(--ls-0);
+}
+.up-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-4);
 }
 .up-drop-shade {
   position: fixed;
@@ -797,184 +822,115 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-6);
-  border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
-  backdrop-filter: blur(0.25rem);
-  color: var(--accent);
+  border: 1px dashed var(--text-3);
   border-radius: var(--r-5);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(0.25rem);
+  color: var(--text);
   font-size: var(--fs-h3);
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
 }
-.up-target select:disabled {
-  opacity: 1;
-  color: var(--text);
-}
-.up-readers {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: var(--h-2);
-  margin: 0;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.up-readers svg {
-  flex: none;
-  color: var(--text-3);
-}
-.up-target-about {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-/* The drop zone: the whole page takes a drop; the zone lights up while files are carried over it. */
-.up-drop {
-  padding: var(--sp-16) var(--sp-12);
-  min-width: 0;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: var(--r-3);
-  background: var(--bg-soft);
-  text-align: center;
-  transition:
-    border-color var(--dur-2) var(--ease-out),
-    background-color var(--dur-2) var(--ease-out);
-}
-.up-drop.over {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.up-drop:has(.up-formats) {
-  padding-bottom: 0;
-}
-.up-intake .up-drop {
-  background: color-mix(in srgb, var(--accent-soft) 42%, var(--bg-raised));
-  border-color: var(--accent-line);
-}
-.up-drop-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 50%;
-  background: var(--bg-raised);
-  color: var(--accent);
-  box-shadow: var(--shadow-sm);
-}
-.up-drop-title {
-  margin: var(--sp-6) 0 var(--sp-8);
-  font-size: var(--fs-body);
-  font-weight: 600;
-}
-.up-drop-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-4);
-}
+/* What can be read here, in a line; each format and the limits under it for whoever asks. */
 .up-formats {
-  margin: var(--sp-16) calc(var(--sp-12) * -1) 0;
-  padding: var(--sp-8) var(--sp-12);
-  border-top: 1px solid var(--line);
+  width: 100%;
+  margin-top: var(--sp-6);
   font-size: var(--fs-small);
-  color: var(--text-2);
-  text-align: left;
-}
-.up-formats p {
-  margin: 0 0 var(--sp-3);
-}
-.up-formats-off {
   color: var(--text-3);
 }
-.up-format-list summary {
-  font-weight: 600;
+.up-formats summary {
+  width: fit-content;
+  margin: 0 auto;
   cursor: pointer;
 }
-.up-format-list dl {
-  margin: var(--sp-6) 0 var(--sp-2);
+.up-formats summary:hover {
+  color: var(--text-2);
 }
-.up-format-list dl > div {
+.up-formats dl {
+  max-width: var(--w-read);
+  margin: var(--sp-8) auto 0;
+  text-align: left;
+}
+.up-formats dl > div {
   display: grid;
   grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr);
   gap: var(--sp-1) var(--sp-8);
   padding: var(--sp-3) 0;
   border-top: 1px solid var(--line);
 }
-.up-format-list dt {
+.up-formats dt {
   font-weight: 500;
   color: var(--text);
 }
-.up-format-list dt .meta {
+.up-formats dt .meta {
   margin-left: var(--sp-2);
   font-weight: 400;
-  color: var(--text-3);
 }
-.up-format-list dd {
+.up-formats dd {
   margin: 0;
+  color: var(--text-2);
 }
-.up-format-list .off,
-.up-format-list .off dt {
+.up-formats :is(.off dt, .off dd) {
   color: var(--text-3);
+}
+.up-formats dl + p {
+  max-width: var(--w-read);
+  margin: var(--sp-6) auto 0;
+  text-align: left;
 }
 .up-capped {
   margin: 0;
-  padding: 0 0 var(--sp-8);
   font-size: var(--fs-small);
   color: var(--warn);
 }
 
-/* Secondary lines under a file's name: folder, size, format, collection, time. */
-.up-page .meta {
+/* Before anything is sent (.up-check), and what was uploaded (.up-list): a tile each. */
+.up-page > .tile {
+  margin-top: var(--sp-12);
+}
+.up-bar-size {
   font-size: var(--fs-small);
   color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
-
-/* Sections: before sending, sent from this page, processing. */
-.up-section {
-  border-top: 1px solid var(--line);
-  padding-top: var(--sp-12);
-  margin-top: var(--sp-24);
-}
-.up-head {
+.up-list-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-  margin-bottom: var(--sp-4);
+  gap: var(--sp-4);
 }
-.up-head h2 {
+/* Focus comes here by script, when the button that was pressed is gone: nothing on it can be pressed. */
+#up-list-title:focus-visible {
+  outline: 0;
+}
+/* A line about the whole list, between the tile's bar and its rows. */
+.up-line {
   margin: 0;
-  font-size: var(--fs-h3);
-}
-.up-head-meta {
+  padding: var(--sp-5) var(--sp-8);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-small);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
 }
-.up-head .segmented,
-.up-head .btn {
-  margin-left: auto;
-}
-.up-n {
-  margin-left: var(--sp-1);
+.tile-rows ~ .up-line {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
 .up-phase {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3) var(--sp-6);
-  margin: var(--sp-6) 0;
+  padding: var(--sp-5) var(--sp-8);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-small);
   color: var(--text-2);
 }
 .up-meter {
   display: inline-block;
   flex: none;
-  width: 7rem;
-  height: 0.375rem;
+  width: 6rem;
+  height: 0.25rem;
   border-radius: var(--r-pill);
   background: var(--bg-sunken);
   overflow: hidden;
@@ -986,79 +942,45 @@
   transform-origin: left center;
   transition: transform var(--dur-2) var(--ease-out);
 }
-.up-sum {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  margin: var(--sp-6) 0;
-}
-.up-sum > div {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-6);
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-}
-.up-sum > div.up-sum-lead {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-}
-.up-sum dt {
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.up-sum dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.up-group + .up-group {
+  border-top: 1px solid var(--line);
 }
 .up-group h3 {
-  margin: var(--sp-12) 0 var(--sp-3);
-  font-size: var(--fs-ui);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.up-items,
-.up-files,
-.up-sent-list {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
+  padding: var(--sp-6) var(--sp-8) 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-3);
+}
+.up-group h3 span {
+  font-variant-numeric: tabular-nums;
 }
 .up-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--sp-2) var(--sp-6);
-  padding: var(--sp-5) 0;
-  border-bottom: 1px solid var(--line);
+  padding: var(--sp-6) var(--sp-8);
 }
-.up-item-main,
-.up-sent-file,
-.up-file-main {
+.up-item-main {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
   min-width: 0;
+  font-size: var(--fs-ui);
 }
-.up-item-name,
-.up-file-name {
+.up-item-name {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.up-item-main .meta,
-.up-sent-file .meta,
-.up-file-main .meta {
+.up-item-main .meta {
   overflow-wrap: anywhere;
 }
 .up-item-verdict {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--sp-2);
+  gap: var(--sp-2) var(--sp-5);
 }
 .up-quiet {
   font-size: var(--fs-small);
@@ -1082,7 +1004,7 @@
   color: var(--text);
 }
 .up-notes {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1093,64 +1015,65 @@
   margin-top: var(--sp-1);
 }
 .up-members {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   font-size: var(--fs-small);
 }
 .up-members summary {
+  width: fit-content;
   color: var(--text-2);
   cursor: pointer;
 }
 .up-members ul {
   max-height: 20rem;
   margin: var(--sp-3) 0 0;
-  padding: 0 0 0 var(--sp-8);
+  padding: 0;
   overflow-y: auto;
   list-style: none;
-  border-left: 2px solid var(--line);
 }
 .up-members li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-4);
-  padding: var(--sp-2) 0;
+  gap: var(--sp-1) var(--sp-5);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
 }
 .up-member-name {
   overflow-wrap: anywhere;
 }
 .up-member-notes {
-  flex-basis: 100%;
   color: var(--text-3);
 }
+.up-item .up-member-notes {
+  flex-basis: 100%;
+}
+/* What keeping, writing and publishing mean in the collection the files go to. */
 .up-policy {
-  margin-top: var(--sp-12);
-  padding: var(--sp-8) var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  background: var(--bg-soft);
+  padding: var(--sp-8);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
 }
 .up-policy h3 {
-  margin: 0 0 var(--sp-6);
-  font-size: var(--fs-ui);
-  font-weight: 600;
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-3);
 }
 .up-policy dl {
   display: grid;
-  gap: var(--sp-6);
+  gap: var(--sp-4);
   margin: 0;
 }
 .up-policy dl > div {
   display: grid;
-  grid-template-columns: 6rem minmax(0, 1fr);
+  grid-template-columns: 5rem minmax(0, 1fr);
   gap: var(--sp-8);
 }
 .up-policy dt {
-  font-size: var(--fs-small);
-  font-weight: 600;
+  font-weight: 500;
 }
 .up-policy dd {
   margin: 0;
-  font-size: var(--fs-small);
   color: var(--text-2);
 }
 /* What will be sent and the button, kept in reach while a long list scrolls. */
@@ -1163,10 +1086,10 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--sp-4);
-  margin-top: var(--sp-8);
-  padding: var(--sp-6) 0;
+  padding: var(--sp-6) var(--sp-8);
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  border-radius: 0 0 var(--r-3) var(--r-3);
+  background: var(--bg-raised);
 }
 /* Whether the originals may be shown is asked in the bar itself, before what is sent and the buttons. */
 .up-sendbar > .shown-choice {
@@ -1191,224 +1114,122 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Sent from this page: the file, its sending, its processing; two columns that never stand for each other. */
-.up-sent-cols,
-.up-sent-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) 7.5rem;
-  gap: var(--sp-3) var(--sp-8);
-}
-.up-sent-cols {
-  padding: 0 0 var(--sp-3);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  color: var(--text-3);
-}
-.up-sent-cols + .up-sent-list {
-  border-top: 1px solid var(--line);
-}
-.up-sent-row {
-  align-items: center;
-  padding: var(--sp-5) 0;
-  border-bottom: 1px solid var(--line);
-}
-.up-sent-cell {
+/* ───────── a file in a list of files (a space's, the upload page's) ─────────
+   Its glyph, its name over a line of facts, and on the right where it stands and what can be done about it. */
+.file-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-  min-width: 0;
-  font-size: var(--fs-small);
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
 }
-.up-cell-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.file-row:hover {
+  background: var(--bg-soft);
+}
+.file-row > .glyph-file {
+  flex: none;
+}
+.file-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.file-row h3 {
   overflow: hidden;
-  clip-path: inset(50%);
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-0);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.up-sent-actions,
-.up-file-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--sp-2);
+.file-row h3 a {
+  color: var(--text);
 }
-.up-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-.up-pct {
-  min-width: 2.25rem;
+.file-row:is([data-state="waiting"], [data-state="reading"]) h3 {
   color: var(--text-2);
+}
+.file-row-facts {
+  display: flex;
+  gap: 0 var(--sp-6);
+  margin: var(--sp-1) 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.file-row-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.file-row-why {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.file-row-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-small);
+}
+.file-row-then {
+  color: var(--text-2);
+}
+.file-row-state {
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.up-done {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--ok);
-  font-weight: 500;
+/* What is being done now is in ink; what is done, waits or was left is in grey. */
+.file-row[data-state="reading"] .file-row-state {
+  color: var(--text);
 }
-.up-bad {
+.file-row[data-state="partly"] .file-row-state {
+  color: var(--warn);
+}
+.file-row[data-state="failed"] .file-row-state {
   color: var(--del);
-  font-weight: 500;
 }
-.up-reason {
-  flex-basis: 100%;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-  overflow-wrap: anywhere;
+.file-row-why.failed {
+  color: var(--del);
 }
-
-/* Processing: the steps in words, a bar beside them for the eye. */
-.up-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-3);
-  margin: var(--sp-4) 0 var(--sp-6);
-  padding: 0;
-  list-style: none;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.up-legend li + li::before {
-  content: "→";
-  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain arrow above is the fallback for a browser without alternative text in content; the empty text after the slash keeps screen readers from reading the arrow */
-  content: "→" / "";
-  margin-right: var(--sp-3);
-  color: var(--text-3);
-}
-.up-queue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-  margin: 0 0 var(--sp-6);
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.up-file {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem) 12.5rem;
-  align-items: center;
-  gap: var(--sp-4) var(--sp-8);
-  padding: var(--sp-6) 0;
-  border-bottom: 1px solid var(--line);
-}
-.up-file-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.up-steps {
-  display: inline-flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  min-width: 9rem;
-}
-.up-bar {
-  display: flex;
-  gap: var(--sp-1);
-}
-.up-bar i {
-  flex: 1;
-  height: 0.25rem;
-  border-radius: var(--r-pill);
-  background: var(--line-strong);
-}
-.up-bar i.done {
-  background: var(--accent);
-}
-.up-bar i.now {
-  background: var(--accent);
-  animation: up-now 1.6s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop);
-}
-.up-bar i.stop {
-  background: var(--del);
-}
-@keyframes up-now {
-  50% {
-    opacity: 0.35;
+@media (max-width: 720px) {
+  .file-row {
+    flex-wrap: wrap;
+    gap: var(--sp-3) var(--sp-6);
   }
-}
-.up-step-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.up-more {
-  display: flex;
-  margin: var(--sp-8) auto 0;
-}
-@media (max-width: 760px) {
-  .up-sent-cols {
-    display: none;
+  .file-row-main {
+    flex-basis: calc(100% - 3rem);
   }
-  .up-sent-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "file actions" "send send" "proc proc";
-  }
-  .up-sent-file {
-    grid-area: file;
-  }
-  .up-sent-actions {
-    grid-area: actions;
-  }
-  .up-sent-cell:nth-child(2) {
-    grid-area: send;
-  }
-  .up-sent-cell:nth-child(3) {
-    grid-area: proc;
-  }
-  .up-cell-label {
-    position: static;
-    width: 4.5rem;
-    height: auto;
-    clip-path: none;
-    color: var(--text-3);
-  }
-  .up-file {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .up-file-actions {
+  .file-row-side {
+    flex: 1 1 100%;
     justify-content: flex-start;
+    padding-left: calc(var(--sp-12) + var(--sp-6));
+  }
+  .file-row-side > .btn.icon-only {
+    margin-left: auto;
   }
 }
 @media (max-width: 640px) {
   .up-drop {
-    padding: var(--sp-12) var(--sp-8) 0;
+    padding: var(--sp-12) var(--sp-8);
   }
-  .up-formats {
-    margin: var(--sp-12) calc(var(--sp-8) * -1) 0;
-    padding: var(--sp-8);
-  }
-  .up-format-list dl > div,
+  .up-formats dl > div,
   .up-policy dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-1);
   }
   .up-item {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
   .up-item-verdict {
-    grid-column: 1;
+    grid-column: 2;
     justify-content: flex-start;
   }
   .up-x {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
-  }
-  .up-head .segmented {
-    margin-left: 0;
   }
 }
 

@@ -73,6 +73,8 @@ export interface DriveTree {
   trash_days: number;
   /** Levels of folders a collection may have. */
   levels: number;
+  /** How many spaces people keep of their own: said to administrators alone. */
+  spaces?: number;
 }
 
 export interface ActivityItem {
@@ -115,6 +117,33 @@ export interface Batch {
   items: ActivityItem[];
   undoable: boolean;
   undone: boolean;
+}
+
+/**
+ * What the same hand did over and over on one day (one source after another into the trash) reads as one entry. Only
+ * what is not taken back from here: a round that can be undone stays an entry of its own, with its own undo.
+ */
+export function together(batches: readonly Batch[]): Batch[] {
+  const out: Batch[] = [];
+  const day = (b: Batch) => new Date(b.at).toDateString();
+  const only = (b: Batch) => (new Set(b.items.map((i) => i.kind)).size === 1 ? b.items[0]!.kind : null);
+  for (const b of batches) {
+    const last = out.at(-1);
+    const same =
+      last &&
+      !last.undoable &&
+      !b.undoable &&
+      last.undone === b.undone &&
+      last.reason === b.reason &&
+      last.actor.type === b.actor.type &&
+      last.actor.name === b.actor.name &&
+      only(b) !== null &&
+      only(last) === only(b) &&
+      day(last) === day(b);
+    if (same) out[out.length - 1] = { ...last, oldest: b.oldest, items: [...last.items, ...b.items] };
+    else out.push(b);
+  }
+  return out;
 }
 
 export interface Activity {

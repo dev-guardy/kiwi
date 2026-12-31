@@ -7,7 +7,7 @@
  * 편집자가 「재택근무」를 새로 씀"). The server's own wording of the line, with its counts, is kept
  * for what the sentence cannot say: work on something the reader may not read, and the patrol.
  */
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Link, type To } from 'react-router-dom';
 import { Lock } from '../components/icons';
 import { Time } from '../components/ui';
@@ -213,19 +213,6 @@ export function Feed({
   );
 }
 
-/** A line of what one agent did, for its own card: what came of it and when, without its name. */
-export function DidLine({ f, children }: { f: FeedItem; children?: ReactNode }) {
-  return (
-    <li className={f.verb === 'failed' ? 'failed' : undefined}>
-      <span className="text">
-        <Did f={f} />
-        {children}
-      </span>
-      <Time iso={f.at} />
-    </li>
-  );
-}
-
 /** The runners: free, at work as an agent, at the wiki's own work, or held by no worker. Never people. */
 export function RunnerList({ runners, editors }: { runners: AgentView[]; editors: EditorView[] }) {
   const t = useT();
@@ -233,7 +220,7 @@ export function RunnerList({ runners, editors }: { runners: AgentView[]; editors
   useEveryLocale();
   const nameOf = (id: string | null | undefined) => (id ? (editors.find((e) => e.id === id)?.name ?? null) : null);
   return (
-    <ul className="office-runners">
+    <ul className="tile-rows office-runners">
       {runners.map((a) => {
         const working = isWorking(a.state);
         const as = nameOf(a.editor_id);

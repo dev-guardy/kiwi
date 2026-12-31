@@ -553,6 +553,69 @@ function elementsOf(node: HtmlNode): HtmlNode[] {
   return out;
 }
 
+/** What pages call the part they show code in, and how they number its lines. */
+const CODE_NAMES = /^(?:highlight|sourceCode|programlisting|listingblock|literal-block|prettyprint|code(?:-?block)?)$/i;
+const LINE_NUMBERS = /^(?:line-?(?:no|nos|number|numbers)|linenodiv|gutter|gl)$/i;
+const named = (el: HtmlNode, names: RegExp) => (el.attrs.class ?? '').split(/\s+/).some((c) => names.test(c));
+
+/**
+ * Whether lines set as typed are code: they stand in a <code>, or the page calls them so. Others are not: a standard, a
+ * letter, a whole book are set as typed as well, and are text.
+ */
+const isCode = (pre: HtmlNode, around: HtmlNode) =>
+  elementsOf(pre).some((x) => x.name === 'code' || x.name === 'samp') ||
+  named(pre, CODE_NAMES) ||
+  named(around, CODE_NAMES) ||
+  /\bbrush:/i.test(pre.attrs.class ?? '');
+
+/** The language a page says its code is in, by the classes of the elements around it. */
+function languageOf(els: HtmlNode[]): string {
+  const said = els
+    .map((el) => el.attrs.class ?? '')
+    .join(' ')
+    .match(/(?:\blang(?:uage)?-|\bhighlight-(?:source-|text-)?|\bbrush:\s*)([\w+#-]+)/i)?.[1];
+  return !said || /^(?:none|text|plain(?:text)?|default|auto)$/i.test(said) ? '' : said.toLowerCase();
+}
+
+/** Lines of code as they were written: between fences longer than any of its own, without what all of them are set in by. */
+export function fenced(code: string, lang = ''): string {
+  const lines = code
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u200b\ufeff]/g, '')
+    .split(/\r\n|\n|\r/)
+    .map((l) => l.trimEnd());
+  while (lines.length && !lines[0]) lines.shift();
+  while (lines.length && !lines.at(-1)) lines.pop();
+  if (!lines.length) return '';
+  const set = Math.min(...lines.filter(Boolean).map((l) => /^[ \t]*/.exec(l)![0].length));
+  const mark = '`'.repeat(Math.max(3, ...[...code.matchAll(/`{3,}/g)].map((m) => m[0].length + 1)));
+  return [`${mark}${lang}`, ...lines.map((l) => l.slice(set)), mark].join('\n');
+}
+
+/** Code set in a table of one row, the numbers of its lines in the cell before it: the element that holds the code. */
+function numberedCode(table: HtmlNode): HtmlNode | undefined {
+  const cells = elementsOf(table).filter((x) => x.name === 'td' || x.name === 'th');
+  if (cells.length !== 2 || !/^[\d\s]+$/.test(textOfNode(cells[0]!))) return undefined;
+  return elementsOf(cells[1]!).find((x) => x.name === 'pre');
+}
+
+/** What an element that shows code says, a line to a line. */
+function codeIn(node: HtmlNode): string {
+  let said = '';
+  const read = (n: HtmlNode | string): void => {
+    if (typeof n === 'string') said += n;
+    else if (n.name === 'br') said += '\n';
+    else if (!SKIP.has(n.name) && !hidden(n) && !named(n, LINE_NUMBERS)) {
+      const own = (n.name === 'div' || n.name === 'li' || n.name === 'p') && n !== node;
+      if (own && said && !said.endsWith('\n')) said += '\n';
+      n.children.forEach(read);
+      if (own && !said.endsWith('\n')) said += '\n';
+    }
+  };
+  read(node);
+  return said;
+}
+
 const hidden = (el: HtmlNode) =>
   'hidden' in el.attrs ||
   el.attrs['aria-hidden'] === 'true' ||
@@ -730,6 +793,12 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
     }
   };
 
+  const code = (pre: HtmlNode, around: HtmlNode): void => {
+    const text = fenced(codeIn(pre), languageOf([around, pre, ...elementsOf(pre).filter((x) => x.name === 'code')]));
+    if (text) lines.push({ text, code: true });
+    item = 0;
+  };
+
   const walk = (node: HtmlNode, pre: boolean, list?: Counted): void => {
     for (const c of node.children) {
       if (typeof c === 'string') {
@@ -769,14 +838,18 @@ export async function htmlLines(html: string, opts: HtmlOptions = {}, sink = new
           flush();
           picture(c);
           break;
-        case 'table':
+        case 'table': {
           flush();
-          table(c, walk);
+          const listing = numberedCode(c);
+          if (listing) code(listing, c);
+          else table(c, walk);
           break;
+        }
         case 'pre':
           flush();
           mark = '';
-          walk(c, true);
+          if (isCode(c, node)) code(c, node);
+          else walk(c, true);
           flush();
           break;
         case 'ul':

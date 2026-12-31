@@ -24,6 +24,15 @@ describe('what was said, by whom', () => {
     expect(byTurns(lines(...book))).toBeUndefined();
   });
 
+  it('is nobody whose name is initials: a ruling breaks its lines before the reports it cites', () => {
+    const say = 'The Court often treated what a harbour board found as binding. So it held in Lamps v. Buoy, 338';
+    const ruling = Array.from({ length: 12 }, (_, i) => [
+      { text: say, full: true },
+      { text: `${i % 3 ? 'U. S.' : 'F. C. C.'} 6${i}2, 644, and has not said otherwise since.` },
+    ]).flat();
+    expect(byTurns(ruling)).toBeUndefined();
+  });
+
   it('opens a passage for a long turn and keeps short ones together, by their names', () => {
     const minutes = lines(
       '제12회 가람항 운영회의',

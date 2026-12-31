@@ -291,6 +291,19 @@ const PURPOSE: Array<[prefix: string, label: Key]> = [
   ['review', 'admin.purpose.review'],
   ['answer', 'admin.purpose.answer'],
   ['read.ahead', 'admin.purpose.ahead'],
+  ['compile.mention', 'admin.purpose.concepts'],
+  ['compile.unname', 'admin.purpose.concepts'],
+  ['compile.aside', 'admin.purpose.profile'],
+  ['compile.editorial', 'admin.purpose.plan'],
+  ['knowledge.extract', 'admin.purpose.claims'],
+  ['knowledge.verify', 'admin.purpose.verify'],
+  ['knowledge', 'admin.purpose.conflicts'],
+  ['social', 'admin.purpose.check'],
+  ['blog', 'admin.purpose.blog'],
+  ['community', 'admin.purpose.community'],
+  ['comments', 'admin.purpose.comments'],
+  ['search', 'admin.purpose.search'],
+  ['drive', 'admin.purpose.drive'],
 ];
 const purposeLabel = (t: Translate, p: string) => {
   const hit = PURPOSE.find(([prefix]) => p === prefix || p.startsWith(`${prefix}.`));

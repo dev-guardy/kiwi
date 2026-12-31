@@ -43,9 +43,9 @@ export type ViewMode = 'icons' | 'list';
 /** A click on the item itself, not on a link, a button or a box in it. */
 const onItem = (e: MouseEvent) => !(e.target as HTMLElement).closest('a, button, input, label');
 
-/** The picture of a folder: whose it is, and the colours of the groups it marks with. */
-export function folderKind(f: DriveFolder): 'person' | 'agent' | 'secure' {
-  return f.area === 'inbox' ? 'secure' : f.made_by;
+/** The picture of a folder: a plain one, or one that marks what is dropped in it. */
+export function folderKind(f: DriveFolder): 'plain' | 'secure' {
+  return f.area === 'inbox' ? 'secure' : 'plain';
 }
 
 /**
@@ -162,24 +162,22 @@ export function Listing({
   const marquee = useMarquee(box, selected, onSelectMany);
   if (!tree) return <SkeletonRows rows={6} lead />;
 
-  // Nothing chosen and more than one collection: the collections, side by side.
+  // Nothing chosen and more than one collection: the collections, one to a line.
   if (!col && !searching && !want.group && want.place !== 'waiting')
     return (
-      <ul className="drive-cols">
+      <ul className="tile tile-rows drive-cols">
         {cols.map((c) => (
           <li key={c.id}>
             <Link to={documentsAddress({ ...want, collection: c.id, folder: '', place: '', q: '', page: 1 })}>
-              <FolderGlyph kind="person" size={44} />
-              <span className="drive-col-text">
-                <b>{c.name}</b>
-                <span className="meta">
-                  {[
-                    t.n('drive.sources', c.sources + c.waiting),
-                    t(c.everyone ? 'drive.everyone' : 'drive.restricted'),
-                  ].join(' · ')}
-                </span>
+              <FolderGlyph kind="plain" size={28} />
+              <b>{c.name}</b>
+              <span className="meta">
+                {[
+                  t.n('drive.sources', c.sources + c.waiting),
+                  ...(c.waiting > 0 ? [t.n('drive.waitingCount', c.waiting)] : []),
+                  t(c.everyone ? 'drive.everyone' : 'drive.restricted'),
+                ].join(' · ')}
               </span>
-              {c.waiting > 0 && <Badge tone="accent">{t.n('drive.waitingCount', c.waiting)}</Badge>}
             </Link>
           </li>
         ))}

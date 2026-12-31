@@ -5,6 +5,7 @@
 
 import { words } from '../../content/index.ts';
 import { PICTURE } from '../../parse/cell-pictures.ts';
+import { BLOCK_LINE } from '../../util/code.ts';
 import { isHollow, mendTables } from '../amend.ts';
 import { citedIds, isTombstone, MARK, marksOf, REPEAT_MIN_CHARS, sentencesOf, spreadDates } from '../markup.ts';
 import { missingFigures } from '../numbers.ts';
@@ -102,6 +103,21 @@ export function setCites(line: string, ids: string[]): string {
   return `${bare}${marks}`;
 }
 
+/** The stop a sentence closes on, before its citations or after them, with the quotes or brackets that close with it. */
+const STOP = /([.!?…。！？])(["'”’」』)）]*)((?:\s*\[@[a-z0-9_]+\])*)\s*$/;
+
+/**
+ * A line put right, closed as the one it stands for was: a model gives "… must be shared out" back without the stop,
+ * and the sentence after it then runs on from it. Pure.
+ */
+export function closedAs(original: string, line: string): string {
+  const was = STOP.exec(original);
+  if (!was || STOP.test(line) || !/[\p{L}\p{N}%)\]”’」』]\s*$/u.test(line)) return line;
+  const stop = was[1] === '。' ? '。' : '.';
+  const marks = /(?:\s*\[@[a-z0-9_]+\])+\s*$/.exec(line);
+  return marks ? `${line.slice(0, marks.index)}${stop}${marks[0]}` : `${line.trimEnd()}${stop}`;
+}
+
 /** The most passages one row of a table is cited to by its cells: a row drawn from more is no row of one comparison. */
 const ACROSS_MAX = 8;
 
@@ -196,8 +212,8 @@ export function inheritCites(
     }
     return found;
   };
-  /** Whether a line is one that states something: no heading, no row, no passage shown whole. */
-  const statement = (l: string) => !!l.trim() && !/^\s*(?:#|\||\{\{|>|```|\$\$)/.test(l);
+  /** Whether a line is one that states something: no heading, no row, no passage shown whole, no code. */
+  const statement = (l: string) => !!l.trim() && !/^\s*(?:#|\||\{\{|>|\$\$)/.test(l) && !BLOCK_LINE.test(l);
   const citesOf = (l: string | undefined) => [...(l ?? '').matchAll(/\[@([a-z0-9_]+)\]/g)].map((m) => m[1]!);
   const onlyCites = (l: string) => /^\s*(?:\[@[a-z0-9_]+\]\s*)+$/.test(l);
   const neighbour = (from: number, step: number) => {

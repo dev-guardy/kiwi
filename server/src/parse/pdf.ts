@@ -1033,11 +1033,11 @@ function chapterHeads(
       if (!l.table && nearEdge(l))
         for (const n of l.text.match(BESIDE_NUMBER) ?? [])
           ahead.set(Number(n) - page, (ahead.get(Number(n) - page) ?? 0) + 1);
-  const [counted] = [...ahead].sort((a, b) => b[1] - a[1]);
+  // A file of several papers counts its pages from 1 again in each: the opinions of a ruling, the chapters of a reader.
+  const counted = new Set([...ahead].filter(([, pages]) => pages >= HEADED_PAGES).map(([by]) => by));
   const keyOf = (l: PageLine, page: number) => {
     const text = l.text.replace(/\s+/g, ' ').trim();
-    if (!counted || counted[1] < HEADED_PAGES) return text;
-    return text.replace(BESIDE_NUMBER, (n) => (Number(n) - page === counted[0] ? '' : n)).trim();
+    return text.replace(BESIDE_NUMBER, (n) => (counted.has(Number(n) - page) ? '' : n)).trim();
   };
   /** The lines a page may be headed by: those at its edges, and the one under a line at its top. */
   const headsOf = (lines: PageLine[]): PageLine[] => {
@@ -1075,17 +1075,25 @@ function chapterHeads(
     f.run.length >= HEADED_AGAIN &&
     long.some((o) => o.key !== f.key && Math.abs(o.run[0]!.rel - f.run[0]!.rel) <= SAME_PLACE);
   const heads = new Set<string>();
-  const over = new Map<number, string>();
+  const named = new Map<number, string[]>();
   for (const f of found) {
     if (f.run.length < HEADED_PAGES && !known(f)) continue;
     const name = f.key.slice(2);
     const ofAll = by.get(f.key)!.length > pagesOf[Number(f.key[0]) as 0 | 1].size * HEADED_ALL;
     for (const { page, rel } of f.run) {
       heads.add(`${page} ${f.key}`);
-      if (!ofAll && rel <= secondLine(band) && NAMED.test(name) && !titled(name) && !over.has(page))
-        over.set(page, name);
+      if (!ofAll && rel <= secondLine(band) && NAMED.test(name) && !titled(name))
+        named.set(page, [...(named.get(page) ?? []), name]);
     }
   }
+  // Of two lines over a page, the part's is the one that stands over the facing page too: a ruling has its name on the left,
+  // how it is cited on the right, and "Opinion of the Court" under both.
+  const over = new Map(
+    [...named].map(([page, names]) => {
+      const facing = [page - 1, page + 1].flatMap((p) => named.get(p) ?? []);
+      return [page, names.find((n) => facing.includes(n)) ?? names[0]!];
+    }),
+  );
   // A page without its head, between two pages of one part, is of that part. The page a part opens with carries no head
   // either: the one between the last page of a part and the first headed page of the next; two, where every page is headed.
   const headed = [...over].sort((a, b) => a[0] - b[0]);

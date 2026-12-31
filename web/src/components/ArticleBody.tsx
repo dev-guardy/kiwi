@@ -17,12 +17,14 @@ import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import type { Amendment, Article, HumanLine, Segment } from '../api';
 import { remarkAsMeant } from '../as-meant';
+import { aside } from '../code';
 import { type Key, useT } from '../i18n';
 import { usePresence } from '../motion';
 import { passageName, sourcedName, unitOfFormat } from '../passage';
 import { PICTURE, pictureSources } from '../pictures';
 import { rehypeKeepTogether } from '../unparted';
 import { fmtDate, normName, slug, stripMarkup } from '../util';
+import { CodeBlock } from './CodeBlock';
 import { Alert, Chevron, Pencil } from './icons';
 import { headingsIn, numberHeadings, type OutlineItem, setFolded, useFoldContext } from './Outline';
 import { HeadingLock } from './SectionLocks';
@@ -186,7 +188,17 @@ export function collapseRepeatedCitations(text: string): string {
 // the word before it (but not a list marker), and one that follows another is written "[+]" so
 // that it is drawn after a comma: ¹,² rather than ¹². The server writes pages for readers without
 // scripts the same way (server/src/api/seo.ts, placeMarks): keep the two in step.
-const toMarkdown = (text: string, marks?: Marks, numberOf?: CiteApi['numberOf']) =>
+const toMarkdown = (text: string, marks?: Marks, numberOf?: CiteApi['numberOf']) => {
+  const code = aside(text);
+  // A bar in a table's cell divides it, in code as well, unless it is written "\\|".
+  const inCell = (held: string) => held.replace(/(?<!\\)\|/g, '\\|');
+  return marked(code.text, marks, numberOf)
+    .split('\n')
+    .map((line) => code.back(line, line.trimStart().startsWith('|') ? inCell : undefined))
+    .join('\n');
+};
+
+const marked = (text: string, marks?: Marks, numberOf?: CiteApi['numberOf']) =>
   inNumberOrder(
     collapseRepeatedCitations(
       amendmentMarks(collapseTableCitations(withTableHeads(text)), marks).replace(
@@ -519,9 +531,6 @@ export function Cite({
   );
 }
 
-/** The line at the head of a post that says when it was brought up to date (server: social/blog.ts), in either language. */
-const UPDATE_NOTE = /^\s*(?:업데이트|updated?)\s*[(（]/i;
-
 /**
  * A run of Markdown. Parsing it is the costly part of drawing an article, so it is done again
  * only when the text, the links it may resolve or the citation numbering change: not when a
@@ -599,13 +608,7 @@ const Chunk = memo(function Chunk({
           </td>
         ),
         p: ({ children }) => (inline ? children : <p>{children}</p>),
-        // The line that says a post was brought up to date is a note above the text, not a quotation in it.
-        blockquote: ({ children }) =>
-          UPDATE_NOTE.test(plain(children)) ? (
-            <aside className="update-note">{children}</aside>
-          ) : (
-            <blockquote>{children}</blockquote>
-          ),
+        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
         del: ({ children }) => <del className="struck">{children}</del>,
         img: () => null,
       }}

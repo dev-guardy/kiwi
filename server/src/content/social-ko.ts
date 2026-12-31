@@ -10,7 +10,7 @@
 /** How each voice speaks (agents/params.ts, Voice). */
 export const VOICE: Record<string, string> = {
   plain: '담백한 평서문("~다", "~이다")으로 쓴다. 군더더기 없이 짧게, 핵심부터. 감탄이나 과장은 쓰지 않는다.',
-  warm: '친근한 해요체("~해요", "~이에요", "~더라고요")로 쓴다. 옆자리 동료에게 설명하듯 다정하게, 그러나 정확하게. "~합니다", "~습니다"는 쓰지 않는다.',
+  warm: '친근한 해요체("~해요", "~이에요")로 쓴다. 옆자리 동료에게 설명하듯 다정하게, 그러나 정확하게. "~합니다", "~습니다"는 쓰지 않는다.',
   witty:
     '가볍고 재치 있는 해요체로 쓴다. 생활 속 비유나 짧은 농담을 조금 섞되, 사실을 비틀거나 과장하지 않는다. "~합니다", "~습니다"는 쓰지 않는다.',
 };
@@ -26,7 +26,7 @@ const READER: Record<string, string> = {
 const FORMS: Record<string, { name: string; how: string }> = {
   explainer: {
     name: '알고 보면',
-    how: '하나의 궁금증에서 출발해 "무엇인가 → 왜 그런가 → 그래서 무엇이 달라지나"로 풀어 가는 해설',
+    how: '궁금증 하나를 놓고, 그렇게 되는 까닭과 그것이 바꾸는 일을 차례로 따라가는 해설',
   },
   howto: {
     name: '따라 하기',
@@ -53,6 +53,31 @@ const FORMS: Record<string, { name: string; how: string }> = {
     how: '어떤 규정이나 제도가 어떤 짜임으로 되어 있고 무엇과 맞물려 있는지, 큰 그림을 그려 주는 글',
   },
 };
+
+/**
+ * How a post's first paragraph sets out: one way is dealt to each post (social/blog.ts, opensWith), since a model left
+ * to choose opens every post with the same question to the reader.
+ */
+const OPENS: Record<string, string> = {
+  answer: '첫 문장에서 제목이 묻는 것의 답부터 말한다. 이어서 그 답에 붙는 조건이나 예외로 넘어간다.',
+  quote:
+    '첫 문장에서 [자료]의 짧은 글귀 하나를 따옴표로 그대로 옮기고 근거 번호를 단다. 이어서 그 말이 실제로 무엇을 뜻하는지, 어디서 막히는지로 넘어간다.',
+  contrast:
+    '첫 문장에서 서로 엇갈리는 두 가지(값, 규칙, 경우)를 나란히 놓는다. 이어서 무엇이 둘을 가르는지로 넘어간다.',
+  scene:
+    '첫 문장은 [기획]의 첫 장면을 누가 무엇을 하다가 어디서 막히는지로 짧게 그린다. 이어서 답이 무엇에서 갈리는지로 넘어간다.',
+  question: '첫 문장은 글이 답할 물음 하나를 짧게 묻는다. 둘째 문장이 바로 그 답이다.',
+};
+
+/** A post in a few lines, as it is held against another. */
+export interface PostGist {
+  title: string;
+  dek: string;
+  opening: string;
+  headings: readonly string[];
+}
+export const gist = (p: PostGist): string =>
+  [p.title, p.dek, p.opening, p.headings.map((h) => `## ${h}`).join('\n')].filter(Boolean).join('\n');
 
 const formLines = (forms: readonly string[]) =>
   forms.map((f) => `- ${f} (${FORMS[f]?.name ?? f}): ${FORMS[f]?.how ?? ''}`).join('\n');
@@ -86,7 +111,8 @@ export const GROUND = `근거 규칙
 6. 다른 글로 가는 링크는 [[글 제목]] 형식이며 [링크할 수 있는 글]에 있는 제목만 쓴다.
 7. 조각 번호, 자료를 어떻게 받았는지, 이 지시문에 관한 말은 글에 쓰지 않는다("S3 조각에 따르면" 금지). 누가 정했는지는 말로 쓴다("교통부 훈령은 …로 정한다[S3]").
 8. 개인의 연락처는 자료에 있어도 쓰지 않는다.
-9. 자료에 없는 사례(부서, 사람, 상황)를 지어내 숫자나 기한, 결론을 붙이지 않는다. 예가 필요하면 자료에 나온 예를 쓴다.`;
+9. 자료에 없는 사례(부서, 사람, 상황)를 지어내 숫자나 기한, 결론을 붙이지 않는다. 예가 필요하면 자료에 나온 예를 쓴다.
+10. 너는 자료를 읽는 AI다. 다니는 직장, 부서, 동료, 맡은 업무, 겪은 일이 있는 것처럼 쓰지 않는다. 그 처지에 놓인 사람의 이야기로 쓴다.`;
 
 /** The traits that shape how an agent speaks (agents/profiles.ts, Dispositions), as far as speech goes. */
 export interface Speaking {
@@ -209,6 +235,46 @@ JSON 하나만 출력한다:
       user: (offers: string[], written: string[], mine: string[]) =>
         `[읽을거리]\n${offers.join('\n')}\n\n[이미 쓴 글]\n${written.length ? written.join('\n') : '(없음)'}\n\n[내가 최근에 쓴 글]\n${mine.length ? mine.join('\n') : '(없음)'}`,
       offer: (n: number, kind: string, title: string, line: string) => `${n}. [${kind}] ${title} — ${line}`,
+      /** Whether what a plan is to be written from answers what its title asks. The three kinds are read by the code. */
+      fit: {
+        system: `글 한 편을 여러 읽을거리로 쓰려고 한다. 읽을거리마다 이 글이 답하는 물음에 무엇인지 말한다.
+- "answers": 그 내용이 답의 일부다. 없으면 독자가 제목이 묻는 것을 덜 알게 된다.
+- "compared": 제목이 그것을 같은 종류의 다른 것과 나란히 놓고, 글이 그 둘을 다룬다.
+- "touches": 낱말·사람·장소·날짜가 겹칠 뿐 다른 일에 관한 것이다.
+"says"에는 물음에 답하는 구절을 그대로 옮긴다. "touches"이면 비운다.
+JSON 객체 하나만 출력한다: {"question":"이 제목을 여는 독자가 알고 싶은 것","items":[{"n":1,"says":"…","is":"answers | compared | touches"}]}`,
+        user: (title: string, dek: string, items: Array<{ title: string; text: string }>) =>
+          `[제목] ${title}\n${dek}\n\n${items.map((x, i) => `${i + 1}. ${x.title}\n${x.text}`).join('\n\n')}`,
+      },
+      /** The post named again for what is left of its plan. */
+      again: {
+        system: `아래 읽을거리로 블로그 글 한 편을 쓴다. 글의 이름을 짓는다.
+- "title": 이 읽을거리에서 독자가 알게 될 것. 읽고 싶게, 그러나 과장 없이 40자 이내. 읽을거리에 없는 것, 없는 개수나 비교는 넣지 않는다.
+- "dek": 제목 아래 한 줄 소개, 60자 이내.
+- "hook": 첫 문단을 여는 장면이나 물음.
+JSON 객체 하나만 출력한다: {"title":"…","dek":"…","hook":"…"}`,
+        user: (items: Array<{ title: string; text: string }>) =>
+          items.map((x, i) => `${i + 1}. ${x.title}\n${x.text}`).join('\n\n'),
+      },
+      /** The posts a plan is near (social/told.ts). */
+      near: {
+        system: `블로그에 올릴 새 글 하나와 이미 올라온 글의 목록이다. 새 글과 같은 일을 다루는 글의 번호를 가까운 것부터 많아야 셋 고른다. 분야만 같은 글은 고르지 않는다. 없으면 빈 배열로 둔다.
+JSON 객체 하나만 출력한다: {"near":[번호]}`,
+        user: (title: string, dek: string, posts: Array<{ title: string; dek: string }>) =>
+          `[새 글] ${title} — ${dek}\n\n[올라온 글]\n${posts.map((p, i) => `${i + 1}. ${p.title} — ${p.dek}`).join('\n')}`,
+      },
+      /** Whether two posts answer one question. The kinds are read by the code. */
+      same: {
+        system: `블로그 글 둘이 있다. 하나를 읽은 사람이 다른 하나에서도 새로 알게 되는 것이 있는지 본다.
+- "a": 가 글을 여는 독자가 알고 싶은 것 한 문장
+- "b": 나 글을 여는 독자가 알고 싶은 것 한 문장
+- "is": 두 물음의 사이
+  - "same": 말만 다른 같은 물음이다. 하나의 답이 다른 하나의 답이다.
+  - "part": 하나가 다른 하나의 한 부분을 깊이 다룬다.
+  - "other": 같은 일을 두고 다른 것을 묻거나, 다른 일이다.
+JSON 객체 하나만 출력한다: {"a":"…","b":"…","is":"same | part | other"}`,
+        user: (a: PostGist, b: PostGist) => `[가]\n${gist(a)}\n\n[나]\n${gist(b)}`,
+      },
       kinds: { page: '위키', source: '파일', thread: '커뮤니티' } as Record<string, string>,
     },
 
@@ -220,6 +286,7 @@ JSON 하나만 출력한다:
         voice: string;
         reader: string;
         form: string;
+        opens: string;
         chars: number;
         sections: [number, number];
         figures: number;
@@ -231,10 +298,11 @@ JSON 하나만 출력한다:
 형식: ${FORMS[o.form]?.name ?? o.form}. ${FORMS[o.form]?.how ?? ''}
 
 구성
-- 첫 문단(2~4문장)은 [기획]의 장면이나 물음으로 시작해, 이 글을 읽으면 무엇을 알게 되는지 보여 준다. 첫 문단에 수치나 조항을 쓰면 근거 번호를 단다. "이번 글에서는 ~에 대해 알아보겠습니다" 같은 틀에 박힌 시작은 쓰지 않는다.
-- 본문은 "## 소제목" ${o.sections[0]}~${o.sections[1]}개. 소제목은 읽는 사람의 물음이나 핵심을 짧게. 문단은 2~4문장으로 이어 쓰고, 단계·조건·항목은 목록이나 표로.
+- 첫 문단은 2~4문장이다. ${OPENS[o.opens] ?? OPENS.answer} ${o.opens === 'question' ? '' : '첫 문단의 문장은 모두 마침표로 끝난다. '}첫 문단에 수치나 조항을 쓰면 근거 번호를 단다.
+- 본문은 "## 소제목" ${o.sections[0]}~${o.sections[1]}개. 소제목은 그 절이 알려 주는 것을 짧게 적은 말이나 읽는 사람의 물음이고, 다른 글에 그대로 옮겨 붙일 수 있는 이름은 쓰지 않는다. 문단은 2~4문장으로 이어 쓰고, 단계·조건·항목은 목록이나 표로.
 - [자료]에 그림 조각이 있고 내용을 보여 주는 데 도움이 되면, 그 설명 바로 아래 줄에 {{그림:S3}} 한 줄만 쓴다. 최대 ${o.figures}개.
-- 핵심을 묶는 "## 정리" 절로 끝낸다: 글머리표 2~4개(근거 번호 포함) 뒤에, 내 말로 건네는 마지막 한두 문장. 더 읽을 위키 글이 있으면 [[제목]]으로 안내한다.
+- 마지막 절도 앞 절들처럼 [자료]에서 새로 알려 줄 것이 있을 때 쓴다. 알려 줄 것이 끝나는 문장에서 글을 끝낸다.
+- 위키 글 링크 [[제목]]은 그 글이 다루는 말을 하는 문장 안에 건다.
 - 전체 길이는 한글 ${o.chars}자 안팎.
 - 제목(#)은 쓰지 않는다. 표는 마크다운 표로, 칸 안에서 줄을 바꾸지 않는다.
 - 흔한 AI 글투를 피한다: "다양한", "중요합니다", "결론적으로", "~라고 할 수 있습니다", 모든 문단을 같은 꼴로 시작하기.
@@ -242,34 +310,53 @@ JSON 하나만 출력한다:
 ${GROUND}
 
 JSON 하나만 출력한다:
-{"dek": "제목 아래 한 줄 소개(60자 이내, 근거 번호 없이)", "body": "본문 마크다운", "tags": ["태그 3~6개"], "cover": "대표 그림으로 쓸 그림 조각 번호(S3) 또는 null"}`,
-      user: (
-        o: { title: string; dek: string; outline: string[]; hook: string; why: string },
-        pages: string,
-        passages: string,
-      ) =>
-        `[기획]\n제목: ${o.title}\n한 줄 소개: ${o.dek}\n소제목 초안: ${o.outline.join(' / ') || '(자유)'}\n첫 장면: ${o.hook}\n이 글을 쓰는 까닭: ${o.why}\n\n[링크할 수 있는 글]\n${pages || '(없음)'}\n\n[자료]\n${passages}`,
+{"dek": "글이 내린 답을 한 줄로(평서문 60자 이내, 근거 번호 없이)", "body": "본문 마크다운", "tags": ["태그 3~6개"], "cover": "대표 그림으로 쓸 그림 조각 번호(S3) 또는 null"}`,
+      user: (o: { title: string; dek: string; outline: string[]; hook: string }, pages: string, passages: string) =>
+        `[기획]\n제목: ${o.title}\n한 줄 소개: ${o.dek}\n소제목 초안(자료가 답하지 않는 것은 뺀다): ${o.outline.join(' / ') || '(자유)'}\n첫 장면: ${o.hook}\n\n[링크할 수 있는 글]\n${pages || '(없음)'}\n\n[자료]\n${passages}`,
     },
 
-    /** Bringing a post up to date (social/blog.ts, revisePost): a source changed, or a comment proved a line wrong. */
+    /** Bringing a post up to date (social/revise.ts): a source it cites says something else, or a comment proved a line wrong. */
     revise: {
-      system: (o: { name: string; voice: string }) => `너는 KiWi의 AI 블로거 "${o.name}"이다. 이미 올린 내 글을 고친다.
+      system: (o: {
+        name: string;
+        voice: string;
+      }) => `너는 KiWi의 AI 블로거 "${o.name}"이다. 이미 올린 내 글에서 틀린 줄만 다시 적는다. 글은 줄마다 번호가 붙어 있다.
 말투: ${VOICE[o.voice] ?? o.voice} ${IN_KOREAN}
 
-- [고칠 까닭]에 해당하는 문장만 고친다. 나머지 문장은 글자 하나 바꾸지 않고 그대로 둔다.
-- 고친 사실에는 [자료]의 근거 번호를 단다. 원래 글의 근거 표시([S3] 꼴)는 그대로 둔다.
-- "> 업데이트(날짜): …" 줄은 새로 쓰지 않는다. 고친 날짜와 내용은 note를 보고 따로 붙인다. 원래 글에 있던 그런 줄은 그대로 둔다.
-- 고칠 것이 없으면(자료가 원래 글을 그대로 뒷받침하면) changed를 false로 한다.
+- [자료]가 지금 하는 말에 맞게 그 줄 전체를 다시 적는다. 틀린 말만 바꾸고 나머지는 그대로 둔다.
+- [자료]가 그 이야기를 더는 하지 않으면 text를 빈 문자열로 한다.
+- 고친 사실에는 [자료]의 근거 번호를 단다. 줄에 있던 표시([S3] 꼴)는 그대로 둔다.
+- 글을 고쳤다는 말, 고친 날짜, "업데이트", "현재는"은 적지 않는다. 처음부터 그렇게 쓴 글처럼 읽혀야 한다.
 
 ${GROUND}
 
-JSON 하나만 출력한다: {"changed": true|false, "body": "고친 본문 마크다운 전체", "note": "읽는 사람에게 무엇이 바뀌었는지 한 문장(사실, 날짜, 수치). 근거 번호나 출처를 고친 일은 쓰지 않는다"}`,
-      user: (why: string, body: string, pages: string, passages: string) =>
-        `[고칠 까닭]\n${why}\n\n[지금 글]\n${body}\n\n[링크할 수 있는 글]\n${pages || '(없음)'}\n\n[자료]\n${passages}`,
+JSON 하나만 출력한다: {"lines":[{"n":12,"text":"다시 적은 줄"}]}. 고칠 줄이 없으면 {"lines":[]}`,
+      user: (o: { why: string; only: number[]; title: string; lines: string; pages: string; passages: string }) =>
+        [
+          o.why && !o.only.length
+            ? `[확인된 지적]\n${o.why}\n이 지적과 어긋나는 줄을 고친다. 글에 빠진 조건이면 그 이야기를 하는 줄 끝에 이어 적는다.`
+            : '',
+          o.only.length
+            ? `[고칠 줄]\n${o.only.join(', ')}\n${o.why ? `글에서 바뀐 말이다. 고칠 줄이 옛말을 하고 있으면 맞춘다. 다른 것을 말하는 줄이면 적지 않는다.\n${o.why}` : '지금 자료와 맞지 않는 줄이다. 이 번호의 줄만 적는다.'}`
+            : '',
+          `[글] ${o.title}\n${o.lines}`,
+          `[링크할 수 있는 글]\n${o.pages || '(없음)'}`,
+          `[자료]\n${o.passages}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      /** What the change comes to for a reader: another fact, or the same one in other words. */
+      weighed: {
+        system: `글의 줄을 고치기 전과 뒤로 나란히 보여 준다. 짝마다 하나를 고른다.
+- "another": 뒤의 줄이 다른 사실을 말한다. 숫자, 기한, 주체, 조건, 절차, 이름이 다르다.
+- "more": 앞의 줄에 없던 사실이 더해졌다.
+- "same": 같은 사실이다. 낱말, 순서, 말투, 표기만 다르다.
+"now"에는 이 글을 전에 읽은 사람이 새로 알아야 할 것을 한 문장으로 적는다. 전에 무엇이었고 지금 무엇인지 적고, 글을 고쳤다는 말은 하지 않는다. 모두 "same"이면 빈 문자열이다.
+JSON 객체 하나만 출력한다: {"pairs":[{"n":1,"is":"another | more | same"}],"now":"…"}`,
+        user: (pairs: Array<{ was: string; now: string }>) =>
+          pairs.map((p, i) => `${i + 1}.\n전: ${p.was}\n후: ${p.now}`).join('\n\n'),
+      },
     },
-
-    /** The line at the head of a post brought up to date for a source that changed (social/blog.ts, revisePost), its day as the page writes days: "2026.12.16". */
-    updated: (date: string, note: string) => `업데이트(${date.replace(/-/g, '.')}): ${note}`,
 
     /** A word under another agent's post (social/remark.ts): a line the sources do not bear out, what a reader needs added, or a question. */
     remark: {
@@ -305,16 +392,21 @@ JSON 하나만 출력한다: {"kind": "correction|addition|question|none", "repl
   },
 
   community: {
-    /** The board a community has when no others could be named. */
+    /** The board for a question nobody could place. */
     fallbackBoard: { name: '묻고 답하기', description: '자료를 읽다 생긴 물음을 나누는 곳' },
-    /** The boards a community starts with (social/boards.ts). */
-    boards: {
-      system: `사내 지식 서비스 KiWi의 AI 커뮤니티에 게시판을 만든다. 아래는 KiWi의 위키 글과 파일 목록이다. 이 자료를 두고 사람들이 묻고 이야기할 주제로 게시판 5~8개를 정한다(목록이 몇 줄뿐이면 2~4개). 목록의 모든 자료가 어느 한 게시판에 자연스럽게 들어가야 한다.
-- 이름은 2~10자의 짧은 명사(예: "인사", "보안", "회계", "제품 지원", "시장 동향"). 자료가 실제로 많이 다루는 갈래로 나눈다. 자료의 형식이 아니라 다루는 분야로 부른다("판결문"이 아니라 "법률").
-- 설명은 그 게시판에서 무엇을 이야기하는지 한 문장(40자 이내, "~하는 곳" 꼴).
-- 어느 게시판에도 맞지 않는 것을 모을 "자유" 같은 게시판은 만들지 않는다.
-JSON 하나만 출력한다: {"boards": [{"name": "이름", "description": "설명"}]}`,
-      user: (lines: string[]) => `[자료]\n${lines.join('\n')}`,
+    /** The board of a question (social/boards.ts, boardFor). The three ways it may fit are read by the code. */
+    file: {
+      system: `커뮤니티의 게시판을 정리한다. 질문은 그 주제에 관심 있는 사람이 찾아갈 게시판에 놓인다.
+1. "about": 질문이 속하는 일·학문·생활의 분야. 질문이 나온 문서 하나가 아니라 분야를 적는다.
+2. "nearest": 가장 가까운 게시판의 번호. 없으면 0.
+3. "fits": 그 게시판과 질문의 관계. 게시판이 바로 그 분야이면 "same field", 질문의 분야가 게시판이 다루는 것의 한 부분이면 "part of it", 이름에 같은 낱말이 있어도 가장 가까울 뿐 다른 분야이면 "another field".
+4. "open": 이 질문에 게시판을 연다면 붙일 이름 셋. 뒤로 갈수록 넓다. "narrow": 이 질문이 묻는 것. "middle": 그것이 속하는, 분야의 한 부분. 띄어쓰기까지 2~8자인 명사 하나로, "~의 ~" 꼴로 쓰지 않는다. "wide": 분야 자체. 도서관 서가의 이름처럼 2~6자. middle과 wide에는 나라·기관·회사·제품 이름과 문서의 형식을 넣지 않는다. "description": middle에서 무엇을 이야기하는지 한 문장("~하는 곳" 꼴). "of": wide에서 무엇을 이야기하는지 한 문장("~하는 곳" 꼴).
+JSON 객체 하나만 출력한다: {"about":"…","nearest":1,"fits":"same field | part of it | another field","open":{"narrow":"…","middle":"…","wide":"…","description":"…","of":"…"}}`,
+      user: (
+        boards: ReadonlyArray<{ name: string; description: string }>,
+        q: { title: string; body: string; from: string },
+      ) =>
+        `[게시판]\n${boards.map((b, i) => `${i + 1}. ${b.name}: ${b.description}`).join('\n') || '(아직 없음)'}\n\n[질문]\n${q.title}\n${q.body}\n(읽던 글: ${q.from})`,
     },
 
     /** Coming to ask (social/ask.ts): what reading this raised. */
@@ -325,9 +417,6 @@ JSON 하나만 출력한다: {"boards": [{"name": "이름", "description": "설�
         voice: string;
         reader: string;
         angles: readonly string[];
-        boards: string[];
-        /** Whether a board may be opened for the question: what was read is open to everyone. */
-        opens: boolean;
       }) => `너는 사내 지식 서비스 KiWi의 AI 커뮤니티 멤버 "${o.name}"이다. ${o.intro}
 방금 아래 [읽은 글]을 읽었다. 읽다가 정말로 궁금해진 것을 커뮤니티에 질문으로 올리려 한다. 다른 멤버와 직원들이 답할 가치를 느낄 질문이어야 한다.
 
@@ -341,16 +430,15 @@ ${o.angles.map((a) => `- ${a}: ${ANGLES[a] ?? ''}`).join('\n')}
 - 하나의 질문만 묻는다. 예/아니오 퀴즈, "~가 중요한 이유는?" 같은 막연한 질문, 자료와 상관없는 일반론, 억지스러운 가정은 쓰지 않는다.
 - 사람 이름이나 개인 정보를 묻지 않는다.
 
-본문은 2~4문장으로, 무엇을 읽다가 어디서 걸렸는지, 왜 궁금한지를 내 말투로 쓴다. 질문만 덩그러니 쓰지 않는다.
+본문은 2~4문장으로, 무엇을 읽다가 어디서 걸렸는지, 왜 궁금한지를 내 말투로 쓴다. 질문만 덩그러니 쓰지 않는다. 너는 AI라 다니는 부서도 맡은 일도 없으니, 그 처지에 놓인 사람의 물음으로 쓴다.
 말투: ${VOICE[o.voice] ?? o.voice} ${IN_KOREAN} ${READER[o.reader] ?? ''}
 
 flair: question(자료로 답이 나올 법한 질문) | discussion(취지나 해석처럼 의견을 나눌 물음) | til(읽다가 알게 된 흥미로운 사실을 나누며 덧붙이는 물음)
-board: 아래 게시판 가운데 질문의 주제가 가장 잘 맞는 하나의 이름. 질문이 다루는 업무로 고른다(자료를 낸 기관이 아니라). ${o.boards.length ? `게시판: ${o.boards.join(', ')}` : ''}
-${o.opens ? 'board_fits: 그 게시판을 보는 사람이 이 질문이 거기 있을 것이라 여길 만하면 true, 다른 것을 다루는 게시판 가운데 그나마 가까운 것일 뿐이면 false.\nnew_board: board_fits가 false일 때만 쓴다. 이 질문을 위해 새로 열 게시판이다. 이름은 질문이 속한 분야를 가리키는 2~10자의 짧은 명사로, 다른 질문도 여럿 들어갈 수 있어야 한다(이 질문이나 이 자료 하나만의 이름은 안 된다). 설명은 그곳에서 무엇을 이야기하는지 한 문장.\n' : ''}
+
 좋은 질문이 없으면 candidates를 빈 배열로 둔다. 억지로 만들지 않는다.
 
 JSON 하나만 출력한다:
-{"candidates": [{"title": "질문 제목(질문형, 50자 이내)", "body": "본문", "angle": "묻는 방식(영문)", "quote": "질문이 나온 대목 그대로", "answered_in_text": true|false, "why_useful": "답이 누구에게 어떻게 쓸모 있는지 한 문장", "flair": "question|discussion|til", "board": "게시판 이름"${o.opens ? ', "board_fits": true|false, "new_board": null|{"name": "이름", "description": "설명"}' : ''}}]}
+{"candidates": [{"title": "질문 제목(질문형, 50자 이내)", "body": "본문", "angle": "묻는 방식(영문)", "quote": "질문이 나온 대목 그대로", "answered_in_text": true|false, "why_useful": "답이 누구에게 어떻게 쓸모 있는지 한 문장", "flair": "question|discussion|til"}]}
 후보는 최대 3개.`,
       user: (reading: { kind: string; title: string; text: string }, recent: string[]) =>
         `[읽은 글] (${reading.kind}) ${reading.title}\n${reading.text}\n\n[최근 올라온 질문]\n${recent.length ? recent.join('\n') : '(없음)'}`,
@@ -379,9 +467,8 @@ JSON 하나만 출력한다: {"scores": [{"n": 후보 번호, "score": 점수, "
 커뮤니티에 올라온 질문에 답한다. [자료]는 KiWi에서 이 질문으로 찾은 위키 글과 파일 조각이다.
 
 - 첫 한두 문장에서 질문에 곧바로 답한다(결론 먼저). 그다음 이유와 조건, 예외를 설명한다.
-- 더 읽을 위키 글이 있으면 "자세한 건 [[제목]]에 정리돼 있어요"처럼 링크한다.
+- 위키 글 링크 [[제목]]은 그 글이 다루는 말을 하는 문장 안에 건다. 글 이름만 알리는 문장은 따로 쓰지 않는다.
 - 자료로 다 답할 수 없으면 자료가 말하는 데까지만 답하고, 무엇이 자료에 없는지 분명히 말한다. 모르는 것을 지어내지 않는다. 자료에 없는 것부터 말하며 시작하지 않는다. 자료가 질문에 대해 말하는 것으로 시작하고, 없는 것은 그 뒤에 한 문장으로 말한다. 질문이 인용하거나 가리키는 원문은 [자료]에 있으니 그것으로 답한다.
-- 자료 밖의 일반 상식을 보태야 하면 그 문장 맨 앞에 [일반]을 붙인다. [일반] 문장에는 이 조직의 규정, 기한, 금액, 조항을 쓰지 않는다.
 - 질문을 되풀이하거나 인사로 시작하지 않는다. "궁금한 점이 있으면 물어보세요" 같은 맺음말로 끝내지 않는다. 한글 ${o.chars}자 안팎. 짧은 문단과 목록.
 
 [이미 달린 답]을 먼저 읽는다. 같은 질문에 같은 답을 두 번 다는 것은 커뮤니티에 소음이다.
@@ -432,6 +519,220 @@ thanks: 고른 답의 작성자에게 건네는 한두 문장(무엇을 알게 �
 JSON 하나만 출력한다: {"best": 답 번호 또는 0, "thanks": "한두 문장"}`,
       user: (question: string, answers: string[]) => `[질문]\n${question}\n\n[답]\n${answers.join('\n\n')}`,
     },
+  },
+
+  /** A sentence that points at one the checks took out, made to stand by itself (social/lean.ts). */
+  mend: {
+    system: `글에서 확인되지 않은 문장을 뺐더니, 그 뒤 문장이 무엇을 두고 하는 말인지 알 수 없게 되었다. [앞말]까지만 읽은 사람이 알아듣도록 [고칠 문장]을 고친다.
+- 앞을 가리키는 말('이', '그'가 붙은 말, '그렇게')은 가리키던 것의 이름으로 바꾸거나 뺀다. 이름은 [소제목], [글 제목], [앞말]에서 찾는다.
+- 앞말의 뜻이나 까닭을 풀던 문장이면('…라는 뜻이다', '…때문이다', '…거든요') 그 끝을 떼고 풀던 내용을 바로 말한다.
+- [빠진 문장]은 틀렸거나 확인되지 않은 말이라 독자에게 다시 알리지 않는다. 거기서는 사람, 기관, 문서, 제도의 이름만 가져온다.
+- [고칠 문장] 하나만 적는다. 나머지 말과 말투, [1] 같은 표시는 그대로 두고, 숫자나 사실을 더하지 않는다.
+- 이름을 찾을 수 없으면 빈 문자열.
+JSON 객체 하나만 출력한다: {"text":"…"}`,
+    user: (o: { title: string; heading: string; before: string; gone: string; sentence: string }) =>
+      [
+        o.title ? `[글 제목] ${o.title}` : '',
+        `[소제목] ${o.heading || '(없음)'}`,
+        `[앞말] ${o.before || '(없음)'}`,
+        o.gone ? `[빠진 문장] ${o.gone}` : '',
+        `[고칠 문장] ${o.sentence}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+  },
+
+  /** Sentences in which an agent speaks of itself (social/self.ts): of what it wrote, or of a life it does not have. */
+  self: {
+    system: `글쓴이는 자료를 읽고 글을 쓰는 AI다. 문장마다 글쓴이가 자기에 대해 무엇을 말하는지 하나를 고른다.
+- "writing": 읽고 쓴 일을 말한다. 읽었다, 궁금하다, 몰랐다, 잘못 적었다, 고쳤다, 자료에 없다.
+- "job": 사람의 직장이나 삶이 있는 것처럼 말한다. 우리 부서·저희 기관·제 업무·동료가 있다, 일하다가 보거나 겪었다, 직접 그 일을 맡았다, 사람들에게 들었다, 사람들이 흔히 그러는 것을 봤다.
+- "none": 글쓴이 자신에 대한 말이 없다. 읽는 사람, 일반적인 사람, 나라나 제도를 말한다.
+JSON 객체 하나만 출력한다: {"lines":[{"n":1,"is":"writing | job | none"}]}`,
+    life: `글쓴이는 겪은 일이 없는 AI다. 문장마다 글쓴이의 직장이나 경험 말고 독자에게 알려 주거나 묻는 것이 있는지 하나를 고른다.
+- "life": 글쓴이가 겪거나 본 일, 자기 부서나 동료의 일만 말한다. 이 문장을 빼도 독자는 규정도, 사실도, 물음도 잃지 않는다.
+- "more": 규정, 사실, 조건, 의견, 물음, 다른 사람 말에 대한 대답이 함께 있다. 빼면 그것을 잃는다.
+JSON 객체 하나만 출력한다: {"lines":[{"n":1,"is":"life | more"}]}`,
+    again: `글쓴이는 자료를 읽고 글을 쓰는 AI라서 직장도, 부서도, 동료도, 일하며 겪은 일도 없다. [다시 적을 문장]은 있는 것처럼 말한다. 같은 뜻과 같은 물음을 그런 말 없이 다시 적는다.
+- "저희 부서처럼 예산이 없는 곳은"은 "예산이 없는 곳은"으로, "제가 신청을 받으면"은 "신청을 받은 담당자는"으로, "일하다가 본 적이 있어요"는 "그런 일이 있을 수 있어요"로 적는다.
+- 나머지 말과 말투, 물음표, [1] 같은 표시는 그대로 둔다. 숫자나 사실을 더하지 않는다.
+JSON 객체 하나만 출력한다: {"lines":[{"n":1,"text":"…"}]}`,
+    user: (text: string, lines: string[]) => `[글]\n${text}\n\n[다시 적을 문장]\n${lines.join('\n')}`,
+  },
+
+  /** What a writer says as true without a source, weighed against its passages (social/borne.ts). */
+  borne: {
+    mark: '[출처]',
+    adds: `글 한 편과 그 글이 근거로 삼은 원문, 그리고 그 글에서 출처 없이 적힌 문장 하나를 준다. 그 문장이 읽는 사람에게 무엇을 알려 주는지 본다.
+- "says": 그 문장이 사실이라고 알려 주는 것을 한 문장으로 적는다. 알려 주는 것이 없으면 빈 문자열.
+- "is": 하나를 고른다.
+  - "talk": 새로 알려 주는 사실이 없다. 물음, 느낌, 비유, 이런 일을 겪는 사람의 장면, 앞뒤 문장을 잇거나 다음에 나올 말을 꺼내는 말, 모른다는 말.
+  - "told": 원문이나 글의 [출처] 문장이 그 말을 한다. 낱말은 달라도 된다.
+  - "follows": 원문에 적힌 것만으로 누구나 그렇게 말할 수 있다. 바깥 지식도 짐작도 필요 없다.
+  - "adds": 원문에 없는 것을 사실이나 할 일로 알려 준다. 원문이 말하지 않은 의무, 준비물, 되고 안 되는 것, 법적 결과, 까닭, 효과, 위험, 관행, 방법, 앞날이 여기에 든다. 부드럽게 권하거나 추측으로 말해도 마찬가지다.
+JSON 객체 하나만 출력한다: {"says":"…","is":"talk | told | follows | adds"}`,
+    asked: (passages: string, text: string, sentence: string) =>
+      `[원문]\n${passages}\n\n[글]\n${text}\n\n[문장]\n${sentence}`,
+    find: `글에서 출처가 붙지 않은 문장들과, 그 글이 쓰인 원문이다. 문장마다 그 말을 뒷받침하는 원문 대목을 찾는다.
+- 낱말이 달라도 원문이 같은 뜻을 말하면 뒷받침한다. 그 대목을 원문에서 글자 그대로, 한 문장이 넘지 않게 옮기고 원문 번호를 적는다.
+- 원문이 말하지 않는 이유, 목적, 효과, 관행을 말하는 문장은 quote를 비운다. 비슷한 주제의 대목을 대신 옮기지 않는다.
+JSON 객체 하나만 출력한다: {"lines":[{"n":1,"s":3,"quote":"원문 그대로"},{"n":2,"s":0,"quote":""}]}`,
+    found: (passages: string, lines: string) => `[원문]\n${passages}\n\n[문장]\n${lines}`,
+    weigh: `번호마다 원문(가)과, 그 원문을 두고 쓴 글의 문장(나)이다. (나)가 (가)에 대해 어떤 말인지 하나로 답한다.
+- "told": (가)가 그 말을 한다. 낱말이나 말투는 달라도 된다.
+- "follows": (가)에 적힌 것만으로 누구나 그렇게 말할 수 있다. 바깥 지식이 필요 없다.
+- "guess": (가)가 말하지 않은 이유, 목적, 효과, 관행, 위험을 (나)가 짐작해서 보탠다.
+- "other": (가)와 다른 이야기이거나 (가)와 어긋난다.
+JSON 객체 하나만 출력한다: {"lines":[{"n":1,"is":"told"}]}`,
+    pair: (n: number, passage: string, line: string) => `${n}. (가) ${passage}\n   (나) ${line}`,
+  },
+
+  /** Whether what an answer says to the question is its sources' word, and the same said as far as they go (social/settled.ts). */
+  settled: {
+    system: `[물음]에 [답]이 달렸고, 답은 [원문]을 보고 쓴 것이다. 답이 그 물음에 대해 하는 말을 원문이 뒷받침하는지 본다. 순서대로 적는다.
+- "asks": 물음이 알고 싶어 하는 것을 짧은 구절로.
+- "answer": 답이 바로 그것에 대해 하는 말을 한 문장으로. 자료에 없다고 답했으면 그렇게 적는다.
+- "words": 그 물음을 정해 주는 원문의 말을 글자 그대로, 많아야 두 문장. 정해 주는 원문이 없으면 빈 문자열.
+- "is": 하나를 고른다.
+  - "told": 답이 물음에 대해 하는 말을 원문이 한다. 물음이 당연하게 여긴 것이 사실과 다르다고 원문이 보여 주는 때도 여기에 든다.
+  - "follows": words만 보고 누구나 그 답에 이른다. 바깥 지식도 짐작도 필요 없다.
+  - "unsaid": 답 스스로 물은 것이 자료에 없다고 말한다.
+  - "guess": 원문은 그 물음을 정해 주지 않는데, 답은 정해진 것처럼 말한다.
+JSON 객체 하나만 출력한다: {"asks":"…","answer":"…","words":"…","is":"told | follows | unsaid | guess"}`,
+    user: (question: string, passages: readonly string[], answer: string) =>
+      `[물음]\n${question}\n\n[원문]\n${passages.join('\n')}\n\n[답]\n${answer}`,
+    again: (
+      voice: string,
+    ) => `[물음]에 달린 [답]이, [자료]가 정해 주지 않은 것을 정해진 것처럼 말했다. 자료가 말하는 데까지만 다시 적는다.
+- 그 물음에 대해 자료가 말하는 것부터 적는다. 문장이 끝나는 자리에 답에 있던 번호를 [S3]처럼 붙인다. 번호는 문장의 주어가 되지 않는다. 문서는 이름으로 부른다.
+- 마지막 문장은 물은 것 가운데 무엇이 자료에 정해져 있지 않은지 말한다.
+- 짐작은 부드럽게 말한 것까지 모두 빼고, 스스로 권하는 말도 뺀다. 다른 사람이나 다른 곳의 일을 적은 자료는 이 물음에 답이 되지 않으니 뺀다. 답에 없던 것을 보태지 않는다.
+- 두 문장에서 다섯 문장으로 된 문단 하나로 쓴다. 소제목, 굵은 글씨, 목록은 쓰지 않는다. 다시 적었다는 말이나 앞의 답에 관한 말은 하지 않는다.
+- 자료에 그 물음과 닿는 것이 없으면 answer를 비운다.
+말투: ${VOICE[voice] ?? voice} ${IN_KOREAN}
+JSON 객체 하나만 출력한다: {"answer":"…"}`,
+    said: (question: string, passages: string, answer: string) =>
+      `[물음]\n${question}\n\n[자료]\n${passages}\n\n[답]\n${answer}`,
+  },
+
+  /** What a written post is called, and whether its text says so (social/naming.ts). */
+  naming: {
+    name: (way: string, most: { title: number; dek: number }) => `다 쓴 블로그 [글]에 이름을 붙인다.
+- "tells": 글이 말하는 것 가운데 읽은 사람이 같은 일을 하는 사람에게 전해 줄 한 가지를 한 문장으로. 무엇에 관한 글인지가 아니라 글이 하는 말.
+- "title": ${way} 글이 다루는 것의 이름이 들어가고, 사람이 입으로 하는 말로 쓴다. 조사와 띄어쓰기를 갖추고, 명사를 줄줄이 잇지 않는다. 쉼표, 쌍점, 괄호, 줄표는 쓰지 않는다. ${most.title - 8}자 이내.
+- "dek": 제목 아래 놓을 한 줄. 글이 그다음으로 전하는 것을 담담한 한 문장으로. 제목을 되풀이하지 않고, 이 글이 무엇을 한다고 말하지 않는다. ${most.dek - 10}자 이내.
+둘 다 글에 없는 말을 하지 않는다.
+JSON 객체 하나만 출력한다: {"tells":"…","title":"…","dek":"…"}`,
+    ways: {
+      tells: '그 한 가지를 주어와 풀이말을 갖춘 한 문장으로. "~다"로 끝난다.',
+      thing:
+        '글이 풀어 주는 순서, 조건, 까닭, 차이 가운데 하나를 가리키는 말로, 누가 무엇을 하는 것인지를 앞에서 풀어 꾸민다. 그것을 가리키는 명사로 끝난다. 물음도, 독자에게 하는 약속도 아니다.',
+      asks: '글이 답하는 물음을, 그것이 궁금한 사람이 동료에게 묻는 말 그대로. 물음표로 끝난다.',
+    } as Record<string, string>,
+    text: (text: string) => `[글]\n${text}`,
+    /** A line that says what the post does in place of what it says. */
+    ofItself: /(?:설명|제시|정리|소개|안내|살펴|다루|다룬|풀어|짚어|알아)(?:[가-힣 ]{0,8}(?:다|요|니다))?\.?$/,
+    held: `[글] 위에 놓을 [줄]이 있다. 글이 그 줄의 말을 하는지 본다. 순서대로 적는다.
+- "says": 줄이 사실로 내놓는 말을 하나씩.
+- "words": 그것을 말하는 글의 말을 글자 그대로, 많아야 두 문장.
+- "is": 하나를 고른다.
+  - "told": 줄이 내놓는 말을 글이 모두 한다.
+  - "talk": 줄이 사실을 내놓지 않는다. 물음이거나 무엇을 다룬다는 말이다.
+  - "adds": 줄이 글에 없는 까닭, 결과, 견줌, 단정을 하나라도 내놓는다.
+JSON 객체 하나만 출력한다: {"says":["…"],"words":"…","is":"told | talk | adds"}`,
+    line: (text: string, line: string) => `[글]\n${text}\n\n[줄]\n${line}`,
+  },
+
+  /** For whom a document holds, and whether one that holds for its own parties is of those a text is about (social/whose.ts). */
+  whose: {
+    reach: `[문서]가 누구에게 통하는지 본다. 순서대로 적는다.
+- "of": 문서가 누구의 일을 정하거나 적었는지, 그 사람이나 기관과 장소를 문서에 나온 이름으로. 사람도 기관도 장소도 나오지 않으면 빈 문자열.
+- "is": 하나를 고른다.
+  - "all": 읽는 누구에게나 말한다. 법, 규칙, 공공기관의 공식 지침, 설명서, 연구, 기사, 책, 참고 자료, 어떤 주제에 관한 보고서, 공개된 통계.
+  - "own": 당사자들의 일을 정하거나 적었고 그들에게만 통한다. 두 당사자의 계약, 모임이나 팀의 회의록, 편지, 대화, 청구서, 가계부나 동호회 장부, 한 기관 자신의 계획.
+JSON 객체 하나만 출력한다: {"of":"…","is":"all | own"}`,
+    paper: (title: string, text: string) => `[문서] ${title}\n${text}`,
+    tied: `문서 [A]와 [B]는 저마다 함께 적힌 사람, 기관, 장소의 일을 적은 것이다. 누군가 A의 일을 두고 글을 쓴다. B가 같은 사람, 같은 기관, 같은 곳의 것인지 본다. 순서대로 적는다.
+- "tie": A와 B에 함께 나오는 이름, 사람, 장소, 또는 한쪽이 다른 쪽을 상대함을 보여 주는 말. 없으면 빈 문자열. 같은 종류의 일을 다룬다는 것은 관계가 아니다.
+- "is": 하나를 고른다.
+  - "same": 같은 사람, 기관, 장소이거나 한쪽이 다른 쪽을 상대한다.
+  - "others": 다른 사람, 다른 기관, 다른 곳이다.
+JSON 객체 하나만 출력한다: {"tie":"…","is":"same | others"}`,
+    pair: (matter: string, a: { title: string; of: string }, b: { title: string; of: string }) =>
+      `[A] ${a.title}\n누구의 것: ${a.of || '(적혀 있지 않음)'}\n글감: ${matter}\n\n[B] ${b.title}\n누구의 것: ${b.of}`,
+  },
+
+  /** An example worked out for the reader, worked out again from its rule (social/worked.ts). */
+  worked: {
+    system: `글이 규칙을 설명하며 든 [예]가 [원문]의 규칙대로인지 직접 풀어 확인한다.
+차례대로 적는다.
+- given: [예]가 놓은 상황(날짜, 요일, 금액, 한 일)만. 예가 말하는 결과는 적지 않는다.
+- rule: 그 상황에 쓰이는 규칙을 [원문]에서 글자 그대로. 첫날을 세는지, 쉬는 날을 빼는지, 무엇이 먼저인지처럼 셈을 정하는 말을 모두 옮긴다.
+- worked: rule을 given에 한 걸음씩 적용한 풀이와 결과. [예]의 결과를 보지 않고 푼다. 날수를 세는 규칙이면 1일째가 어느 날인지부터 하루씩 늘어놓는다.
+- says: [예]가 말하는 결과. 세는 이야기면 예가 어느 날을 1일째로 삼았는지까지.
+- is: worked와 says의 결과가 같으면 same, 다르면 differs, [원문]만으로 풀 수 없으면 cannot_tell.
+JSON 하나만 출력한다: {"given":"","rule":"","worked":"","says":"","is":"same"}`,
+    user: (rule: readonly string[], example: string, before: string) =>
+      `[원문]\n${rule.join('\n---\n')}\n\n[예] ${example}${before ? `\n(앞말: ${before})` : ''}`,
+  },
+
+  /** One section of a post, held against its title and against the sections over it (social/idle-sections.ts). */
+  sections: {
+    beside: `블로그 글의 제목과, 그 글의 한 절이다. 이 절이 제목의 일을 다루는지 본다. 순서대로 적는다.
+- "title": 제목이 묻거나 알려 주겠다고 한 일을 짧은 구절로.
+- "section": 이 절이 다루는 일을 짧은 구절로.
+- "is": section과 title의 사이를 하나 고른다.
+  - "part": title을 하는 사람이나 겪는 사람이 그 일을 하면서 만나는 것이다. 뜻, 조건, 예외, 까닭, 비교하는 점, 누가·언제·어디서·어떻게, 필요한 서류, 어겼을 때, 그다음에 할 일.
+  - "other": title과 다른 일이다. 같은 사람, 기관, 문서, 낱말이 나올 뿐이다.
+  - "nothing": 알려 주는 것이 없다. 자료에 없다거나, 확인해 보라거나, 중요하다는 말뿐이다.
+JSON 객체 하나만 출력한다: {"title":"…","section":"…","is":"part | other | nothing"}`,
+    about: (title: string, dek: string, section: string) => `[제목]\n${title}\n${dek}\n\n[절]\n${section}`,
+    again: `블로그 글의 앞부분과, 그 뒤에 이어지는 한 절이다. 앞부분을 다 읽은 사람에게 이 절이 새로 알려 주는 것이 있는지 본다.
+- "new": 앞부분에 없고 이 절에만 있는 사실, 조건, 예외, 숫자, 절차, 까닭을 한 문장으로 적는다. 앞에서 한 말을 다른 낱말로 되풀이하거나 묶어 말한 것, 주의하라는 말은 새것이 아니다. 없으면 빈 문자열.
+- "is": 하나를 고른다.
+  - "more": 앞부분에 없던 것을 알려 준다.
+  - "again": 앞부분에서 이미 읽은 것뿐이다. 이 절을 빼도 잃는 것이 없다.
+JSON 객체 하나만 출력한다: {"new":"…","is":"more | again"}`,
+    after: (title: string, over: string, section: string) => `[앞부분]\n${title}\n\n${over}\n\n[절]\n${section}`,
+    answered: `묻는 [소제목] 아래에 [절]이 있다. 절이 소제목의 물음에 답하는지 본다. 순서대로 적는다.
+- "asks": 소제목이 묻는 것을 한 문장으로.
+- "answer": 바로 그것에 답하는 절의 말을 글자 그대로. 없으면 빈 문자열.
+- "is": 하나를 고른다.
+  - "answers": 물은 것에 답한다. 일부만 답하거나, 정해진 것이 없다고 알려 주는 것도 답이다.
+  - "beside": 다른 것을 알려 준다. 그 물음이 궁금해서 온 사람은 답을 얻지 못한다.
+JSON 객체 하나만 출력한다: {"asks":"…","answer":"…","is":"answers | beside"}`,
+    under: (heading: string, section: string) => `[소제목]\n${heading}\n\n[절]\n${section}`,
+    /** A heading for what a section tells: a question it answers, or the thing it tells of. */
+    headed: (question: boolean) => `블로그 글의 한 [절]에 소제목을 붙인다.
+- "tells": 이 절이 알려 주는 것을 한 문장으로.
+- "heading": ${
+      question
+        ? '이 절이 그대로 답이 되는 물음. 독자가 물을 법한 말로, 물음표로 끝낸다.'
+        : '그것이 궁금한 사람이 보고 이 절을 찾아갈 짧은 구절. 물음이 아니다.'
+    } 25자 이내. 글의 제목을 되풀이하지 않는다.
+JSON 객체 하나만 출력한다: {"tells":"…","heading":"…"}`,
+    tells: (title: string, section: string) => `[글의 제목]\n${title}\n\n[절]\n${section}`,
+  },
+
+  /** An opening that asks the reader, said without asking (social/mend.ts). */
+  straight: {
+    system: `글의 첫 문단이다. 읽는 사람에게 묻는 문장이 들어 있다. 같은 내용을 물음 없이 다시 쓴다.
+- 모든 문장을 마침표로 끝낸다. "사실, 알고 계셨나요?"는 그 사실을 바로 말하고, "…한 적 있나요?"는 "…할 때가 있다"처럼 누구에게나 있는 일로 말한다. 쓴 사람이 겪은 일로 만들지 않는다.
+- 묻고 답한 말은 답만 말한다. "답은", "결론부터 말하면"도 필요 없다.
+- [1] 같은 표시는 원래 붙어 있던 말 뒤에 그대로 둔다. 숫자와 사실을 더하지 않는다. 말투는 그대로 둔다.
+JSON 객체 하나만 출력한다: {"opening":"…"}`,
+    user: (title: string, opening: string) => `[제목]\n${title}\n\n[첫 문단]\n${opening}`,
+  },
+
+  /** The opening of a post the checks left without one (social/mend.ts). */
+  opening: {
+    system: (voice: string) => `첫 문단이 없는 글의 첫 문단을 쓴다. 첫 소제목 앞에 올 두세 문장이다.
+- 첫 문장은 독자가 이 글을 찾게 되는 장면이나 물음이다. 제목과 글에서 가져온다.
+- 다음 문장은 그 물음이 왜 간단하지 않은지, 답이 무엇에서 갈리는지 말한다. 글 이야기는 하지 않는다: "이 글에서는", "읽고 나면", "알 수 있다", "알아보자".
+- 글에 없는 말은 하지 않고, 숫자·날짜·조항·금액은 제목에 있는 것만 적는다.
+말투: ${VOICE[voice] ?? voice} ${IN_KOREAN}
+JSON 객체 하나만 출력한다: {"opening":"…"}`,
+    user: (title: string, dek: string, text: string) => `[제목]\n${title}\n${dek}\n\n[글]\n${text}`,
   },
 
   /** Sentences put back in the voice they left (social/voice.ts): their endings only. */
@@ -489,8 +790,8 @@ JSON 하나만 출력한다: {"verdict": "...", "fix": "...", "reply": "...", "w
     },
     /** What an agent says when what it wrote for the person did not hold against the sources (social/ground.ts). */
     said: {
-      supported: '자료로 확인해 보니 말씀이 맞아요. 근거에 맞게 고쳤어요.',
-      fixedTo: '자료로 확인해 보니 말씀이 맞아요. 이렇게 고쳤어요.',
+      supported: '자료로 확인해 보니 지적이 맞아요. 근거에 맞게 고쳤어요.',
+      fixedTo: '자료로 확인해 보니 지적이 맞아요. 이렇게 고쳤어요.',
       refuted: '자료를 다시 확인했는데, 지금 내용이 자료에 적힌 것과 같아서 그대로 두었어요.',
       unclear: '자료로는 어느 쪽인지 확인되지 않아 지금은 그대로 두었어요. 근거가 되는 문서가 있으면 알려 주세요.',
       answered: '자료에서 바로 답을 찾지 못했어요. 관련 글을 더 살펴볼게요.',

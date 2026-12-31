@@ -100,13 +100,14 @@ describe("the source's own text under a page written from it", () => {
     text: '',
     ...o,
   });
-  const folded = (q: string, passages: PassageHit[]) =>
+  const folded = (q: string, passages: PassageHit[], asking = false) =>
     foldBySource(
       [
         hit('page', { document_id: 'doc' }),
         hit('doc', { type: 'document', kind: 'source', format: 'pdf', title: 'Report', passages }),
       ],
       q,
+      asking,
     )[0]!;
 
   it('is shown by the passage that holds most of the query, not by the one judged best, and is no link of the rest', () => {
@@ -119,6 +120,31 @@ describe("the source's own text under a page written from it", () => {
     expect(h.original!.passages.map((p) => [p.segment_id, p.page])).toEqual([['seg_roster', 3]]);
     expect(h.more).toBeUndefined();
     expect(h.more_total).toBeUndefined();
+  });
+
+  it('is shown for a question by the passage judged best, and by the words among those judged alike', () => {
+    const q = '야간 당직조장은 어떤 일을 하는 사람인가요';
+    const h = folded(
+      q,
+      [
+        passage('seg_words', {
+          text: '당직조장은 어떤 일을 하는 사람인가요? 이 절에서 야간 순찰을 정한다.',
+          relevance: 0.3,
+        }),
+        passage('seg_answer', { text: '순찰 기록을 남기고 열쇠를 넘겨받는다.', relevance: 0.96 }),
+      ],
+      true,
+    );
+    expect(h.original!.passages.map((p) => p.segment_id)).toEqual(['seg_answer']);
+    const alike = folded(
+      q,
+      [
+        passage('seg_other', { text: '순찰 기록을 남긴다.', relevance: 0.99 }),
+        passage('seg_named', { text: '당직조장은 순찰 기록을 남긴다.', relevance: 0.98 }),
+      ],
+      true,
+    );
+    expect(alike.original!.passages.map((p) => p.segment_id)).toEqual(['seg_named', 'seg_other']);
   });
 
   it('stays a link where nothing in it answers', () => {

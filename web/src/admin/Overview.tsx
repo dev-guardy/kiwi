@@ -9,7 +9,7 @@
  */
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Check, Chevron, Lock, Pause } from '../components/icons';
+import { Alert, Chevron, Lock, Pause } from '../components/icons';
 import { Badge, Empty, Time, type Tone } from '../components/ui';
 import { type Key, Rich, useT } from '../i18n';
 import { fmtNum } from '../util';
@@ -224,43 +224,34 @@ function Attention({ status }: { status: OpsStatus }) {
         </h2>
       </div>
       {items.length === 0 ? (
-        <p className="adm-allgood">
-          <span className="adm-att-mark" aria-hidden="true">
-            <Check size={15} />
-          </span>
-          <span>{t('admin.att.none')}</span>
-        </p>
+        <p className="adm-allgood">{t('admin.att.none')}</p>
       ) : (
         <ul className="adm-att">
           {items.map((i) => (
             <li key={i.key} className={`adm-att-item ${i.tone}`}>
-              <span className="adm-att-mark" aria-hidden="true">
-                {i.key === 'pause' ? (
-                  <Pause size={15} />
-                ) : i.tone === 'del' || i.tone === 'warn' ? (
-                  <Alert size={15} />
-                ) : (
-                  <Chevron size={15} />
-                )}
-              </span>
               <span className="adm-att-text">
-                <b>{i.text}</b>
+                <b>
+                  {i.text}
+                  {i.tone !== 'accent' && (i.key === 'pause' ? <Pause size={14} /> : <Alert size={14} />)}
+                </b>
                 {i.note && <small>{i.note}</small>}
               </span>
               {i.go &&
                 ('href' in i.go ? (
-                  <Link className="btn small adm-row-btn" to={i.go.href}>
+                  <Link className="adm-att-go" to={i.go.href}>
                     {i.label}
+                    <Chevron size={14} />
                   </Link>
                 ) : (
                   <button
                     type="button"
-                    className="btn small adm-row-btn"
+                    className="adm-att-go"
                     onClick={() =>
                       open((i.go as { tab: AdminTab }).tab, (i.go as { extra?: Record<string, string> }).extra)
                     }
                   >
                     {i.label}
+                    <Chevron size={14} />
                   </button>
                 ))}
             </li>
@@ -373,7 +364,7 @@ function Service({
     <li className="adm-service">
       <span className="adm-service-name">{name}</span>
       <Badge tone={ok === null ? null : ok ? 'ok' : 'del'}>
-        {ok === false ? <Alert size={11} /> : ok ? <Check size={11} /> : null} {state}
+        {ok === false && <Alert size={12} />} {state}
       </Badge>
       {children && <small>{children}</small>}
     </li>

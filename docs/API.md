@@ -23,7 +23,7 @@ A request is answered for one reader, in one of these ways:
 | The session cookie set by `POST /api/auth/login` (or single sign-on) | the browser app |
 | A personal token (`kiwi_pat_…`) as `Authorization: Bearer <token>`, made under **My account** | a person's own assistant or script: `/mcp` and reading, as that person, and nothing that changes anything |
 | The session token as a bearer | scripts that do what the app does |
-| The service token (`KIWI_SERVICE_TOKEN`) as a bearer plus `X-KiWi-User: <login>` | a trusted platform (a chat platform) acting for one of its users. A login KiWi does not know is refused with 403; with `PLATFORM_ACCOUNTS=make` its account is made, named by `X-KiWi-Name` when that is sent (`b64:` + Base64 for non-ASCII) |
+| The service token (`KIWI_SERVICE_TOKEN`) as a bearer plus `X-KiWi-User: <login>` | a trusted platform (a chat platform) acting for one of its users. A login KiWi does not know is refused with 403; with `PLATFORM_ACCOUNTS=make` its account is made, named by `X-KiWi-Name` when that is sent (`b64:` + Base64 for non-ASCII), and follows the name the platform sends later |
 
 With `GUEST_ACCESS=on`, a request with none of these is answered as a guest; otherwise it is
 refused with 401. The service token is refused on any request that carries an `Origin` header,
@@ -257,6 +257,16 @@ calendar app, a year ahead. `GET /api/calendar/next` is the next few.
 | `any` | whether any source of the reader's tells of a day at all |
 | `from`, `to`, `period` | the days it covers; `period` where the words of `q` named them |
 
+### Signing in from a platform
+
+`POST /api/handover` `{ "path": "/a/…" }`, with the service token and `X-KiWi-User`, answers `{ "path", "signs_in" }`:
+the address on this site to send that person's browser to. Where the installation lets it (`PLATFORM_SIGN_IN=on`) it is
+`/api/auth/from/<code>`, which opens a session for them and goes on to the page: once, and within a minute. Otherwise,
+and always for an administrator, it is the page itself and `signs_in` is false. A path that leads off this site is
+answered with `/`. A browser somebody signed in on keeps that session. One the platform opened lasts twelve hours at
+most, goes when the browser is closed, and gives way to the next person the platform sends. When somebody signs out at
+the platform, `DELETE /api/handover`, sent the same way, ends the sessions it opened for them.
+
 ## Spaces
 
 A space is a wiki of a person's own ([ARCHITECTURE.md](ARCHITECTURE.md#spaces)). Everything here is open to a person
@@ -279,6 +289,15 @@ Inside a space, the requests of the wiki are made under its address, and answer 
 `POST /s/<id>/api/collections/<id>/upload`, `GET /s/<id>/api/search?q=…`, `GET /s/<id>/api/answer?q=…`,
 `GET /s/<id>/api/documents/<doc>`, `DELETE /s/<id>/api/documents/<doc>`, `POST /s/<id>/mcp`. To whoever is not among its
 members, and for what a space has not (the blog, the community, administration), the answer is 404.
+
+For administrators, and not open to a platform or a token (`server/src/spaces/directory.ts`):
+
+| Request | |
+| --- | --- |
+| `GET /api/admin/spaces?q=&list=&sort=&page=` | `spaces[]` (`id`, `name`, `owners[]`, `members`, `files`, `bytes`, `used_at`), 60 to a page with `total`, and `counts` of each list. `list`: `all`, `idle` (not opened for `idle_days`), `ownerless`, `removed`; `sort`: `used`, `name`, `size`, `made` |
+| `PUT /api/admin/spaces/:id/owner` `{ "user" }` | one more owner, for a space whose own has left |
+| `DELETE /api/admin/spaces/:id`, `POST …/restore` | taken away, which its owners are told; brought back while the trash keeps it |
+| `PUT /api/admin/spaces/rules` | who makes spaces (`by`), how many each (`per_person`), how many files in one (`files`) |
 
 ## Original files as printed
 

@@ -7,6 +7,8 @@ export interface Line {
   /** The line names a part of the file (a sheet's tab), not what the file says: never its title (ingest/cover.ts). */
   part?: boolean;
   table?: boolean;
+  /** Code on lines of its own, all of them in one text between fences, with their indents (util/code.ts). */
+  code?: boolean;
   /** The first line of an item of a list the file marks as one: how many other lists it lies in, 0 for none. */
   nested?: number;
   /** The first row of a table: one right under another table begins a table of its own, with its own head. */

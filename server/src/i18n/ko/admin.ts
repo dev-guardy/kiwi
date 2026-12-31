@@ -37,8 +37,8 @@ export const admin: Record<keyof typeof en, string> = {
   'admin.agents.count': '에이전트 수는 1에서 {max} 사이여야 함',
   'admin.agent.missing': '에이전트를 찾을 수 없음',
   'admin.agent.spaces': '이름: 빈칸을 이어서 쓸 수 없음',
-  'admin.agent.taken': '‘{name}’은(는) 이미 다른 에이전트가 쓰는 이름',
-  'admin.agent.off': '{name}은(는) 지금 근무 인원에 없음. 인원을 늘린 뒤 다시 지시',
+  'admin.agent.taken': '‘{name:’은/는} 이미 다른 에이전트가 쓰는 이름',
+  'admin.agent.off': '{name:은/는} 지금 근무 인원에 없음. 인원을 늘린 뒤 다시 지시',
 
   'admin.order.kind': '지시는 patrol, rewrite, rewrite_document, reread 중 하나여야 함',
   'admin.order.missing': '지시를 찾을 수 없음. 이미 시작했거나 취소된 지시일 수 있음',

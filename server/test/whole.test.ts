@@ -241,9 +241,23 @@ describe('a list that is announced', () => {
   });
 
   it('is known by the words of each language', () => {
-    for (const s of ['다음 각 호의 사항', '아래 세 가지 경우', '다음 5개 항목', '다음과 같은 경우', '다음의 서류'])
+    for (const s of [
+      '다음 각 호의 사항',
+      '아래 세 가지 경우',
+      '빌리려면 아래 서류를',
+      '다음 5개 항목',
+      '다음과 같은 경우',
+      '다음의 서류',
+    ])
       expect(ko.words.announces.test(s), s).toBe(true);
-    for (const s of ['다음 해의 경우', '표시 다음에 따옴표를 하고', '총장 다음의 서열을 가지며', '그다음 날의 순서'])
+    for (const s of [
+      '다음 해의 경우',
+      '표시 다음에 따옴표를 하고',
+      '총장 다음의 서열을 가지며',
+      '그다음 날의 순서',
+      '새 계획 아래 하는 네 가지 사업',
+      '제목 아래 내용을',
+    ])
       expect(ko.words.announces.test(s), s).toBe(false);
     for (const s of ['any of the following cases', 'The steps are as follows.', 'the fees set out below'])
       expect(en.words.announces.test(s), s).toBe(true);

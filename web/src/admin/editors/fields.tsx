@@ -3,9 +3,8 @@
  * what the chosen value does: an administrator never has to guess what a setting is for.
  */
 import { type ReactNode, useId } from 'react';
-import { type Key, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { fmtNum } from '../../util';
-import { AgentIcon } from './bits';
 
 /** A group of settings: a heading, what the group is about, and its controls. */
 export function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -166,45 +165,6 @@ export function NumberField({
         {hint} {zeroIsNone && range[0] === 0 ? `${t('agents.form.none')}. ` : ''}
         {t('agents.limit.range', { min: fmtNum(range[0]), max: fmtNum(range[1]) })}
       </p>
-    </div>
-  );
-}
-
-/** The agent's picture, one of a few, with its name read out. */
-export function IconPicker({
-  value,
-  icons,
-  onChange,
-  disabled,
-}: {
-  value: string;
-  icons: string[];
-  onChange: (v: string) => void;
-  disabled?: boolean;
-}) {
-  const t = useT();
-  const id = useId();
-  return (
-    <div className="agt-field">
-      <span className="agt-label" id={`${id}-l`}>
-        {t('agents.field.icon')}
-      </span>
-      <div className="agt-icons" role="radiogroup" aria-labelledby={`${id}-l`}>
-        {icons.map((i) => (
-          <label key={i} className={value === i ? 'on' : ''} title={t(`agents.icon.${i}` as Key)}>
-            <input
-              type="radio"
-              name={id}
-              value={i}
-              checked={value === i}
-              disabled={disabled}
-              onChange={() => onChange(i)}
-              aria-label={t(`agents.icon.${i}` as Key)}
-            />
-            <AgentIcon icon={i} size={18} />
-          </label>
-        ))}
-      </div>
     </div>
   );
 }

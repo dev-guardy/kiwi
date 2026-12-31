@@ -6,11 +6,13 @@ import { describe, expect, it } from 'vitest';
 import {
   addsIn,
   carriedBy,
+  citedLines,
   findGaps,
   linesCarried,
   markedIn,
   onlyItsName,
   withoutBareNames,
+  withoutRowsHad,
 } from '../src/compile/write/carried.ts';
 import { writtenOut } from '../src/compile/write/evidence.ts';
 import { exempt, standingOf } from '../src/compile/write/lines.ts';
@@ -405,6 +407,43 @@ describe('what a page is asked to add', () => {
     expect(markedIn('[0:12] The kiln is fired twice a week.', ['The kiln is fired twice a week.'])).toBe(
       '▶ [0:12] The kiln is fired twice a week.',
     );
+  });
+});
+
+describe('a table of keys and what they do', () => {
+  const passage = {
+    id: 'seg_k',
+    text: [
+      'Trim the sails',
+      '| Action at the winch | Key |',
+      '| Haul in the mainsail | h |',
+      '| Let it out again | l |',
+    ].join('\n'),
+  };
+  const page = [
+    '| Action at the winch | Key |',
+    '|---|---|',
+    '| Haul in the mainsail | h[@seg_k] |',
+    '| Let it out again | l[@seg_k] |',
+  ].join('\n');
+
+  it('is carried with its head, which cites nothing', () => {
+    expect(carriedBy(page, 'Trim the sails with two keys.[@seg_k]', [passage])).toEqual({ lines: 4, carried: 4 });
+    expect(citedLines(page)[0]).toEqual({ line: '| Action at the winch | Key |', ids: ['seg_k'] });
+  });
+
+  it('is not put on the page again by an answer that gives it whole', () => {
+    const lines = page.split('\n');
+    expect(withoutRowsHad(`Two keys do it.[@seg_k]\n${page}`, lines)).toBe('Two keys do it.[@seg_k]');
+    expect(withoutRowsHad(`${page}\n| Reef it before a squall | r[@seg_k] |`, lines)).toBe(
+      '| Action at the winch | Key |\n|---|---|\n| Reef it before a squall | r[@seg_k] |',
+    );
+  });
+
+  it('has what a block of code says told by the line over it', () => {
+    expect(citedLines('To haul in:[@seg_k]\n\n```\nwinch h\n```\nDone.').map((l) => l.ids.length)).toEqual([
+      1, 0, 1, 1, 1, 0,
+    ]);
   });
 });
 

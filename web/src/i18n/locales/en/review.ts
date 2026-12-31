@@ -21,6 +21,8 @@ export const review = {
   'ai.reason.removed': 'Passage removed',
   'ai.reason.replanned': 'New version planned',
   'ai.reason.figure_read': 'Figure read',
+  'ai.reason.table_read': 'Table read again',
+  'ai.reason.code_read': 'Code read again',
   'ai.reason.context': 'Context changed',
   'ai.reason.memo': 'Source notes updated',
   'ai.reason.evidence_added_one': '{n} related passage found',

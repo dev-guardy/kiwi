@@ -1,5 +1,6 @@
 /** The formats this server reads (GET /api/formats), and how they are named to whoever chooses files. */
 import type { Key, Translate } from '../../i18n';
+import { fmtBytes, fmtNum } from '../../util';
 
 export interface Format {
   id: string;
@@ -56,6 +57,7 @@ const FAMILY: Record<string, string> = {
   epub: 'epub',
   md: 'text',
   txt: 'text',
+  settings: 'text',
   rst: 'text',
   adoc: 'text',
   org: 'text',
@@ -71,6 +73,26 @@ export const familyName = (t: Translate, id: string) =>
   FAMILY[id] ? t(`files.fmt.${FAMILY[id]}` as Key) : id.toUpperCase();
 
 /** The families of format that can be read here, each named once. */
-export const familiesOf = (t: Translate, formats: Formats): string[] => [
+const familiesOf = (t: Translate, formats: Formats): string[] => [
   ...new Set(formats.formats.filter((f) => f.available).map((f) => familyName(t, f.id))),
 ];
+
+/** A limit is a round number: "100 MB", not "100.0 MB". */
+export const roundBytes = (n: number) => fmtBytes(n).replace(/\.0(?=\s)/, '');
+
+/** Kinds of file named before the rest are only counted. */
+const NAMED = 5;
+
+/** What can be read here, in a line: the first few kinds by name and how many there are, and how large a file may be. */
+export function formatsLine(t: Translate, formats: Formats): string {
+  const families = familiesOf(t, formats);
+  const named = families.slice(0, NAMED).join(', ');
+  return [
+    families.length > NAMED
+      ? t('files.formats.some', { list: named, n: fmtNum(families.length) })
+      : t('files.formats', { list: named }),
+    formats.limits && t('files.formats.size', { size: roundBytes(formats.limits.max_file_bytes) }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

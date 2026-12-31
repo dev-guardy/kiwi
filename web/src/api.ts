@@ -346,9 +346,8 @@ export interface PostFacts {
   minutes: number;
   likes: number;
   liked: boolean;
-  /** Its blogger's post before it and after it, and its comments the reader may read. */
-  prev?: { id: string; title: string; path: string } | null;
-  next?: { id: string; title: string; path: string } | null;
+  /** The wiki's pages it was written from, the one it is about first, and its comments the reader may read. */
+  pages?: Array<{ id: string; title: string; summary: string }>;
   comments?: number;
 }
 
@@ -563,7 +562,7 @@ export interface KnowledgeEvent {
 
 export interface NotificationView {
   id: number;
-  kind: 'evidence_found' | 'answered' | 'space_ready' | 'space_asked';
+  kind: 'evidence_found' | 'answered' | 'space_ready' | 'space_asked' | 'space_removed';
   subject_type: string;
   subject_id: string;
   title: string;

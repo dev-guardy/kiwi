@@ -30,7 +30,7 @@ export const spaces: Record<keyof typeof en, string> = {
   'space.leave': '공간 나가기',
   'space.remove': '공간 지우기',
   'space.remove.body':
-    '「{name}」은(는) 모든 멤버에게 바로 닫힘. {days}일 동안 복원할 수 있고, 그 뒤 파일과 글을 영구 삭제',
+    '「{name:」은/는} 모든 멤버에게 바로 닫힘. {days}일 동안 복원할 수 있고, 그 뒤 파일과 글을 영구 삭제',
   'space.about.change': '이름과 설명',
   'space.about.name': '이름',
   'space.about.description': '설명 (선택)',
@@ -40,7 +40,6 @@ export const spaces: Record<keyof typeof en, string> = {
   'space.first': '첫 파일 추가',
   'space.first.about':
     '파일이나 폴더를 이 화면에 끌어다 놓기. 다 읽으면 바로 찾고 물어볼 수 있고, 내용을 정리한 글도 만들어짐',
-  'space.first.size': '파일 하나에 {size}까지',
   'space.empty': '아직 파일 없음',
   'space.empty.reader': '편집할 수 있는 멤버가 파일을 추가하면 나타남',
 
@@ -96,7 +95,7 @@ export const spaces: Record<keyof typeof en, string> = {
   'space.file.removed': '휴지통으로 옮김',
   'space.file.remove.body': '「{name}」 파일과 이 파일로만 쓴 글을 공간에서 뺌. {days}일 동안 휴지통에서 복원 가능',
   'space.file.remove.latest': '「{name}」만 뺌. 이전 판을 다시 씀. {days}일 동안 휴지통에서 복원 가능',
-  'space.file.remove.unread': '「{name}」은(는) 읽지 못한 파일이라 바로 지움. 되돌릴 수 없음',
+  'space.file.remove.unread': '「{name:」은/는} 읽지 못한 파일이라 바로 지움. 되돌릴 수 없음',
 
   'space.written': '정리한 글',
   'space.written.soon': '글을 정리하는 중',

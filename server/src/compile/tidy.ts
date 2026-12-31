@@ -5,7 +5,8 @@
  * withoutRepeatedLines), and a passage shown whole under lines that say all of it (write/carried.ts,
  * withoutSaidQuotes). And what a page speaks of and does not have: the head of a table over none of its rows, a line that
  * announces a list with none after it, put right from the passage the line cites (whole.ts). And the year of a book given
- * for that of a case in it (own-year.ts). This pass reads the current pages and, where the same rules change the text,
+ * for that of a case in it (own-year.ts). And, of a blog post, the sentence that only tells what the post will do
+ * (social/sentences.ts, withoutSignposts) and the last section that says the post again (social/ending.ts). This pass reads the current pages and, where the same rules change the text,
  * stores the page again in the system's name: a revision in its history like any other ('repair'), with the same sources and
  * standing. No model is called.
  *
@@ -21,7 +22,11 @@
 import { words } from '../content/index.ts';
 import { sql } from '../db.ts';
 import { indexArticle } from '../search/indexer.ts';
+import { plainEnd } from '../social/ending.ts';
+import { minutesOf, plainOf } from '../social/ground.ts';
+import { withoutSignposts } from '../social/sentences.ts';
 import { readState, writeState } from '../tasks/state.ts';
+import { aside } from '../util/code.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
 import { lineKey, standing } from './human.ts';
@@ -35,7 +40,7 @@ import { withoutSaidQuotes } from './write/carried.ts';
 import { madeWhole, storeRevision } from './write/publish.ts';
 import type { Topic } from './write/types.ts';
 
-export const TIDY_VERSION = 11;
+export const TIDY_VERSION = 14;
 const TIDY_STATE = 'tidy';
 /** Pages read at a time. */
 const BATCH = 100;
@@ -85,37 +90,46 @@ async function saidOnce(body: string, summary: string): Promise<string> {
   return withoutSaidQuotes(text, summary, (id) => byId.get(id));
 }
 
+/** A post's page with the minutes it takes to read as it is stored now. */
+const timed = (r: PageRow, body: string): PageRow =>
+  r.kind === 'post' && r.meta?.post
+    ? { ...r, meta: { ...r.meta, post: { ...r.meta.post, minutes: minutesOf(plainOf(body)) } } }
+    : r;
+
 /** Store one page again without the notes. False when nothing changed or the page moved on meanwhile. */
 async function tidyPage(r: PageRow): Promise<boolean> {
   const human = standing(r.meta as never, r.body);
+  // A line of a program says nothing twice and is no note of the writer's: code stands aside.
+  const code = aside(r.body, 'blocks');
   const theirs = new Set((human?.lines ?? []).map((l) => l.h));
   const years = await passageYears([...new Set(citedIds(`${r.summary}\n${r.body}`))]);
   const dated = {
     summary: human?.summary ? r.summary : withOwnYears(r.summary, years),
-    body: withOwnYears(r.body, years, theirs),
+    body: withOwnYears(code.text, years, theirs),
   };
   const lead = human?.summary ? r.summary : tidied(dated.summary);
   const noted = tidied(dated.body, theirs);
   // What is said twice is left on a page people wrote in: which copy to keep is theirs to say.
   const summary = human ? lead : leadOnce(lead);
-  const cleaned = human || r.kind === 'changes' ? noted : await saidOnce(noted, summary);
+  const once = human || r.kind === 'changes' ? noted : await saidOnce(noted, summary);
+  const cleaned = r.kind === 'post' ? withoutSignposts(plainEnd(once)) : once;
   const whole = await madeWhole({
     body: cleaned,
     meta: r.meta ?? {},
     topic: { id: r.topic_id },
     variant: { variant_key: r.variant_key },
   });
-  const body = whole === r.body ? r.body : await keepLocked(r.id, r.body, whole);
+  const body = whole === code.text ? r.body : await keepLocked(r.id, r.body, code.back(whole));
   if (body === r.body && summary === r.summary) return false;
   const note =
     whole !== cleaned
       ? words.note.madeWhole
-      : dated.body !== r.body || dated.summary !== r.summary
+      : dated.body !== code.text || dated.summary !== r.summary
         ? words.note.ownYears
-        : noted === r.body && lead === r.summary
+        : once !== noted && noted === code.text && lead === r.summary
           ? words.note.saidOnce
           : words.note.tidied;
-  return storeAgain(r, { title: r.title, summary, body, note, stats: r.stats ?? {} });
+  return storeAgain(timed(r, body), { title: r.title, summary, body, note, stats: r.stats ?? {} });
 }
 
 /**

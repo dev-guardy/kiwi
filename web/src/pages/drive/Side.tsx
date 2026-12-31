@@ -11,7 +11,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, type DocumentRow, patch } from '../../api';
 import { useSession } from '../../app';
 import { KiwiMark } from '../../components/brand';
-import { Doc, Download, Eye, Folder, Shield, Undo } from '../../components/icons';
+import { Chevron, Doc, Download, Eye, Folder, Shield } from '../../components/icons';
 import { Badge, Time } from '../../components/ui';
 import { useT } from '../../i18n';
 import { Reveal } from '../../motion';
@@ -33,6 +33,7 @@ import {
   groupsOf,
   pathTo,
   placingRead,
+  together,
   undo,
 } from './model';
 import { GroupChips, type Securing } from './Security';
@@ -430,7 +431,7 @@ function ActivityList({
       )}
       {first.data && batches.length === 0 && <p className="drive-hint">{t('drive.act.empty')}</p>}
       <ol className="drive-batches">
-        {batches.map((b) => (
+        {together(batches).map((b) => (
           <BatchLine
             key={b.id}
             b={b}
@@ -503,6 +504,10 @@ function BatchLine({
       : b.actor.type === 'system'
         ? t('drive.act.system')
         : (b.actor.name ?? t('drive.act.person'));
+  const what = counts.map(([k, n]) => t.n(`drive.act.${k}`, n)).join(' · ');
+  // One thing done is named at once; several are counted, and listed when asked for, as is why.
+  const several = b.items.length > 1;
+  const folds = several || !!b.reason || !!b.items[0]?.reason;
   const name = (x: ActivityItem['to']) => (x ? (x.name ?? t('drive.act.gone')) : t('drive.act.top'));
   const touches =
     !!highlight && b.items.some((i) => i.folder_id === highlight || i.to?.id === highlight || i.from?.id === highlight);
@@ -519,33 +524,34 @@ function BatchLine({
   };
   return (
     <li className="drive-batch" data-undone={b.undone ? '' : undefined} data-here={touches ? '' : undefined}>
+      <span className={`drive-who ${b.actor.type}`} aria-hidden>
+        {b.actor.type === 'person' ? who.slice(0, 1) || '·' : <KiwiMark size={14} />}
+      </span>
       <div className="drive-batch-head">
-        <span className={`drive-who ${b.actor.type}`} aria-hidden>
-          {b.actor.type === 'person' ? who.slice(0, 1) || '·' : <KiwiMark size={14} />}
-        </span>
-        <span className="drive-batch-what">
-          <b>{who}</b>
-          <span>{counts.map(([k, n]) => t.n(`drive.act.${k}`, n)).join(' · ')}</span>
-        </span>
+        <b>{who}</b>
         <Time iso={b.at} className="drive-batch-when" />
       </div>
-      {b.reason && <p className="drive-batch-why">{b.reason}</p>}
-      <div className="drive-batch-tools">
-        <button type="button" className="btn small quiet" aria-expanded={shown} onClick={() => setShown((s) => !s)}>
-          {t(shown ? 'drive.act.hide' : 'drive.act.show')}
-        </button>
+      <div className="drive-batch-did">
+        {folds ? (
+          <button type="button" className="drive-batch-what" aria-expanded={shown} onClick={() => setShown((s) => !s)}>
+            {what} <Chevron size={12} />
+          </button>
+        ) : (
+          <span className="drive-batch-what">{what}</span>
+        )}
         {b.undone ? (
-          <Badge>{t('drive.act.undone')}</Badge>
+          <span className="drive-batch-when">{t('drive.act.undone')}</span>
         ) : (
           canChange &&
           b.undoable && (
-            <button type="button" className="btn small quiet" disabled={busy} onClick={() => void take()}>
-              <Undo size={14} /> {t('drive.undo')}
+            <button type="button" className="drive-batch-undo" disabled={busy} onClick={() => void take()}>
+              {t('drive.undo')}
             </button>
           )
         )}
       </div>
-      <Reveal open={shown}>
+      <Reveal open={shown || !several}>
+        {shown && b.reason && <p className="drive-batch-why">{b.reason}</p>}
         <ul className="drive-batch-items">
           {b.items.map((i) => (
             <li key={`${i.kind}:${i.document_id ?? i.folder_id}:${i.title}`} data-undone={i.undone ? '' : undefined}>
@@ -582,7 +588,7 @@ function BatchLine({
                   )}
                 </span>
               )}
-              {i.reason && i.document_id && <span className="drive-item-why">{i.reason}</span>}
+              {shown && i.reason && i.document_id && <span className="drive-item-why">{i.reason}</span>}
             </li>
           ))}
         </ul>

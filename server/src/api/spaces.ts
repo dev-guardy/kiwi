@@ -5,11 +5,11 @@
  */
 import { Hono } from 'hono';
 import type { SpaceRole } from '../auth/acl.ts';
-import { sql } from '../db.ts';
 import { trashDays } from '../drive/trash.ts';
 import { adminsRead, setSetting } from '../settings.ts';
+import { IDLE_DAYS, LISTS, ORDERS, spaceDirectory } from '../spaces/directory.ts';
 import { countFiles, filesOf, underWay } from '../spaces/files.ts';
-import { freshFiles, sawSpace, seenSpaces, tellAsked } from '../spaces/news.ts';
+import { freshFiles, sawSpace, seenSpaces, tellAsked, tellRemoved } from '../spaces/news.ts';
 import { endSpace } from '../spaces/remove.ts';
 import {
   changeSpace,
@@ -28,6 +28,7 @@ import {
   spaceFor,
   spaceRules,
   spacesOf,
+  useSpace,
 } from '../spaces/store.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { type Ctx, type Env, Refuse, refuse, refused } from './context.ts';
@@ -74,6 +75,7 @@ const REFUSED = {
   name: [400, 'space.name'],
   many: [409, 'space.many'],
   missing: [404, 'space.missing'],
+  nobody: [404, 'space.nobody'],
   owner: [403, 'space.owner'],
   last_owner: [409, 'space.lastOwner'],
   group_owner: [400, 'space.groupOwner'],
@@ -146,6 +148,7 @@ spaces.get('/:id', async (c) => {
   const id = c.req.param('id');
   const space = await spaceFor(viewer, id);
   if (!space) throw new SpaceRefusal('missing');
+  if (!space.as_admin) await useSpace(id);
   const files = await filesOf(id);
   if (!files.some(underWay)) await sawSpace(viewer.userId!, id);
   return c.json({
@@ -215,27 +218,40 @@ spacesAdmin.use('*', async (c, next) =>
   c.get('viewer').isAdmin && !c.get('viewer').space ? next() : refuse(c, 403, 'auth.adminsOnly'),
 );
 
+/** How many spaces a page of the list holds. */
+const PAGE = 60;
+
 spacesAdmin.get('/', async (c) => {
-  const rows = await sql<
-    {
-      id: string;
-      name: string;
-      created_at: Date;
-      removed_at: Date | null;
-      owners: string[];
-      members: number;
-      files: number;
-      bytes: string;
-    }[]
-  >`
-    select c.id, c.name, c.created_at, c.removed_at,
-           coalesce((select array_agg(u.name order by m.added_at) from space_members m join users u on m.principal = 'user:' || u.id
-                     where m.space_id = c.id and m.role = 'owner' and not u.disabled), '{}') as owners,
-           (select count(*)::int from space_members m where m.space_id = c.id) as members,
-           (select count(*)::int from documents d where d.collection_id = c.id) as files,
-           (select coalesce(sum(v.bytes), 0)::text from document_versions v where v.collection_id = c.id) as bytes
-    from collections c where c.kind = 'space' order by c.created_at desc, c.id`;
-  return c.json({ spaces: rows.map((r) => ({ ...r, bytes: Number(r.bytes) })), rules: await spaceRules() });
+  const page = Math.min(10_000, Math.max(1, Math.trunc(Number(c.req.query('page'))) || 1));
+  const listed = await spaceDirectory({
+    list: LISTS.find((l) => l === c.req.query('list')) ?? 'all',
+    order: ORDERS.find((o) => o === c.req.query('sort')) ?? 'used',
+    q: (c.req.query('q') ?? '').slice(0, 200),
+    limit: PAGE,
+    offset: (page - 1) * PAGE,
+  });
+  return c.json({
+    ...listed,
+    page,
+    size: PAGE,
+    idle_days: IDLE_DAYS,
+    trash_days: await trashDays(),
+    // Whether this administrator may go into them, or only see that they are there.
+    may_enter: !!c.get('viewer').readsAll,
+    rules: await spaceRules(),
+  });
+});
+
+/** Into the trash, and out of it again. Whoever owns the space is told, and may put it back themselves. */
+spacesAdmin.delete('/:id', async (c) => {
+  const id = c.req.param('id');
+  await removeSpace(c.get('viewer'), id, { asAdmin: true });
+  await tellRemoved(c.get('viewer'), id);
+  return c.json({ ok: true, days: await trashDays() });
+});
+spacesAdmin.post('/:id/restore', async (c) => {
+  await restoreSpace(c.get('viewer'), c.req.param('id'), { asAdmin: true });
+  return c.json({ ok: true });
 });
 
 spacesAdmin.put('/rules', async (c) => {

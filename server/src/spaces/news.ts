@@ -4,7 +4,7 @@
  * That the files they put in can be used: reading takes from seconds to minutes and they may well have gone elsewhere,
  * so once nothing in the space is being read any more, each of them is told once for all the files they added since
  * they last looked or were last told, with how many could not be read. Whoever was looking when the last file was done
- * has seen it, and is told nothing. And that somebody asked them in.
+ * has seen it, and is told nothing. That somebody asked them in, and that an administrator took their space away.
  */
 import type { Viewer } from '../auth/acl.ts';
 import { sql, withLock } from '../db.ts';
@@ -87,4 +87,21 @@ export async function tellAsked(by: Viewer, space: { id: string; name: string },
     facts: { path: `/s/${space.id}/`, by: by.name },
     guard: { required_audiences: [], level: 0 },
   });
+}
+
+/** Tell its owners that an administrator took a space away: it is theirs, and they may put it back while it is kept. */
+export async function tellRemoved(by: Viewer, spaceId: string): Promise<void> {
+  const owners = await sql<{ user_id: string; name: string }[]>`
+    select substr(m.principal, 6) as user_id, c.name from space_members m join collections c on c.id = m.space_id
+    where m.space_id = ${spaceId} and m.role = 'owner' and m.principal like 'user:%' and m.principal <> ${`user:${by.userId}`}`;
+  for (const o of owners)
+    await notify({
+      userId: o.user_id,
+      kind: 'space_removed',
+      subjectType: 'space',
+      subjectId: spaceId,
+      title: o.name,
+      facts: { path: '/spaces', by: by.name },
+      guard: { required_audiences: [], level: 0 },
+    });
 }

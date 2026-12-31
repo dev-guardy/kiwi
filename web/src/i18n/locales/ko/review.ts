@@ -20,6 +20,8 @@ export const review: Record<keyof typeof en, string> = {
   'ai.reason.removed': '근거 구간 삭제',
   'ai.reason.replanned': '새 버전에 맞춰 구성 변경',
   'ai.reason.figure_read': '그림 판독',
+  'ai.reason.table_read': '표 다시 읽음',
+  'ai.reason.code_read': '코드 다시 읽음',
   'ai.reason.context': '맥락 변경',
   'ai.reason.memo': '자료 메모 갱신',
   'ai.reason.evidence_added_one': '관련 근거 구간 {n}개 발견',

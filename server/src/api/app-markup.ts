@@ -596,7 +596,7 @@ export function knowledgeHtml(t: Translate, s: ContentStatus | null | undefined)
       : s.state === 'scheduled'
         ? t('page.knowledge.scheduled', { date: dayText(t, s.from) })
         : t(`page.knowledge.${s.state}`);
-  return `<button type="button" class="item knowledge-state" data-state="${s.state}" aria-haspopup="dialog"><span class="knowledge-dot" aria-hidden="true"></span><span>${esc(words)}</span></button>`;
+  return `<button type="button" class="item knowledge-state" data-state="${s.state}" aria-haspopup="dialog"><span>${esc(words)}</span></button>`;
 }
 
 /** A post's form in words (social/blog.ts, agents/params.ts POST_FORMS): a category of its blogger's blog. */
@@ -647,7 +647,7 @@ export function postHeadHtml(t: Translate, a: ArticleHeadView, dek: string): str
   const content = a.content_revision ?? { seq: a.revision.seq, created_at: a.revision.created_at };
   const cited = citedOf(a).size;
   const asOf = asOfOf(a);
-  const crumb = `<div class="crumb">${kindIcon('post')}<a href="/blog">${esc(t('page.blog.title'))}</a>${
+  const crumb = `<div class="crumb"><a href="/blog">${esc(t('page.blog.title'))}</a>${
     form
       ? `<span aria-hidden="true">·</span><a href="/blog?${by ? `by=${esc(encodeURIComponent(by.id))}&amp;` : ''}form=${esc(encodeURIComponent(post!.form!))}">${esc(form)}</a>`
       : ''
@@ -908,6 +908,9 @@ export interface DocumentFrame {
   } | null;
   /** Its dates, each by its own name (ingest/timeline.ts). */
   times?: { issued: string | null; effective: string | null; as_of: string | null } | null;
+  /** The pages that cite each passage, and the sources it cites and is cited by. */
+  segments?: Array<{ articles: Array<{ id: string }> }>;
+  citations?: { cites: unknown[]; cited_by: unknown[]; elsewhere: unknown[] } | null;
   /** The pages written from it. */
   articles: Array<{ id: string; title: string; short_title: string; kind: string }>;
   articlePath: (id: string, title: string) => string;
@@ -926,10 +929,47 @@ const DOC_VIEWS: Array<[id: string, label: Parameters<Translate>[0]]> = [
 ];
 
 /**
- * `DocumentPage`, as far as it frames the page: what kind of source it is, its title, who
- * issued it and its dates by name, its collection and readers, the title printed in it and the
- * file it came as, the original to download, and the views of it. What a view shows is drawn
- * by the app under what is written here.
+ * The head of a source as a reader meets it (`ReaderSource`, web: pages/source/reader.tsx): who issued it and when,
+ * its title, and the ways to the file, to the pages written from it and to what it cites. The file itself is drawn by
+ * the app under what is written here.
+ */
+export function sourceHtml(t: Translate, doc: DocumentFrame): string {
+  const shown = doc.versions.find((v) => v.id === doc.shown_version_id);
+  const date = doc.times?.as_of ?? doc.times?.effective ?? doc.times?.issued ?? shown?.issued;
+  const used = new Set([
+    ...doc.articles.map((a) => a.id),
+    ...(doc.segments ?? []).flatMap((s) => s.articles.map((a) => a.id)),
+  ]).size;
+  const cites = doc.citations
+    ? doc.citations.cites.length + doc.citations.cited_by.length + doc.citations.elsewhere.length
+    : 0;
+  const under = (name: string) =>
+    `<div class="reader-used"><button type="button" class="btn small" aria-expanded="false" aria-haspopup="true">${esc(name)}</button></div>`;
+  return [
+    `<div class="page wide reader-src">`,
+    `<header class="reader-head">`,
+    `<div class="reader-kind">${FILE_GLYPH}<span>${esc(t('page.doc.file'))}</span>${doc.issuer ? `<span>${esc(doc.issuer)}</span>` : ''}${date ? `<span>${esc(dayText(t, date) || date)}</span>` : ''}</div>`,
+    `<h1>${keepJoined(doc.title)}</h1>`,
+    `<div class="reader-actions">`,
+    shown?.format
+      ? `<a class="btn small" href="/api/versions/${esc(shown.id)}/file" download>${icon(14, SHAPES.download)} ${esc(t('page.doc.download', { format: shown.format.toUpperCase(), size: bytesText(t, Number(shown.bytes ?? 0)) }))}</a>`
+      : '',
+    used > 0 ? under(t.n('page.doc.used', used)) : '',
+    cites > 0 ? under(t('page.doc.cites')) : '',
+    `</div>`,
+    `</header>`,
+    `</div>`,
+  ].join('\n');
+}
+
+/** A file at the size of a line (`FileGlyph`); the app adds the colour of its format. */
+const FILE_GLYPH =
+  '<svg class="glyph-file" width="18" height="22" viewBox="0 0 48 60" aria-hidden="true"><path class="glyph-file-page" d="M7 2h24.5L44 14.5V54a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"/><path class="glyph-file-fold" d="M31.5 2v8.5a4 4 0 0 0 4 4H44"/></svg>';
+
+/**
+ * `DocumentPage`, for who keeps the sources, as far as it frames the page: where it lies and what kind of source it
+ * is, its title, who issued it and its dates by name, its readers, the title printed in it and the file it came as,
+ * the original to download, and the views of it. What a view shows is drawn by the app under what is written here.
  */
 export function documentHtml(t: Translate, doc: DocumentFrame): string {
   // Where it lies in the drive, as the app says it: its collection, then the folders down to it (pages/drive).
@@ -959,13 +999,9 @@ export function documentHtml(t: Translate, doc: DocumentFrame): string {
     ['page.doc.date.effective', doc.times?.effective],
     ['page.doc.date.issued', doc.times?.issued ?? shown?.issued],
   ];
-  const collection = doc.collection_id
-    ? `<a href="/docs?collection=${esc(encodeURIComponent(doc.collection_id))}">${esc(doc.collection)}</a>`
-    : esc(doc.collection);
   const facts = [
     doc.issuer ? fact(t('page.doc.fact.issuer'), esc(doc.issuer)) : '',
     ...dates.map(([label, value]) => (value ? fact(t(label), esc(dayText(t, value) || value)) : '')),
-    fact(t('page.doc.fact.collection'), collection),
     readers ? fact(t('page.doc.fact.readers'), esc(readers)) : '',
     printed ? fact(t('page.doc.fact.printed'), esc(printed), 'wide') : '',
     filename ? fact(t('page.doc.fact.filename'), esc(filename), 'wide', 'doc-break') : '',
@@ -994,7 +1030,7 @@ export function documentHtml(t: Translate, doc: DocumentFrame): string {
   return [
     `<div class="page wide doc-page">`,
     `<header class="doc-head">`,
-    `<div class="crumb">${kindIcon('source')} ${esc(t('page.kind.source'))}${where}${kind ? `<span class="doc-kind">${esc(kind)}</span>` : ''}${doc.restricted ? `<span class="chip">${icon(11, SHAPES.lock)} ${esc(t('page.doc.restricted'))}</span>` : ''}</div>`,
+    `<div class="crumb"><a href="/docs">${esc(t('page.kind.source'))}</a>${where}${kind ? `<span class="doc-kind">${esc(kind)}</span>` : ''}${doc.restricted ? `<span class="chip">${icon(11, SHAPES.lock)} ${esc(t('page.doc.restricted'))}</span>` : ''}</div>`,
     `<h1>${esc(doc.title)}</h1>`,
     doc.identity?.title.uncertain && doc.identity.title.by !== 'person'
       ? `<p class="doc-title-line"><span class="chip warn">${esc(t('page.docs.titleUncertain'))}</span></p>`

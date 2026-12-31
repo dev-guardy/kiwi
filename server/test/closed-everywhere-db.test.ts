@@ -360,6 +360,8 @@ describe.skipIf(!db)('what is made of a closed source', () => {
         },
       } as never,
     )} where article_id = any(${['art_notes', 'art_nets', 'art_mending']})`;
+    // The pages a post was written from stand under it: each reader is named those they may read.
+    await sql`update revisions set meta = meta || ${sql.json({ post: { by: agent, items: ['top_nets', 'top_closed', 'top_spaced', 'top_crane', 'top_open', 'thr_open'] } } as never)} where article_id = 'art_mending'`;
     for (const id of ['art_notes', 'art_nets', 'art_mending'])
       await sql`insert into events (kind, actor, subject_type, subject_id, title, required_audiences, level, data) values ('article.created', 'agent:writer', 'article', ${id}, 'Nets', ${[all]}, 0, ${sql.json({ revision_id: `rev_${id}`, seq: 1, document_ids: [doc] } as never)})`;
     // What a check left out of a page, and why, is in the words of the source.
@@ -520,6 +522,16 @@ describe.skipIf(!db)('what is made of a closed source', () => {
       '/api/calendar/next',
     ])
       expect(read, p).toContain(p);
+  });
+  it('names the pages behind a post, each reader those they may read', async () => {
+    const behind = async (who: string) => {
+      const read = (await (await get(who, '/api/articles/art_mending')).json()) as {
+        post: { pages: { id: string }[] };
+      };
+      return read.post.pages.map((p) => p.id);
+    };
+    expect(await behind('reader')).toEqual(['art_nets', 'art_few', 'art_open']);
+    expect(await behind('insider')).toEqual(['art_nets', 'art_closed', 'art_full', 'art_open']);
   });
   it('and only the source itself is there for whoever brought it in', async () => {
     const found = await told('insider', KEPT);

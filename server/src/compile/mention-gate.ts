@@ -6,23 +6,29 @@
  * note on one company is not the robot programme another document defines. Evidence taken on the
  * name alone puts one scope's rules and one author's figures on a page about another.
  *
- * So a mention is taken without asking only when its document is known to be about the same
- * subject as a document the concept was drawn from (`fits`): the same document, a relation between
- * the two that nobody rejected (ingest/relations.ts: a revision, the next of a series, the same
- * subject), or profiles that name a subject in common (ingest/profile.ts; the issuer is left out,
- * since one issuer writes about many things). Every other mention, including those whose documents
- * have no profile yet, is put to a model in one batched call per scan, shown the concept and the
- * passage with what each document is. Its answer is kept by what it was shown (mention_judgements),
+ * Nor is a name written in the right place something said of it. A letterhead, a signature, a line of a table of
+ * contents, a number cited from another rule all hold the name and tell the page nothing. Such mentions used to be
+ * taken unasked wherever the two documents were known to share a subject, and of 1,077 on one wiki 417 said nothing of
+ * their concept: a page on inspections of duty got a section on another matter for the reference number under it.
+ *
+ * So every mention outside the documents a concept was drawn from is put to a model, one to a call: what the passage
+ * says of the concept, in a few words, and then which of four kinds of mention it is. Asked thirty at a time for a
+ * plain yes or no, the same model gave another answer for a third of them the second time; asked one by one for a kind
+ * it gave the same for nine in ten. Where the documents are not known to be about the same subject (`fits`: no
+ * relation between them, ingest/relations.ts, and no subject both profiles name, ingest/profile.ts; the issuer is left
+ * out, since one issuer writes about many things), the model is shown the sources of the concept too, so that a scheme
+ * another body keeps under the same name is told apart. Its answer is kept by what it was shown (mention_judgements),
  * so the same question is never asked twice.
  */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { prompts } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { type DocumentProfile, profileLines, profilesOf } from '../ingest/profile.ts';
+import { type DocumentProfile, profilesOf } from '../ingest/profile.ts';
 import { chatJson, modelFor } from '../llm/client.ts';
+import { mapLimit } from '../util/concurrency.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { normName } from '../util/text.ts';
+import { between, normName, truncate } from '../util/text.ts';
 
 /** A concept's name found in a document: the passages it was found in. */
 export interface Mention {
@@ -32,10 +38,11 @@ export interface Mention {
 }
 
 /** Version of the question: a change of wording asks again. */
-const JUDGE_VERSION = 'mention-1';
-/** Questions per call, and the passage shown around the name. */
-const PER_CALL = 30;
+const JUDGE_VERSION = 'mention-2';
+/** Questions put at the same time, the passage shown around the name, and how much of a concept's description. */
+const AT_ONCE = 6;
 const SHOWN = 360;
+const DESCRIBED = 160;
 
 /** What a document is about, as its profile says, without who issued it: the names a subject is recognised by. */
 export function subjectTerms(
@@ -79,12 +86,10 @@ export async function subjectsApart(documentId: string, others: string[]): Promi
   return rest.every((d) => fits(mine, subjectTerms(profiles.get(d)), false) === false);
 }
 
-const Judged = z.object({
-  judgements: z.array(z.object({ n: z.number().int(), about: z.boolean(), why: z.string().default('') })).default([]),
-});
+const Judged = z.object({ says: z.string().default(''), is: z.string().default('') });
 
 /** The stretch of a passage around the first place a name stands in it. */
-function around(text: string, names: string[]): string {
+export function around(text: string, names: string[], shown = SHOWN): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   const lower = flat.toLowerCase();
   const at =
@@ -92,8 +97,45 @@ function around(text: string, names: string[]): string {
       .map((n) => lower.indexOf(n.toLowerCase()))
       .filter((i) => i >= 0)
       .sort((x, y) => x - y)[0] ?? 0;
-  const from = Math.max(0, at - SHOWN / 2);
-  return `${from > 0 ? '…' : ''}${flat.slice(from, from + SHOWN)}${from + SHOWN < flat.length ? '…' : ''}`;
+  const from = Math.max(0, at - Math.floor(shown / 2));
+  return `${from > 0 ? '…' : ''}${between(flat, from, from + shown)}${from + shown < flat.length ? '…' : ''}`;
+}
+
+/** One mention as the model is shown it. */
+export interface ShownMention {
+  /** The concept's name, and what it is. */
+  concept: string;
+  /** The titles of the sources its page rests on; empty where the passage's source is known to be about the same. */
+  conceptDocs: string;
+  passageDoc: string;
+  passage: string;
+}
+
+export const conceptLine = (name: string, descriptor: string): string =>
+  [name, truncate(descriptor, DESCRIBED)].filter(Boolean).join(' — ');
+
+/** Whether a passage says something of the concept it names, and what; nothing when the model could not be asked. */
+export async function saysOf(
+  shown: ShownMention,
+  taskId?: string | number,
+): Promise<{ about: boolean; why: string } | undefined> {
+  try {
+    const { says, is } = await chatJson(
+      {
+        purpose: 'compile.mention',
+        taskId,
+        system: prompts.mention.system,
+        maxTokens: 260,
+        temperature: 0,
+        user: prompts.mention.user(shown),
+      },
+      Judged,
+    );
+    return { about: is === 'is' || is === 'applies', why: truncate(`${is}: ${says}`, 120) };
+  } catch (e) {
+    log.warn('mention not judged; left out', { passage: shown.passageDoc, error: errorMessage(e) });
+    return undefined;
+  }
 }
 
 /**
@@ -120,16 +162,16 @@ export async function admitMentions(mentions: Mention[], taskId?: string | numbe
   );
   const related = new Set(relations.flatMap((r) => [`${r.a}\n${r.b}`, `${r.b}\n${r.a}`]));
 
-  const ask: Mention[] = [];
+  const ask: Array<Mention & { fit: boolean }> = [];
   for (const m of mentions) {
     const sources = from.get(m.topicId) ?? [];
-    const fit = sources.some(
-      (d) =>
-        d === m.documentId ||
-        fits(terms.get(d)!, terms.get(m.documentId)!, related.has(`${d}\n${m.documentId}`)) === true,
-    );
-    if (fit) out.set(`${m.topicId}\n${m.documentId}`, m.segmentIds);
-    else ask.push(m);
+    if (sources.includes(m.documentId)) out.set(`${m.topicId}\n${m.documentId}`, m.segmentIds);
+    else {
+      const fit = sources.some(
+        (d) => fits(terms.get(d)!, terms.get(m.documentId)!, related.has(`${d}\n${m.documentId}`)) === true,
+      );
+      ask.push({ ...m, fit });
+    }
   }
   if (ask.length === 0) return out;
 
@@ -147,30 +189,34 @@ export async function admitMentions(mentions: Mention[], taskId?: string | numbe
   >`select topic_id, name from topic_names where topic_id = any(${[...topics.keys()]})`)
     names.set(r.topic_id, [...(names.get(r.topic_id) ?? []), r.name]);
   const segIds = [...new Set(ask.flatMap((m) => m.segmentIds))];
-  const texts = new Map(
-    (await sql<{ id: string; text: string }[]>`select id, text from segments where id = any(${segIds})`).map((s) => [
-      s.id,
-      s.text,
-    ]),
+  const segments = new Map(
+    (
+      await sql<
+        { id: string; text: string; label: string }[]
+      >`select id, text, label from segments where id = any(${segIds})`
+    ).map((s) => [s.id, s]),
   );
-  const lines = await profileLines(docIds);
   const titles = new Map(
     (await sql<{ id: string; title: string }[]>`select id, title from documents where id = any(${docIds})`).map((d) => [
       d.id,
       d.title,
     ]),
   );
-  const describe = (d: string) => [titles.get(d) ?? '', lines.get(d) ?? ''].filter(Boolean).join(' — ');
-
   const questions = ask.flatMap((m) => {
     const t = topics.get(m.topicId);
     if (!t) return [];
     return m.segmentIds.map((segmentId) => {
-      const shown = {
-        concept: `${t.name} — ${t.descriptor}`,
-        conceptDocs: (from.get(m.topicId) ?? []).slice(0, 2).map(describe).join(' / '),
-        passageDoc: describe(m.documentId),
-        passage: around(texts.get(segmentId) ?? '', [t.name, ...(names.get(m.topicId) ?? [])]),
+      const s = segments.get(segmentId);
+      const shown: ShownMention = {
+        concept: conceptLine(t.name, t.descriptor),
+        conceptDocs: m.fit
+          ? ''
+          : (from.get(m.topicId) ?? [])
+              .slice(0, 3)
+              .map((d) => titles.get(d) ?? '')
+              .join(' / '),
+        passageDoc: [titles.get(m.documentId) ?? '', s?.label ?? ''].filter(Boolean).join(' › '),
+        passage: around(s?.text ?? '', [t.name, ...(names.get(m.topicId) ?? [])]),
       };
       const hash = createHash('sha256')
         .update(JSON.stringify([JUDGE_VERSION, shown]))
@@ -192,44 +238,15 @@ export async function admitMentions(mentions: Mention[], taskId?: string | numbe
     if (k !== undefined) verdict.set(`${q.m.topicId}\n${q.segmentId}`, k);
     return k === undefined;
   });
-  for (let i = 0; i < open.length; i += PER_CALL) {
-    const batch = open.slice(i, i + PER_CALL);
-    try {
-      const reply = await chatJson(
-        {
-          purpose: 'compile.mention',
-          taskId,
-          system: prompts.mention.system,
-          maxTokens: 60 + 40 * batch.length,
-          user: batch.map((q, k) => prompts.mention.item(k + 1, q.shown)).join('\n\n'),
-        },
-        Judged,
-      );
-      const rows = reply.judgements.flatMap((j) => {
-        const q = batch[j.n - 1];
-        return q
-          ? [
-              {
-                topic_id: q.m.topicId,
-                segment_id: q.segmentId,
-                input_hash: q.hash,
-                about: j.about,
-                why: j.why.slice(0, 120),
-              },
-            ]
-          : [];
-      });
-      for (const r of rows) verdict.set(`${r.topic_id}\n${r.segment_id}`, r.about);
-      if (rows.length)
-        await sql`
-          insert into mention_judgements (topic_id, segment_id, input_hash, about, why, model)
-          select x.topic_id, x.segment_id, x.input_hash, x.about, x.why, ${modelFor('plan')}
-          from jsonb_to_recordset(${sql.json(rows as never)}) as x(topic_id text, segment_id text, input_hash text, about boolean, why text)
-          on conflict do nothing`;
-    } catch (e) {
-      log.warn('mentions not judged; left out', { mentions: batch.length, error: errorMessage(e) });
-    }
-  }
+  await mapLimit(open, AT_ONCE, async (q) => {
+    const said = await saysOf(q.shown, taskId);
+    if (!said) return;
+    verdict.set(`${q.m.topicId}\n${q.segmentId}`, said.about);
+    await sql`
+      insert into mention_judgements (topic_id, segment_id, input_hash, about, why, model)
+      values (${q.m.topicId}, ${q.segmentId}, ${q.hash}, ${said.about}, ${said.why}, ${modelFor('plan')})
+      on conflict do nothing`;
+  });
   for (const m of ask) {
     const admitted = m.segmentIds.filter((s) => verdict.get(`${m.topicId}\n${s}`) === true);
     if (admitted.length) out.set(`${m.topicId}\n${m.documentId}`, admitted);

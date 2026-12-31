@@ -83,7 +83,7 @@ describe('describeCause', () => {
     );
     expect(
       describeCause([{ type: 'source_merged', document_id: 'doc_new', into: 'doc_public' }], ev, false, two).note,
-    ).toBe('정정 공고을(를) 공개 훈령(2026-01-01)에 합친 것 반영');
+    ).toBe('정정 공고를 공개 훈령(2026-01-01)에 합친 것 반영');
   });
 
   it('says so when the article is new', () => {

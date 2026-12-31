@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { articlePath } from '../address';
 import { AgentLink } from '../agentLink';
 import { type EventRow, get } from '../api';
-import { Book, Chevron, Clock, Doc } from '../components/icons';
+import { Chevron } from '../components/icons';
 import { Badge, Empty, Steady, Time } from '../components/ui';
 import { type Key, Rich, type Translate, useT } from '../i18n';
 import { Reveal, Sliding } from '../motion';
@@ -210,15 +210,25 @@ function Subject({ e }: { e: EventRow }) {
   const parent = isDoc ? '' : (e.parent ?? '');
   return (
     <span className="rc-title" title={parent ? `${name} · ${parent}` : name}>
-      <Link to={isDoc ? `/d/${e.subject_id}` : articlePath(e.subject_id, e.title)}>{name}</Link>
+      <Link
+        to={
+          !isDoc
+            ? articlePath(e.subject_id, e.title)
+            : e.kind === 'document.version_added' && e.data.version_id
+              ? `/d/${e.subject_id}?version=${e.data.version_id}`
+              : `/d/${e.subject_id}`
+        }
+      >
+        {name}
+      </Link>
       {parent && <span className="rc-parent">{parent}</span>}
     </span>
   );
 }
 
 /**
- * The one thing to do with a line: compare the page or source with the version before the change, or open what is
- * new. One page's several changes are compared together, from before the first to after the last; how much longer or
+ * The page or source beside what it was before the change, where it was anything: what is new is opened by its name.
+ * One page's several changes are compared together, from before the first to after the last; how much longer or
  * shorter that made the text, in characters, is the link's title.
  */
 function Action({ events }: { events: EventRow[] }) {
@@ -226,26 +236,16 @@ function Action({ events }: { events: EventRow[] }) {
   const newest = events[0]!;
   const oldest = events[events.length - 1]!;
   if (newest.subject_type === 'document') {
-    const id = newest.subject_id;
     const version = newest.data.version_id;
-    const amended = newest.kind === 'document.revised' && version;
-    const to = amended
-      ? `/d/${id}/compare/${version}`
-      : newest.kind === 'document.version_added' && version
-        ? `/d/${id}?version=${version}`
-        : `/d/${id}`;
     return (
       <span className="rc-act">
-        <Link to={to}>{t(amended ? 'history.compare' : 'recent.open')}</Link>
+        {newest.kind === 'document.revised' && version && (
+          <Link to={`/d/${newest.subject_id}/compare/${version}`}>{t('history.compare')}</Link>
+        )}
       </span>
     );
   }
-  if (!newest.seq || !oldest.prev_seq)
-    return (
-      <span className="rc-act">
-        <Link to={articlePath(newest.subject_id, newest.title)}>{t('recent.open')}</Link>
-      </span>
-    );
+  if (!newest.seq || !oldest.prev_seq) return <span className="rc-act" />;
   const sized = events.every((e) => typeof e.delta === 'number');
   const delta = events.reduce((sum, e) => sum + (e.delta ?? 0), 0);
   return (
@@ -536,7 +536,6 @@ export function RecentPage() {
               className={id === what ? 'active' : undefined}
               aria-current={id === what ? 'page' : undefined}
             >
-              {id === 'all' ? <Clock /> : id === 'pages' ? <Book /> : <Doc />}
               <Steady text={t(key)} />
             </Link>
           ))}

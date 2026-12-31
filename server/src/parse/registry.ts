@@ -32,6 +32,7 @@ import { type ConvertTarget, officeConvert, officeEnabled, withSlideLooks } from
 import { parsePdf } from './pdf.ts';
 import { parsePpt } from './ppt.ts';
 import { parsePptx } from './pptx.ts';
+import { parseSettings } from './settings.ts';
 import { parseCsv, parseWorkbook } from './sheet.ts';
 import { parsePlain } from './text.ts';
 import { type Transcript, transcribeEnabled } from './transcribe.ts';
@@ -75,6 +76,7 @@ export type FileFormat =
   | 'vcf'
   | 'ipynb'
   | 'txt'
+  | 'settings'
   | 'captions'
   | 'audio'
   | 'video'
@@ -446,11 +448,18 @@ export const FORMATS: readonly FormatSpec[] = [
   },
   {
     id: 'txt',
-    // Settings and logs are read as the text they are.
-    extensions: ['txt', 'text', 'log', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf'],
+    // A log is read as the text it is.
+    extensions: ['txt', 'text', 'log'],
     mime: ['text/plain'],
     reads: { text: true, tables: false, figures: false },
     parse: async (d) => parsePlain(d),
+  },
+  {
+    id: 'settings',
+    extensions: ['yaml', 'yml', 'toml', 'ini', 'cfg', 'conf'],
+    mime: ['application/yaml', 'application/toml'],
+    reads: { text: true, tables: false, figures: false },
+    parse: async (d) => parseSettings(d),
   },
   {
     id: 'captions',

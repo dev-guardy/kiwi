@@ -68,6 +68,8 @@ const TIMED = new RegExp(String.raw`^\[?(${NAME})\]?\s+(?:${HOUR})(?:\s+(.*)|$)`
 const CAPITALS = /^(\p{Lu}[\p{Lu}.'’-]*(?:\s\p{Lu}[\p{Lu}.'’-]*){1,4})\.[⁰¹²³⁴-⁹]*\s+(\S.*)$/u;
 /** "THE COURT: …", "JUSTICE LAMPS: …": a name in capitals, as a warning in a manual has too. */
 const CAPITALS_COLON = /^((?=.{4})\p{Lu}[\p{Lu}.'’-]*(?:\s\p{Lu}[\p{Lu}.'’-]*){0,4}):[⁰¹²³⁴-⁹]*\s+(\S.*)$/u;
+/** Initials alone are nobody's name: a ruling breaks its lines before "U. S. 632, 644", and 75 of its 127 passages went by "U. S". */
+const INITIALS = /^\p{Lu}(?:[.\s]+\p{Lu})*\.?$/u;
 
 /** A line of nothing but a rule drawn with signs: "──────────", "==========". */
 const RULE_LINE = /^([─━═―—–_=~*·•-])(?:\s?\1){9,}$/;
@@ -179,7 +181,8 @@ function openings(lines: Line[]): Map<number, string> | undefined {
     lines.forEach((l, i) => {
       const text = l.text.trim();
       const name = l.table || l.figure || (!marked && opensItem(text)) ? undefined : opens.exec(text)?.[1];
-      if (name && !ASKED_OR_ANSWERED.test(tidy(name)) && !PART_OF_BOOK.test(tidy(name))) by.set(i, tidy(name));
+      const nobodys = (n: string) => [ASKED_OR_ANSWERED, PART_OF_BOOK, INITIALS].some((form) => form.test(n));
+      if (name && !nobodys(tidy(name))) by.set(i, tidy(name));
     });
     if (by.size < TURNS_LEAST) continue;
     const times = new Map<string, number>();

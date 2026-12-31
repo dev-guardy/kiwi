@@ -4,9 +4,6 @@
  */
 .office-error {
   margin: 0 0 var(--sp-6);
-  padding: var(--sp-4) var(--sp-6);
-  border-radius: var(--r-2);
-  background: var(--del-soft);
   color: var(--del);
   font-size: var(--fs-ui);
 }
@@ -97,7 +94,7 @@
 }
 .office-order-kinds button:hover,
 .office-order-kinds button:focus-visible {
-  background: var(--accent-soft);
+  background: var(--bg-soft);
 }
 .office-order-kinds button:disabled {
   opacity: 0.5;
@@ -175,7 +172,7 @@
 }
 .office-pick li button:hover,
 .office-pick li button:focus-visible {
-  background: var(--accent-soft);
+  background: var(--bg-soft);
 }
 .office-pick .none {
   margin: 0;

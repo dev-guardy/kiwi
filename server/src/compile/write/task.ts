@@ -168,6 +168,7 @@ export function describeCause(
     else if (type === 'removed') text = say.removed;
     else if (type === 'figure_read') text = say.figureRead(to);
     else if (type === 'table_read') text = say.tableRead(to);
+    else if (type === 'code_read') text = say.codeRead(to);
     else if (type === 'evidence_added' || type === 'mention' || type === 'editorial') {
       const name = named(r.document_id);
       if (name && !brought.includes(name)) brought.push(name);
@@ -799,7 +800,9 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
       (!!human ||
         (!newCorrection &&
           !vReasons.some((r) =>
-            ['instruction', 'figure_read', 'table_read', 'corrected', 'kept_back'].includes(String(r.type)),
+            ['instruction', 'figure_read', 'table_read', 'code_read', 'corrected', 'kept_back'].includes(
+              String(r.type),
+            ),
           )));
     const anew = amendable && !human && topic.kind === 'section' ? await anewFor(prior!, readBefore, vEv) : undefined;
     const amendCtx = amendable && !anew ? await loadAmendContext(prior!, vEv, from) : undefined;

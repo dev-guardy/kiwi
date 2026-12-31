@@ -7,7 +7,8 @@ import { streamSSE } from 'hono/streaming';
 import { canSee, ensureAudience, guestViewer, shownOnly, type Viewer } from '../auth/acl.ts';
 import { readsWith, recordAccessChange } from '../auth/audit.ts';
 import { FIRST_ADMIN_PASSWORD_MIN, makeFirstAdmin, wantsFirstAdmin } from '../auth/first-admin.ts';
-import { oidcEnabled } from '../auth/oidc.ts';
+import { handBack, handOver } from '../auth/handover.ts';
+import { oidcEnabled, safeNext } from '../auth/oidc.ts';
 import { platformViewer } from '../auth/platform.ts';
 import { readableRefs, readableVersions } from '../auth/readable.ts';
 import { forgetViewers, login, logout, SESSION_COOKIE, viewerFromToken } from '../auth/session.ts';
@@ -195,6 +196,7 @@ export function platformMay(method: string, path: string, inside = false): boole
   if (method === 'GET' || method === 'HEAD') return PLATFORM_READS.some((r) => r.test(path));
   // A person's own spaces are theirs to keep through the platform: made, named, shared, filled and taken away.
   if (/^\/api\/spaces(?:\/|$)/.test(path)) return true;
+  if ((method === 'POST' || method === 'DELETE') && path === '/api/handover') return true;
   return method === 'POST' && PLATFORM_WRITES.some((r) => r.test(path));
 }
 
@@ -431,6 +433,22 @@ const authenticate: MiddlewareHandler<Env> = async (c, next) => {
 app.route('/api/auth', signIn);
 app.use('/api/*', authenticate);
 app.use('/mcp', authenticate);
+
+/**
+ * A platform sends the person it acts for on to a page here (auth/handover.ts): the address to send their browser to,
+ * which signs them in on the way, or the page itself where they are to sign in themselves.
+ */
+app.post('/api/handover', async (c) => {
+  if (!c.get('platform')) return refuse(c, 403, 'auth.forbidden');
+  const path = safeNext(text((await readBody(c)).path, 'field.address', 1, 2000));
+  const code = await handOver(c.get('viewer'), path);
+  return c.json({ path: code ? `/api/auth/from/${code}` : path, signs_in: !!code });
+});
+/** They have signed out at the platform: the sessions it opened for them here end with it. */
+app.delete('/api/handover', async (c) => {
+  if (!c.get('platform')) return refuse(c, 403, 'auth.forbidden');
+  return c.json({ ended: await handBack(c.get('viewer')) });
+});
 
 app.post('/api/auth/logout', async (c) => {
   await logout(c.get('token'));
@@ -1407,7 +1425,6 @@ app.post('/api/collections/:id/preflight', async (c) => {
     if (i.previously_removed) notes.push(t('upload.preflight.removedBefore'));
     if (i.supported && i.vision === 'pages')
       notes.push(t(out.vision_available ? 'upload.preflight.visionPages' : 'upload.preflight.visionMissing'));
-    if (i.supported && i.vision === 'unknown' && !i.members) notes.push(t('upload.preflight.visionUnknown'));
     if (i.supported && i.converter) notes.push(t('upload.preflight.converter', { to: i.converter.to.toUpperCase() }));
     if (i.supported && i.transcribed)
       notes.push(t(i.format === 'video' ? 'upload.preflight.transcribedVideo' : 'upload.preflight.transcribed'));

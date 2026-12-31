@@ -65,6 +65,7 @@ import {
   settleLeadRepeats,
   shapeOf,
   withoutEmptyHeadings,
+  withoutLoneItems,
   withoutRepeatedLines,
   withoutTitle,
 } from '../shape.ts';
@@ -85,6 +86,7 @@ import {
   withoutBareNames,
 } from './carried.ts';
 import { opensWithYear } from './dated.ts';
+import { withoutNoDifference } from './differences.ts';
 import { docFacts, numberSource, PAGE_GROUP, renderEvidence, writtenOut, yearOfSentence } from './evidence.ts';
 import { leadRepeatsBody, leaveToLead, repairLead } from './lead.ts';
 import {
@@ -102,6 +104,7 @@ import {
   withoutSentences,
 } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
+import { pageCode } from './page-code.ts';
 import { type Built, type DocInfo, type Ev, HumanHold, type Linkable, type Prior, type Topic } from './types.ts';
 import { settleCounts } from './unit-rows.ts';
 import { type VerifyNote, verify } from './verify.ts';
@@ -130,11 +133,18 @@ export async function build(
   style: WriterStyle | null = null,
 ): Promise<Built> {
   const humanKeys = new Set((human?.lines ?? []).map((l) => l.h));
-  const isHuman = (l: string) => humanKeys.size > 0 && humanKeys.has(lineKey(l));
+  // Code stands aside while the page is written and checked, as lines of one token each (page-code.ts).
+  const quotable = (e: Ev) => !docs.get(e.document_id)?.kept;
+  const code = pageCode([...ev, ...(amendCtx?.retained ?? [])].filter(quotable), [
+    ...(amendCtx?.changes ?? []).flatMap((c) => (c.from ? [c.from] : [])),
+    ...(amendCtx?.earlier ?? []),
+  ]);
+  const isHuman = (l: string) =>
+    humanKeys.size > 0 && (humanKeys.has(lineKey(l)) || code.linesOf(l).some((x) => humanKeys.has(lineKey(x))));
   const sameRecipe =
     prior?.stats?.prompt_version === promptVersion(topic.kind) && prior?.stats?.model === writerModel();
   const changes = amendCtx?.changes ?? [];
-  const priorLines = prior?.body ? withoutQuoteSection(prior.body).split('\n') : [];
+  const priorLines = prior?.body ? withoutQuoteSection(code.hold(prior.body)).split('\n') : [];
   const priorLineSet = new Set(priorLines.filter((l) => l.trim()));
 
   // An article in good standing whose sources changed in a few places is amended, not rewritten.
@@ -164,6 +174,7 @@ export async function build(
           offered,
           taskId,
           isHuman,
+          code,
           amendCtx.notes,
           amendCtx.earlier,
         );
@@ -229,7 +240,8 @@ export async function build(
   let summary: string;
   let meta: { aliases: string[]; questions: string[]; categories: string[] };
   if (amended) {
-    body = tidy(amended.applied.lines.join('\n'));
+    // A block whose passage changed is shown as it reads now, and one that no passage has any more is not.
+    body = tidy(amended.applied.lines.flatMap((l) => (isHuman(l) ? [l] : code.renewed(l))).join('\n'));
     summary = amended.summary ?? '';
     if (human?.summary) {
       // A lead paragraph a person wrote keeps its words; its citations follow their clauses.
@@ -309,15 +321,16 @@ export async function build(
 
     report('writing');
     const draft = await callWriter(topic.kind, renderEvidence(ev, docs), parts, taskId, config.compile.verify ? 1 : 0);
-    body = resolveIn(draft.body.replace(/^#\s+.*\n/, '').replace(MARK, ''), ev).text;
+    body = resolveIn(code.settle(draft.body.replace(/^#\s+.*\n/, ''), ev).replace(MARK, ''), ev).text;
     summary = resolveIn(draft.summary, ev).text;
-    body = inItsMoney(rewriteLinks(body, offered));
-    summary = inItsMoney(rewriteLinks(summary, []));
+    const texts = ev.map((e) => e.text);
+    body = code.placed(inItsMoney(rewriteLinks(body, offered, texts)), isHuman).text;
+    summary = inItsMoney(rewriteLinks(summary, [], texts));
     meta = { aliases: draft.aliases, questions: draft.questions, categories: draft.categories };
 
     // Sections whose sources did not change are kept exactly as they were published.
     if (prior?.body && sameRecipe && topic.kind !== 'changes') {
-      const before = new Map(sections(prior.body).map((s) => [s.heading, s]));
+      const before = new Map(sections(code.hold(prior.body)).map((s) => [s.heading, s]));
       const now = sections(body);
       for (const s of now) {
         const old = s.heading ? before.get(s.heading) : undefined;
@@ -379,6 +392,14 @@ export async function build(
   // What supports each line, by its wording, and the lines taken out for want of support (compile/claims.ts).
   const claimed = new Map<string, LineSupport>();
   const claimHeld: Held[] = [];
+  /** Lines put on the page by code, in the words of a passage: they stand on those. */
+  const standOn = (put: ReadonlyArray<{ line: string; id: string; quote: string }>) => {
+    for (const { line, id, quote } of put) {
+      const key = lineKey(line);
+      if (key && !claimed.has(key))
+        claimed.set(key, { key, kind: 'fact', verdict: 'ok', quotes: [{ segment_id: id, quote }] });
+    }
+  };
   let checkedSummary: string | null = summary || null;
   if (config.compile.verify) {
     // An amended article is checked where it was touched, against the sources those lines cite and the ones that changed.
@@ -424,19 +445,21 @@ export async function build(
       covered: 0,
       ...(ownLines(g[0]!) ? {} : { brief: true as const }),
     }));
-  const gapsOf = (text: string): Gap[] =>
-    topic.kind === 'section'
-      ? findGaps(
-          text,
-          checkedSummary ?? '',
-          ev.filter((e) => e.group),
-        )
-      : topic.kind === 'doc'
-        ? [
-            ...findGaps(text, checkedSummary ?? '', ev.filter(ownLines)),
-            ...mentions(text).filter((g) => !ownLines(g.ev)),
-          ]
-        : mentions(text);
+  const gapsOf = (written: string): Gap[] => {
+    // A block of code carries what its passage says as a cited line does.
+    const text = code.told(written);
+    if (topic.kind === 'section')
+      return findGaps(
+        text,
+        checkedSummary ?? '',
+        ev.filter((e) => e.group),
+      );
+    if (topic.kind !== 'doc') return mentions(text);
+    return [
+      ...findGaps(text, checkedSummary ?? '', ev.filter(ownLines)),
+      ...mentions(text).filter((g) => !ownLines(g.ev)),
+    ];
+  };
   // A clause a person's line cites is covered the way that person chose to cover it. Adding the clause's own
   // wording beside their line, or quoting it under the page, would put back what they rewrote.
   const theirs = (text: string) =>
@@ -456,6 +479,27 @@ export async function build(
       ? withoutBareNames(body, new Map(ev.filter((e) => standsFor.has(e.id)).map((e) => [e.id, e])), title)
       : undefined;
   if (named) body = named.body;
+  // Code a passage shows is shown, and not told of (page-code.ts).
+  const showCode = (text: string): string => {
+    if (topic.kind !== 'section' && topic.kind !== 'doc') return text;
+    const now = new Set(changes.flatMap((c) => (c.to ? [c.to.id] : [])));
+    const kept = theirs(text);
+    const shown = code.completed(
+      text,
+      ev.filter((e) => ownLines(e) && e.role !== 'old' && !e.talk && (!amended || now.has(e.id)) && !kept.has(e.id)),
+    );
+    standOn(shown.put);
+    // An amended page keeps its paragraphs as they are.
+    if (amended) return shown.text;
+    const placed = code.placed(shown.text, isHuman);
+    for (const { line, parts } of placed.cut) {
+      const stands = claimed.get(lineKey(line));
+      for (const key of parts.map(lineKey))
+        if (stands && key && !claimed.has(key)) claimed.set(key, { ...stands, key });
+    }
+    return placed.text;
+  };
+  body = showCode(body);
   let gaps = stillOwed(body);
   const patched = gaps.length;
   // What is left out is asked for, and asked for again while asking brings more of it in (COVER_ROUNDS at most):
@@ -471,13 +515,18 @@ export async function build(
         gaps,
         ev,
         taskId,
+        code,
         topic.kind === 'concept' ? { name: topic.name, aliases: meta.aliases } : undefined,
       );
       if (p.added.size) {
         added = true;
         // What the patch wrote is placed as a draft is: a passage shown whole stands on a line of its own.
         const placed = new Set<string>();
-        lines = rewriteLinks(p.body, offered)
+        lines = rewriteLinks(
+          p.body,
+          offered,
+          ev.map((e) => e.text),
+        )
           .split('\n')
           .flatMap((l) => {
             const out = placeEmbeds([l], (id) => labelOf.get(id));
@@ -530,6 +579,7 @@ export async function build(
     if (!better) break;
   }
   if (named) body = named.put(body);
+  if (patched) body = showCode(body);
 
   // What code decides of the lines the verifier passed (compile/claims.ts): a computed value worked
   // out again, every number found in the passages its line cites and not resting on one read in
@@ -646,6 +696,12 @@ export async function build(
   }
   for (const i of goneWithTheirList(lines, drop)) if (!carriedLines.has(i)) drop.add(i);
   body = tidy(lines.filter((_, i) => !drop.has(i)).join('\n'));
+  // A section on what sources say differently that has no difference to tell of (write/differences.ts).
+  if (topic.kind === 'concept' && !amended) {
+    const sources = new Map(ev.map((e) => [e.id, e.document_id]));
+    const documentOf = (id: string) => sources.get(id);
+    body = await withoutNoDifference(body, { title, taskId, theirs: isHuman, documentOf });
+  }
   // A list item that says again what a row of a table beside it says (compile/shape.ts).
   const saidAgain = rowsSaidAgain(body, isHuman);
   body = saidAgain.body;
@@ -668,7 +724,7 @@ export async function build(
   if (figureIds.size && topic.kind !== 'changes') body = embedFigures(body.split('\n'), figureIds).join('\n');
 
   if (topic.kind === 'changes') {
-    const missing = uncovered(body).filter((g) => !g.some(isKept));
+    const missing = uncovered(code.told(body)).filter((g) => !g.some(isKept));
     quoted = missing.length;
     if (missing.length) {
       const rows = missing.map((g) => {
@@ -717,7 +773,9 @@ export async function build(
   const contacts = withoutContactEmbeds(body, (id) => textOf.get(id));
   body = contacts.body;
   const lineGaps =
-    topic.kind === 'section' || topic.kind === 'doc' ? findGaps(body, checkedSummary ?? '', ev.filter(ownLines)) : [];
+    topic.kind === 'section' || topic.kind === 'doc'
+      ? findGaps(code.told(body), checkedSummary ?? '', ev.filter(ownLines))
+      : [];
 
   if (!checkedSummary) checkedSummary = leadFromBody(body);
   // A lead that is a line of the body (the writer copied one, or the fallback above took one) is
@@ -732,7 +790,7 @@ export async function build(
   if (!human?.summary && (!checkedSummary || opens || leadRepeatsBody(checkedSummary, body))) {
     const better = await repairLead(
       title,
-      body,
+      code.back(body),
       checkedSummary && opens ? { lead: checkedSummary, opens } : undefined,
       ev,
       docs,
@@ -795,10 +853,7 @@ export async function build(
     theirs: isHuman,
   });
   body = whole.body;
-  for (const { line, id, quote } of whole.added) {
-    const key = lineKey(line);
-    if (key) claimed.set(key, { key, kind: 'fact', verdict: 'ok', quotes: [{ segment_id: id, quote }] });
-  }
+  standOn(whole.added);
 
   // One shown in place of a line that could not be proved goes when the page has come to say all of it since.
   const saidWhole = (id: string) => {
@@ -806,7 +861,8 @@ export async function build(
     if (!text || isFigureText(text)) return false;
     const c = linesCarried(
       text,
-      body
+      code
+        .told(body)
         .split('\n')
         .filter((l) => citedIds(l).includes(id))
         .join('\n'),
@@ -825,6 +881,12 @@ export async function build(
   body = tidy(showOnce(placed).join('\n'));
   // Whatever took lines out above, no heading is left standing over nothing.
   if (!human) body = withoutEmptyHeadings(body);
+  // A line put in for what the page left out, alone under a paragraph, is one too.
+  if (topic.kind !== 'changes' && !amended) body = withoutLoneItems(body, isHuman);
+  // Whose a block of code is, is said by the line that leads to it.
+  const led = code.led(body, isHuman);
+  body = led.text;
+  standOn(led.put);
   // A source that is not shown is not spoken of, whatever its passages say of themselves (compile/unnamed.ts).
   if ([...docs.values()].some((d) => d.kept)) {
     const said = await unspoken(
@@ -900,7 +962,7 @@ export async function build(
   } else body = withoutMarks(body.split('\n')).join('\n');
 
   // People's lines: the record follows those that still stand. One whose source changed under it is kept and flagged.
-  const stillHuman = standing({ human }, body);
+  const stillHuman = standing({ human }, code.back(body));
   const changedFrom = new Map(changes.filter((c) => c.from && c.kind !== 'added').map((c) => [c.from!.id, c]));
   const nowStale: StaleLine[] = human
     ? priorLines.flatMap((l) => {
@@ -932,12 +994,12 @@ export async function build(
     topicId: byNorm.get(normName(l.target))?.topicId,
   }));
   // The lead is part of the page: a passage it alone cites is covered (a sentence may have gone to it).
-  const cited = new Set([...citedIds(body), ...citedIds(checkedSummary)]);
+  const cited = new Set([...citedIds(code.told(body)), ...citedIds(checkedSummary)]);
   const required = [...groups.values()];
   return {
     title,
     summary: checkedSummary,
-    body,
+    body: code.back(body),
     aliases,
     ...(aliasSources.length ? { aliasSources } : {}),
     // On a page of changes the old wording is the subject; elsewhere an old clause is cited for an earlier value.
@@ -967,7 +1029,7 @@ export async function build(
       ...(ev.some((e) => e.lists) ? { lists: ev.flatMap((e) => (e.lists ? [e.id] : [])) } : {}),
       // Of the lines of the passages this page owes, those it carries (a section's own, an overview's held).
       ...(topic.kind === 'section' || topic.kind === 'doc'
-        ? { carried: carriedBy(body, checkedSummary ?? '', ev.filter(ownLines)) }
+        ? { carried: carriedBy(code.told(body), checkedSummary ?? '', ev.filter(ownLines)) }
         : {}),
       patched,
       ...(patchRounds > 1 ? { patch_rounds: patchRounds } : {}),
@@ -994,6 +1056,7 @@ export async function build(
       dropped_uncited: uncited,
       dropped_numbers: badNumbers,
       dropped_off_picture: offPicture,
+      ...(code.dropped() ? { dropped_code: code.dropped() } : {}),
       dropped_lines: droppedLines,
       ...(outdated.taken.length
         ? { outdated_restatements: outdated.taken.slice(0, 20).map((l) => l.slice(0, 200)) }

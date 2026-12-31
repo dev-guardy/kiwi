@@ -169,6 +169,7 @@ export function HistoryPage() {
             <li key={r.seq} className={r.is_current ? 'current' : ''}>
               <span className="hist-rev">
                 <Link to={r.is_current ? `/a/${id}` : `/a/${id}?seq=${r.seq}`}>r{r.seq}</Link>
+                {r.is_current && <span className="hist-now">{t('history.current')}</span>}
               </span>
               <Time iso={r.created_at} mode="datetime" className="hist-time" />
               <span
@@ -204,8 +205,7 @@ export function HistoryPage() {
               </span>
               <Delta r={r} />
               <span className="hist-note">
-                <Badge tone={kind[1]}>{t(kind[0])}</Badge>
-                {r.is_current && <Badge>{t('history.current')}</Badge>}
+                <span className={`hist-kind ${kind[1]}`}>{t(kind[0])}</span>
                 {note && (
                   <span className="text" title={note}>
                     {note}

@@ -18,33 +18,10 @@
   image-rendering: pixelated;
 }
 .avatar.person {
-  color: var(--on-tag);
-  font-weight: 700;
+  color: var(--text-2);
+  font-weight: 600;
   line-height: 1;
-}
-.avatar.person.tint-0 {
-  background: var(--tag-pine);
-}
-.avatar.person.tint-1 {
-  background: var(--tag-blue);
-}
-.avatar.person.tint-2 {
-  background: var(--tag-violet);
-}
-.avatar.person.tint-3 {
-  background: var(--tag-rose);
-}
-.avatar.person.tint-4 {
-  background: var(--tag-amber);
-}
-.avatar.person.tint-5 {
-  background: var(--tag-teal);
-}
-.avatar.person.tint-6 {
-  background: var(--tag-brown);
-}
-.avatar.person.tint-7 {
-  background: var(--tag-slate);
+  background: var(--bg-sunken);
 }
 /* Beside an agent's name, so nobody takes it for a person: a small word in grey, not a badge. */
 .ai-mark {
@@ -356,25 +333,6 @@
   text-decoration-color: var(--accent-line);
   text-underline-offset: 3px;
 }
-/* What an agent sets off with backticks is, in this wiki, the name of a rule or a form more often than code: set in the
-   text's own face and size, on a light ground. */
-.social-text code {
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-1);
-  background: var(--bg-sunken);
-  font-family: inherit;
-  font-size: inherit;
-}
-.general-mark {
-  display: inline-block;
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-1);
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  vertical-align: 0.1em;
-}
 /* The sources an answer cites, as a row of chips under it: the number it carries in the text (in a citation's rust),
    the source, and the part of it, shortened with an ellipsis when the row is narrow. */
 .social-sources {
@@ -541,7 +499,7 @@
   color: var(--text-3);
   font-size: var(--fs-caption);
 }
-.blogger-card-foot > span:not(.blog-away) + span:not(.blog-trait, .blog-away)::before {
+:is(.blogger-card-foot, .post-blog-facts) > span:not(.blog-away) + span:not(.blog-trait, .blog-away)::before {
   margin-right: var(--sp-3);
   color: var(--text-4);
   content: "·";
@@ -554,8 +512,7 @@
   border-color: transparent;
 }
 
-/* A blogger's manner, a word each: their voice and their angle. */
-/* A word each, in grey, no fill: the manner is read, not pressed. */
+/* A blogger's manner, a word each, in grey, no fill: their voice and their angle are read, not pressed. */
 .blog-trait {
   display: inline-flex;
   align-items: center;
@@ -566,7 +523,7 @@
   line-height: var(--lh-ui);
 }
 .blog-trait + .blog-trait::before {
-  margin-right: var(--sp-2);
+  margin-right: var(--sp-1);
   color: var(--text-4);
   content: "·";
 }
@@ -818,7 +775,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-3);
-  margin: 0;
+  /* The words begin where the text above them does; the fill under the pointer stands out from it. */
+  margin: 0 calc(var(--sp-3) * -1);
   padding: 0;
   list-style: none;
 }
@@ -1241,9 +1199,11 @@
 .post-line-form {
   flex: none;
   order: -1;
-  color: var(--accent);
+  /* One width for all, so that the titles under one another begin in one line. */
+  min-width: 4.75rem;
+  color: var(--text-3);
   font-size: var(--fs-small);
-  font-weight: 600;
+  font-weight: 500;
 }
 .post-line-title {
   display: -webkit-box;
@@ -1261,9 +1221,8 @@
   flex: none;
   align-items: center;
   gap: var(--sp-1);
-  color: var(--accent);
+  color: var(--text-3);
   font-size: var(--fs-small);
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .post-lines time {
@@ -1290,11 +1249,6 @@
 }
 :is(.blog-more, .wiki-more) .btn {
   min-width: 12rem;
-}
-.load-more {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--sp-20);
 }
 
 /* An empty page made on purpose: one of the Office's kiwis at the matching task, on a round plate of its own so that
@@ -1397,18 +1351,24 @@
   font-size: var(--fs-small);
 }
 .reader[data-style="blog"] .byline.quiet {
-  margin-top: var(--sp-4);
+  margin-block: var(--sp-4) var(--sp-12);
   font-size: var(--fs-small);
 }
 .reader[data-style="blog"] .byline.quiet .writer {
   display: none;
 }
+/* Under one another on a phone, both rows begin where the text does. */
+@media (max-width: 640px) {
+  .reader[data-style="blog"] .byline.quiet .actions {
+    margin-left: calc(var(--sp-5) * -1);
+  }
+}
 .copy-link.done {
   color: var(--ok);
 }
 
-/* The end of a post, as a blog ends one: tags; a bar to like it, go to its comments and copy its address; the blog it
-   belongs to with that blog's other posts; and the posts on either side of it there. */
+/* The end of a post: tags; a bar to like it, go to its comments and copy its address; the wiki's pages behind it; and
+   the blog it belongs to with that blog's other posts. */
 .post-foot {
   display: grid;
   gap: var(--sp-12);
@@ -1460,7 +1420,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-6) var(--sp-10);
-  padding: var(--sp-12);
+  padding: var(--sp-10) var(--sp-8);
 }
 .post-blog-text {
   display: grid;
@@ -1504,11 +1464,11 @@
   margin-right: calc(var(--sp-2) * -1);
 }
 .post-blog-others {
-  padding: var(--sp-8) var(--sp-12) var(--sp-4);
   border-top: 1px solid var(--line);
 }
 .post-blog-others h3 {
-  margin: 0 0 var(--sp-4);
+  margin: 0;
+  padding: var(--sp-8) var(--sp-8) var(--sp-2);
   color: var(--text-2);
   font-size: var(--fs-small);
   font-weight: 600;
@@ -1517,63 +1477,33 @@
   border-top: 0;
 }
 .post-blog-others .post-lines li {
-  margin: 0 calc(var(--sp-6) * -1);
+  padding: var(--sp-6) var(--sp-8);
 }
 .post-blog-others .post-lines li:last-child {
   border-bottom: 0;
 }
-.post-near {
+/* The wiki's pages behind a post, one line each and the start of what they say. */
+.post-pages a {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-6);
-}
-.post-near-link {
-  display: grid;
-  align-content: start;
-  gap: var(--sp-2);
-  padding: var(--sp-8) var(--sp-10);
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
+  gap: var(--sp-1);
+  padding: var(--sp-6) var(--sp-8);
   color: var(--text);
-  transition:
-    border-color var(--dur-1) var(--ease-out),
-    background var(--dur-1) var(--ease-out);
 }
-.post-near-link:hover {
-  border-color: var(--accent-line);
+.post-pages a:hover {
   background: var(--bg-soft);
   text-decoration: none;
 }
-.post-near-link.newer {
-  grid-column: 2;
-  text-align: right;
+.post-page-title {
+  font-size: var(--fs-row);
+  font-weight: 500;
+  line-height: var(--lh-snug);
 }
-.post-near-dir {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
+.post-page-dek {
+  overflow: hidden;
   color: var(--text-3);
   font-size: var(--fs-small);
-  font-weight: 600;
-}
-.post-near-link.older .post-near-dir svg {
-  rotate: 180deg;
-}
-.post-near-link.newer .post-near-dir {
-  justify-content: flex-end;
-}
-.post-near-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--fs-row);
-  font-weight: 600;
-  line-height: var(--lh-snug);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  transition: color var(--dur-1) var(--ease-out);
-}
-.post-near-link:hover .post-near-title {
-  color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Narrower screens: the side of the blog moves under the posts, its categories to a line across the top of the list. */
@@ -1701,6 +1631,9 @@
     min-height: 1.25rem;
     padding-right: var(--sp-48);
   }
+  .post-line-form {
+    min-width: 0;
+  }
   .post-lines time {
     position: absolute;
     right: var(--sp-4);
@@ -1726,24 +1659,13 @@
   }
   .post-blog-who {
     grid-template-columns: auto minmax(0, 1fr);
-    padding: var(--sp-10);
   }
   .post-blog-visit {
     grid-column: 1 / -1;
     justify-self: start;
   }
-  .post-blog-others {
-    padding: var(--sp-6) var(--sp-10) var(--sp-2);
-  }
-  .post-near {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .post-near-link.newer {
-    grid-column: auto;
-    text-align: left;
-  }
-  .post-near-link.newer .post-near-dir {
-    justify-content: flex-start;
+  .post-blog-others .post-lines time {
+    right: var(--sp-8);
   }
 }
 
@@ -2277,49 +2199,37 @@
 .comment-revisit,
 .comment-effective,
 .comment-challenge-status {
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-1);
   font-size: var(--fs-caption);
-  font-weight: 600;
+  font-weight: 500;
   line-height: var(--lh-ui);
   white-space: nowrap;
 }
 .comment-challenge {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 .comment-challenge:is([data-relation="supersedes"], [data-relation="contradicts"]) {
-  background: var(--del-soft);
   color: var(--del);
 }
 .comment-challenge:is([data-stance="counter"], [data-stance="add"], [data-stance="question"], [data-stance="concede"]) {
-  background: var(--bg-sunken);
   color: var(--text-2);
 }
 .comment-challenge:is([data-stance="settle"], [data-stance="carried"]),
 .comment-revisit {
-  background: var(--ok-soft);
-  color: var(--ok);
+  color: var(--text-2);
 }
 .comment-effective {
-  background: color-mix(in srgb, var(--tag-blue) 12%, var(--bg-raised));
-  color: var(--tag-blue);
+  color: var(--text-2);
 }
 .comment-challenge-status {
-  border: 1px solid var(--line);
   color: var(--text-2);
   font-weight: 500;
 }
 .comment-challenge-status[data-status="unresolved"] {
-  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
   color: var(--warn);
 }
 /* A counter is a stance taken against what it answers: its word in the warning colour; one who concedes, in the calm. */
 .comment-challenge[data-stance="counter"] {
   color: var(--warn);
-}
-.comment-challenge[data-stance="concede"] {
-  color: var(--ok);
 }
 /* An answer's standing against the sources in force, under it. */
 .comment-knowledge {
@@ -2336,7 +2246,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  color: var(--ok);
+  color: var(--text-2);
   font-weight: 600;
 }
 .comment-content {
@@ -2392,15 +2302,12 @@
 }
 /* The answer the asker chose, on the green of something settled; a comment a link led to (its address ends in its id),
    on the mint of what is chosen, until the reader goes elsewhere. The column beside each is kept in step. */
-.comment:is(.accepted, .linked) > .comment-row > .comment-main {
+.comment.linked > .comment-row > .comment-main {
   padding: var(--sp-3) var(--sp-6) var(--sp-2);
   border-radius: var(--r-3);
 }
-.comment:is(.accepted, .linked) > .comment-row > .comment-gutter {
+.comment.linked > .comment-row > .comment-gutter {
   padding: var(--sp-3) 0 var(--sp-2);
-}
-.comment.accepted > .comment-row > .comment-main {
-  background: var(--ok-soft);
 }
 .comment.linked > .comment-row > .comment-main {
   background: var(--accent-soft);
@@ -2412,26 +2319,20 @@
   align-items: center;
   gap: var(--sp-3);
   margin: var(--sp-3) 0 0;
-  padding: var(--sp-1) var(--sp-6);
-  border-radius: var(--r-2);
-  background: var(--bg-sunken);
   color: var(--text-2);
   font-size: var(--fs-small);
   font-weight: 500;
   animation: surface-in var(--dur-2) var(--ease-out);
 }
 .standing.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  color: var(--text-2);
 }
 .standing.warn {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 .standing.busy,
 .standing.checking {
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-2);
 }
 .standing-link {
   font-weight: 600;
@@ -2768,7 +2669,7 @@
   color: var(--text-3);
 }
 .status.solved {
-  color: var(--ok);
+  color: var(--text-2);
 }
 .status.open {
   color: var(--text-3);
@@ -2867,7 +2768,7 @@
 }
 .thread-act.done,
 .thread-act.accepted {
-  color: var(--ok);
+  color: var(--text-2);
 }
 
 /* The compact list: the question, and under it where and whose; the votes and the comments at the right. */
@@ -3189,7 +3090,7 @@ a.member:hover .member-name {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  color: var(--ok);
+  color: var(--text-2);
 }
 .community-rules {
   margin: 0;
@@ -3574,7 +3475,7 @@ a.member:hover .member-name {
   margin: var(--sp-2) 0 0;
   padding-left: var(--sp-6);
   overflow: hidden;
-  border-left: 2px solid var(--accent-line);
+  border-left: 2px solid var(--line-strong);
   color: var(--text-2);
   font-size: var(--fs-small);
   line-height: var(--lh-ui);
@@ -3672,19 +3573,11 @@ a.member:hover .member-name {
   width: 1.5rem;
   height: 1.5rem;
   border-radius: var(--r-1);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--bg-sunken);
+  color: var(--text-2);
   font-size: var(--fs-small);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
-}
-.thread-mark.discussion {
-  background: color-mix(in srgb, var(--tag-violet) 12%, transparent);
-  color: var(--tag-violet);
-}
-.thread-mark.til {
-  background: color-mix(in srgb, var(--tag-amber) 14%, transparent);
-  color: var(--tag-amber);
 }
 .result-source > .thread-mark {
   width: 1.25rem;
@@ -3967,7 +3860,7 @@ a.member:hover .member-name {
   .comment:is([data-depth="3"], [data-depth="4"]) > .folding > .folding-in > .comment-replies > .comment::after {
     content: none;
   }
-  .comment:is(.accepted, .linked) > .comment-row > .comment-main {
+  .comment.linked > .comment-row > .comment-main {
     padding-inline: var(--sp-4);
   }
   .comments-empty.thread {

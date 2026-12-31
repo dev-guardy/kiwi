@@ -17,7 +17,6 @@ export const recent = {
   'recent.what.document.merged': 'Another source merged in',
   'recent.what.document.other': 'Changed',
   'recent.what.article.created': 'New page',
-  'recent.open': 'Open',
   'recent.size': '{delta} characters',
   'recent.group.changes_other': '{n} changes',
   'recent.group.authors': '{name} +{n}',

@@ -33,9 +33,10 @@ export interface DocumentsWant {
   folder: string;
   /**
    * Where in the collection: the folders the agents keep (''), the files handed in and not yet filed with the folders
-   * that mark what is dropped in them with security groups ('waiting'), or the trash.
+   * that mark what is dropped in them with security groups ('waiting'), or the trash. Beside the collections, for an
+   * administrator, lie the spaces people keep of their own ('spaces').
    */
-  place: '' | 'waiting' | 'trash';
+  place: '' | 'waiting' | 'trash' | 'spaces';
   /** Every source marked with this security group, wherever it lies, in place of a folder. */
   group: string;
   /** What the agents read out of the sources at the place: its pictures or its tables, in place of the sources. */
@@ -44,6 +45,8 @@ export interface DocumentsWant {
   type: string;
   page: number;
 }
+
+const PLACES = ['waiting', 'trash', 'spaces'] as const;
 
 /** Read from an address's query. Anything not said, or not understood, is the usual. */
 export function documentsWant(params: URLSearchParams): DocumentsWant {
@@ -55,7 +58,7 @@ export function documentsWant(params: URLSearchParams): DocumentsWant {
     dir: dir === 'asc' || dir === 'desc' ? dir : DOCUMENT_ORDER[sort],
     collection: params.get('collection') ?? '',
     folder: params.get('folder') ?? '',
-    place: params.get('place') === 'waiting' ? 'waiting' : params.get('place') === 'trash' ? 'trash' : '',
+    place: PLACES.find((p) => p === params.get('place')) ?? '',
     group: params.get('group') ?? '',
     view: params.get('view') === 'figures' ? 'figures' : params.get('view') === 'tables' ? 'tables' : '',
     type: params.get('type') ?? '',
@@ -82,10 +85,11 @@ export function documentsAddress(want: DocumentsWant): string {
 /**
  * The sources the drive shows at a place, as it asks for them: spelled here so that asking ahead asks for the same
  * thing. What is typed is looked for in the whole collection (in every one, with none chosen), wherever it lies.
- * None for the trash, which is read apart, and for the collections side by side with nothing typed.
+ * None for the trash and the spaces, which are read apart, and for the collections side by side with nothing typed.
  */
 export function documentsRead(want: DocumentsWant): string | null {
-  if (want.place === 'trash' || (want.view && !want.q && !want.place && !want.group)) return null;
+  if (want.place === 'trash' || want.place === 'spaces' || (want.view && !want.q && !want.place && !want.group))
+    return null;
   if (!want.collection && !want.q && !want.group && want.place !== 'waiting') return null;
   const ask = new URLSearchParams({ q: want.q, sort: want.sort, dir: want.dir, page: String(want.page) });
   if (want.collection) ask.set('collection', want.collection);

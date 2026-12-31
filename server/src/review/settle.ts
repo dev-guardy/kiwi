@@ -78,12 +78,15 @@ type Text = { summary: string; body: string };
 /** Left open by a review: neither settled by a fix nor about a sentence the change took out. */
 const open = (i: StoredItem) => !i.resolved && !i.removed && (i.outcome === 'held' || i.outcome === 'ask_person');
 
+/** Said of a sentence that holds: it could say more, or a little less. */
+const OF_WORDING: ReadonlySet<Issue> = new Set(['missing_condition', 'overstated']);
+
 /**
- * Disputed and not settled: these are what waiting for a person was for. A question the reviewer
- * left to a person, whatever its weight, and a problem it called major.
+ * Disputed and not settled: these are what waiting for a person was for. A question the reviewer left to a person, and a
+ * problem it called major. A minor remark on how much a sentence says is neither, whoever it was left to.
  */
 export const unsettled = (items: StoredItem[]): StoredItem[] =>
-  items.filter((i) => open(i) && (i.outcome === 'ask_person' || i.severity !== 'minor'));
+  items.filter((i) => open(i) && (i.severity !== 'minor' || (i.outcome === 'ask_person' && !OF_WORDING.has(i.issue))));
 
 /** Minor remarks left open: they stay in the text, and the revision says how many (by claim, once each). */
 export const minorRemarks = (items: StoredItem[]): number => {

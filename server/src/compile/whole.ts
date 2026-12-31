@@ -15,6 +15,7 @@
  */
 import { words } from '../content/index.ts';
 import { isTallyText } from '../tables/tally.ts';
+import { aside, BLOCK_LINE } from '../util/code.ts';
 import { withoutHistory } from '../util/text.ts';
 import { isRuleRow, isTableRow, rowCells, support } from './amend.ts';
 import { citedIds, MARK, sentencesOf } from './markup.ts';
@@ -25,7 +26,9 @@ const HEADING = /^#{1,6}\s/;
 const EMBED = /\{\{원문:([a-z0-9_]+)\}\}/;
 /** A line that is a passage shown whole and nothing else. */
 const EMBED_ALONE = /^\s*\{\{원문:([a-z0-9_]+)\}\}\s*$/;
-const BLOCK = /^\s*(?:[-*+]|\d{1,2}[.)])\s+|^\s*\||^\s*>/;
+const BLOCK = {
+  test: (line: string) => /^\s*(?:[-*+]|\d{1,2}[.)])\s+|^\s*\||^\s*>/.test(line) || BLOCK_LINE.test(line),
+};
 const CITE = /\[@[a-z0-9_]+\]/g;
 const QUOTED = /[“"「『‘][^”"」』’]*[”"」』’]/g;
 
@@ -251,6 +254,13 @@ export interface Whole {
   lists: number;
 }
 
+interface WholeOptions {
+  textOf: (id: string) => string | undefined;
+  theirs?: (line: string) => boolean;
+  embeds?: boolean;
+  shows?: (id: string) => boolean;
+}
+
 /** The lines without those that are all a section says and say there is nothing, and with headings that cite nothing. */
 function withoutNothing(lines: readonly string[], theirs: (line: string) => boolean): string[] {
   const cited = new Set(lines.filter((l) => !HEADING.test(l)).flatMap(citedIds));
@@ -307,15 +317,14 @@ export function shownApart(lines: string[], theirs: (line: string) => boolean = 
  * people wrote. `embeds` is false where a passage is not shown whole (a comment, an answer in a thread), and `shows` says
  * which may not be, wherever they stand (one that gives telephone numbers). Pure.
  */
-export function withWhole(
-  body: string,
-  o: {
-    textOf: (id: string) => string | undefined;
-    theirs?: (line: string) => boolean;
-    embeds?: boolean;
-    shows?: (id: string) => boolean;
-  },
-): Whole {
+export function withWhole(body: string, o: WholeOptions): Whole {
+  // A line of a program announces nothing ("spec:"), and its remarks are no headings.
+  const code = aside(body, 'blocks');
+  const whole = wholeOf(code.text, o);
+  return { ...whole, body: code.back(whole.body) };
+}
+
+function wholeOf(body: string, o: WholeOptions): Whole {
   const embeds = o.embeds !== false;
   /** What a long table comes to is counted, not written: its lines are no list of the source (tables/tally.ts). */
   const counted = (id: string) => isTallyText(o.textOf(id) ?? '');

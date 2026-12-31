@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { fullest, guestViewer, SHOWN, type Viewer } from '../auth/acl.ts';
-import { SESSION_COOKIE } from '../auth/session.ts';
+import { SESSION_COOKIE, viewerFromToken } from '../auth/session.ts';
 import { stripMarks } from '../compile/markup.ts';
 import { headingText, sectionKey } from '../compile/section-locks.ts';
 import { config } from '../config.ts';
@@ -33,6 +33,7 @@ import { articleImage, type CardWords, siteImage, threadImage } from '../og/page
 import { CARD } from '../og/size.ts';
 import { PICTURE, picturesIn } from '../parse/cell-pictures.ts';
 import { HOT_SQL } from '../social/votes.ts';
+import { type Aside, aside, codeOf } from '../util/code.ts';
 import { esc } from '../util/html.ts';
 import { errorMessage, log } from '../util/log.ts';
 import { normName } from '../util/text.ts';
@@ -50,13 +51,14 @@ import {
   notFoundHtml,
   pageKindWord,
   postHeadHtml,
+  sourceHtml,
   sourceKindWord,
   wikiFrontHtml,
 } from './app-markup.ts';
 import { requestBase } from './client.ts';
 import { popularPages } from './popular.ts';
 import { quotedHtml } from './quoted.ts';
-import { keepTogether } from './typeset.ts';
+import { codeHtml, keepTogether } from './typeset.ts';
 import {
   homeEvents,
   latestChanges,
@@ -100,18 +102,17 @@ export const baseUrl = (c: Context): string => requestBase(c);
 
 export { esc };
 
-/** Before a sentence that rests on no source (social/ground.ts, GENERAL). */
-const GENERAL = /\[(?:일반|general)\][ \t]*/gi;
-
 /** A page's markup as plain words: no citation marks, no embeds, links as their text. */
 export function plain(markup: string): string {
-  return stripMarks(markup.replace(GENERAL, ''))
+  const code = aside(markup);
+  const words = stripMarks(code.text)
     .replace(/\[@[a-z0-9_]+\]/g, '')
     .replace(/\{\{[^{}]*\}\}/g, '')
     .replace(/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g, (_m, target: string, display?: string) =>
       (display ?? target).trim(),
     )
     .replace(/\*\*([^*]+)\*\*/g, '$1');
+  return code.back(words, (c) => codeOf(c).code);
 }
 
 /** One or two sentences for a description or a preview card. */
@@ -250,8 +251,30 @@ function citeRun(run: string, cites: CiteMarks): string {
   return drawn.length ? `\u2060${drawn.join('<span class="cite-sep" aria-hidden="true">,</span>\u2060')}` : '';
 }
 
+/** Marks that close or open words around an address and are in none. */
+const BESIDE = /[“”‘’「」『』《》〈〉【】、。]/;
+/** A host with a word of another script straight after it: "example.org에서". */
+const HOST = /^(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?=[^\x00-\x7F])/i;
+/** An address typed in a line, up to the next space or what no address holds. */
+const ADDRESS = /(?<![\w./@:-])(?:https?:\/\/[^\s<>|\uE000-\uF8FF]+|www\.(?=[a-z0-9])[^\s<>|\uE000-\uF8FF]+)/gi;
+
+/** How much of a run without a space is the address it begins with, as the app cuts it (web/src/as-meant.ts, addressIn). Pure. */
+export function addressIn(run: string): string {
+  let end = run.length;
+  let open = 0;
+  for (let i = 0; i < run.length; i++) {
+    const c = run[i]!;
+    if (c === '(') open++;
+    else if (c === ')' && --open < 0) end = i;
+    else if (BESIDE.test(c)) end = i;
+    if (end < run.length) break;
+  }
+  const host = HOST.exec(run.slice(0, end))?.[0];
+  return run.slice(0, host ? host.length : end).replace(/[?!.,:;*_~'"]+$/, '');
+}
+
 /** A line of markup as HTML. With `cites`, citation marks are drawn; without, they are left out. */
-const inline = (text: string, cites?: CiteMarks): string => {
+const inline = (text: string, cites?: CiteMarks, code?: Aside): string => {
   // Runs of marks are held aside while the words are escaped, then drawn in their place.
   const runs: string[] = [];
   const held = (cites ? placeMarks(text, cites.number) : text).replace(/(?:\[@[a-z0-9_]+\])+/g, (run) =>
@@ -265,7 +288,17 @@ const inline = (text: string, cites?: CiteMarks): string => {
     const src = `/api/media/${segment}/${digits.toLowerCase()}`;
     return `\uE002${pictures.push(`<img class="cell-picture" src="${src}" alt="" loading="lazy" decoding="async">`) - 1}\uE003`;
   });
-  const html = esc(shown.replace(/\{\{[^{}]*\}\}/g, ''))
+  // An address in the words is a link, as the app makes it.
+  const links: string[] = [];
+  const linked = shown.replace(/\{\{[^{}]*\}\}/g, '').replace(ADDRESS, (run) => {
+    const url = addressIn(run);
+    const [host = ''] = url.replace(/^https?:\/\//i, '').split(/[/?#]/);
+    if (!/[^.]\.[^.]/.test(host)) return run;
+    const href = /^www\./i.test(url) ? `http://${url}` : url;
+    const link = `<a href="${esc(href)}" target="_blank" rel="noreferrer noopener">${esc(url)}</a>`;
+    return `\uE004${links.push(link) - 1}\uE005${run.slice(url.length)}`;
+  });
+  const html = esc(linked)
     .replace(
       /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
       (_m, target: string, display?: string) =>
@@ -276,8 +309,12 @@ const inline = (text: string, cites?: CiteMarks): string => {
     .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
     .replace(/\uE000(\d+)\uE001/g, (_m, i: string) => citeRun(runs[Number(i)]!, cites!))
     .replace(/\uE002(\d+)\uE003/g, (_m, i: string) => pictures[Number(i)]!)
+    .replace(/\uE004(\d+)\uE005/g, (_m, i: string) => links[Number(i)]!)
+    // A mark written as itself ("\\*"), as Markdown reads it.
+    .replace(/\\(?=[!-/:-@[-`{-~])/g, '')
     .trim();
-  return keepTogether(html);
+  const set = keepTogether(html);
+  return code ? code.back(set, codeHtml) : set;
 };
 
 /**
@@ -368,10 +405,9 @@ export function railContentsHtml(t: Translate, items: readonly OutlineItem[]): s
 const CHEVRON_13 =
   '<svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>';
 
-/** The line at the head of a post that says when it was brought up to date (social/blog.ts), in either language. */
-const UPDATE_NOTE = /^\s*(?:업데이트|updated?)\s*[(（]/i;
-
-export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered = false): string {
+export function bodyHtml(written: string, under = '', cites?: CiteMarks, numbered = false): string {
+  const code = aside(written);
+  const markup = code.text;
   const out: string[] = [];
   // A page of the wiki numbers its sections as an encyclopedia does ("2.1. 제목"), the way the app sets them
   // (web: components/Outline.tsx numberHeadings, ArticleBody.tsx Section), so nothing moves when the app takes over.
@@ -395,15 +431,8 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     if (para.length) out.push(`<p>${para.join(' ')}</p>`);
     para = [];
   };
-  // A quotation as the app sets it; the line that says a post was brought up to date, as a note (web: ArticleBody.tsx).
   const closeQuote = () => {
-    if (!quote.length) return;
-    const text = quote.join(' ');
-    out.push(
-      UPDATE_NOTE.test(text)
-        ? `<aside class="update-note"><p>${text}</p></aside>`
-        : `<blockquote><p>${text}</p></blockquote>`,
-    );
+    if (quote.length) out.push(`<blockquote><p>${quote.join(' ')}</p></blockquote>`);
     quote = [];
   };
   const closeList = () => {
@@ -450,15 +479,18 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
     const quoted = /^>\s?(.*)$/.exec(line);
     if (!quoted) closeQuote();
     if (!line) close();
-    else if (quoted) {
+    else if (code.block(line)) {
+      close();
+      out.push(code.back(line, codeHtml));
+    } else if (quoted) {
       closePara();
       closeList();
       closeTable();
-      const text = inline(quoted[1]!, cites);
+      const text = inline(quoted[1]!, cites, code);
       if (text) quote.push(text);
     } else if (heading) {
       close();
-      const text = inline(heading[2]!);
+      const text = inline(heading[2]!, undefined, code);
       const level = heading[1]!.length;
       if (text && !(out.length === 0 && normName(heading[2]!) === normName(under))) {
         if (numbered && top) {
@@ -466,13 +498,14 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
           counters.length = depth;
           counters[depth - 1] = (counters[depth - 1] ?? 0) + 1;
           // The anchor as the app and the box of contents give it: from the heading's words as a reader sees them.
-          const base = sectionKey(headingText(heading[2]!));
+          const words = headingText(code.back(heading[2]!));
+          const base = sectionKey(words);
           headings++;
           let id = base === 'h-' ? `h-${headings}` : base;
           for (let k = 2; used.has(id); k++) id = `${base}-${k}`;
           used.add(id);
           out.push(
-            `<h${level} id="${esc(id)}" class="sect-head"><span class="sect-title"><span class="sect-num">${counters.join('.')}.</span> <span class="sect-text">${text}</span></span></h${level}>`,
+            `<h${level} id="${esc(id)}" class="sect-head"><span class="sect-title"><span class="sect-num">${counters.join('.')}.</span> <span class="sect-text">${esc(words)}</span></span></h${level}>`,
           );
         } else out.push(`<h${level}>${text}</h${level}>`);
       }
@@ -489,37 +522,36 @@ export function bodyHtml(markup: string, under = '', cites?: CiteMarks, numbered
       table.push(
         line
           .slice(1, -1)
-          .split('|')
-          .map((cell) => ({ html: inline(cell, cites), cite: !!cites && /^\s*(?:\[@[a-z0-9_]+\]\s*)+$/.test(cell) })),
+          .split(/(?<!\\)\|/)
+          .map((cell) => ({
+            html: inline(cell, cites, code),
+            cite: !!cites && /^\s*(?:\[@[a-z0-9_]+\]\s*)+$/.test(cell),
+          })),
       );
     } else if (item) {
       closePara();
       closeTable();
       const kind = item[1] ? 'ul' : 'ol';
+      // Something to be ticked off: "- [ ] 별지 서식을 붙였다".
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(item[3]!);
       if (list !== kind) {
         closeList();
-        out.push(`<${kind}>`);
+        out.push(task ? `<${kind} class="contains-task-list">` : `<${kind}>`);
         list = kind;
       }
-      const text = inline(item[3]!, cites);
-      if (text) out.push(`<li>${text}</li>`);
+      const text = inline(task ? task[2]! : item[3]!, cites, code);
+      const box = task ? `<input type="checkbox" disabled=""${task[1] === ' ' ? '' : ' checked=""'}> ` : '';
+      if (text) out.push(task ? `<li class="task-list-item">${box}${text}</li>` : `<li>${text}</li>`);
     } else {
       closeList();
       closeTable();
-      const text = inline(line, cites);
+      const text = inline(line, cites, code);
       if (text) para.push(text);
     }
   }
   close();
   return out.join('\n');
 }
-
-/** What an agent wrote in the community, where a sentence of general knowledge is marked as one (web: social.tsx). */
-const talkHtml = (t: Translate, markup: string, under = ''): string =>
-  bodyHtml(markup.replace(GENERAL, '\uE003'), under).replaceAll(
-    '\uE003',
-    `<span class="general-mark">${esc(t('page.community.general'))}</span> `,
-  );
 
 /* ───────────────────────── the shell ───────────────────────── */
 
@@ -794,7 +826,9 @@ const moved = (c: Context, path: string): Response => c.body(null, 301, { ...FRO
 /** For now at another address: a list's order or page put into its usual spelling. */
 const _seeOther = (c: Context, path: string): Response => c.body(null, 302, { ...FROM_HERE, location: path });
 
-async function send(c: Context, page: PageModel): Promise<Response> {
+async function send(c: Context, asked: PageModel): Promise<Response> {
+  const signedIn = !!getCookie(c, SESSION_COOKIE);
+  const page = saidTo(asked, signedIn);
   const html = await loadShell();
   // No shell: the web server answers with the bare app instead (its fallback for 503).
   if (!html) return c.text('The page shell is not configured (WEB_SHELL_URL).', 503);
@@ -805,7 +839,7 @@ async function send(c: Context, page: PageModel): Promise<Response> {
       ...page,
       reads: page.reads ?? (page.status === 200 ? readsFor(url.pathname, url.searchParams) : []),
       module: page.module !== undefined ? page.module : page.status === 200 ? pageModuleFor(url.pathname) : null,
-      signedIn: !!getCookie(c, SESSION_COOKIE),
+      signedIn,
     },
     baseUrl(c),
   );
@@ -848,6 +882,13 @@ const missing = (t: Translate, path: string): PageModel => ({
 });
 /** The app with nothing written into it: where signing in comes first, the app does the telling. */
 const APP_ONLY: PageModel = { status: 200, title: SITE_NAME, index: false };
+
+/**
+ * What may be said before the app has asked as the reader. The pages written here are a guest's: an address with
+ * nothing on it for a guest may have a page for who is signed in, so they are told nothing until the app knows.
+ */
+export const saidTo = (page: PageModel, signedIn: boolean): PageModel =>
+  page.status === 404 && signedIn ? { ...APP_ONLY, status: 404 } : page;
 
 const crumbs = (base: string, items: Array<{ name: string; path: string }>) => ({
   '@context': 'https://schema.org',
@@ -1465,7 +1506,10 @@ pages.get('/d/:id', async (c) => {
       ]),
     ],
     shape: 'app',
-    body: documentHtml(t, { ...d, articlePath, view: c.req.query('view') }),
+    // The page of who keeps the sources, or the file as a reader meets it, as the app will draw it.
+    body: (await viewerFromToken(getCookie(c, SESSION_COOKIE)))?.isAdmin
+      ? documentHtml(t, { ...d, articlePath, view: c.req.query('view') })
+      : sourceHtml(t, { ...d, articlePath }),
   });
 });
 
@@ -1947,10 +1991,10 @@ pages.get('/community/:board/:ref', async (c) => {
     body: [
       `<article>`,
       `<header><p>${esc(x.board)}</p><h1>${esc(x.title)}</h1><p>${esc(x.author)} · <time datetime="${x.created_at.toISOString()}">${esc(dateText(x.created_at))}</time></p></header>`,
-      `<div class="prose">${talkHtml(t, x.body, x.title)}</div>`,
+      `<div class="prose">${bodyHtml(x.body, x.title)}</div>`,
       ...said.map(
         (k) =>
-          `<section id="${esc(k.id)}"><h2>${esc(k.name ?? t('auth.guest'))}${k.accepted ? ` · ${esc(t('page.community.accepted'))}` : ''}</h2><div class="prose">${talkHtml(t, k.body)}</div></section>`,
+          `<section id="${esc(k.id)}"><h2>${esc(k.name ?? t('auth.guest'))}${k.accepted ? ` · ${esc(t('page.community.accepted'))}` : ''}</h2><div class="prose">${bodyHtml(k.body)}</div></section>`,
       ),
       `</article>`,
     ].join('\n'),
