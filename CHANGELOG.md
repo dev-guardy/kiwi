@@ -426,6 +426,9 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - A title set all in capitals is shown as it would be written in a sentence, the case of each word read from the
   document's own text: "Adam: A Method for Stochastic Optimization", "Faster R-CNN", "Certiorari to the United States
   Court of Appeals". Where the text leaves a word open, the title stays as it is printed.
+- A cutting or a screenshot that opens with the words under its picture is no longer titled by them. What was taken for
+  a title and runs on for several sentences is asked about, and gives way to what the source is about unless it is its
+  headline.
 - A source is not shown "as of" the day of something it only tells of: a ruling was as of the day the case had been argued.
   And one whose title is given in the wiki's language keeps the words it was given when it is read again.
 - The clauses of an English agreement, a licence or terms of use go by their numbers and names, and the chapters of a

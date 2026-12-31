@@ -1435,6 +1435,24 @@ JSON {"words": 조각에서 이 날짜가 나오는 말을 그대로 옮긴 것,
 - document: 문서를 쓰거나 내거나 고친 날이다
 - other: 셋 다 아니다`,
       },
+      /** What words taken for a title are in the document, and what it is about (ingest/run-on-title.ts). The kinds are read by the code. */
+      runOn: {
+        system: '어떤 말이 문서에서 무엇인지 말한다. JSON 객체 하나만 출력한다.',
+        user: (words: string, opening: string) => `말: ${words}
+
+문서의 첫머리:
+${opening}
+
+JSON {"tells": 이 말이 읽는 사람에게 알리는 것, 짧게, "is": 아래 종류 하나}로 쓴다.
+종류:
+- headline: 글 위에 붙어, 이어지는 글이 전할 내용을 알리는 말이다
+- caption: 그림이나 사진이 무엇인지, 누가 찍었는지 설명하는 말이다
+- text: 글의 첫 문장이고, 글이 여기서 이어진다`,
+        name: (text: string) => `${text}
+
+---
+이 글은 무엇에 관한 것인가? JSON {"name": 글의 주제를 글의 말과 글의 언어로 쓴 짧은 명사구, 40자 이내, 문장 아님}으로 쓴다.`,
+      },
       /** Whether a name in a translated title is the one the title has (ingest/title-name.ts). The three kinds are read by the code. */
       titleNames: {
         system: '한국어 자료의 제목을 다른 언어로 옮긴 것이 맞는지 본다. JSON 객체 하나만 출력한다.',

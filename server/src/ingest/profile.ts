@@ -24,6 +24,7 @@ import { stopIfPaused } from '../pause.ts';
 import { isTallyText } from '../tables/tally.ts';
 import { sha256 } from '../util/ids.ts';
 import { errorMessage, log } from '../util/log.ts';
+import { normForHash } from '../util/text.ts';
 import { notOurs, unreadable } from '../util/tongue.ts';
 import { asOfAnEvent } from './as-of-day.ts';
 import type { CoverLine } from './cover.ts';
@@ -39,6 +40,7 @@ import {
   type StoredProfile,
 } from './profile-check.ts';
 import { nameOf, type ProfileSegment, readingOf } from './profile-reading.ts';
+import { calledInstead, runsOn } from './run-on-title.ts';
 import { titleWithItsNames } from './title-name.ts';
 
 export type { ProfileSegment, StoredProfile };
@@ -409,6 +411,17 @@ export async function readProfile(input: ProfileInput, tx: Tx | typeof sql = sql
   if (await asOfAnEvent(profile.dates, input.segments, { purpose: PURPOSE, taskId: input.taskId })) {
     dropped.push({ field: 'dates.as_of', reason: 'an_event' });
     delete profile.dates.as_of;
+  }
+  // The file's own top heading is its title, however it is written.
+  const heads = new Set(input.cover.filter((l) => l.heading === 1).map((l) => normForHash(l.text)));
+  if (profile.title && runsOn(profile.title.value) && !heads.has(normForHash(profile.title.value))) {
+    const called = await calledInstead(profile.title.value, input.segments, { purpose: PURPOSE, taskId: input.taskId });
+    if (called) {
+      dropped.push({ field: 'title', reason: 'its_text' });
+      const { segments, confidence } = profile.title;
+      profile.described_title = { value: called, segments, confidence };
+      delete profile.title;
+    }
   }
   if (profile.title_gloss) {
     // Said already of the same title, it is said so still: read again, a source would go by other words each time, and its pages with it.

@@ -1264,6 +1264,24 @@ Kinds:
 - document: the day the document itself was written, issued or revised
 - other: none of these`,
       },
+      /** What words taken for a title are in the document, and what it is about (ingest/run-on-title.ts). The kinds are read by the code. */
+      runOn: {
+        system: 'You say what some words are in a document. Output one JSON object and nothing else.',
+        user: (words, opening) => `The words: ${words}
+
+How the document begins:
+${opening}
+
+Write JSON {"tells": what the words tell a reader, briefly, "is": one of the kinds}.
+Kinds:
+- headline: the words stand over the text and announce what it goes on to tell
+- caption: the words describe a picture, or who took it
+- text: the words are the first sentences of the text, which goes on from them`,
+        name: (text) => `${text}
+
+---
+What is this text about? Write JSON {"name": its subject as a short noun phrase, in the words and the language of the text, at most 40 characters, no sentence}.`,
+      },
       /** Whether a name in a translated title is the one the title has (ingest/title-name.ts). The three kinds are read by the code. */
       titleNames: {
         system:

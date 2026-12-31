@@ -45,6 +45,7 @@ import { applyDisplay, followRename, spellingInUse } from './identity.ts';
 import { displayKind, type ProfileSegment, readProfile } from './profile.ts';
 import { candidatesFor, loadEdition, relateEdition } from './relate.ts';
 import { recordRelation, withdrawRelation } from './relations.ts';
+import { runsOn } from './run-on-title.ts';
 import { coverKeys, recurrence } from './series-banners.ts';
 
 const FULL_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -101,7 +102,7 @@ export function retitleWanted(
   if (chosen.from !== 'hint' && chosen.from !== 'filename' && banner(current) && !banner(chosen.title)) return true;
   // A prominent line standing in for a title (no model read the source), or a description of a
   // source with no title of its own, replaces only what is no title at all (a table's header row).
-  if (chosen.from === 'cover' || chosen.from === 'described') return !titleShaped(current);
+  if (chosen.from === 'cover' || chosen.from === 'described') return !titleShaped(current) || runsOn(current);
   // The name of the file is what a note is called (cover.ts, noteName), and otherwise what stands in for a title.
   if (chosen.from === 'filename') return chosen.uncertain === false && current !== chosen.title;
   if (chosen.from !== 'header' && chosen.from !== 'model') return false;

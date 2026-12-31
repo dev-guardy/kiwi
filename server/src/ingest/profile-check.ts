@@ -98,8 +98,8 @@ export interface StoredProfile {
 
 export interface Dropped {
   field: string;
-  /** not_rules: a date a document takes effect, given for a document that lays down no rules. an_event: as-of-day.ts. */
-  reason: 'shape' | 'no_evidence' | 'unsure' | 'not_in_source' | 'not_rules' | 'an_event';
+  /** not_rules: a date a document takes effect, given for a document that lays down no rules. an_event: as-of-day.ts. its_text: run-on-title.ts. */
+  reason: 'shape' | 'no_evidence' | 'unsure' | 'not_in_source' | 'not_rules' | 'an_event' | 'its_text';
 }
 
 export interface CheckInput {
