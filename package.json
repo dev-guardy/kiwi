@@ -32,7 +32,7 @@
     "demo:agents": "server/node_modules/.bin/tsx scripts/demo/agents.mts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "knip": "6.56.0"
+    "@biomejs/biome": "2.6.12",
+    "knip": "6.59.0"
   }
 }
