@@ -16,6 +16,13 @@ import type { AddressInfo } from 'node:net';
 export type Role =
   | 'ingest.profile'
   | 'ingest.relate'
+  | 'ingest.people'
+  | 'ingest.records'
+  | 'ingest.title'
+  | 'knowledge.extract'
+  | 'drive.file'
+  | 'drive.arrange'
+  | 'drive.weed'
   | 'compile.memo'
   | 'compile.mention'
   | 'compile.outline'
@@ -32,7 +39,8 @@ export type Role =
   | 'compile.editorial'
   | 'review.check'
   | 'patrol.conflicts'
-  | 'search.plan';
+  | 'search.plan'
+  | 'search.table';
 
 /** A sentence the writer makes up, with no source given: the pipeline must not publish it. */
 export const UNCITED_SENTENCE = '이 문장은 원문 어디에도 근거가 없이 집필자가 지어낸 문장이다.';
@@ -42,6 +50,8 @@ export const INVENTED_FIGURE = '987654원';
 function roleOf(system: string): Role {
   // A question read for the searches it takes, before an assistant's search (search/plan.ts).
   if (system.includes('{"searches":')) return 'search.plan';
+  // A question about the sources themselves, as a query over the wiki's list of them (tables/catalogue.ts).
+  if (system.includes('뽑는 SQL을 쓴다')) return 'search.table';
   // Another agent's review of a change before it is published (review/task.ts).
   if (system.includes('"removal_unjustified"')) return 'review.check';
   // Disagreements between documents a page draws on (compile/conflicts.ts).
@@ -50,6 +60,20 @@ function roleOf(system: string): Role {
   if (system.includes('{"editorial":')) return 'compile.editorial';
   if (system.includes('"stated_relations"')) return 'ingest.profile';
   if (system.includes('{"pairs":')) return 'ingest.relate';
+  // Who does what where, for the phone book and the calendar, in prose and in a table (people/read.ts, people/columns.ts).
+  if (system.includes('{"as_of":') && system.includes('"people":')) return 'ingest.people';
+  if (system.includes('{"rows":"people","columns":')) return 'ingest.people';
+  // Things that happened, reported case by case (records/read.ts).
+  if (system.includes('"건별 기록"') || system.includes("'건별 기록'") || system.includes('"cases": false'))
+    return 'ingest.records';
+  // What the words taken for a title are (ingest/run-on-title.ts).
+  if (system.includes('어떤 말이 문서에서 무엇인지 말한다')) return 'ingest.title';
+  // What a page states, kept to know which of it a new source bears on (knowledge/claims.ts).
+  if (system.includes('{"claims":[')) return 'knowledge.extract';
+  // Keeping the sources in folders (drive/librarian.ts, drive/weed.ts).
+  if (system.includes('{"files":[')) return 'drive.file';
+  if (system.includes('"axes"')) return 'drive.arrange';
+  if (system.includes('{"sources":[{"source":')) return 'drive.weed';
   if (system.includes('"depends"')) return 'compile.memo';
   if (system.includes('{"judgements":')) return 'compile.mention';
   if (system.includes('"assign"')) return 'compile.attach';
@@ -135,6 +159,9 @@ function reply(role: Role, user: string, o: StubModelOptions): string {
     case 'search.plan':
       // Every question the run asks is one thing asked of some part of a document: searched as it stands.
       return JSON.stringify({ searches: [user.trim()], whole: false });
+    case 'search.table':
+      // And none of them is about the sources themselves.
+      return JSON.stringify({ asks: '', of: '내용', sql: null });
     case 'ingest.relate': {
       // Two documents compared: none of the pairs the pipeline shows are related beyond what its rules settle.
       const pairs = [...user.matchAll(/^\[쌍 (\d+)\]$/gm)].map((m) => ({
@@ -146,6 +173,21 @@ function reply(role: Role, user: string, o: StubModelOptions): string {
       }));
       return JSON.stringify({ pairs });
     }
+    // The runs look nobody up, count no cases and leave the sources where they are put: nothing is found to say of any.
+    case 'ingest.people':
+      return JSON.stringify({ as_of: null, people: [], units: [], roles: [], duties: [], rows: 'none', columns: [] });
+    case 'ingest.records':
+      return JSON.stringify({ cases: false, ranges: [] });
+    case 'ingest.title':
+      return JSON.stringify({ is: 'headline' });
+    case 'knowledge.extract':
+      return JSON.stringify({ claims: [] });
+    case 'drive.file':
+      return JSON.stringify({ files: [], strained: false, why: '' });
+    case 'drive.arrange':
+      return JSON.stringify({ keep: true, folders: [], files: [] });
+    case 'drive.weed':
+      return JSON.stringify({ sources: [] });
     case 'compile.memo': {
       // The reader of a whole document: the window is one part; a piece that says what a term
       // means ("X"란 …) defines it, and every other piece of the window that uses the term

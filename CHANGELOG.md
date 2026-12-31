@@ -1118,6 +1118,11 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 
 ### Fixed
 
+- Tables in HWP, HWPX and Word files say a thing once. A title that runs across a table was written into each of its
+  columns, up to 48 times in one line, and the cells of a table laid inside another were repeated as well; what counts
+  for every column of a table, a merged value among others, still stands in each. A note called from inside a cell no
+  longer repeats the words that call it. In six long rule books this took out up to a quarter of the letters and nothing
+  they say; read such files again (`cli reparse`).
 - A block of code on a page no longer loses lines. The checks that take out a line citing nothing took them out of
   programs as well, and a citation behind the last fence turned the rest of the page into code.
 - A post that shows a command is no longer thrown away: the model's reply was read as ending where the block began.

@@ -333,7 +333,7 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
     expect(asked).not.toContain('compile.amend');
     const logged = await sql<
       { purpose: string; n: number }[]
-    >`select purpose, count(*)::int as n from llm_calls group by purpose order by purpose`;
+    >`select purpose, count(*)::int as n from llm_calls where purpose <> 'read.ahead' group by purpose order by purpose`;
     const counted = [...new Set(model.calls)]
       .sort()
       .map((purpose) => ({ purpose, n: model.calls.filter((r) => r === purpose).length }));

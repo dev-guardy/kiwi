@@ -139,6 +139,22 @@ describe('what the HWP engine exports and the reading missed', () => {
       '제2조(편성) 당직은 두 명이 선다.',
     ]);
   });
+
+  it('is put back without the words that call it where it is a note of a cell', () => {
+    const lines: Line[] = [
+      { text: '| 공통 | - 소화기 사용법 숙지 - 안전모 착용에 관한 사항 |', table: true, begins: true },
+      { text: '| 상영실 | - 영사기 작동법 숙지 |', table: true },
+    ];
+    expect(
+      putBack(lines, [
+        '- 소화기 사용법 숙지',
+        '- 안전모1)1) 안전모: 턱끈이 있는 것으로 한다.',
+        ' 착용에 관한 사항',
+        '- 영사기 작동법 숙지',
+      ]),
+    ).toBe(1);
+    expect(lines[1]).toEqual({ text: '1) 안전모: 턱끈이 있는 것으로 한다.', apart: true });
+  });
 });
 
 describe('an HWP equation, read where it stands', () => {

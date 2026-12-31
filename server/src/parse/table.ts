@@ -106,21 +106,23 @@ function drawnAsBars(grid: string[][]): string[][] | undefined {
  * The rows of a table as they are written: each the cells of the grid (expandCells), but
  *
  * - a cell as wide as the table is written once. It is the table's title, a section of it or a note in it, and stands
- *   under no column: "| 이용 신청서 |", not the title sixteen times over;
+ *   under no column: "| 이용 신청서 |", not the title sixteen times over. One that is wider than half the table and has
+ *   nothing beside it is a title too, drawn a little short, and is written in the first column alone;
  * - a column is one where cells of the first row, or of a good part of the rows, begin. A grid has more: a box drawn a
  *   little narrower in one row made two columns of one, and every other row said its cell twice;
  * - a form has no columns: its rows are laid out each on its own, and where the cells of one end is nothing to the
  *   others. Its cells are written once each ("접수번호 | 접수일 | 처리기간", which came to ten across the grid). Told by
  *   its rows not fitting the columns there are, or by a first row that names none, with fields left empty.
  *
- * Rows that say nothing are left out.
+ * Rows that say nothing are left out. `flat`: the rows are to be read one after another and not as a grid, so that a cell
+ * over several columns is written in the first of them alone.
  */
-export function tableRows(cells: TableCell[][]): string[][] {
+export function tableRows(cells: TableCell[][], flat = false): string[][] {
   const bars = drawnAsBars(expandCells(cells));
   if (bars) return bars;
   const grid = layOut(sideBySide(cells));
-  const whole = asWritten(grid);
-  return whole.form ? whole.rows : apartByColumns(grid).flatMap((part) => asWritten(part).rows);
+  const whole = asWritten(grid, flat);
+  return whole.form ? whole.rows : apartByColumns(grid).flatMap((part) => asWritten(part, flat).rows);
 }
 
 /** A row that has this many places where one cell ends and the next begins says where its columns are. */
@@ -146,8 +148,15 @@ function apartByColumns(grid: Array<Array<Place | undefined>>): Array<Array<Arra
   return out;
 }
 
+/** Whether a row is a title drawn a little short of the table: from its first column over more than half of them, with nothing beside it. */
+function isShortTitle(row: Array<Place | undefined>, once: Array<Place | undefined>): boolean {
+  const [title, ...rest] = once;
+  if (!title?.top || title.cell.rowSpan > 1 || !valueOfCell(title.cell).trim()) return false;
+  return title.cell.colSpan * 2 > row.length && rest.every((p) => !p || !valueOfCell(p.cell).trim());
+}
+
 /** Rows of a grid as they are written (tableRows), and whether they are a form's. */
-function asWritten(grid: Array<Array<Place | undefined>>): { rows: string[][]; form: boolean } {
+function asWritten(grid: Array<Array<Place | undefined>>, flat: boolean): { rows: string[][]; form: boolean } {
   const rows = grid.map((row) => ({ row, once: cellsOnce(row) }));
   const across = rows.filter(({ once }) => once.length > 1);
   const begins = new Map<number, number>();
@@ -195,7 +204,10 @@ function asWritten(grid: Array<Array<Place | undefined>>): { rows: string[][]; f
   const form = crowded * ONE_IN > across.length || (!!unnamed && columns.length * across.length > FORM_WIDTH * cellsIn);
   const written = rows
     .map(({ row, once }) => {
-      if (once.length > 1 && !form) return inColumns(row).map(together);
+      if (once.length > 1 && !form) {
+        const first = flat || isShortTitle(row, once);
+        return inColumns(row).map((own) => together(first ? own.filter((p) => p.left) : own));
+      }
       const fields = once.map((p) => said(p && { ...p, left: true }));
       // Fields left to be filled in at the end of a form's row are one.
       while (fields.length > 2 && !fields.at(-1) && !fields.at(-2)) fields.pop();
@@ -393,11 +405,12 @@ export function apartAtHeads<C extends Spanning>(rows: C[][], said: (cell: C) =>
 }
 
 /** The tables a grid of cells holds (apartAtHeads), each by its rows as they are written (tableRows). */
-export const tablesOf = (cells: TableCell[][]): string[][][] => apartAtHeads(cells, valueOfCell).map(tableRows);
+export const tablesOf = (cells: TableCell[][]): string[][][] =>
+  apartAtHeads(cells, valueOfCell).map((part) => tableRows(part));
 
 /** A table set inside a cell of another, in its cell's text: its rows, one after another. */
 export const inCell = (cells: TableCell[][]): string =>
-  tableRows(cells)
+  tableRows(cells, true)
     .map((row) => row.filter(Boolean).join(' / '))
     .join(' ; ');
 

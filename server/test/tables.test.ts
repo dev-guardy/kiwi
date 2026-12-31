@@ -65,6 +65,17 @@ describe('the rows of a table', () => {
     ]);
   });
 
+  it('say once a title drawn a little short of the table, and not a value with nothing beside it', () => {
+    expect(
+      written([
+        [c('필름 이관 목록', 3), c('')],
+        [c('상자'), c('이름'), c('연도'), c('비고')],
+        [c('1'), c('개관 기념'), c('1998'), c('')],
+        [c(''), c('확인', 2), c('')],
+      ]),
+    ).toEqual(['필름 이관 목록 |  |  | ', '상자 | 이름 | 연도 | 비고', '1 | 개관 기념 | 1998 | ', ' | 확인 | 확인 | ']);
+  });
+
   it('make no column of an edge drawn a little aside in one row', () => {
     const plain = (name: string, n: string) => [c(name, 2), c(n, 2)];
     expect(
@@ -162,6 +173,14 @@ describe('the rows of a table', () => {
         [c('가람'), c('3번')],
       ]),
     ).toBe('이름 / 자리 ; 가람 / 3번');
+    // Read one after another, the columns a head stands over say nothing by its being repeated.
+    expect(
+      inCell([
+        [c('구분', 1, 2), c('이용자', 3)],
+        [c('어린이'), c('청소년'), c('어른')],
+        [c('평일'), c('7'), c('7'), c('12')],
+      ]),
+    ).toBe('구분 / 이용자 ; 구분 / 어린이 / 청소년 / 어른 ; 평일 / 7 / 7 / 12');
   });
 });
 
