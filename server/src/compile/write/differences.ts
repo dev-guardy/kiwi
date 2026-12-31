@@ -6,10 +6,12 @@
  * from another angle", that a decree is more detailed than its act, or that nothing conflicts. A reader who looks for
  * what to beware of learns to pass over the heading.
  *
- * So each is asked about by itself, in the way that proved to hold: the question both sources answer, the answer of each,
- * and only then whether the two go against each other. Asked twice, one yes keeps it, and so do two answers with other
- * figures in them. What goes is what the page cites elsewhere; a sentence resting on a passage only this section had stays,
- * under a heading that promises less. A section with a person's words in it is not touched.
+ * So each part of it is asked about by itself, in the way that proved to hold: the question both sources answer, the answer
+ * of each and for whom it holds, and only then what the two are to each other. With "one is more detailed", "each is right
+ * for its own case" and "one does not answer" to choose from, 11 of 17 such parts were told from the real ones, where the
+ * choice between "differ" and "beside" had let all of them through. Asked twice, one yes keeps a part. What goes is what the
+ * page cites elsewhere; a sentence resting on a passage only this part had stays, under a heading that promises less. A
+ * section with a person's words in it is not touched.
  */
 import { z } from 'zod';
 import { prompts, words } from '../../content/index.ts';
@@ -19,12 +21,7 @@ import { errorMessage, log } from '../../util/log.ts';
 import { citedIds, sentencesOf } from '../markup.ts';
 
 const TIMES = [0, 0.4];
-const Answer = z.object({
-  question: z.string().nullable().default(''),
-  one: z.string().nullable().default(''),
-  other: z.string().nullable().default(''),
-  is: z.string().default(''),
-});
+const Answer = z.object({ is: z.string().default('') });
 
 interface Section {
   from: number;
@@ -74,10 +71,45 @@ export function onlyHere(
   return kept.some((l) => l.trim()) ? kept : [];
 }
 
-/** Every figure of an answer, whatever it counts: "7 kinds" against "20 years" is a difference to a reader too. */
-const figuresOf = (answer: string | null | undefined): string[] => (answer ?? '').match(/\d+(?:[.,]\d+)*/g) ?? [];
+/**
+ * The parts of a section, each telling of one matter: a paragraph, a table, an item of a list. A line that cites nothing (a
+ * heading, "the two differ in this:") goes with what follows it, and the line that leads to other pages with what it
+ * follows. Pure.
+ */
+export function partsOf(section: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  let open = false;
+  for (const line of section) {
+    if (!line.trim()) {
+      open = false;
+      continue;
+    }
+    if (open && !(ITEM.test(line) && citedIds(chunks.at(-1)!.join('\n')).length)) chunks.at(-1)!.push(line);
+    else chunks.push([line]);
+    open = true;
+  }
+  const parts: string[][] = [];
+  let ahead: string[] = [];
+  for (const chunk of chunks) {
+    if (citedIds(chunk.join('\n')).length) {
+      parts.push([...ahead, ...chunk]);
+      ahead = [];
+    } else if (parts.length && !ahead.length && chunk[0]!.startsWith(`${words.more}:`))
+      parts.at(-1)!.push('', ...chunk);
+    else ahead.push(...chunk, ...(/^#{1,6}\s/.test(chunk[0]!) && chunk.length === 1 ? [''] : []));
+  }
+  if (ahead.length && parts.length) parts.at(-1)!.push('', ...ahead);
+  else if (ahead.length) parts.push(ahead);
+  return parts;
+}
 
-async function differ(title: string, section: string, taskId: string): Promise<boolean> {
+const ITEM = /^(?:[-*+]|\d{1,2}[.)])\s/;
+
+/** Parts put together again: a blank line between them, and none between the items of a list. */
+const together = (parts: ReadonlyArray<readonly string[]>): string[] =>
+  parts.flatMap((p, i) => (i > 0 && ITEM.test(p[0]!) && ITEM.test(parts[i - 1]![0]!) ? p : ['', ...p]));
+
+async function differ(title: string, part: string, taskId: string): Promise<boolean> {
   const { system, user } = prompts.differs;
   for (const temperature of TIMES) {
     const a = await chatJson(
@@ -87,18 +119,17 @@ async function differ(title: string, section: string, taskId: string): Promise<b
         maxTokens: 500,
         temperature,
         system,
-        user: user(title, section.replace(/\s*\[@[a-z0-9_]+\]/g, '')),
+        user: user(title, part.replace(/\s*\[@[a-z0-9_]+\]/g, '')),
       },
       Answer,
     );
-    if (!/beside|same/i.test(a.is)) return true;
-    const [one, other] = [figuresOf(a.one), figuresOf(a.other)];
-    if (/beside/i.test(a.is) && one.length && other.length && one.join() !== other.join()) return true;
+    // An answer none of the kinds is taken for a difference: nothing goes on the strength of it.
+    if (!/unanswered|other_case|same|more/i.test(a.is)) return true;
   }
   return false;
 }
 
-/** The page without the sections that promise a difference and have none. A model that cannot be asked leaves them. */
+/** The page without the parts of such sections that have no difference to tell of. A model that cannot be asked leaves them. */
 export async function withoutNoDifference(
   body: string,
   o: {
@@ -114,15 +145,24 @@ export async function withoutNoDifference(
   for (const s of sections) {
     const inner = lines.slice(s.from + 1, s.to);
     if (inner.some((l) => l.trim() && o.theirs?.(l))) continue;
+    const parts = partsOf(inner);
+    let stands: boolean[];
     try {
-      if (await differ(o.title, inner.join('\n').trim(), o.taskId)) continue;
+      stands = await Promise.all(parts.map((p) => differ(o.title, p.join('\n').trim(), o.taskId)));
     } catch (e) {
       log.warn('a section on differences not weighed', { title: o.title, error: errorMessage(e) });
       continue;
     }
-    const elsewhere = new Set(citedIds([...lines.slice(0, s.from), ...lines.slice(s.to)].join('\n')));
-    const kept = onlyHere(inner, elsewhere, o.documentOf);
-    out.set(s.from, kept.length ? [`${s.level} ${words.heading.otherMatters}`, ...kept] : []);
+    if (stands.every(Boolean)) continue;
+    const told = parts.filter((_, i) => stands[i]);
+    const elsewhere = new Set(citedIds([...lines.slice(0, s.from), ...told.flat(), ...lines.slice(s.to)].join('\n')));
+    const kept = parts
+      .map((p, i) => (stands[i] ? [] : onlyHere(p, elsewhere, o.documentOf)))
+      .filter((left) => left.length);
+    out.set(s.from, [
+      ...(told.length ? [lines[s.from]!, ...together(told), ''] : []),
+      ...(kept.length ? [`${s.level} ${words.heading.otherMatters}`, ...together(kept), ''] : []),
+    ]);
   }
   if (!out.size) return body;
   const next: string[] = [];

@@ -3,7 +3,7 @@
  * reading that holds most of its text, whatever the new reading changed around it.
  */
 import { describe, expect, it } from 'vitest';
-import { HELD, heldIn, setOutAnew, shingles, successorsOf } from '../src/ingest/successors.ts';
+import { cutInto, HELD, heldIn, restsOn, setOutAnew, shingles, successorsOf } from '../src/ingest/successors.ts';
 
 const at = (id: string, text: string) => ({ id, text });
 
@@ -65,7 +65,25 @@ describe('the successor of a passage read again', () => {
     expect(heldIn(shingles(['매출액 1,462 1,503']), shingles(['| 매출액 | 1,462 | 1,503 |']))).toBe(1);
     expect(heldIn(shingles(['첫째 줄입니다', '둘째 줄입니다']), shingles(['둘째 줄입니다', '첫째 줄입니다']))).toBe(1);
     expect(heldIn(shingles(['가나다라마']), shingles(['바사아자차']))).toBe(0);
-    expect(heldIn(new Map(), shingles(['아무것']))).toBe(0);
+    expect(heldIn(new Set(), shingles(['아무것']))).toBe(0);
+  });
+
+  it('knows a table whose merged cells were once written into every column and row they cover', () => {
+    const wide = [
+      '별표 3 관찰 일지 보존기간',
+      '| 온실 관리 | 온실 관리 | 온실 관리 | 물 준 기록 | 물 준 기록 | 2년 | 2년 | 2년 |',
+      '| 온실 관리 | 온실 관리 | 온실 관리 | 온도 기록지 | 온도 기록지 | 5년 | 5년 | 5년 |',
+      '| 씨앗 보관 | 씨앗 보관 | 씨앗 보관 | 종자 반출 대장 | 종자 반출 대장 | 영구 | 영구 | 영구 |',
+    ].join('\n');
+    const once = [
+      '별표 3 관찰 일지 보존기간',
+      '| 온실 관리 | 물 준 기록 | 2년 |',
+      '| 온실 관리 | 온도 기록지 | 5년 |',
+      '| 씨앗 보관 | 종자 반출 대장 | 영구 |',
+    ].join('\n');
+    expect(successorsOf([at('old', wide)], [at('other', '별표 4 온실 문 여는 때'), at('new', once)])).toEqual([
+      { segment_id: 'old', successor_id: 'new', share: 1 },
+    ]);
   });
 
   it('does not take one table of figures for another because both are figures', () => {
@@ -104,6 +122,34 @@ describe('the successor of a passage read again', () => {
     expect(
       successorsOf([at('fig2', "[그림]\n킥보드를 세우는 사람의 사진. '제자리'")], [slide, at('s7', '언제나 제자리')]),
     ).toEqual([]);
+  });
+});
+
+describe('a passage cut in several when its file was read again', () => {
+  const lend = '서식 1 표본 대여 신청서\n| 신청인 | 소속 | 대여할 표본 | 돌려줄 날 |\n| | | | |';
+  const visit = '서식 2 온실 견학 신청서\n| 단체 이름 | 견학 인원 | 인솔자 연락처 |\n| | | |';
+  const seeds = '서식 3 씨앗 나눔 접수 대장\n| 접수 번호 | 받은 씨앗 | 받은 사람 |\n| | | |';
+  const now = [at('a', '제1조 온실은 아침에 연다.'), at('b', lend), at('c', visit), at('d', seeds)];
+
+  it('went to each passage that stood in it, and to none that only shares a line with it', () => {
+    expect(
+      cutInto(`${lend}\n${visit}\n${seeds}`, now)
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(['b', 'c', 'd']);
+    expect(cutInto(lend, now).map((p) => p.id)).toEqual(['b']);
+    expect(cutInto('안내문', now)).toEqual([]);
+    // A line of it that is a passage by itself now is a part, however little of the whole it is.
+    const last = at('e', '이 규칙은 봄부터 쓴다.');
+    expect(cutInto(`${last.text}\n${lend}\n${visit}\n${seeds}`, [...now, last]).at(-1)?.id).toBe('e');
+  });
+
+  it('is the source of a line of a page where it holds what the line says', () => {
+    const parts = now.slice(1);
+    expect(restsOn('견학을 신청할 때는 인솔자 연락처와 견학 인원을 적는다.', parts)?.id).toBe('c');
+    expect(restsOn('| 표본 대여 | 돌려줄 날 |', parts)?.id).toBe('b');
+    expect(restsOn('비가 오면 문을 닫는다.', parts)).toBeUndefined();
+    expect(restsOn('', parts)).toBeUndefined();
   });
 });
 

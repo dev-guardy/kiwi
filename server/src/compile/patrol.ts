@@ -35,7 +35,7 @@ import { enqueue } from '../tasks/queue.ts';
 import { BAND, budgetState, enqueueWrite } from '../tasks/schedule.ts';
 import { readState, writeState } from '../tasks/state.ts';
 import { errorMessage, log } from '../util/log.ts';
-import { checkConflicts, mayCheckConflicts } from './conflicts.ts';
+import { CONFLICTS_VERSION, checkConflicts, mayCheckConflicts } from './conflicts.ts';
 import { understandRound } from './context.ts';
 import { coverageRound, coverPerRound } from './coverage.ts';
 import { subjectAsked } from './demand.ts';
@@ -499,14 +499,16 @@ export async function relinkRound(): Promise<number> {
   return moved;
 }
 
-/** Pages drawn from several documents that were not looked at for disagreements when they were written (compile/conflicts.ts). */
+/** Pages drawn from several documents not looked at for disagreements when they were written, or in an older way (compile/conflicts.ts). */
 async function conflicts(taskId: string): Promise<number> {
   if (!(await mayCheckConflicts())) return 0;
   const pages = await sql<{ revision_id: string; title: string }[]>`
     select r.id as revision_id, a.title
     from articles a join revisions r on r.id = a.current_revision_id join topics t on t.id = a.topic_id
-    where a.status = 'published' and t.kind = 'concept' and cardinality(r.evidence_document_ids) >= 2 and not (r.meta ? 'conflicts')
-    order by ${readLately('a')} desc, a.inlinks desc, r.created_at
+    where a.status = 'published' and t.kind = 'concept' and cardinality(r.evidence_document_ids) >= 2
+      and coalesce((r.meta->'conflicts'->>'v')::int, 0) < ${CONFLICTS_VERSION}
+    -- What is shown to readers and was found the older way comes first.
+    order by (r.meta @? '$.conflicts.items[0]') desc, ${readLately('a')} desc, a.inlinks desc, r.created_at
     limit ${config.patrolConflicts}`;
   let found = 0;
   for (const p of pages) found += await checkConflicts(p.revision_id, p.title, taskId);

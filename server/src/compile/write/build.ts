@@ -105,6 +105,7 @@ import {
 } from './lines.ts';
 import { rewriteLinks } from './linkables.ts';
 import { pageCode } from './page-code.ts';
+import { withRelated } from './related.ts';
 import { type Built, type DocInfo, type Ev, HumanHold, type Linkable, type Prior, type Topic } from './types.ts';
 import { settleCounts } from './unit-rows.ts';
 import { type VerifyNote, verify } from './verify.ts';
@@ -697,7 +698,7 @@ export async function build(
   for (const i of goneWithTheirList(lines, drop)) if (!carriedLines.has(i)) drop.add(i);
   body = tidy(lines.filter((_, i) => !drop.has(i)).join('\n'));
   // A section on what sources say differently that has no difference to tell of (write/differences.ts).
-  if (topic.kind === 'concept' && !amended) {
+  if (topic.kind === 'concept') {
     const sources = new Map(ev.map((e) => [e.id, e.document_id]));
     const documentOf = (id: string) => sources.get(id);
     body = await withoutNoDifference(body, { title, taskId, theirs: isHuman, documentOf });
@@ -750,6 +751,7 @@ export async function build(
         !isKept(g.ev),
     );
     quoted = toQuote.length;
+    const fresh: string[] = [];
     if (toQuote.length) {
       // A page of one document shows the passage under its box alone; a page across documents says whose it is.
       const ofOne = topic.kind === 'section' || topic.kind === 'doc';
@@ -757,7 +759,7 @@ export async function build(
       // A page on one subject across sources lists a source it could say nothing of the subject from, and does not
       // print it: whole, an article about something else stood under the page of a man it named once.
       const listed = topic.kind === 'concept';
-      const blocks = toQuote.map((g) => {
+      const lines = toQuote.map((g) => {
         // A passage of the page's own document is named by its box (the label and the page it is on): said once.
         if (ofOne) return `{{원문:${g.ev.id}}}`;
         if (!listed) return `**${named(g)}**\n\n{{원문:${g.ev.id}}}`;
@@ -765,7 +767,20 @@ export async function build(
         const whose = [d?.issuer?.trim(), d?.issued].filter(Boolean).join(', ');
         return `- ${named(g)}${whose ? ` (${whose})` : ''}[@${g.ev.id}]`;
       });
-      body = `${body}\n\n## ${ofOne ? words.heading.quoted : words.heading.related}\n\n${blocks.join(listed ? '\n' : '\n\n')}`;
+      if (listed) fresh.push(...lines);
+      else body = `${body}\n\n## ${ofOne ? words.heading.quoted : words.heading.related}\n\n${lines.join('\n\n')}`;
+    }
+    if (topic.kind === 'concept') {
+      const passages = new Map(ev.map((e) => [e.id, e]));
+      body = await withRelated(body, fresh, {
+        title,
+        taskId,
+        theirs: isHuman,
+        passage: (id) => {
+          const e = passages.get(id);
+          return e && { name: sourceAndPassage(docs.get(e.document_id)?.title ?? '', e.label), text: e.text };
+        },
+      });
     }
   }
   // A passage shown whole would print an analyst's e-mail address or telephone number word for word.

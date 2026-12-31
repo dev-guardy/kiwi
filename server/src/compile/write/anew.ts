@@ -14,6 +14,7 @@
  * A new edition of a source is amended as before, however much of it changed, and so is a page people edited.
  */
 import { sql } from '../../db.ts';
+import { saidIn } from '../../ingest/successors.ts';
 import type { Ev, Prior } from './types.ts';
 
 /** From this share of what its passages say never having been read for it, a page is written anew. */
@@ -25,12 +26,12 @@ const letters = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 
 /** How much of what passages say now, by letters, was in none of the passages read before. Pure. */
 export function unreadShare(now: readonly string[], before: readonly string[]): number {
-  const read = letters(before.join('\n'));
+  const read = before.flatMap((t) => t.split('\n').map((l) => letters(saidIn(l)))).join('');
   let all = 0;
   let unread = 0;
   for (const text of now)
     for (const line of text.split('\n')) {
-      const l = letters(line);
+      const l = letters(saidIn(line));
       if (l.length < LINE_LEAST) continue;
       all += l.length;
       if (!read.includes(l)) unread += l.length;

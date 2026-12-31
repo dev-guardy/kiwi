@@ -131,6 +131,18 @@ describe.skipIf(!db)('a mention of a concept in another document', () => {
     expect((await gate.admitMentions([mention('doc_later')])).size).toBe(1);
   });
 
+  it('is no evidence on a picture of a screen, whatever the screen shows', async () => {
+    await document('doc_talk', '당직근무를 서는 날은 표에서 고른다.');
+    await sql`insert into media (id, storage_key, mime, bytes, width, height, reading) values ('med_screen', 'x', 'image/png', 1, 640, 200, ${sql.json({ kind: 'screenshot' })})`;
+    await sql`insert into segments (id, document_id, norm_hash, kind, label, text, tokens, created_version_id, media_id)
+              values ('seg_screen', 'doc_talk', 'screen', 'figure', '그림', '[그림] 위키 목록 화면. 당직근무는 매일 2명이 선다.', 10, 'ver_doc_talk', 'med_screen')`;
+    stand.asked = [];
+    const both = { topicId: 'top_duty', documentId: 'doc_talk', segmentIds: ['seg_screen', 'seg_doc_talk'] };
+    expect(await gate.admitMentions([both])).toEqual(new Map([['top_duty\ndoc_talk', ['seg_doc_talk']]]));
+    expect((await gate.admitMentions([{ ...both, segmentIds: ['seg_screen'] }])).size).toBe(0);
+    expect(stand.asked).toHaveLength(1);
+  });
+
   it('is known to be apart only when every profile names subjects and none is shared', async () => {
     expect(await gate.subjectsApart('doc_nuri', ['doc_garam'])).toBe(true);
     expect(await gate.subjectsApart('doc_garam_rev', ['doc_garam'])).toBe(false);

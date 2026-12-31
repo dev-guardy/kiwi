@@ -1131,7 +1131,21 @@ each part goes, is in [docs/STATUS.md](docs/STATUS.md).
 - An answer in the community no longer calls its sources what the model's instructions call them ("[Sources] do not say
   who signs"). 48 of 1,529 did.
 - "Differences between sources" is a section of a page only where its sources differ. Of 58 such sections in one wiki
-  about 40 told that one source treats the matter from another angle, or that nothing conflicts.
+  about 40 told that one source treats the matter from another angle, or that nothing conflicts. Each paragraph, row and
+  item of such a section is now weighed by itself, on pages brought up to date as on new ones, and what only it told stays
+  under a plain heading.
+- The box "places where the sources disagree" shows places where they do. Of 37 in one wiki about 28 set a rule beside
+  its exception, a rule about private cars beside one about buses, or two sentences that say the same. Every place found
+  is now weighed by itself, in either order, twice; 16 were left, among them some nobody had been told of. Pages checked
+  before are checked again by the patrol, those that show such a box first.
+- A source listed at the end of a page tells something of its subject. About 20 of 36 had only named it, and a page
+  brought up to date could end in two such lists.
+- A picture of a screen inside a document is no source for the subjects whose names happen to stand on that screen.
+- A source read again keeps its place on the pages across sources. Where the new reading cut a long passage in several, or
+  no longer repeated a merged cell in every row it covers, the passage was taken for gone, and pages lost the lines resting on
+  it: one on how long things are kept lost its table. Such a passage is now known by what it says, however often it says
+  it, and each line of a page is cited to the part that says it. `cli successors` finds the places of passages lost so
+  far.
 - A heading over a part that opens with a line in bold is no longer lost from posts and answers.
 - The footnotes of a source no longer turn up as a list in a post. "Four projects under the plan" was read, in Korean, as
   "the four projects below", and the list nearest to it was set out after the sentence.

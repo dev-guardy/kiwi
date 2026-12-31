@@ -10,7 +10,9 @@ vi.mock('../src/llm/client.ts', () => ({
   }),
 }));
 
-const { differenceSections, onlyHere, withoutNoDifference } = await import('../src/compile/write/differences.ts');
+const { differenceSections, onlyHere, partsOf, withoutNoDifference } = await import(
+  '../src/compile/write/differences.ts'
+);
 
 const o = { title: '거치대', taskId: 'tsk_1' };
 const page = (section: string) =>
@@ -36,23 +38,32 @@ describe('a section on what sources say differently', () => {
   });
 
   it('goes where the model twice finds nothing they differ in', async () => {
-    model.answers = [{ is: 'beside' }, { is: 'same' }];
+    model.answers = [{ is: 'other_case' }, { is: 'same' }];
     const body = page('규칙은 신청을, 안내문은 담당을 다룬다[@seg_a][@seg_b]. 두 자료는 서로 어긋나지 않는다.');
     expect(await withoutNoDifference(body, o)).toBe(without);
     // The marks are not shown: they are no words of either source.
     expect(model.asked[0]).not.toContain('seg_a');
   });
 
-  it('stays where one answer finds a difference, or the two answers have other figures', async () => {
+  it('stays where one answer finds a difference, or an answer is none of the kinds', async () => {
     const body = page('규칙은 열흘 전까지, 안내문은 닷새 전까지로 정한다[@seg_a][@seg_b].');
-    model.answers = [{ is: 'beside' }, { is: 'differ' }];
+    model.answers = [{ is: 'more' }, { is: 'differ' }];
     expect(await withoutNoDifference(body, o)).toBe(body);
-    model.answers = [{ question: '며칠 전까지인가', one: '10일', other: '5일', is: 'beside' }];
+    model.answers = [{ is: '' }];
     expect(await withoutNoDifference(body, o)).toBe(body);
   });
 
+  it('loses the part that has no difference to tell of, and keeps the one that has', async () => {
+    const [real, none] = [
+      '### 기한\n\n규칙은 열흘 전까지, 안내문은 닷새 전까지로 정한다[@seg_a][@seg_b].',
+      '### 담당\n\n규칙은 역무실을, 안내문은 역무실의 전화번호를 적는다[@seg_a][@seg_b].',
+    ];
+    model.answers = [{ is: 'differ' }, { is: 'more' }, { is: 'more' }];
+    expect(await withoutNoDifference(page(`${real}\n\n${none}`), o)).toBe(page(real));
+  });
+
   it('keeps what only it told, under a heading that promises less', async () => {
-    model.answers = [{ is: 'beside' }, { is: 'beside' }];
+    model.answers = [{ is: 'unanswered' }, { is: 'other_case' }];
     const body = page('규칙은 신청을 다룬다[@seg_a]. 반면 별표는 헬멧을 빌려준다고 적는다[@seg_d]. 서로 다른 일이다.');
     expect(await withoutNoDifference(body, o)).toBe(
       page('별표는 헬멧을 빌려준다고 적는다[@seg_d].').replace('자료 간 차이', '그 밖의 사항'),
@@ -72,6 +83,44 @@ describe('a section on what sources say differently', () => {
     expect(differenceSections(['## 자료 간 차이', '### 기한', '열흘', '## 끝'])).toEqual([
       { from: 0, to: 3, level: '##' },
     ]);
+  });
+});
+
+describe('the parts of a section', () => {
+  it('are its paragraphs, tables and items, each with the line that leads to it', () => {
+    expect(
+      partsOf([
+        '두 자료는 다음에서 다르다.',
+        '- 기한은 열흘과 닷새이다[@seg_a][@seg_b].',
+        '- 담당은 역무실과 총무팀이다[@seg_a][@seg_b].',
+        '',
+        '### 수수료',
+        '',
+        '| 규칙 | 안내문 |',
+        '|---|---|',
+        '| 무료[@seg_a] | 천 원[@seg_b] |',
+        '',
+        '자세히: [[자전거 규칙]]',
+        '',
+        '서로 어긋난다.',
+      ]),
+    ).toEqual([
+      ['두 자료는 다음에서 다르다.', '- 기한은 열흘과 닷새이다[@seg_a][@seg_b].'],
+      ['- 담당은 역무실과 총무팀이다[@seg_a][@seg_b].'],
+      [
+        '### 수수료',
+        '',
+        '| 규칙 | 안내문 |',
+        '|---|---|',
+        '| 무료[@seg_a] | 천 원[@seg_b] |',
+        '',
+        '자세히: [[자전거 규칙]]',
+        '',
+        '서로 어긋난다.',
+      ],
+    ]);
+    expect(partsOf(['두 자료는 어긋나지 않는다.', ''])).toEqual([['두 자료는 어긋나지 않는다.']]);
+    expect(partsOf([''])).toEqual([]);
   });
 });
 

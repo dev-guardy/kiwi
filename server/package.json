@@ -21,7 +21,7 @@
     "@napi-rs/canvas": "1.2.1",
     "@rhwp/core": "0.9.3",
     "dingbat-to-unicode": "^1.0.2",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "micromark": "^4.0.3",
     "micromark-extension-gfm-footnote": "^2.1.0",
     "micromark-extension-gfm-table": "^2.1.2",

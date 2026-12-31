@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { prompts, words } from '../content/index.ts';
 import { sql } from '../db.ts';
-import { setOutAnew } from '../ingest/successors.ts';
+import { partsNow, SAME_WORDS, setOutAnew } from '../ingest/successors.ts';
 import { chatJson, TruncatedError } from '../llm/client.ts';
 import { indexArticle } from '../search/indexer.ts';
 import { onlyNamed } from '../segment/annex.ts';
@@ -32,6 +32,7 @@ import {
   neededPages,
   recordDecisions,
 } from './page-rule.ts';
+import { partsKept } from './recut.ts';
 import { renameTopic } from './rename.ts';
 import { type ConceptProposal, namedAfterSource, resolveConcepts } from './resolve.ts';
 import { restatingPassages } from './restated.ts';
@@ -692,9 +693,6 @@ export function keptFromSkip<K>(skipped: Set<K>, idOf: (k: K) => string | undefi
   return kept;
 }
 
-/** A passage read again holds this share of what it held before (ingest/successors.ts, heldIn) to count as the same words in another cut. */
-const SAME_WORDS = 0.9;
-
 async function markDirty(topicId: string, reason: Record<string, unknown>): Promise<void> {
   await sql`update topics set dirty = true, updated_at = now(), dirty_reasons = dirty_reasons || ${sql.json([reason] as never)} where id = ${topicId}`;
 }
@@ -863,8 +861,35 @@ export async function planTask(
     const type = now && setOutAnew(went.text, now.text);
     return type ? { type, ...to } : undefined;
   };
+  // One cut in several: a page across documents keeps the parts it tells of (compile/recut.ts). The document's own pages
+  // are given their passages below, where the new reading is placed.
+  const cut = await partsNow(gone);
+  const across = new Map(
+    (cut.size
+      ? await sql<{ id: string; names: string[]; text: string }[]>`
+          select t.id, array[t.name] || array(select n.name from topic_names n where n.topic_id = t.id) as names,
+                 coalesce((select string_agg(concat_ws(E'\n', r.summary, r.body), E'\n') from articles a join revisions r on r.id = a.current_revision_id
+                           where a.topic_id = t.id and a.status <> 'retired'), '') as text
+          from topics t
+          where t.id = any(${[...new Set(stale.filter((e) => cut.has(e.segment_id)).map((e) => e.topic_id))]})
+            and t.kind not in ('doc', 'section', 'changes')`
+      : []
+    ).map((t) => [t.id, t]),
+  );
   if (stale.length) {
     for (const e of stale) {
+      const page = across.get(e.topic_id);
+      const into = page && cut.get(e.segment_id);
+      const parts = into ? partsKept(e.segment_id, into, page) : [];
+      for (const p of parts)
+        await sql`insert into topic_evidence (topic_id, segment_id, document_id, origin) values (${e.topic_id}, ${p.id}, ${documentId}, ${e.origin}) on conflict do nothing`;
+      if (parts.length) {
+        await sql`delete from topic_evidence where topic_id = ${e.topic_id} and segment_id = ${e.segment_id}`;
+        for (const p of parts)
+          await markDirty(e.topic_id, { type: 'modified', from: e.segment_id, to: p.id, version_id: versionId });
+        stats.carried++;
+        continue;
+      }
       const to = successor(e.segment_id);
       const went = to ? undefined : reread.get(e.segment_id);
       await sql`delete from topic_evidence where topic_id = ${e.topic_id} and segment_id = ${e.segment_id}`;

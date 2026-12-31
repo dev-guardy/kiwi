@@ -807,6 +807,18 @@ JSON 객체 하나만 출력한다: {"says":"…","is":"is | applies | name | ot
         `개념: ${x.concept}${x.conceptDocs ? `\n그 글의 자료: ${x.conceptDocs}` : ''}\n구절의 자료: ${x.passageDoc}\n구절: ${x.passage}`,
     },
 
+    /** Whether a passage a page says nothing of is worth a line under its related sources (compile/write/related.ts). */
+    related: {
+      system: `위키에 [주제]를 다루는 쪽이 있다. 그 쪽 끝에 "관련 원문"으로 [원문]을 걸어 두어도 되는지 본다. 주제를 알고 싶어 온 독자가 열어 보고 얻는 것이 있어야 한다.
+- "tells": 원문이 주제에 대해 정하거나 알려 주는 것을 열다섯 낱말 안으로 적는다. 원문에 적힌 것만 적고, 없으면 빈칸으로 둔다.
+- "is": 하나를 고른다.
+  - "name": 주제의 이름이 지나갈 뿐이거나, 이름조차 없다. 차례, 목록, 화면 그림, 서식의 빈칸도 이것이다.
+  - "touches": 다른 것을 정하면서 주제를 조건, 예, 상대로 한 번 든다. 원문이 말하는 것은 다른 일이다.
+  - "about": 원문이 주제 자체의 뜻, 요건, 절차, 권한, 값, 사례를 다룬다.
+JSON 객체 하나만 출력한다: {"tells":"…","is":"name | touches | about"}`,
+      user: (title: string, source: string, passage: string) => `[주제]\n${title}\n\n[원문]\n${source}\n${passage}`,
+    },
+
     /** Whether words that readers keep searching for are the subject of one page, by how the sources use them (compile/demand.ts). */
     asked: {
       system: `사람들이 위키에서 어떤 말을 찾는다. 그 말로 된 글은 아직 없다. 위키의 자료가 그 말을 쓴 대목을 보고, 그 말이 글 한 편의 주제가 되는지 가린다.
@@ -821,17 +833,21 @@ JSON 객체 하나만 출력한다: {"what":"…","is":"subject | number | word 
         `찾는 말: ${term}\n\n${uses.map((u, i) => `[${i + 1}] ${u.document}\n${u.passage}`).join('\n\n')}`,
     },
 
-    /** Whether a section on what sources say differently has a difference to tell of (compile/write/differences.ts). */
+    /** Whether one part of a section on what sources say differently has a difference to tell of (compile/write/differences.ts). */
     differs: {
-      system: `위키 글의 [절]은 자료들이 서로 다르게 말하는 것을 알리는 자리이다. 정말 다르게 말하는지 가린다.
-- "question": 절에 나온 두 자료가 함께 답하는 물음 하나를 적는다. 누가 하는지, 얼마인지, 며칠인지, 되는지 안 되는지, 무엇까지 들어가는지처럼 답이 하나로 정해지는 물음이다. 그런 물음이 없으면 빈칸으로 둔다.
-- "one", "other": 그 물음에 대한 두 자료의 답을 절에 적힌 대로 몇 낱말로 각각 적는다. 답하지 않은 자료는 빈칸으로 둔다.
+      system: `위키 글의 [대목]은 자료들이 서로 다르게 말하는 것을 독자에게 알리는 자리이다. 정말 다르게 말하는지 가린다. 대목이 "다르다", "차이가 있다", "반면"이라고 적었어도 그대로 믿지 않는다.
+- "asks": 대목에 나온 두 자료가 모두 답하는 물음 하나. 누가, 언제까지, 얼마나, 되는지 안 되는지, 무엇까지 들어가는지처럼 답이 하나로 정해지는 물음이다. 그런 물음이 없으면 빈칸.
+- "a": 그 물음에 대한 한 자료의 답. 대목의 낱말로 짧게. 답이 없으면 빈칸.
+- "a_when": 그 답이 누구에게, 어떤 경우에, 어느 때에 맞는지.
+- "b", "b_when": 다른 자료에서 같은 것.
 - "is": 하나를 고른다.
-  - "differ": 두 답이 어긋난다. 독자는 어느 쪽을 따를지 알아야 한다.
-  - "beside": 한쪽이 그 물음에 답하지 않거나, 두 자료가 서로 다른 일을 말하거나, 한쪽이 다른 쪽을 자세히 풀거나 보탰을 뿐이다.
-  - "same": 두 답이 같다.
-JSON 객체 하나만 출력한다: {"question":"…","one":"…","other":"…","is":"differ | beside | same"}`,
-      user: (title: string, section: string) => `[글]\n${title}\n\n[절]\n${section}`,
+  - "unanswered": 한쪽은 그 물음에 답하지 않는다.
+  - "other_case": 대상, 경우, 때, 다루는 일이 달라서 저마다 맞다.
+  - "same": 낱말만 다르고 뜻이 같다.
+  - "more": 한쪽이 더 자세하거나 조건이나 예를 보탰다.
+  - "differ": 같은 것을 두고 답이 어긋나, 독자가 어느 자료를 보느냐에 따라 다르게 알게 된다.
+JSON 객체 하나만 출력한다: {"asks":"…","a":"…","a_when":"…","b":"…","b_when":"…","is":"unanswered | other_case | same | more | differ"}`,
+      user: (title: string, part: string) => `[글]\n${title}\n\n[대목]\n${part}`,
     },
 
     /**
@@ -1399,18 +1415,38 @@ quotes: "ok", "cite", "fix"인 줄은 그 줄(고친 줄이면 고친 줄)을 �
 
     /** Where two documents a page draws on say different things about the same matter. */
     conflict: {
-      system: `당신은 이 위키의 점검자다. 한 주제에 대해 여러 문서에서 모은 원문 조각이 주어진다. 서로 다른 문서가 같은 사항을 다르게 정한 곳을 찾는다.
+      system: `당신은 이 위키의 점검자다. 한 주제에 대해 여러 문서에서 모은 원문 조각이 주어진다. 서로 다른 문서가 같은 물음에 다르게 답할 만한 곳을 빠짐없이 찾는다. 정말 어긋나는지는 뒤에서 한 곳씩 다시 본다.
 
-- 대상: 기한, 횟수·주기, 금액·수치, 담당자·승인권자, 요건처럼 사실로 맞설 수 있는 것.
-- 같은 대상, 같은 상황에 관한 규정끼리만 비교한다. 적용 대상이나 상황이 다른 규정(평일과 휴일, 상근 직원과 시간제 직원, 본부와 지부)은 차이가 아니다. 한쪽이 다른 쪽보다 자세할 뿐인 것, 표현만 다르고 뜻이 같은 것도 아니다.
+- 먼저 조각들을 훑어 두 문서가 함께 답하는 물음을 떠올린다: 누가 맡는지, 누가 임명하거나 승인하는지, 몇 명인지, 며칠·몇 년인지, 얼마인지, 어디에 내는지, 무엇이 들어가고 빠지는지, 무엇이라고 정의하는지, 어느 규정을 따르는지.
+- 그 답의 낱말이나 숫자가 다르면 적는다. 두 답이 같으면 적지 않는다.
 - 같은 문서의 조각끼리는 비교하지 않는다.
-- 항목마다 두 조각의 번호와, 각 조각에서 글자 그대로 옮긴 구절(80자 이내)을 적는다. 구절은 차이가 드러나는 부분이어야 하고, 원문과 한 글자도 달라서는 안 된다.
-- 확실한 것만 적는다. 없으면 빈 배열을 낸다. 대부분의 주제에는 없다.
+- 항목마다 두 조각의 번호와, 각 조각에서 그 답이 적힌 구절을 글자 그대로 옮긴 것(120자 이내)을 적는다. 구절은 원문과 한 글자도 달라서는 안 된다.
+- 많아도 8개까지. 없으면 빈 배열을 낸다.
 
-JSON 하나만 출력한다: {"conflicts":[{"topic":"무엇에 관한 차이인지 짧게","a":{"s":3,"quote":"…"},"b":{"s":7,"quote":"…"}}]}`,
+JSON 하나만 출력한다: {"conflicts":[{"topic":"두 문서가 다르게 말하는 것이 무엇인지 짧게","a":{"s":3,"quote":"…"},"b":{"s":7,"quote":"…"}}]}`,
       passage: (n: number, document: string, label: string, text: string) =>
         `[S${n}] 문서: ${document} · ${label}\n${text}`,
       user: (title: string, passages: string) => `주제: ${title}\n\n${passages}`,
+      /** Each place found, by itself: whether the two go against each other. The kinds are read by the code. */
+      weigh: {
+        system: `두 자료에서 뽑은 구절이 같은 것을 다르게 말하는지 가린다. 독자에게 "자료마다 다르게 말한다"고 알려도 되는지 정하는 일이다.
+- "asks": 두 구절이 모두 답하는 물음 하나. 누가, 언제까지, 얼마나, 되는지 안 되는지처럼 답이 하나로 정해지는 물음이다. 그런 물음이 없으면 빈칸.
+- "a": 그 물음에 대한 [가]의 답. 구절의 낱말로 짧게. 답이 없으면 빈칸.
+- "a_when": [가]의 답이 누구에게, 어떤 경우에, 어느 때에 맞는지.
+- "b", "b_when": [나]에서 같은 것.
+- "is": 하나를 고른다.
+  - "unanswered": 한쪽은 그 물음에 답하지 않는다.
+  - "other_case": 대상, 경우, 때, 근거로 삼은 법이 달라서 저마다 맞다.
+  - "same": 낱말만 다르고 뜻이 같다. 같은 숫자, 같은 사람이면 이것이다.
+  - "more": 한쪽이 더 자세하거나 조건이나 예를 보탰다.
+  - "differ": 같은 대상, 같은 경우를 두고 답이 어긋나 둘 다 맞을 수 없다.
+JSON 객체 하나만 출력한다: {"asks":"…","a":"…","a_when":"…","b":"…","b_when":"…","is":"unanswered | other_case | same | more | differ"}`,
+        side: (n: 0 | 1, document: string, label: string, text: string, quote: string) => {
+          const name = n === 0 ? '[가]' : '[나]';
+          return `${name} ${document} · ${label}\n${text}\n${name}의 구절: ${quote}`;
+        },
+        user: (topic: string, sides: readonly string[]) => `주제: ${topic}\n\n${sides.join('\n\n')}`,
+      },
     },
 
     /** Reading what a document is (ingest/profile.ts). The labels of the reply are fixed: the code reads them. */

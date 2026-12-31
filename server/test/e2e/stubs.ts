@@ -39,6 +39,9 @@ export type Role =
   | 'compile.editorial'
   | 'review.check'
   | 'patrol.conflicts'
+  | 'patrol.weigh'
+  | 'compile.differs'
+  | 'compile.related'
   | 'search.plan'
   | 'search.table';
 
@@ -55,7 +58,12 @@ function roleOf(system: string): Role {
   // Another agent's review of a change before it is published (review/task.ts).
   if (system.includes('"removal_unjustified"')) return 'review.check';
   // Disagreements between documents a page draws on (compile/conflicts.ts).
-  if (system.includes('서로 다른 문서가 같은 사항을 다르게 정한 곳을 찾는다')) return 'patrol.conflicts';
+  if (system.includes('서로 다른 문서가 같은 물음에 다르게 답할 만한 곳')) return 'patrol.conflicts';
+  // One such place by itself; one part of a section on differences; one source listed as related
+  // (compile/conflicts.ts, compile/write/differences.ts, compile/write/related.ts).
+  if (system.includes('두 자료에서 뽑은 구절이 같은 것을 다르게 말하는지')) return 'patrol.weigh';
+  if (system.includes('자료들이 서로 다르게 말하는 것을 독자에게 알리는 자리이다')) return 'compile.differs';
+  if (system.includes('"관련 원문"으로 [원문]을 걸어 두어도 되는지')) return 'compile.related';
   // The editors deciding about candidates across documents (compile/editorial.ts).
   if (system.includes('{"editorial":')) return 'compile.editorial';
   if (system.includes('"stated_relations"')) return 'ingest.profile';
@@ -271,6 +279,11 @@ function reply(role: Role, user: string, o: StubModelOptions): string {
     // The stub finds no disagreement.
     case 'patrol.conflicts':
       return JSON.stringify({ conflicts: [] });
+    case 'patrol.weigh':
+    case 'compile.differs':
+      return JSON.stringify({ is: 'differ' });
+    case 'compile.related':
+      return JSON.stringify({ tells: '', is: 'about' });
     case 'compile.mention':
       // Every passage that names a concept is about it: the scans attach what they find, as they did before the gate.
       return JSON.stringify({

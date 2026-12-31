@@ -139,12 +139,30 @@ export async function saysOf(
 }
 
 /**
+ * The pictures of a screen among these passages. One in a document shows the screen, and what the screen happens to name
+ * is no evidence on it: a talk about a wiki had pictures of its pages, and the lists on them became sources of the pages
+ * they listed. A screenshot brought in as a file by itself is read as a page, and is none of these.
+ */
+async function screensIn(segmentIds: readonly string[]): Promise<Set<string>> {
+  const rows = await sql<{ id: string }[]>`
+    select s.id from segments s join media m on m.id = s.media_id
+    where s.id = any(${[...new Set(segmentIds)]}) and s.kind = 'figure' and m.reading->>'kind' = 'screenshot'`;
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
  * The passages of each mention that are evidence about its concept, by `topicId\ndocumentId`.
  * A mention none of whose passages is admitted is left out. When the model cannot be asked, the
  * mentions that needed it are left out too: a name found is not a reason to attach.
  */
-export async function admitMentions(mentions: Mention[], taskId?: string | number): Promise<Map<string, string[]>> {
+export async function admitMentions(all: Mention[], taskId?: string | number): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
+  if (all.length === 0) return out;
+  const screens = await screensIn(all.flatMap((m) => m.segmentIds));
+  const mentions = all.flatMap((m) => {
+    const segmentIds = m.segmentIds.filter((s) => !screens.has(s));
+    return segmentIds.length ? [{ ...m, segmentIds }] : [];
+  });
   if (mentions.length === 0) return out;
   const topicIds = [...new Set(mentions.map((m) => m.topicId))];
   // The documents each concept was drawn from (its planner's and editors' evidence, not earlier mentions).

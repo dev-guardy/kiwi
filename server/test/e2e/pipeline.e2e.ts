@@ -148,6 +148,7 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
   let acl: typeof import('../../src/auth/acl.ts');
   let views: typeof import('../../src/api/views.ts');
   let markup: typeof import('../../src/compile/markup.ts');
+  let content: typeof import('../../src/content/index.ts');
   let registerUpload: typeof import('../../src/ingest/upload.ts').registerUpload;
   let drain: () => Promise<void>;
   let openCollection = '';
@@ -194,7 +195,9 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
   const segmentsOf = async (docId: string) =>
     new Set((await sql<{ id: string }[]>`select id from segments where document_id = ${docId}`).map((s) => s.id));
   /** Lines of a body that state something: not blank, not a heading. */
-  const statements = (body: string) => body.split('\n').filter((l) => l.trim() && !/^#{2,6}\s/.test(l));
+  // The line leading from a summary to its detail is written where the detail was published first (compile/detail.ts).
+  const statements = (body: string) =>
+    body.split('\n').filter((l) => l.trim() && !/^#{2,6}\s/.test(l) && !content.isDetailLine(l));
   const nothingLeftUndone = async () => {
     expect(await sql`select kind, status, last_error from tasks where status <> 'done'`).toEqual([]);
     expect(await sql`select purpose, error from llm_calls where not ok`).toEqual([]);
@@ -215,6 +218,7 @@ describe.skipIf(!db)('upload → parse → link → plan → write → verify �
     acl = await import('../../src/auth/acl.ts');
     views = await import('../../src/api/views.ts');
     markup = await import('../../src/compile/markup.ts');
+    content = await import('../../src/content/index.ts');
     ({ registerUpload } = await import('../../src/ingest/upload.ts'));
     const { buildWorker } = await import('../../src/tasks/handlers.ts');
     // What waits on a clock (a concept page settling for more mentions, an edition read against what is known a

@@ -33,7 +33,7 @@ import { config } from '../../config.ts';
 import { prompts, words } from '../../content/index.ts';
 import { sql } from '../../db.ts';
 import { glossedSources } from '../../ingest/glossed.ts';
-import { passagesNow } from '../../ingest/successors.ts';
+import { partsNow, passagesNow } from '../../ingest/successors.ts';
 import { writerModel } from '../../llm/client.ts';
 import { stopIfPaused } from '../../pause.ts';
 import { gateFor, queueReview } from '../../review/gate.ts';
@@ -71,6 +71,7 @@ import {
   repeatsRejected,
   supersedeWaiting,
 } from '../proposals.ts';
+import { citingCut } from '../recut.ts';
 import { restatementsIn } from '../restated.ts';
 import { keepLockedSections } from '../section-locks.ts';
 import { acrossDocuments, datedAbout, readingWhatWasDecided, synthesisAbout } from '../synthesis.ts';
@@ -648,6 +649,10 @@ export async function writeTask(payload: Record<string, unknown>, task: TaskRow)
     // What it was written from, as it was read then (compile/write/anew.ts).
     const readBefore = [...(prior?.evidence_segment_ids ?? [])];
     if (prior?.revision_id) {
+      // One cut in several is cited, line by line, as the part that holds what the line says (compile/recut.ts).
+      const parts = await partsNow(citedIds(`${prior.summary ?? ''}\n${prior.body ?? ''}`));
+      prior.summary = prior.summary && citingCut(prior.summary, parts);
+      prior.body = prior.body && citingCut(prior.body, parts);
       const moved = await passagesNow([
         ...new Set([...citedIds(`${prior.summary ?? ''}\n${prior.body ?? ''}`), ...(prior.evidence_segment_ids ?? [])]),
       ]);

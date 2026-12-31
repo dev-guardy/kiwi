@@ -14,37 +14,39 @@ import { fencesOf } from '../util/code.ts';
 import { headRows, rowCells } from '../util/table.ts';
 import { normForHash } from '../util/text.ts';
 
+/** A row of a table, as the parsers write one. */
+const ROW = /^\s*\|.*\|\s*$/;
+
+/** A line's words, a cell of a row said once: one that covers five columns was read into each of them, and may not be now. */
+export const saidIn = (line: string): string =>
+  ROW.test(line) ? [...new Set(rowCells(line).filter(Boolean))].join(' ') : line;
+
 /**
- * Runs of eight letters or digits, line by line, a shorter line with a letter in it whole. Runs this long are rarely met twice by
- * chance, where shorter ones are everywhere ("2026", "tion", the figures every table shares). Lines moved,
- * spaces and table rules do not count.
+ * What a passage says, as runs of eight letters or digits, line by line, a shorter line with a letter in it whole. Runs
+ * this long are rarely met twice by chance, where shorter ones are everywhere ("2026", "tion", the figures every table
+ * shares). Lines moved, spaces and table rules do not count, nor how often a thing is said: a reading that wrote a
+ * merged cell in every row it covers has a table four times as long as the next one, and the two say the same.
  */
-export function shingles(lines: string[], n = 8): Map<string, number> {
-  const out = new Map<string, number>();
+export function shingles(lines: string[], n = 8): Set<string> {
+  const out = new Set<string>();
   for (const line of lines) {
-    const t = normForHash(line);
+    const t = normForHash(saidIn(line));
     // A line shorter than a run counts whole, unless it is only figures: an axis's "100" is on every chart.
-    const runs =
-      t.length <= n
-        ? /\p{L}/u.test(t)
-          ? [t]
-          : []
-        : Array.from({ length: t.length - n + 1 }, (_, i) => t.slice(i, i + n));
-    for (const g of runs) out.set(g, (out.get(g) ?? 0) + 1);
+    if (t.length > n) for (let i = 0; i + n <= t.length; i++) out.add(t.slice(i, i + n));
+    else if (/\p{L}/u.test(t)) out.add(t);
   }
   return out;
 }
 
-/** How much of what `a` counts `b` holds, from 0 to 1. */
-export function heldIn(a: Map<string, number>, b: Map<string, number>): number {
-  let all = 0;
+/** How much of what `a` says `b` holds, from 0 to 1. */
+export function heldIn(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   let held = 0;
-  for (const [g, k] of a) {
-    all += k;
-    held += Math.min(k, b.get(g) ?? 0);
-  }
-  return all ? held / all : 0;
+  for (const run of a) if (b.has(run)) held++;
+  return a.size ? held / a.size : 0;
 }
+
+/** A passage read again holds this share of what it held before to count as the same words in another cut. */
+export const SAME_WORDS = 0.9;
 
 /** Lines that came to be the rows of one table before it says what they did not: one or two may stand in a frame. */
 const ROWS_SET_OUT = 3;
@@ -56,7 +58,7 @@ function tablesIn(text: string): Array<{ names: Set<string>; rows: string[] }> {
   const tables: string[][] = [];
   let open = false;
   for (const line of text.split('\n')) {
-    const row = /^\s*\|.*\|\s*$/.test(line);
+    const row = ROW.test(line);
     if (row && !open) tables.push([]);
     open = row;
     if (row && !/^[\s|:–-]*$/.test(line)) tables.at(-1)!.push(line);
@@ -146,8 +148,9 @@ export function successorsOf(
     const og = shingles(said);
     const best = (pool: typeof grams) => {
       const [first, second] = pool
-        .map((c) => ({ id: c.n.id, share: heldIn(og, c.g) }))
-        .sort((a, b) => b.share - a.share);
+        .map((c) => ({ id: c.n.id, share: heldIn(og, c.g), own: heldIn(c.g, og) }))
+        // Of two that hold as much of it, the one that says less besides.
+        .sort((a, b) => b.share - a.share || b.own - a.own);
       if (!first) return undefined;
       const enough = picture
         ? first.share >= HELD_PICTURE
@@ -158,6 +161,42 @@ export function successorsOf(
     if (found) out.push({ segment_id: o.id, successor_id: found.id, share: Math.round(found.share * 1000) / 1000 });
   }
   return out;
+}
+
+/** The least share of a part that stood in the old passage: less is another passage that repeats some of it. */
+const PART_FROM = 0.7;
+
+/**
+ * The passages a passage was cut into when its file was read again, those that hold most of it first: each stood in
+ * it nearly whole. A form that ran on into the next one is now two passages, and a page that told of the second has its
+ * source there. Pure.
+ */
+export function cutInto(old: string, now: readonly Passage[]): Passage[] {
+  const was = shingles(old.split('\n'));
+  return now
+    .map((n) => ({ n, g: shingles(n.text.split('\n')) }))
+    .map(({ n, g }) => ({ n, holds: heldIn(was, g), from: heldIn(g, was) }))
+    .filter((c) => c.from >= PART_FROM)
+    .sort((a, b) => b.holds - a.holds)
+    .map((c) => c.n);
+}
+
+/** A page tells what a passage says in its own words: they are looked for three letters at a time. */
+const LINE_RUN = 3;
+/** The least share of a line's words a passage holds to be what the line rests on. */
+const LINE_HELD = 0.3;
+
+/** Which of these passages a line of a page rests on: the one that holds most of its words, if one holds enough. Pure. */
+export function restsOn<T extends { text: string }>(line: string, passages: readonly T[]): T | undefined {
+  const said = [...shingles(line.split(/\s+/), LINE_RUN)];
+  if (said.length === 0) return undefined;
+  const [first] = passages
+    .map((p) => {
+      const text = normForHash(p.text);
+      return { p, share: said.filter((run) => text.includes(run)).length / said.length };
+    })
+    .sort((a, b) => b.share - a.share);
+  return first && first.share >= LINE_HELD ? first.p : undefined;
 }
 
 /**
@@ -201,4 +240,31 @@ export async function passagesNow(ids: readonly string[]): Promise<Map<string, s
   const rows = await sql<{ id: string; now: string }[]>`
     select s.id, passage_now(s.id) as now from segments s where s.id = any(${ids as string[]})`;
   return new Map(rows.filter((r) => r.now !== r.id).map((r) => [r.id, r.now]));
+}
+
+/**
+ * What each of these passages was cut into, where the file was read again and no one passage of the new reading holds
+ * nearly all it said: the passages now that stood in it (cutInto), the one shown in its place among them. Those that
+ * went whole to another are left out.
+ */
+export async function partsNow(ids: readonly string[]): Promise<Map<string, Passage[]>> {
+  if (ids.length === 0) return new Map();
+  const cut = await sql<Array<{ id: string; text: string; version_id: string; successor_id: string | null }>>`
+    select s.id, s.text, s.created_version_id as version_id, p.successor_id
+    from segments s left join passage_successors p on p.segment_id = s.id
+    where s.id = any(${ids as string[]}) and s.kind <> 'figure' and coalesce(p.share, 0) < ${SAME_WORDS}
+      and not exists (select 1 from version_segments vs where vs.segment_id = s.id)`;
+  const parts = new Map<string, Passage[]>();
+  for (const versionId of new Set(cut.map((c) => c.version_id))) {
+    const now = await sql<Passage[]>`
+      select s.id, s.text from version_segments vs join segments s on s.id = vs.segment_id
+      where vs.version_id = ${versionId} and s.kind <> 'rows' order by vs.ordinal`;
+    for (const c of cut.filter((x) => x.version_id === versionId)) {
+      const into = cutInto(c.text, now);
+      const shown = now.find((n) => n.id === c.successor_id);
+      if (shown && !into.includes(shown)) into.unshift(shown);
+      if (into.length) parts.set(c.id, into);
+    }
+  }
+  return parts;
 }

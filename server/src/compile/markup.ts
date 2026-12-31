@@ -259,6 +259,28 @@ export function citingNow(text: string, moved: ReadonlyMap<string, string>): str
     .replace(/(\[@[a-z0-9_]+\])(?:\1)+/g, '$1');
 }
 
+/**
+ * A page's text citing passages that were cut in several when their file was read again (ingest/successors.ts, partsNow)
+ * as the parts now: `partOf` names the part that holds what a stretch of text says, or, asked of no text, the part an
+ * embedded passage is embedded as. Where it names none, the citation stays. Pure.
+ */
+export function citingParts(text: string, partOf: (id: string, said?: string) => string | undefined): string {
+  const embeds = text.replace(/\{\{원문:([a-z0-9_]+)\}\}/g, (_, id: string) => `{{원문:${partOf(id) ?? id}}}`);
+  return embeds
+    .split('\n')
+    .map((line) => {
+      let from = 0;
+      return line.replace(/(?:\[@[a-z0-9_]+\])+/g, (marks, at: number) => {
+        const said = stripMarks(line.slice(from, at));
+        from = at + marks.length;
+        return marks
+          .replace(/\[@([a-z0-9_]+)\]/g, (_, id: string) => `[@${partOf(id, said) ?? id}]`)
+          .replace(/(\[@[a-z0-9_]+\])(?:\1)+/g, '$1');
+      });
+    })
+    .join('\n');
+}
+
 const CITATIONS = String.raw`(?:\[@[a-z0-9_]+\])+`;
 /** Words after which a citation can only be standing for a name: "according to [3]", "as [3] notes", "while [3] stresses", "source [3] lists". */
 const BEFORE_A_NAME = [

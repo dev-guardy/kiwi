@@ -707,6 +707,17 @@ Output one JSON object and nothing else: {"says":"…","is":"is | applies | name
         `Concept: ${x.concept}${x.conceptDocs ? `\nSources of that page: ${x.conceptDocs}` : ''}\nSource of the passage: ${x.passageDoc}\nPassage: ${x.passage}`,
     },
 
+    related: {
+      system: `This wiki has a page on [Subject]. Decide whether [Source] may be listed at the end of that page under "Related sources". A reader who came for the subject has to gain something by opening it.
+- "tells": what the source lays down or says about the subject, in fifteen words at most. Only what stands in the source; leave it empty when there is nothing.
+- "is": choose one.
+  - "name": the name of the subject only passes by, or is not even there. A table of contents, a list, a picture of a screen or an empty form is this too.
+  - "touches": it settles something else and brings the subject in once, as a condition, an example or a party. What the source is about is another matter.
+  - "about": it deals with the subject itself: what it means, its conditions, procedure, powers, amounts or cases.
+Output one JSON object and nothing else: {"tells":"…","is":"name | touches | about"}`,
+      user: (title, source, passage) => `[Subject]\n${title}\n\n[Source]\n${source}\n${passage}`,
+    },
+
     /** Whether words that readers keep searching for are the subject of one page; see the Korean pack. */
     asked: {
       system: `Readers of a wiki keep searching for some words. No page is named so. Look at the places where the sources use them, and decide whether they are the subject of one page.
@@ -723,15 +734,19 @@ Output one JSON object and nothing else: {"what":"…","is":"subject | number | 
 
     /** Whether a section on what sources say differently has a difference to tell of; see the Korean pack. */
     differs: {
-      system: `A [Section] of a wiki page is there to tell readers that sources say different things. Decide whether they do.
-- "question": the one question that two sources of the section both answer. One with a definite answer: who does it, how much, within how many days, whether it is allowed, what it takes in. Leave it empty when there is none.
-- "one", "other": what each of the two sources answers, in a few words, as the section has it. Leave it empty for a source that does not answer.
+      system: `A [Part] of a wiki page is there to tell readers that sources say different things. Decide whether they do. That the part says "differ", "in contrast" or "whereas" proves nothing.
+- "asks": the one question two sources of the part both answer. One with a definite answer: who, by when, how much, whether it is allowed, what it takes in. Leave it empty when there is none.
+- "a": what one source answers, in a few words of the part. Leave it empty when it does not answer.
+- "a_when": for whom, in which case and at what time that answer holds.
+- "b", "b_when": the same for the other source.
 - "is": choose one.
-  - "differ": the two answers go against each other. A reader has to know which to follow.
-  - "beside": one of them does not answer the question, or they speak of different things, or one only spells out or adds to the other.
-  - "same": the two answers are the same.
-Output one JSON object and nothing else: {"question":"…","one":"…","other":"…","is":"differ | beside | same"}`,
-      user: (title, section) => `[Page]\n${title}\n\n[Section]\n${section}`,
+  - "unanswered": one of them does not answer the question.
+  - "other_case": each is right for its own people, case, time or matter.
+  - "same": other words, the same meaning.
+  - "more": one is more detailed, or adds a condition or an example.
+  - "differ": about the same thing the answers go against each other, so that a reader learns something else by which source they open.
+Output one JSON object and nothing else: {"asks":"…","a":"…","a_when":"…","b":"…","b_when":"…","is":"unanswered | other_case | same | more | differ"}`,
+      user: (title, part) => `[Page]\n${title}\n\n[Part]\n${part}`,
     },
 
     /** What every call that reads a page's sources begins with; see the Korean pack. */
@@ -1229,17 +1244,36 @@ Output: JSON in the form below and nothing else.
 
     /** Where two documents a page draws on say different things about the same matter. */
     conflict: {
-      system: `You are this wiki's reviewer. You are given passages on one subject, gathered from several documents. Find the places where different documents rule differently on the same matter.
+      system: `You are this wiki's reviewer. You are given passages on one subject, gathered from several documents. Find every place where two documents may give different answers to the same question. Whether they really go against each other is looked at afterwards, one place at a time.
 
-- What counts: things that can stand against each other as facts, such as a deadline, a number of times or an interval, an amount or a figure, the person responsible or the approving authority, a requirement.
-- Compare only rules about the same thing in the same situation. Rules for different people or situations (weekdays and holidays, full-time and part-time staff, headquarters and branches) do not differ. Nor does one that is merely more detailed than the other, or two that say the same in different words.
+- First go through the passages and think of the questions two documents both answer: who is responsible, who appoints or approves, how many people, how many days or years, how much, where it is handed in, what it takes in and leaves out, how it is defined, which rule applies.
+- Give the place when the words or figures of the two answers are not the same. Leave it out when the two answers are the same.
 - Do not compare passages of the same document.
-- For each finding give the numbers of the two passages and, from each, a phrase copied to the letter (80 characters at most). The phrase must be the part where the difference shows, and must not differ from the source by a single character.
-- Give only what is certain. An empty array if there is nothing. Most subjects have none.
+- For each place give the numbers of the two passages and, from each, the phrase that holds the answer, copied to the letter (150 characters at most). It must not differ from the source by a single character.
+- 8 at most. An empty array if there is nothing.
 
-Output one JSON object and nothing else: {"conflicts":[{"topic":"briefly, what the difference is about","a":{"s":3,"quote":"…"},"b":{"s":7,"quote":"…"}}]}`,
+Output one JSON object and nothing else: {"conflicts":[{"topic":"briefly, what the two documents say differently","a":{"s":3,"quote":"…"},"b":{"s":7,"quote":"…"}}]}`,
       passage: (n, document, label, text) => `[S${n}] Document: ${document} · ${label}\n${text}`,
       user: (title, passages) => `Subject: ${title}\n\n${passages}`,
+      weigh: {
+        system: `Decide whether two phrases, each from another source, say different things about the same matter. It settles whether readers may be told that "the sources disagree".
+- "asks": the one question both phrases answer. One with a definite answer: who, by when, how much, whether it is allowed. Leave it empty when there is none.
+- "a": the answer of [A], in a few words of the phrase. Leave it empty when there is none.
+- "a_when": for whom, in which case and at what time the answer of [A] holds.
+- "b", "b_when": the same for [B].
+- "is": choose one.
+  - "unanswered": one of them does not answer the question.
+  - "other_case": each is right for its own people, case, time or law.
+  - "same": other words, the same meaning. The same figure or the same person is this.
+  - "more": one is more detailed, or adds a condition or an example.
+  - "differ": about the same people in the same case the answers go against each other, and both cannot be right.
+Output one JSON object and nothing else: {"asks":"…","a":"…","a_when":"…","b":"…","b_when":"…","is":"unanswered | other_case | same | more | differ"}`,
+        side: (n, document, label, text, quote) => {
+          const name = n === 0 ? '[A]' : '[B]';
+          return `${name} ${document} · ${label}\n${text}\nThe phrase of ${name}: ${quote}`;
+        },
+        user: (topic, sides) => `Subject: ${topic}\n\n${sides.join('\n\n')}`,
+      },
     },
 
     /** Reading what a document is (ingest/profile.ts). The labels of the reply are fixed: the code reads them. */
